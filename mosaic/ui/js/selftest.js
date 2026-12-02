@@ -415,12 +415,14 @@ async function selectionChecks(app) {
     && editSame.items.every((it) => app.commands[it.action]), "Edit ▸ Select Same lists them in the Mac menu bar",
   editSame?.items.map((it) => it.title).join("|"));
   app.run("commandSearch");
-  const search = document.querySelector("dialog.command-search .cs-input");
+  const search = document.querySelector("dialog.command-search .labapp-cmdsearch-input");
   search.value = "select same";
   search.dispatchEvent(new Event("input", { bubbles: true }));
-  const found = [...document.querySelectorAll("dialog.command-search .cs-item span:first-child")].map((s) => s.textContent);
+  const found = [...document.querySelectorAll("dialog.command-search .labapp-cmdsearch-name")].map((s) => s.textContent);
   document.querySelector("dialog.command-search")?.close();
-  check(found.length === 8 && found.includes("Select same fill colour"), "command search finds them", found.join("|"));
+  // (the eight first; commands that merely mention both words, Same width…, after them)
+  check(found.slice(0, 8).every((t) => t.startsWith("Select same")) && found.filter((t) => t.startsWith("Select same")).length === 8
+    && found.includes("Select same fill colour"), "command search finds them, first", found.join("|"));
 
   // Leave as found
   store.setPage(page);
@@ -5512,6 +5514,71 @@ async function zoomBoxChecks(app) {
   canvas.fit();
 }
 
+// Command search (labapp's web/cmdsearch.js, shared with prose; Matthew, 2 Dec 2026): ⌘⇧P opens
+// it as prose's does, ⌘/ still does; every command with its shortcut and menu; letters in order
+// find one; the ones used lately on top; Return runs, Escape closes; Help ▸ Search Commands… shows ⌘⇧P
+async function commandSearchChecks(app) {
+  if (!store.doc) { store.setDoc(await rpc("new_document")); await settle(); }
+  for (const d of document.querySelectorAll("dialog[open]")) d.close();
+  const box = () => document.querySelector("dialog.labapp-cmdsearch[open]");
+  const input = () => box()?.querySelector(".labapp-cmdsearch-input");
+  const type = (q) => { input().value = q; input().dispatchEvent(new Event("input", { bubbles: true })); };
+  const names = () => [...(box()?.querySelectorAll(".labapp-cmdsearch-item .labapp-cmdsearch-name") || [])].map((n) => n.textContent);
+  const press = (k) => input()?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+  key("P", { metaKey: isMac, ctrlKey: !isMac, shiftKey: true });
+  const byNewKeys = !!box();
+  press("Escape");
+  await until(() => !box());
+  const escaped = !box() && !document.querySelector("dialog.labapp-cmdsearch");
+  key("/", { metaKey: isMac, ctrlKey: !isMac });
+  const byOldKeys = !!box();
+  check(byNewKeys && escaped && byOldKeys, `Command search: ${isMac ? "⌘⇧P" : "Ctrl+Shift+P"} opens it, as in prose; Escape closes it; ${isMac ? "⌘/" : "Ctrl+/"} still opens it`,
+    `${byNewKeys} ${escaped} ${byOldKeys}`);
+  // Every command with its shortcut and its menu; the letters marked
+  type("rulers");
+  const rulers = box()?.querySelector(".labapp-cmdsearch-item");
+  check(/rulers/i.test(rulers?.querySelector(".labapp-cmdsearch-name")?.textContent || "")
+    && rulers?.querySelector(".labapp-cmdsearch-keys")?.textContent === app.commands.toggleRulers.keys
+    && rulers?.querySelector(".labapp-cmdsearch-path")?.textContent === "View" && !!rulers?.querySelector("mark"),
+  "Command search: each command with its shortcut and its menu, the letters typed marked", rulers?.textContent || "none");
+  // Letters in order (fuzzy)
+  type("brfr");
+  const fuzzy = names()[0] || "";
+  type("zzqq");
+  const none = box()?.querySelector(".labapp-cmdsearch-empty")?.textContent === "No command matches";
+  check(/bring to front/i.test(fuzzy) && none, "Command search: letters in order find a command (brfr: Bring to front); nothing found says so",
+    `${fuzzy} ${none}`);
+  // Return runs the one chosen (↓ ↑ choose), and it's then first with nothing typed
+  type("zoom in");
+  const lit = () => box()?.querySelector('[aria-selected="true"] .labapp-cmdsearch-name')?.textContent || "";
+  const chosen = lit();
+  press("ArrowDown");
+  const moved = lit() !== chosen;
+  press("ArrowUp");
+  const id = Object.entries(app.commands).find(([, c]) => c.label === chosen)?.[0];
+  canvas.setZoom(1);
+  press("Enter");
+  await until(() => !box());
+  await settle();
+  const ran = !box() && id === "zoomIn" && moved && lit() === "" && near(canvas.zoom, 1.25, 1e-9);
+  key("P", { metaKey: isMac, ctrlKey: !isMac, shiftKey: true });
+  const heads = [...(box()?.querySelectorAll(".labapp-cmdsearch-head") || [])].map((h) => h.textContent);
+  const first = names()[0];
+  press("Escape");
+  await until(() => !box());
+  check(ran && heads[0] === "Recently used" && first === chosen && (app.prefs.command_recent || [])[0] === id,
+    "Command search: ↓ and Return run a command; the commands used lately are on top next time (kept in the settings)",
+    `${chosen} (${id}) ${ran}; ${heads.join("/")}; first ${first}; kept ${JSON.stringify(app.prefs.command_recent)}`);
+  canvas.fit();
+  // The Mac menu bar's Help ▸ Search Commands… and the shortcuts list show the new keys (and ⌘/)
+  const help = app.menuSpec().find((m) => m.title === "Help").items.find((it) => it.action === "commandSearch");
+  app.run("shortcuts");
+  const listed = [...document.querySelectorAll("dialog[open] table.shortcuts tr")].find((tr) => /Search commands/.test(tr.textContent))?.textContent || "";
+  for (const d of document.querySelectorAll("dialog[open]")) d.close();
+  check(help?.keys === `${isMac ? "⌘⇧" : "Ctrl+Shift+"}P` && listed.includes(`${isMac ? "⌘⇧" : "Ctrl+Shift+"}P`) && listed.includes(`${isMac ? "⌘" : "Ctrl+"}/`),
+    "Command search: Help ▸ Search Commands… shows its new shortcut, and the shortcuts list both", `${help?.keys} | ${listed}`);
+}
+
 async function visionChecks(app) {
   store.setDoc(await rpc("new_document"));
   const box = (id, x, colour) => ({ ...gRectFor(id, x, 60, 70, 70), fill: { color: colour, opacity: 1 } });
@@ -5605,6 +5672,7 @@ export async function run(app, params) {
     if (params.get("only") === "glass") { await glassChecks(app); throw ONLY; }
     if (params.get("only") === "tips") { await tipsChecks(app); throw ONLY; }
     if (params.get("only") === "zoombox") { await zoomBoxChecks(app); throw ONLY; }
+    if (params.get("only") === "cmdsearch") { await commandSearchChecks(app); throw ONLY; }
     if (params.get("only") === "rename") { await renameChecks(app, out); throw ONLY; }
     if (params.get("only") === "keeping") { await keepingChecks(app, out); throw ONLY; }
     if (params.get("only") === "history") { await historyChecks(app, out); throw ONLY; }
@@ -6912,6 +6980,7 @@ export async function run(app, params) {
     await glassChecks(app);
     await tipsChecks(app);
     await zoomBoxChecks(app);
+    await commandSearchChecks(app);
     if (out) await renameChecks(app, out);
     if (out) await keepingChecks(app, out);
     if (out) await historyChecks(app, out);

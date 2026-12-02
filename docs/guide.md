@@ -122,10 +122,13 @@ object, so you can see the object's own edges while you move and resize it.
 
 Each menu command shows its shortcut. While a dialog is open, the menus wait, as the keys do.
 
-**Command search (⌘/):** type a few letters of what you want, such as "align", "swatch" or
-"rulers", and press Enter to run the command (the arrow keys choose another). Each one shows its
-shortcut, so it's also a way to learn them. "Colour blind" (or "color blind") finds the colour
-vision previews.
+**Command search (⌘⇧P, or ⌘/):** type a few letters of what you want, such as "align", "swatch" or
+"rulers", and press Return to run the command (the arrow keys choose another; Escape closes it).
+Each one shows its shortcut and the menu it's in, so it's also a way to learn them. The letters
+don't have to be side by side: "brfr" finds Bring to front. The commands you used last are at the
+top, under **Recently used**, so a command you run often is one keystroke away. "Colour blind"
+(or "color blind") finds the colour vision previews; British and American spellings find each
+other. prose has the same command search, on the same ⌘⇧P.
 
 ![Command search with "align" typed](images/search.png)
 
@@ -389,7 +392,7 @@ For screen readers, give each picture a **Description** in the Object section.
 ### Dangerous mode: editing a plot's own text
 
 Turn on **View ▸ Dangerous Mode** in the Mac menu bar, **Dangerous** in the ribbon's View tab, or
-find it with command search (⌘/). It stays on in that window until you turn it off, and mosaic
+find it with command search (⌘⇧P). It stays on in that window until you turn it off, and mosaic
 always opens with it off. While it's on, a red **⚠ Dangerous mode** badge sits in the status bar;
 click it to turn it off.
 
@@ -1384,7 +1387,7 @@ under one name. As with exporting, the window then closes and a note names the f
   under their own names. **Save as** offers the `.mff` name;
   the old file stays beside it, unchanged.
 - **Rename** the file while it's open: on a Mac, **double-click its name** in the window's title
-  bar, or use **File ▸ Rename…** (on Windows, find Rename in command search, Ctrl+/). Type the
+  bar, or use **File ▸ Rename…** (on Windows, find Rename in command search, Ctrl+Shift+P). Type the
   new name (the `.mff`, or an older figure's `.mosaic`, stays) and press Rename. The file is renamed where it is, Open Recent
   follows, and linked pictures still link up. A name another file in that folder has, or one
   with `/`, `\` or `:`, is refused, and the dialog says why. Unsaved changes stay unsaved: the
@@ -1629,7 +1632,7 @@ the version you have, whether a newer one is ready and when it last looked:
 - **Ask me first:** the status bar says a new version is out, and nothing downloads or installs
   until you click **Update now**. **Skip this version** waits for the one after it.
 - **Don't check for updates:** mosaic doesn't look. **Check for updates** (in the mosaic
-  menu on a Mac, or type it in the command search, ⌘/) still looks when you ask.
+  menu on a Mac, or type it in the command search, ⌘⇧P) still looks when you ask.
 
 More:
 
@@ -1674,7 +1677,7 @@ Press **?** in mosaic for this list.
 | Bold, Italic, Underline | ⌘B, ⌘I, ⌘U | Ctrl+B, Ctrl+I, Ctrl+U |
 | Bigger text, Smaller text | ⌘⇧>, ⌘⇧< | Ctrl+Shift+>, Ctrl+Shift+< |
 | Superscript, Subscript (while typing) | ⌘⇧=, ⌘= | Ctrl+Shift+=, Ctrl+= |
-| Search commands | ⌘/ | Ctrl+/ |
+| Search commands | ⌘⇧P or ⌘/ | Ctrl+Shift+P or Ctrl+/ |
 | Delete | Delete | Delete or Backspace |
 | Select all | ⌘A | Ctrl+A |
 | Group, Ungroup | ⌘G, ⌘⇧G | Ctrl+G, Ctrl+Shift+G |
