@@ -1,11 +1,12 @@
 """What differs between macOS, Windows and Linux, in one place: where an app keeps its settings and
-caches, where the programs it runs are, and how a file, a folder or a web page is opened.
+caches, where the programs it runs are, and how a file, a folder, a web page or a new email is opened.
 
 Nothing here knows which app it is in: the app passes its name."""
 from __future__ import annotations
 
 import glob
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -149,13 +150,37 @@ def reveal(path: str) -> bool:
     return open_path(path, reveal=True)
 
 
-def open_url(url: str, http: bool = False) -> bool:
+# A mailto: address as an app makes it: only the characters a web address may hold (anything else,
+# a space or a line break too, percent-encoded), so nothing in it can reach the mail app as more
+MAILTO = re.compile(r"mailto:[A-Za-z0-9\-._~!$&'()*+,;=:@%/?\[\]]*")
+
+
+def open_url(url: str, http: bool = False, mail: bool = False) -> bool:
     """A web page in the browser. https always, and http on this computer (the app's own pages);
-    http elsewhere only when asked (http=True: a link an author put in a document). Nothing else,
-    so a document can't have the app open a file or another program's address."""
+    http elsewhere only when asked (http=True: a link an author put in a document); a mailto:
+    address only when asked (mail=True: a new email in the person's own mail app, its To and
+    subject filled in, for them to write and send). Nothing else, so a document can't have the app
+    open a file or another program's address."""
     url = url or ""
+    if mail and MAILTO.fullmatch(url):
+        return _open_mail(url)
     ok = url.startswith(("https://", "http://127.0.0.1", "http://localhost")) or (http and url.startswith("http://"))
     if not ok:
         return False
     import webbrowser
     return bool(webbrowser.open(url))
+
+
+def _open_mail(url: str) -> bool:
+    """A mailto: address handed to the system, which opens the person's own mail app (Mail, Outlook,
+    Thunderbird…), not the browser."""
+    try:
+        if sys.platform == "darwin":
+            subprocess.Popen(["open", url])
+        elif os.name == "nt":
+            os.startfile(url)   # noqa: S606 (Windows' own way: the mail app set for mailto:)
+        else:
+            subprocess.Popen(["xdg-open", url])
+    except OSError:   # (no xdg-open, or no mail app set)
+        return False
+    return True
