@@ -25,6 +25,7 @@ import { panels } from "./panels.js";
 import { citeDialog } from "./cite.js";
 import { textRibbon } from "./textribbon.js";
 import { installTips } from "../../labapp/tips.js";   // (a button's callout, shared with prose: labapp's web/tips.js)
+import { isSearchKey } from "../../labapp/cmdsearch.js";   // (command search's ⌘⇧P, shared with prose)
 import { updates } from "./updates.js";
 import { rulers } from "./rulers.js";
 import { splitters } from "./splitters.js";
@@ -3020,7 +3021,9 @@ app.commands = {
   }),
   preferences: cmd("Preferences", () => panels.preferencesDialog(), `${M},`, (e) => mod(e) && e.key === ",", "Settings"),
   checkForUpdates: cmd("Check for updates", () => updates.checkNow(), null, null, "Updates"),
-  commandSearch: cmd("Search commands: type to find and run any command", () => panels.commandSearch(), `${M}/`, key("/"), "Search"),
+  // (⌘⇧P, as in prose; ⌘/ as before: labapp's web/cmdsearch.js, isSearchKey)
+  commandSearch: { ...cmd("Search commands: type to find and run any command", () => panels.commandSearch(), `${M}${S}P`,
+    (e) => isSearchKey(e, isMac) || key("/")(e), "Search"), also: `${M}/` },
   shortcuts: cmd("Keyboard shortcuts and help", () => panels.shortcutsDialog(), "?", (e) => plain(e) && e.key === "?", "Help"),
   openSample: cmd("Open the sample figure: four plots to try things on", () => app.openSample(), null, null, "Sample"),
   cite: cmd("Cite mosaic: copy the reference to cite it in a paper (BibTeX and RIS too)", () => citeDialog(panels), null, null, "Cite"),

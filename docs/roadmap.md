@@ -72,6 +72,8 @@ Matthew's choices are in brackets.
 - [x] Pathway arrowheads: bar (inhibition), half arrow, open circle, open triangle [all four]
 - [x] Superscript and subscript (⌘⇧= / ⌘= while typing, and buttons) and a symbol picker [PowerPoint's keys]
 - [x] Command search: type to find and run any command [⌘/]
+- [x] Command search shared with prose (labapp's web/cmdsearch.js): ⌘⇧P as well as ⌘/, each
+      command's menu shown, letters in order find one, the ones used last on top [2 Dec 2026]
 - [x] Distances on hover: hold Option with something selected to see its distance to what's under the pointer
 - [x] More in Check: the thinnest line, placed plots' lines included, and the figure's size against the
       journal's limits [placed plots too]

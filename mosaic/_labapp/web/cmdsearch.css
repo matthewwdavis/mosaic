@@ -1,0 +1,36 @@
+/* Command search (cmdsearch.js): a box near the top of the window, the commands under it, each with
+   its menu and shortcut. Shared by prose and mosaic: their own colours where the page has them
+   (--cmdsearch-* to set them outright; else prose's, or mosaic's), these otherwise. */
+dialog.labapp-cmdsearch { box-sizing: border-box; width: min(36rem, 92vw); max-height: 70vh; margin: 12vh auto auto; padding: 8px;
+  display: flex; flex-direction: column; gap: 6px; overflow: hidden;
+  background: var(--cmdsearch-bg, var(--surface, var(--panel, #fff)));
+  color: var(--cmdsearch-ink, var(--ink, var(--text, #1d1d22)));
+  border: .5px solid var(--cmdsearch-line, var(--menu-border, var(--line, rgba(0, 0, 0, .22)))); border-radius: 10px;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, .28);
+  font: calc(13px * var(--ui-scale, 1))/1.35 var(--cmdsearch-font, var(--ui, var(--font, -apple-system, BlinkMacSystemFont, "Helvetica Neue", "Segoe UI", Arial, sans-serif))); }
+dialog.labapp-cmdsearch:not([open]) { display: none; }
+dialog.labapp-cmdsearch::backdrop { background: rgba(0, 0, 0, .18); }
+.labapp-cmdsearch-input { box-sizing: border-box; width: 100%; margin: 0; padding: 7px 10px; font: inherit; font-size: 1.1em;
+  color: inherit; background: var(--cmdsearch-field, var(--surface, var(--panel, #fff)));
+  border: 1px solid var(--cmdsearch-line, var(--line-color, var(--line, rgba(0, 0, 0, .22)))); border-radius: 6px; outline: none; }
+.labapp-cmdsearch-input:focus { border-color: var(--cmdsearch-focus, var(--accent, #2b5fc7));
+  box-shadow: 0 0 0 2px var(--cmdsearch-ring, var(--accent-veil, rgba(43, 95, 199, .2))); }
+.labapp-cmdsearch-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; min-height: 0; flex: 1 1 auto; max-height: 50vh;
+  user-select: none; -webkit-user-select: none; }
+.labapp-cmdsearch-item { position: relative; display: flex; align-items: baseline; gap: 10px; padding: 4px 10px 4px 24px;
+  border-radius: 5px; cursor: default; }
+.labapp-cmdsearch-item.checked::before { content: "✓"; position: absolute; left: 8px; }
+.labapp-cmdsearch-item[aria-selected="true"] { background: var(--cmdsearch-lit, var(--accent, #2b5fc7));
+  color: var(--cmdsearch-lit-ink, var(--on-accent, var(--accent-text, #fff))); }
+.labapp-cmdsearch-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.labapp-cmdsearch-name mark { background: none; color: inherit; font-weight: 600; text-decoration: underline;
+  text-decoration-thickness: 1px; text-underline-offset: 2px; }
+.labapp-cmdsearch-path { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .88em;
+  color: var(--cmdsearch-ink-2, var(--ink-2, var(--muted, #5c5c66))); }
+.labapp-cmdsearch-keys { flex: 0 0 auto; margin-left: auto; font: inherit; letter-spacing: .04em; white-space: nowrap;
+  color: var(--cmdsearch-ink-2, var(--ink-2, var(--muted, #5c5c66))); }
+.labapp-cmdsearch-item[aria-selected="true"] .labapp-cmdsearch-path,
+.labapp-cmdsearch-item[aria-selected="true"] .labapp-cmdsearch-keys { color: inherit; opacity: .85; }
+.labapp-cmdsearch-head { padding: 6px 10px 2px; font-size: .8em; font-weight: 600; letter-spacing: .02em;
+  color: var(--cmdsearch-ink-2, var(--ink-2, var(--muted, #5c5c66))); }
+.labapp-cmdsearch-empty { padding: 4px 10px; color: var(--cmdsearch-ink-2, var(--ink-2, var(--muted, #5c5c66))); }

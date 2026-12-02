@@ -4,6 +4,7 @@ import { rpc } from "./api.js";
 import { ZOOM_MAX, ZOOM_MIN, canvas, visionMatrix } from "./canvas.js";
 import { makeZoomBox } from "../../labapp/zoombox.js";   // (the zoom percentage to type into, shared with prose: labapp's web/zoombox.js)
 import { historyPanel, historySettings } from "../../labapp/history.js";   // (History's panel and settings, shared with prose: labapp's web/history.js)
+import { menuPaths, openCommandSearch } from "../../labapp/cmdsearch.js";   // (command search, shared with prose: labapp's web/cmdsearch.js)
 import { alignToField, button, colourVisionField, gapField, inspector, refreshGaps, journalGroups, journalOptions, numField, pagePreset, selectField, standardOptions,
   widestOf } from "./inspector.js";
 import { findItem, store } from "./store.js";
@@ -2009,7 +2010,7 @@ export const panels = {
 
   shortcutsDialog() {
     const rows = Object.entries(this.app.commands).filter(([, c]) => c.keys).map(([, c]) =>
-      h("tr", {}, h("td", {}, c.label), h("td", {}, h("kbd", {}, c.keys))));
+      h("tr", {}, h("td", {}, c.label), h("td", {}, h("kbd", {}, c.keys), ...(c.also ? [" or ", h("kbd", {}, c.also)] : []))));
     const report = h("button", { type: "button", class: "btn" }, "Report a Problem…");
     const sample = h("button", { type: "button", class: "btn" }, "Open the Sample Figure");
     const cite = h("button", { type: "button", class: "btn" }, "Cite mosaic…");
@@ -2293,59 +2294,21 @@ export const panels = {
     dlg.classList.add("cvd-dialog");
   },
 
-  // Command search (⌘/): type a few letters to find any command, then Enter runs it
+  // Command search (⌘⇧P, or ⌘/ as before): type a few letters to find any command, then Enter
+  // runs it. labapp's web/cmdsearch.js, shared with prose: every command with its shortcut and
+  // menu, its letters in order find it, the ones used lately on top (kept in the settings)
   commandSearch() {
-    if (document.querySelector("dialog.command-search")) return;
-    const cmds = Object.entries(this.app.commands).filter(([name, c]) => name !== "commandSearch" && !c.hidden?.());
-    // A plain text box: in a search box, Escape clears the text instead of closing the dialog
-    const input = h("input", { type: "text", class: "cs-input", role: "combobox", "aria-expanded": "true", "aria-controls": "cs-list",
-      "aria-autocomplete": "list", "aria-label": "Search commands", placeholder: "Type to find a command…", autocomplete: "off" });
-    const list = h("ul", { id: "cs-list", class: "cs-list", role: "listbox", "aria-label": "Commands" });
-    const dlg = h("dialog", { class: "dialog command-search", "aria-label": "Search commands" }, input, list);
-    let shown = [], at = 0;
-    const score = (c, q) => {
-      if (!q) return 1;
-      const text = `${c.label} ${c.short || ""} ${c.search || ""}`.toLowerCase();
-      if (text.split(/[\s:,(]+/).some((w) => w.startsWith(q))) return 3;
-      if (text.includes(q)) return 2;
-      let i = 0;   // the letters in order, in a button's short name ("rul" for Rulers), not the long ones
-      for (const ch of (c.short || "").toLowerCase()) if (ch === q[i]) i++;
-      return i === q.length ? 1 : 0;
-    };
-    const render = () => {
-      const q = input.value.trim().toLowerCase();
-      shown = cmds.map(([name, c]) => ({ name, c, s: score(c, q) })).filter((x) => x.s > 0)
-        .sort((a, b) => b.s - a.s || a.c.label.length - b.c.label.length).slice(0, 40);
-      at = Math.min(at, Math.max(shown.length - 1, 0));
-      list.replaceChildren(...shown.map((x, i) => {
-        const li = h("li", { id: `cs-${i}`, role: "option", class: "cs-item", "aria-selected": i === at ? "true" : "false" },
-          h("span", {}, x.c.label), x.c.keys ? h("kbd", {}, x.c.keys) : null);
-        li.addEventListener("mousedown", (e) => { e.preventDefault(); choose(i); });
-        return li;
-      }), ...(shown.length ? [] : [h("li", { class: "cs-empty" }, "No command matches")]));
-      input.setAttribute("aria-activedescendant", shown.length ? `cs-${at}` : "");
-      list.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
-    };
-    const choose = (i) => {
-      const x = shown[i];
-      dlg.close();
-      if (x) this.app.run(x.name);
-    };
-    input.addEventListener("input", () => { at = 0; render(); });
-    input.addEventListener("keydown", (e) => {
-      e.stopPropagation();
-      if (e.key === "Escape") { e.preventDefault(); dlg.close(); return; }
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        e.preventDefault();
-        at = (at + (e.key === "ArrowDown" ? 1 : -1) + shown.length) % Math.max(shown.length, 1);
-        render();
-      } else if (e.key === "Enter") { e.preventDefault(); choose(at); }
+    if (document.querySelector("dialog[open]:not(.labapp-cmdsearch)")) return null;
+    const app = this.app, paths = menuPaths(app.menuSpec()), ticks = app.menuChecks();
+    return openCommandSearch(document, {
+      className: "command-search",
+      items: () => Object.entries(app.commands).filter(([name, c]) => name !== "commandSearch" && !c.hidden?.())
+        .map(([name, c]) => ({ id: name, label: c.label, name: c.label.split(": ")[0], aka: c.short ? [c.short] : [],
+          keys: c.keys || "", words: c.search || "", path: paths[name] || [], checked: !!ticks[name] })),
+      run: (it) => app.run(it.id),
+      recent: () => app.prefs.command_recent || [],
+      keep: (ids) => app.rememberUi({ command_recent: ids }),
     });
-    dlg.addEventListener("close", () => dlg.remove());
-    document.body.append(dlg);
-    dlg.showModal();
-    render();
-    input.focus();
   },
 
   // Help > Report a Problem: a report file (versions, system, settings, the log's end; nothing of
