@@ -1,7 +1,7 @@
 {
  "note": "A copy of labapp. Don't edit it here: change labapp and run its tools/vendor.py.",
  "version": "0.1.0",
- "commit": "4fd902e",
+ "commit": "f530a75",
  "branch": "archive-integration",
  "files": {
   "__init__.py": "31a5f079dced0670595cd1e2d977994f631cca696ddcd2e3eca56fa2aaf8b09a",
@@ -30,7 +30,7 @@
   "platform.py": "0161ddc66e40e950b8ceb5fd458ccdbf6e21aa6e05df0b8cf8e31175ed915c53",
   "release.py": "31bdd96cb7e29b49d6af008ac3bc18b4f34fca4f51ae42fd49c2e97c0938e8ab",
   "server.py": "6f62e8bc1925f223b1ea19baea5006309fb61237a4b208c263bcadbd68a98d53",
-  "themes.py": "da9566c74bc0d65d227b7d1579529ab18906348173fe12194cc21876d53c8db4",
+  "themes.py": "6e0cdc802862ad86b379b639a339b0991fdf338132a3d75205700792d33dd177",
   "updates.py": "946076e74b6e7e1e0d1c9cdea20f77d4533b978e3fe0669e216cecc3305e1d64",
   "winruntime.py": "ba786de490bf30eef0e0f8499fd20a4ff9c48bdb3eb3fdaca536f6b8859918a9",
   "builtin_journals/biorxiv_monroe.json": "cba45c8d39e44d1f0eb092c144f642756e0abebba4c71ae83ae4c0ed56c5d4e7",
@@ -62,7 +62,7 @@
   "mac/glass.py": "c10c6b00aa705abe35c54b458dcfec4f54d3e3f9529efd42ecae7b231ef1de31",
   "mac/launcher": "74c0eea4dc67fcf764595c9d0e05919bf65db6ed8e5af9b67abfd6d5ae0dc370",
   "mac/launcher.c": "046695c154177dd4e730c39edb1ed056418d9a04409dd56ab840d01b3afc6207",
-  "mac/menu.py": "cb2e26656f088934881fc28d2ed64a99f32b9eb1fcb8b8d1376b55cfac1a13df",
+  "mac/menu.py": "c3f19b929617712a3f400fcdbabf9e9fd112aa881ccb44690b1261bcd0eacfd0",
   "mac/redraw.py": "dea4d3d0f8d1b09660b7a8cd9833806612e508e615e1f95801fd6043c90cd611",
   "mac/title.py": "fd9f752e754747bac194a1c92e166aa78fb4770c22fdd12a8a7ded24d1149602",
   "mac/urlopen.py": "11bf8db2a2db9497d9a2353b2ffdb6baac8b21bde963278875e8aac528c2141c",

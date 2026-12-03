@@ -201,14 +201,16 @@ def glass_panels(colours: list[str], dark: bool) -> list:
     return [glass.mix(c, "#000000", glass_shade(dark)) for c in colours]
 
 
-def glass_amounts(dark: bool, inks: list, chrome: list, pop: list, solid: bool = False) -> dict:
+def glass_amounts(dark: bool, inks: list, chrome: list, pop: list, solid: bool = False, levels: dict | None = None) -> dict:
     """{level: amount (0-1)}: the level's own, or more where the text (inks: glass_inks) needs it to
     keep 4.5:1 over the worst the glass shows (glass.py WORST) on the chrome (chrome: glass_panels);
     pop-ups ("pop") on their own colours (pop) also over a white or black page. solid: always 1
-    (High contrast)."""
+    (High contrast). levels: an app's own amounts for this theme's lightness in place of
+    GLASS_LEVELS' ({name: amount}; a name starting "pop" is a pop-up's, e.g. prose's "pop-clear")."""
     from . import glass
+    own = GLASS_LEVELS[dark] if levels is None else levels
     if solid:
-        return {k: 1.0 for k in GLASS_LEVELS[True]}
+        return {k: 1.0 for k in own}
     look = "dark" if dark else "light"
     backs = [glass.WORST[(m, look)] for m in ("glass", "vibrancy")]
 
@@ -220,8 +222,7 @@ def glass_amounts(dark: bool, inks: list, chrome: list, pop: list, solid: bool =
         return 1.0
     on_chrome = least(chrome, backs)
     on_pop = least(pop, backs + [0, 255])
-    own = GLASS_LEVELS[dark]
-    return {k: max(v, on_pop if k == "pop" else on_chrome) for k, v in own.items()}
+    return {k: max(v, on_pop if k.startswith("pop") else on_chrome) for k, v in own.items()}
 
 
 def glass_css(dark: bool, amounts: dict) -> str:
