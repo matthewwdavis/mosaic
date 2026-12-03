@@ -49,8 +49,12 @@ class AppSpec:
     alt_mime: str = ""
     categories: str = "Office;"                 # the Linux menu's
     shortcut_args: str = ""                     # a Windows shortcut's arguments; "-m <module>" unless given
+    url_schemes: list = field(default_factory=list)   # addresses the app opens: ["archive"] for archive://ref/...
+                                                # (a Mac's CFBundleURLTypes, Windows' URL Protocol, Linux's x-scheme-handler)
     icon_assets: str = ""                       # a Mac's Assets.car holding the icon named <name> (tools/make_mac_icon.py):
                                                 # macOS 26 and later draw it in the system's appearance, light or dark
+    mime_type: str = ""                         # its documents' Linux file type, when application/x-<name> is taken
+                                                # (application/x-archive is the system's AR archive: .a, .ar)
 
     @property
     def extensions(self) -> list:
@@ -64,7 +68,7 @@ class AppSpec:
 
     @property
     def mime(self) -> str:
-        return f"application/x-{self.name}"
+        return self.mime_type or f"application/x-{self.name}"
 
 
 # macOS ------------------------------------------------------------------------------------------
@@ -86,6 +90,13 @@ def document_types(spec: AppSpec) -> dict:
              "UTTypeTagSpecification": {"public.filename-extension": [ext]}}
             for uti, ext in spec.doc_types],
     }
+
+
+def url_types(spec: AppSpec) -> dict:
+    """The addresses the app opens (archive://...), for its Info.plist; {} when it opens none."""
+    if not spec.url_schemes:
+        return {}
+    return {"CFBundleURLTypes": [{"CFBundleURLName": f"{spec.bundle_id}.{s}", "CFBundleURLSchemes": [s]} for s in spec.url_schemes]}
 
 
 def register(app: str) -> bool:
@@ -183,7 +194,7 @@ def mac_app(spec: AppSpec, dest: str, command: list | None = None, do_register: 
         "CFBundleIdentifier": spec.bundle_id, "CFBundleExecutable": spec.name,
         "CFBundlePackageType": "APPL", "CFBundleShortVersionString": spec.version,
         "CFBundleVersion": spec.version, "LSMinimumSystemVersion": "11.0",
-        "NSHighResolutionCapable": True, **document_types(spec),
+        "NSHighResolutionCapable": True, **document_types(spec), **url_types(spec),
     }
     if has_icon:
         info["CFBundleIconFile"] = spec.name   # (the drawn icon: what a Mac before macOS 26 shows)
@@ -234,6 +245,11 @@ def register_file_types(spec: AppSpec, pythonw: str, icon: str, root: str = r"So
         put(f"{ext}\\OpenWithProgids", "", doc_id)
     for ext in spec.alt_extensions:
         put(f"{ext}\\OpenWithProgids", "", alt_id)
+    for scheme in spec.url_schemes:   # (an address such as archive://ref/... opens the app)
+        put(scheme, f"URL:{spec.name}")
+        put(scheme, "", "URL Protocol")
+        put(f"{scheme}\\DefaultIcon", f'"{icon}",0')
+        put(f"{scheme}\\shell\\open\\command", command)
     if root == r"Software\Classes":
         import ctypes
         ctypes.windll.shell32.SHChangeNotify(0x08000000, 0, None, None)   # SHCNE_ASSOCCHANGED: Explorer looks again
@@ -289,11 +305,11 @@ def mime_xml(spec: AppSpec) -> str:
 
 def desktop_entry(spec: AppSpec, python: str) -> str:
     """The applications-menu entry: %f is the document double-clicked, if any."""
-    types = f"{spec.mime};" + (f"{spec.alt_mime};" if spec.alt_mime else "")
+    types = f"{spec.mime};" + (f"{spec.alt_mime};" if spec.alt_mime else "") + "".join(f"x-scheme-handler/{s};" for s in spec.url_schemes)
     return "\n".join([
         "[Desktop Entry]", "Type=Application", f"Name={spec.name}",
         f"Comment={spec.description}",
-        f'Exec="{python}" -P -m {spec.module} %f', f"Icon={spec.name}", "Terminal=false",
+        f'Exec="{python}" -P -m {spec.module} {"%u" if spec.url_schemes else "%f"}', f"Icon={spec.name}", "Terminal=false",
         f"Categories={spec.categories}", f"MimeType={types}", f"StartupWMClass={spec.name}", ""])
 
 
@@ -312,7 +328,8 @@ def linux_desktop(spec: AppSpec, data: str, python: str = sys.executable, do_reg
     os.chmod(entry, 0o755)
     if do_register:   # the desktop's own tools, where there are any (it finds the files by itself otherwise, later)
         for cmd in (["update-mime-database", os.path.join(data, "mime")], ["update-desktop-database", apps],
-                    ["xdg-mime", "default", f"{spec.name}.desktop", spec.mime]):
+                    ["xdg-mime", "default", f"{spec.name}.desktop", spec.mime],
+                    *(["xdg-mime", "default", f"{spec.name}.desktop", f"x-scheme-handler/{s}"] for s in spec.url_schemes)):
             if shutil.which(cmd[0]):
                 subprocess.run(cmd, check=False, capture_output=True)
     return entry

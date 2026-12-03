@@ -150,18 +150,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .menu-item[aria-checked="false"] .check { visibility: hidden; }
 .menu-item kbd { font-size: 0.8rem; color: var(--muted); }
 .menu-sep { height: 1px; margin: 0.3rem 0.2rem; background: var(--line); }
-/* Theme gallery (Settings): a small picture of each theme, the chosen one outlined */
-.theme-group { font-size: 0.8rem; font-weight: 650; color: var(--muted); margin: 0.7rem 0 0.3rem; }
-.theme-group:first-child { margin-top: 0.2rem; }
-.theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(5.6rem, 1fr)); gap: 0.35rem; }
-.theme-tile { display: flex; flex-direction: column; gap: 0.25rem; padding: 0.3rem; border: 2px solid transparent;
-  border-radius: 0.45rem; background: transparent; color: var(--text); font: inherit; font-size: 0.8rem;
-  line-height: 1.2; text-align: center; cursor: pointer; }
-.theme-tile svg { display: block; width: 100%; height: auto; border-radius: 0.25rem; border: 1px solid var(--line); }
-.theme-tile:hover { background: var(--hover); }
-.theme-tile[aria-checked="true"] { border-color: var(--sel); background: var(--pressed); }
-.theme-daynight { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; margin-top: 0.6rem; }
-.theme-daynight[hidden] { display: none; }
+/* Theme gallery (Settings): the shared one (labapp's web/themes.css, in mosaic's colours); its
+   keyboard focus ring as every other control's here */
+.theme-gallery .theme-tile:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 /* Right-click menus: shortcuts as plain text on the right, commands that don't apply greyed */
 .context-menu { overflow-y: auto; }
 .context-menu .menu-item { padding: 0.3rem 0.5rem; }

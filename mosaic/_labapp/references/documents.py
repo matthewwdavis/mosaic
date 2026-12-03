@@ -1,0 +1,172 @@
+"""References inside documents (documents passed between people: a co-author's copy comes back). A
+document (prose's references.json) carries a copy of every reference it cites, as CSL JSON whose "id"
+is the key it is cited by. A copy made from an archive reference also carries where it came from:
+
+    {"id": "Stamler2015-qd", ...CSL..., "DOI": "...", "PMID": "...",
+     "_archive": {"library": "<library id>", "id": "<reference id>"}}
+
+so the document never depends on anyone's library to open or typeset, and a reader's prose can
+find the same paper in their own library (match.find: archive id, DOI, PMID / PMCID / arXiv id,
+then title + year + first author).
+
+    carried(ref, library_id)          the copy a document keeps of a library's reference
+    for_library(entry)                a document's copy as a library takes it (no key, nothing private)
+    differences(entry, csl)           the details that differ ("title", "author", ...), or []
+    same_paper(a, b)                  how two copies are the same paper ("archive", "doi", ...), or None
+    merge_entries(ours, theirs)       two documents' references merged by paper, not by key (Combine):
+                                      {"entries", "renames": {their key: key now}, "added", "renamed"}
+    free_key(key, taken)              key, else key-2, key-3 ... (two papers with one key)
+"""
+from __future__ import annotations
+
+import copy
+import re
+import unicodedata
+
+from . import format as fmt
+from .match import Matcher, norm_doi
+
+# The details compared for "differs from your library" (a typo fixed, a page range added): what a
+# reference list shows. Notes, abstracts, keywords and the like don't count.
+COMPARED = ("type", "title", "author", "editor", "issued", "container-title", "volume", "issue", "page", "DOI",
+            "PMID", "PMCID", "publisher", "edition", "collection-title", "number")
+NAMES = {"title": "title", "author": "authors", "editor": "editors", "issued": "year", "container-title": "journal",
+         "volume": "volume", "issue": "issue", "page": "pages", "DOI": "DOI", "PMID": "PubMed id", "PMCID": "PMC id",
+         "publisher": "publisher", "type": "kind", "edition": "edition", "collection-title": "series", "number": "number"}
+
+
+def carried(ref: dict, library_id: str, by: str | None = None) -> dict:
+    """The copy of a library's reference a document keeps: its CSL, cited by its key, with where it
+    came from (and who cited it first, when given)."""
+    entry = copy.deepcopy(ref.get("csl") or {})
+    entry["id"] = ref.get("key") or ""
+    entry["_archive"] = {"library": library_id, "id": ref.get("id")}
+    if by:
+        entry["_cited_by"] = by
+    return entry
+
+
+def archive_of(entry: dict) -> dict:
+    """{"library", "id"} an entry came from ({} if none)."""
+    a = (entry or {}).get("_archive")
+    return a if isinstance(a, dict) and a.get("id") else {}
+
+
+def for_library(entry: dict) -> dict:
+    """A document's copy as a library takes it: its CSL without the key ("id") and without the
+    document's own notes on it (fields starting "_")."""
+    return {k: copy.deepcopy(v) for k, v in (entry or {}).items() if k != "id" and not str(k).startswith("_")}
+
+
+# Differences ------------------------------------------------------------------------------------
+
+def _text(v) -> str:
+    s = unicodedata.normalize("NFC", fmt.plain(v) if isinstance(v, str) else str(v if v is not None else ""))
+    s = re.sub(r"[‐-―−]", "-", s)   # (dashes in page ranges: 1–10 is 1-10)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _names(v) -> list:
+    out = []
+    for p in v or []:
+        if isinstance(p, dict):
+            out.append(tuple(_text(p.get(k)) for k in ("non-dropping-particle", "family", "given", "literal", "suffix")))
+    return out
+
+
+def _value(field: str, v):
+    if field in ("author", "editor"):
+        return _names(v)
+    if field == "issued":
+        return fmt.year_of({"issued": v}) if v else None
+    if field == "DOI":
+        return norm_doi(v)
+    return _text(v)
+
+
+def differences(entry: dict, csl: dict) -> list[str]:
+    """The details that differ between a document's copy and a library's (COMPARED, as a reference
+    list reads them: spacing, dashes and markup aside), by their plain names; [] when they agree."""
+    out = []
+    for f in COMPARED:
+        a, b = (entry or {}).get(f), (csl or {}).get(f)
+        if a in (None, "", [], {}) and b in (None, "", [], {}):
+            continue
+        if _value(f, a) != _value(f, b):
+            out.append(NAMES.get(f, f))
+    return out
+
+
+# The same paper ---------------------------------------------------------------------------------
+
+_PLACEHOLDER = "r" + "0" * 11
+
+
+def same_paper(a: dict, b: dict) -> str | None:
+    """How two document copies are the same paper ("archive": from the same library reference;
+    else match.find's "doi", "pmid", "pmcid", "arxiv", "title"), or None. A close title alone
+    isn't enough here (no one is asked)."""
+    aa, ab = archive_of(a), archive_of(b)
+    if aa and ab and aa.get("library") == ab.get("library") and aa.get("id") == ab.get("id"):
+        return "archive"
+    m = Matcher([{"id": _PLACEHOLDER, "csl": for_library(b)}])
+    ref, how = m.find(for_library(a))
+    return how if ref is not None and how != "close" else None
+
+
+def free_key(key: str, taken) -> str:
+    """The key, or (taken by another paper) key-2, key-3 ... : two different papers never share one."""
+    taken = set(taken)
+    if key not in taken:
+        return key
+    n = 2
+    while f"{key}-{n}" in taken:
+        n += 1
+    return f"{key}-{n}"
+
+
+def merge_entries(ours: list, theirs: list) -> dict:
+    """Two documents' references merged by paper (Combine: a co-author's copy into this document).
+    Each of theirs that is the same paper as one of ours is cited by our key (their citations of it
+    are renamed); one that is new comes in under its own key, or key-2 when that key is already one
+    of our different papers'. {"entries": ours + the new ones, "renames": {their key: our key},
+    "added": [keys], "renamed": [{"from", "to", "title"}] (a new paper whose key had to change)}."""
+    ours = [e for e in ours or [] if isinstance(e, dict) and e.get("id")]
+    out = list(ours)
+    taken = {e["id"] for e in ours}
+    renames, added, renamed = {}, [], []
+    # (lookups over ours: by archive id, then the matcher's identity)
+    by_archive = {(archive_of(e).get("library"), archive_of(e).get("id")): e for e in ours if archive_of(e)}
+    pseudo = {}
+    matcher = Matcher()
+    for i, e in enumerate(ours):
+        rid = "r" + f"{i:011d}"
+        pseudo[rid] = e
+        matcher.add({"id": rid, "csl": for_library(e)})
+    for t in theirs or []:
+        if not isinstance(t, dict) or not t.get("id"):
+            continue
+        key = t["id"]
+        a = archive_of(t)
+        same = by_archive.get((a.get("library"), a.get("id"))) if a else None
+        if same is None:
+            ref, how = matcher.find(for_library(t))
+            same = pseudo[ref["id"]] if ref is not None and how != "close" else None
+        if same is not None:
+            if same["id"] != key:
+                renames[key] = same["id"]
+            continue
+        new = free_key(key, taken)
+        if new != key:
+            renames[key] = new
+            renamed.append({"from": key, "to": new, "title": fmt.plain(t.get("title"))})
+        entry = {**copy.deepcopy(t), "id": new}
+        out.append(entry)
+        taken.add(new)
+        added.append(new)
+        rid = "r" + f"{len(pseudo):011d}"
+        pseudo[rid] = entry
+        matcher.add({"id": rid, "csl": for_library(entry)})
+        if a:
+            by_archive[(a.get("library"), a.get("id"))] = entry
+    return {"entries": out, "renames": renames, "added": added, "renamed": renamed}
