@@ -65,5 +65,9 @@
    labapp-pane-bottom; the properties panel's head is labapp-pane-head and the shapes menu's note
    labapp-pane-sticky). Its sticky parts are 96% of this, the theme's solid panel colour */
 :root[data-glass]:not([data-glass="off"]) { --pane-solid: var(--glass-solid-panel); }
-/* (a History list's day headings, in its window) */
+/* (the ribbon's sheen on Windows and Linux, above: panes.css lays the ribbon's shadow, so the sheen
+   comes in as --pane-sheen, laid with it; a shadow, never "none") */
+:root[data-glass]:not([data-glass="off"])[data-glass-material="css"] .topbar { --pane-sheen: inset 0 1px 0 rgba(255, 255, 255, .28); }
+/* (a History list's day headings and the list behind them, in its window: the theme's solid panel
+   colour; labapp's history.js makes the headings sticky, 96% of it and blurred, with panes.css) */
 :root[data-glass]:not([data-glass="off"]) .dialog { --history-day-bg: var(--glass-solid-panel); --history-bg: var(--glass-solid-panel); }
