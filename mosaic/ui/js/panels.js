@@ -4,6 +4,7 @@ import { rpc } from "./api.js";
 import { ZOOM_MAX, ZOOM_MIN, canvas, visionMatrix } from "./canvas.js";
 import { makeZoomBox } from "../../labapp/zoombox.js";   // (the zoom percentage to type into, shared with prose: labapp's web/zoombox.js)
 import { historyPanel, historySettings } from "../../labapp/history.js";   // (History's panel and settings, shared with prose: labapp's web/history.js)
+import { combineWindow } from "./combine.js";   // (History's Combine window)
 import { menuPaths, openCommandSearch } from "../../labapp/cmdsearch.js";   // (command search, shared with prose: labapp's web/cmdsearch.js)
 import { alignToField, button, colourVisionField, gapField, inspector, refreshGaps, journalGroups, journalOptions, numField, pagePreset, selectField, standardOptions,
   widestOf } from "./inspector.js";
@@ -1419,12 +1420,15 @@ export const panels = {
             ? "This figure's history starts the next time it's saved: a checkpoint is kept each time you save it."
             : "This figure hasn't been saved yet: its history starts when it's saved."));
     } else {
-      const panel = historyPanel(document, {
+      let panel = null;
+      panel = historyPanel(document, {
         appName: "mosaic", docId: ident, docName: name,
         call: (action, payload) => app.historyCall(action, payload),
         beforeChange: () => app.historyBeforeChange(),
         load: (entry) => app.historyLoad(entry),
         openCopy: (entry) => app.historyOpenCopy(entry),
+        // (another draft's changes brought into the one open: the Combine window, then Undo Combine in the panel)
+        combine: (entry) => app.historyCombine({ doc: ident, theirs: entry.id, version: entry.version }, panel),
         // (page 1 of each checkpoint, small: drawn once on the engine's side and kept, figurehistory.thumbnail)
         thumbnail: (entry) => (ident ? rpc("history_thumbnail", ident, entry.id) : Promise.resolve(null)),
         openSettings: () => { dlg?.close(); return this.preferencesDialog("history"); },
@@ -1441,6 +1445,8 @@ export const panels = {
     dlg.addEventListener("close", () => app.renderDraft());   // (a draft switched to, or back)
     return dlg;
   },
+  // History's Combine window (combine.js): the choices made, or null when cancelled
+  combineDialog(got) { return combineWindow(this, got); },
   // Settings ▸ History: every knob (labapp's historySettings)
   historyFieldset() {
     const app = this.app;

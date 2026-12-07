@@ -4316,6 +4316,107 @@ async function historyChecks(app, out) {
   }
 }
 
+// History's Combine (combine.js, figurecombine.py): two drafts of a figure, each with a change of
+// its own and one change made differently in both; File ▸ History… on the other draft offers
+// Combine…, whose window says what comes in and lists the one changed in both with a picture of it
+// on each side; "Use the other's" chosen, Combine brings it all into the editor as one undo step
+// and saves it (no second checkpoint); the panel and the status bar offer Undo Combine, which puts
+// the figure back and isn't offered again. File ▸ Combine with a Copy… refuses the figure itself.
+async function combineChecks(app, out) {
+  const run = Date.now().toString(36), path = `${out}/selftest-combine-${run}.mff`;
+  const pathDialog = panels.pathDialog, native = app.info.native;
+  const top = () => [...document.querySelectorAll("dialog[open]")].pop();
+  const closeAll = () => { for (const d of document.querySelectorAll("dialog[open]")) d.close(); };
+  const get = (id) => store.doc.pages[0].items.find((i) => i.id === id);
+  const fileMenu = () => app.menuSpec().find((m) => m.title === "File").items.map((it) => it.title || it);
+  try {
+    await app.historyCall("set_settings", { changes: { enabled: true } });
+    for (let i = 0; i < 300 && (await app.historyCall("import")).running; i++) await wait(100);
+    check(fileMenu().includes("Combine with a Copy…") && app.commands.combineCopy && !app.commands.combineCopy.hidden(),
+      "History on: File ▸ Combine with a Copy… is there, and in command search", fileMenu().join());
+    store.setDoc(await rpc("new_document"));
+    store.update("Boxes", (doc) => doc.pages[0].items.push(gRectFor("cbA", 10, 10, 30, 20), gRectFor("cbB", 60, 10, 30, 20),
+      gRectFor("cbC", 110, 10, 30, 20)));
+    store.markSaved((await app.saveTo(path)).path);
+    const ident = store.doc.meta?.document_id;
+    const list = async (version) => app.historyCall("list", { doc: ident, version });
+    const first = (await list()).entries[0]?.id;
+    // The other draft: A moved, C made green
+    const other = await app.historyCall("new_version", { doc: ident, name: "Other", from: first, switch: true });
+    store.update("There", (doc) => { doc.pages[0].items[0].frame[0] = 200; doc.pages[0].items[2].stroke.color = "#00aa00"; });
+    await app.save();
+    // Back in the first draft: B moved down, C made blue
+    await app.historyLoad(await app.historyCall("switch_version", { doc: ident, version: "v1" }));
+    store.update("Here", (doc) => { doc.pages[0].items[1].frame[1] = 80; doc.pages[0].items[2].stroke.color = "#0000ff"; });
+    await app.save();
+    const before = (await list()).entries.length;
+
+    // File ▸ History…, the other draft: Combine…
+    await app.run("history");
+    let dlg = top();
+    await until(() => dlg?.querySelector(".labapp-history-version"));
+    const pick = dlg.querySelector(".labapp-history-version");
+    pick.value = other;
+    pick.dispatchEvent(new Event("change", { bubbles: true }));
+    await until(() => dlg.querySelector("[data-act=combine]"), 5000);
+    check(dlg.querySelector("[data-act=combine]"), "File ▸ History… on another draft offers Combine…",
+      [...dlg.querySelectorAll("button[data-act]")].map((b) => b.dataset.act).join());
+    dlg.querySelector("[data-act=combine]")?.click();
+    await until(() => document.querySelector("dialog.combine-dialog[open]"), 8000);
+    const win = document.querySelector("dialog.combine-dialog[open]");
+    const rows = [...(win?.querySelectorAll(".combine-row") || [])];
+    check(win && /What comes in: 1 object changed/.test(win.querySelector(".combine-summary")?.textContent)
+      && /the draft “Other”/.test(win.textContent) && rows.length === 1 && rows[0].dataset.key === "object:cbC"
+      && /Changed in both/.test(rows[0].textContent) && rows[0].querySelector("input[value=mine]")?.checked,
+    "the Combine window says what comes in and lists the one changed in both, this figure's chosen to start",
+    `${win?.querySelector(".combine-summary")?.textContent} ${rows.map((r) => r.dataset.key).join()}`);
+    // (each side's picture: the page drawn by the engine, cropped round the object; the first waits for the font index)
+    await until(() => rows[0]?.querySelectorAll(".combine-preview img").length === 2
+      && [...rows[0].querySelectorAll(".combine-preview img")].every((img) => img.complete && img.naturalWidth > 0), 60000);
+    const imgs = [...(rows[0]?.querySelectorAll(".combine-preview img") || [])];
+    check(imgs.length === 2 && imgs.every((img) => img.naturalWidth > 0 && /\/sides\//.test(img.src))
+      && rows[0].querySelectorAll(".combine-outline").length === 2,
+    "each side of it has a picture of it, cropped from its page, the object outlined", imgs.map((i) => `${i.src} ${i.naturalWidth}`).join());
+    rows[0]?.querySelector("input[value=theirs]")?.click();
+    [...win.querySelectorAll(".dialog-actions button")].find((b) => b.textContent === "Combine")?.click();
+    await until(() => get("cbC")?.stroke.color === "#00aa00" && !store.dirty && panels.historySlot?.textContent, 15000);
+    let got = await list();
+    check(get("cbA")?.frame[0] === 200 && get("cbB")?.frame[1] === 80 && get("cbC")?.stroke.color === "#00aa00" && !store.dirty
+      && store.history.at(-1)?.label === "Combine with the draft “Other”",
+    "Combine brings the other draft's changes in, with the one chosen, as one undo step, and saves",
+    `${get("cbA")?.frame} ${get("cbB")?.frame} ${get("cbC")?.stroke.color} ${store.dirty} ${store.history.at(-1)?.label}`);
+    check(got.entries[0]?.kind === "combine" && got.entries.length === before + 1 && /Other/.test(got.entries[0]?.note || ""),
+      "it's kept as a combine, and the save after it keeps no second checkpoint", JSON.stringify(got.entries.slice(0, 3).map((e) => [e.kind, e.note])));
+    await until(() => dlg.querySelector("[data-act=undorestore]"), 5000);
+    const panelUndo = dlg.querySelector("[data-act=undorestore]");
+    const barUndo = [...(panels.historySlot?.querySelectorAll("button") || [])].find((b) => b.textContent === "Undo Combine");
+    check(panelUndo?.textContent === "Undo Combine" && barUndo && /Combined with the draft “Other”/.test(panels.historySlot.textContent),
+      "the panel and the status bar then offer Undo Combine", `${panelUndo?.textContent} | ${panels.historySlot?.textContent}`);
+    // Undo Combine from the status bar: the figure as it was, and not offered again
+    barUndo?.click();
+    await until(() => get("cbC")?.stroke.color === "#0000ff" && !store.dirty && !panels.historySlot.textContent, 10000);
+    await until(() => !dlg.querySelector("[data-act=undorestore]"), 5000);
+    check(get("cbA")?.frame[0] === 10 && get("cbB")?.frame[1] === 80 && get("cbC")?.stroke.color === "#0000ff" && !store.dirty
+      && !panels.historySlot.textContent && !dlg.querySelector("[data-act=undorestore]"),
+    "Undo Combine puts the figure back as it was, and isn't offered again",
+    `${get("cbA")?.frame} ${get("cbC")?.stroke.color} ${panels.historySlot.textContent} ${!!dlg.querySelector("[data-act=undorestore]")}`);
+    closeAll();
+    // Combine with a Copy… refuses the figure itself, in words
+    app.info.native = false;
+    panels.pathDialog = async () => store.path;
+    panels.lastMessage = "";
+    await app.run("combineCopy");
+    await until(() => panels.lastMessage, 5000);
+    check(/this figure itself/.test(panels.lastMessage || ""), "Combine with a Copy… says when the file chosen is the figure itself", panels.lastMessage);
+  } finally {
+    panels.pathDialog = pathDialog;
+    app.info.native = native;
+    closeAll();
+    await app.historyCall("set_settings", { changes: { enabled: false } }).catch(() => {});
+    store.setDoc(await rpc("new_document"));
+  }
+}
+
 // A long job shows its progress: the Export window's settings greyed out and a bar at the top,
 // filling, with what it's on and (after a while) about how long is left; Keep working closes the
 // window and the bar carries on over the page; Stop stops it and says its files were removed. One
@@ -6119,6 +6220,7 @@ export async function run(app, params) {
     if (params.get("only") === "rename") { await renameChecks(app, out); throw ONLY; }
     if (params.get("only") === "keeping") { await keepingChecks(app, out); throw ONLY; }
     if (params.get("only") === "history") { await historyChecks(app, out); throw ONLY; }
+    if (params.get("only") === "combine") { await combineChecks(app, out); throw ONLY; }
     if (params.get("only") === "pagedrag") { await pageDragChecks(app); throw ONLY; }
     if (params.get("only") === "pageselect") { await pageSelectChecks(app); throw ONLY; }
     if (params.get("only") === "clickthrough") { await clickThroughChecks(app); throw ONLY; }
@@ -7430,6 +7532,7 @@ export async function run(app, params) {
     if (out) await renameChecks(app, out);
     if (out) await keepingChecks(app, out);
     if (out) await historyChecks(app, out);
+    if (out) await combineChecks(app, out);
     await pageDragChecks(app);
     await pageSelectChecks(app);
     await clickThroughChecks(app);

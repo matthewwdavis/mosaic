@@ -108,7 +108,7 @@ const app = {
         { title: "Close", selector: "performClose:", keys: `${M}W` }, c("Save", "save"), c("Save As…", "saveAs"),
         c("Save Checkpoint…", "saveCheckpoint"), c("Rename…", "rename"), tick("AutoSave", "toggleAutoSave"),
         // (History replaces Browse Versions while it's on: labapp's history.js, Settings ▸ History)
-        c("History…", "history"), ...(this.historyOn() ? [] : [c("Browse Versions…", "browseVersions")]), "-",
+        c("History…", "history"), ...(this.historyOn() ? [c("Combine with a Copy…", "combineCopy")] : [c("Browse Versions…", "browseVersions")]), "-",
         c("Refresh All Pictures", "refreshAll"), "-",
         c("Export…", "export"), c("Check Before Export…", "preflight"), c("Figure Report…", "figureReport")] },
       { title: "Edit", items: [c("Undo", "undo"), c("Redo", "redo"), "-",
@@ -457,10 +457,80 @@ const app = {
     if (store.path) await this.save();
     announce(`${label}${store.path ? ", and saved" : ""}. Undo puts the figure back as it was`);
     // (an Undo Restore is a restore too, of what that restore replaced: not offered to be undone again)
+    // (Undo Combine is one too: this.restoreShown is the combine's id then, historyCombine)
     const undone = this.restoreShown && entry.replaced === this.restoreShown;
     this.restoreShown = entry.kind === "restore" && ident && !undone ? entry.id : null;
     this.historyStatusNotice(this.restoreShown ? restoreNotice(entry, ident) : null);
+    // (undone from the status bar with the History panel open: its Undo Combine / Undo Restore goes too)
+    if (undone && panels.historyView?.el?.isConnected) panels.historyView.combined?.(null);
     this.renderDraft();
+  },
+  // History's Combine (combine.js's window, figurecombine.py's merge): another draft's checkpoint
+  // ({doc, theirs, version}) or a copy ({doc, copy: its file}) brought into the figure. The figure
+  // as it is is kept first (beforeChange); the window shows what comes in and what changed on both
+  // sides, to choose; then the result goes in the editor as one undo step, is kept in History as a
+  // combine (before the save, so the save keeps no second checkpoint) and saved. The panel (when
+  // it's open) and the status bar then offer Undo Combine. The combine's entry, or null (cancelled)
+  async historyCombine(spec, panel = null) {
+    const ident = store.doc.meta?.document_id;
+    if (!ident || !store.path) throw new Error("Save the figure first: its history starts when it's saved.");
+    await this.historyBeforeChange();
+    let got;
+    try {
+      got = await rpc("history_combine_start", spec, store.doc, store.path);
+    } catch (err) {
+      throw new Error(plainError(err));
+    }
+    const choices = await panels.combineDialog(got);
+    if (!choices) { rpc("history_sides_close", got.token).catch(() => {}); return null; }
+    let res;
+    try {
+      res = await rpc("history_combine_finish", got.token, choices, store.doc, store.path);
+    } catch (err) {
+      rpc("history_sides_close", got.token).catch(() => {});
+      throw new Error(plainError(err));
+    }
+    upgradeDoc(res.doc);
+    const autosave = store.doc.meta?.autosave, page = store.pageIndex;
+    const label = got.theirs.copy ? `Combine with “${got.theirs.name}”` : `Combine with the draft “${got.theirs.name}”`;
+    store.update(label, (doc) => {
+      for (const k of Object.keys(doc)) delete doc[k];
+      Object.assign(doc, finishEdits(res.doc));
+      doc.meta = { ...(doc.meta || {}), document_id: ident };
+      if (autosave === undefined) delete doc.meta.autosave;
+      else doc.meta.autosave = autosave;
+    });
+    store.setPage(Math.min(page, store.doc.pages.length - 1));
+    let e;
+    try {
+      e = await rpc("history_combined", got.token, store.doc, store.path);
+    } catch (err) {   // (History turned off meanwhile, say: nothing combined)
+      store.undo();
+      throw new Error(plainError(err));
+    }
+    await this.save();
+    announce(`${label}, and saved. Undo Combine puts the figure back as it was`);
+    this.restoreShown = e.id;
+    this.historyStatusNotice(restoreNotice(e, ident));
+    await panel?.combined(e);
+    this.renderDraft();
+    return e;
+  },
+  // File ▸ Combine with a Copy…: a copy of this figure (Save As, Open as Copy, or a Finder copy
+  // saved since in mosaic) chosen, and its changes brought back in (historyCombine)
+  async historyCombineCopy() {
+    const ident = store.doc.meta?.document_id;
+    if (!ident || !store.path) return panels.tell("Combine with a Copy", "Save the figure first: its history starts when it's saved.");
+    const dir = dirOf(store.path);
+    const path = this.info.native ? (await rpc("open_dialog", "document"))?.[0]
+      : await panels.pathDialog("Combine with a copy: the copy's file", `${dir ? `${dir}/` : ""}`);
+    if (!path) return null;
+    try {
+      return await this.historyCombine({ doc: ident, copy: path });
+    } catch (err) {
+      await panels.tell("Combine with a Copy", err.message);
+      return null;
+    }
   },
   // A History notice in the status bar (one at a time; null: none): a restore's, with Undo
   // Restore, or the one-time notice that all history passed the size set in Settings ▸ History
@@ -2882,6 +2952,8 @@ app.commands = {
     () => panels.historyDialog(), `${M}${S}H`, key("h", { shift: true }), "History"),
   saveCheckpoint: cmd("Save checkpoint: keep the figure as it is now in its History, with a note", () => app.saveCheckpoint(),
     `${M}${A}S`, (e) => mod(e) && e.altKey && !e.shiftKey && (e.code === "KeyS" || e.key.toLowerCase() === "s"), "Checkpoint"),
+  combineCopy: { ...cmd("Combine with a copy: bring the changes made in a copy of this figure (Save As, Open as Copy) back into it",
+    () => app.historyCombineCopy(), null, null, "Combine with a Copy"), hidden: () => !app.historyOn() },   // (History's: only while it's on)
   rename: cmd("Rename the document's file", () => app.rename(), null, null, "Rename"),
   export: cmd("Export", () => panels.exportDialog(), `${M}E`, key("e"), "Export"),
   preflight: cmd("Check before export", () => panels.preflightDialog(), `${M}${S}E`, key("e", { shift: true }), "Check"),
