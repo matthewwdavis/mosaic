@@ -58,6 +58,7 @@ class PdfWriter:
         self._gstates: dict = {}
         self.warnings: list[str] = []
         self.notes: list[str] = []      # what went as it should, worth saying (fonts embedded for placed PDFs)
+        self.embedded: dict[str, int] = {}   # those fonts ({base font: times}), for an export to word for its formats
         self.title = title
 
     # Pages --------------------------------------------------------------------------
@@ -83,10 +84,11 @@ class PdfWriter:
         """Build font subsets and (by default) embed fonts the placed PDFs lack."""
         self.warnings += self.fonts.finalize()
         if embed_fonts and self._forms:
-            from .pdffix import embed_missing_fonts
-            warnings, notes = embed_missing_fonts(self.pdf, [form for form, _ in self._forms.values()])
+            from .pdffix import embed_missing_fonts, embedded_note
+            warnings, self.embedded = embed_missing_fonts(self.pdf, [form for form, _ in self._forms.values()])
             self.warnings += warnings
-            self.notes += notes
+            if self.embedded:
+                self.notes.append(embedded_note(self.embedded))
         self.pdf.docinfo[Name.Producer] = pikepdf.String("mosaic")
         if self.title:
             self.pdf.docinfo[Name.Title] = pikepdf.String(self.title)

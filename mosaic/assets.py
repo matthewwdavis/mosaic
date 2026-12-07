@@ -484,6 +484,8 @@ class SourceResolver:
         self.cache = cache or get_cache()
         self.doc_dir = doc_dir
         self.notes: list[str] = []
+        # What a PDF made here is for, in its notes: "PDF", or the files drawn from it ("PNG")
+        self.purpose = "PDF"
         self.bleed: dict[str, dict] = {}   # asset id -> what cleaning its see-through pixels found (alphableed)
 
     def asset(self, asset_id: str) -> dict:
@@ -516,7 +518,8 @@ class SourceResolver:
         sha = self.asset(asset_id)["variants"][kind]["sha256"]
         if kind == "svg":
             name = self.asset(asset_id).get("name", asset_id)
-            self.notes.append(f"{name}: converted SVG to PDF (no PDF copy found)")
+            self.notes.append(f"{name}: converted SVG to PDF (no PDF copy found)" if self.purpose == "PDF"
+                              else f"{name}: converted its SVG to draw the {self.purpose}")
             kind, path, sha = "pdf", self.svg_to_pdf(path, sha), sha + ".rsvg"
         # The colour hidden under see-through pixels, filled from the visible ones (alphableed.py)
         from . import alphableed

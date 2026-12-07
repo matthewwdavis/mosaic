@@ -3,7 +3,8 @@ builtin_journals, 2026-11-17) without changing anything they make mosaic do: tes
 takes the snapshot it took before the move (tests/data/journal_snapshot.json) and it
 must match byte for byte (taken again at main 1ab8079, with journal-groups' publishers): the journal list, each journal's Check and Export check on a sample page,
 and the sample relabelled for each. Only RULES's keys are in another order (the files' order):
-nothing reads it in order.
+nothing reads it in order. (Its Export checks were taken again on 2026-12-06, when the Export
+window's notes came to name only the formats ticked: the journals' rules didn't change.)
 
 The snapshot was taken on a Mac, and Check names the font text is drawn in ("“Axis”: text in
 Helvetica; Cell accepts only Arial"). A computer without the sample's fonts draws it in another

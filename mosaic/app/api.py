@@ -1520,7 +1520,8 @@ class Api:
             doc, base, options.get("formats", ["pdf"]), pages=options.get("pages"),
             dpi=float(options.get("dpi", 600)), transparent=options.get("transparent", True),
             cmyk=options.get("cmyk", False), cmyk_profile=options.get("icc") or None,
-            doc_dir=doc_dir, embed_fonts=options.get("embed_fonts", True), progress=p), "Export")
+            doc_dir=doc_dir, embed_fonts=options.get("embed_fonts", True), progress=p,
+            separate_pdfs=bool(options.get("separate_pdfs", False))), "Export")
 
     def preflight(self, doc: dict, options: dict | None = None) -> dict:
         from ..export.preflight import preflight
