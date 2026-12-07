@@ -1,0 +1,61 @@
+/* The AI agents tab's panel (agentchat.js). Shared by prose, mosaic and archive: their own colours
+   where the page has them (--agentchat-* to set them outright; else prose's, mosaic's or archive's
+   names for the same things), these otherwise. It fills the container the app gives it. */
+.labapp-agentchat { display: flex; flex-direction: column; height: 100%; min-height: 0; box-sizing: border-box;
+  font: inherit; color: var(--agentchat-ink, var(--ink, var(--text, #1d1d22))); }
+.labapp-agentchat *, .labapp-agentchat *::before, .labapp-agentchat *::after { box-sizing: border-box; }
+.labapp-agentchat [hidden] { display: none !important; }
+.agentchat-main { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 8px; padding: 8px; }
+.agentchat-head { display: flex; align-items: center; gap: 8px; }
+.agentchat-agent-label { display: inline-flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
+.agentchat-picker { flex: 1; min-width: 0; font: inherit; }
+.labapp-agentchat button { font: inherit; }
+.agentchat-level { padding: 6px 8px; border-radius: 6px;
+  background: var(--agentchat-panel, var(--chrome-2, var(--panel, rgba(0, 0, 0, .035)))); }
+.agentchat-level-top { display: flex; gap: 4px; align-items: baseline; }
+.agentchat-level-label { color: var(--agentchat-ink-2, var(--ink-2, var(--muted, #5c5c66))); }
+.agentchat-level-name { font-weight: 600; }
+.agentchat-slider { width: 100%; margin: 6px 0 0; accent-color: var(--agentchat-accent, var(--accent, var(--sel, #2b5fc7))); }
+.agentchat-ticks { display: flex; justify-content: space-between; gap: 4px; font-size: .78em; line-height: 1.2;
+  color: var(--agentchat-ink-2, var(--ink-2, var(--muted, #5c5c66))); }
+.agentchat-ticks span { flex: 1; text-align: center; }
+.agentchat-ticks span:first-child { text-align: left; }
+.agentchat-ticks span:last-child { text-align: right; }
+.agentchat-level-desc { margin-top: 4px; font-size: .9em; }
+.agentchat-level-note { margin-top: 4px; font-size: .88em; padding: 4px 6px; border-radius: 4px;
+  background: var(--agentchat-note-bg, rgba(214, 150, 0, .14)); }
+.agentchat-log { flex: 1; min-height: 80px; overflow: auto; display: flex; flex-direction: column; gap: 6px; padding: 2px; outline: none; }
+.agentchat-log:focus-visible { outline: 2px solid var(--agentchat-accent, var(--accent, var(--sel, #2b5fc7))); outline-offset: 1px; }
+.agentchat-msg { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.4; user-select: text; -webkit-user-select: text; }
+.agentchat-user { align-self: flex-end; max-width: 88%; padding: 6px 9px; border-radius: 10px;
+  background: var(--agentchat-user-bg, var(--accent, var(--sel, #2b5fc7))); color: var(--agentchat-user-ink, var(--accent-text, #fff)); }
+.agentchat-msg.agentchat-agent { padding: 2px 2px; }
+.agentchat-start { font-size: .82em; text-align: center; color: var(--agentchat-ink-2, var(--ink-2, var(--muted, #5c5c66))); }
+.agentchat-msg.agentchat-note { font-size: .88em; color: var(--agentchat-ink-2, var(--ink-2, var(--muted, #5c5c66))); background: none; }
+.agentchat-msg.agentchat-error { color: var(--agentchat-warn, #b3261e); }
+.agentchat-activity { font-size: .86em; color: var(--agentchat-ink-2, var(--ink-2, var(--muted, #5c5c66))); }
+.agentchat-activity summary { cursor: default; list-style-position: inside; }
+.agentchat-activity.agentchat-failed summary { color: var(--agentchat-warn, #b3261e); }
+.agentchat-detail { margin: 3px 0 0 1.1em; padding: 4px 6px; max-height: 14em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+  font: .9em/1.35 var(--agentchat-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); border-radius: 4px;
+  background: var(--agentchat-code-bg, rgba(0, 0, 0, .05)); }
+.agentchat-ask { padding: 8px; border-radius: 8px; border: 1px solid var(--agentchat-accent, var(--accent, var(--sel, #2b5fc7)));
+  background: var(--agentchat-ask-bg, var(--page, var(--panel, transparent))); }
+.agentchat-ask-words { font-weight: 600; }
+.agentchat-ask-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+.agentchat-allow { font-weight: 600; }
+.agentchat-answered { margin-top: 4px; font-size: .88em; color: var(--agentchat-ink-2, var(--ink-2, var(--muted, #5c5c66))); }
+.agentchat-status { min-height: 1.2em; font-size: .86em; color: var(--agentchat-ink-2, var(--ink-2, var(--muted, #5c5c66))); }
+.agentchat-status.agentchat-failed { color: var(--agentchat-warn, #b3261e); }
+.agentchat-foot { display: flex; flex-direction: column; gap: 6px; }
+.agentchat-input { width: 100%; resize: vertical; min-height: 3.2em; font: inherit; padding: 6px 8px; border-radius: 6px;
+  border: 1px solid var(--agentchat-line, var(--line-color, var(--line, rgba(0, 0, 0, .22))));
+  background: var(--agentchat-field-bg, var(--page, var(--field, #fff))); color: inherit; }
+.agentchat-buttons { display: flex; align-items: center; gap: 8px; }
+.agentchat-where { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .82em;
+  color: var(--agentchat-ink-2, var(--ink-2, var(--muted, #5c5c66))); }
+.agentchat-empty { padding: 12px; line-height: 1.45; }
+.agentchat-empty-title { font-weight: 600; }
+.agentchat-empty ul { padding-left: 1.2em; }
+.agentchat-empty-buttons { display: flex; gap: 8px; }
+@media (forced-colors: active) { .agentchat-ask { border: 2px solid Highlight; } .agentchat-user { border: 1px solid CanvasText; } }

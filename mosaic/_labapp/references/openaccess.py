@@ -3,7 +3,10 @@
 
   arxiv       arXiv's own PDF of an arXiv paper
   biorxiv     bioRxiv's / medRxiv's own PDF of a preprint there
-  europepmc   Europe PMC's PDF of a paper in its open-access set (PubMed Central's open-access set)
+  pmc         PubMed Central's open-access PDF, from NCBI's dataset for programs (pmc.py: the
+              world-readable pmc-oa-opendata bucket), the PMCID from the reference or NCBI's ID converter
+  europepmc   Europe PMC's other open-access PDF links for a paper in its open-access set (and, for a
+              paper in PMC's open-access set, the same dataset copy as the pmc route)
   unpaywall   the open-access copy Unpaywall lists (only with a contact address the person gave:
               Unpaywall asks for one; without it Unpaywall is skipped)
   publisher   the publisher's own PDF link, when Crossref records an open (Creative Commons)
@@ -11,7 +14,14 @@
   doaj        the full text DOAJ lists for an article in an open-access journal
 
     got = openaccess.find(http, csl, dest_folder, contact="")
-    # {"found": True, "path", "route", "source": "open-access:<route>", "licence", "url", "tried": [...]}
+    # {"found": True, "path", "route", "source": "open-access:<route>", "licence", "version", "url", "tried": [...]}
+
+PMC's and Europe PMC's own PDF pages (pmc.ncbi.nlm.nih.gov/articles/PMC…/pdf/, ?pdf=render,
+ptpmcrender.fcgi) answer programs with a browser check (a JavaScript / Cloudflare page), so those
+links are left out whichever route gives them; the pmc route fetches the same file from NCBI's
+dataset. Addresses that plainly aren't PDFs (.bib, .ris, .xml…) are left out too. A download is
+kept only if it is a whole PDF (verify_pdf: "%PDF-" at its start, "%%EOF" near its end), so neither
+a web page nor a PDF cut short is ever taken.
 
 Never: a shadow library, a guessed address of a paywalled PDF, getting round a login, bulk
 fetching through a library's proxy. A route that answers with anything but a PDF (a login page, a
@@ -27,17 +37,21 @@ import uuid
 
 from . import ids as idmod
 from . import lookup
+from . import pmc
 from .lookup import Http, LookupFailed
 
 UNPAYWALL = "https://api.unpaywall.org/v2"
 DOAJ = "https://doaj.org/api/search/articles"
 MAX_PDF = 200 << 20
-ROUTES = ("arxiv", "biorxiv", "europepmc", "unpaywall", "publisher", "doaj")
+TAIL = 4096       # the end of a download read for its %%EOF
+ROUTES = ("arxiv", "biorxiv", "pmc", "europepmc", "unpaywall", "publisher", "doaj")
+NOT_PDF = re.compile(r"\.(?:bib|ris|enw|xml|nbib|txt)(?:[?#]|$)", re.I)
 OPEN_LICENCE = re.compile(r"creativecommons\.org/(?:licenses|publicdomain)/([a-z\-]+)/?(\d(?:\.\d)?)?", re.I)
 
 
 class NotPdf(LookupFailed):
-    """The address gave something other than a PDF (a web page, a login): not tried again."""
+    """The address gave something other than a whole PDF (a web page, a login, a download cut short):
+    not tried again."""
 
 
 def licence_name(raw) -> str:
@@ -61,9 +75,10 @@ def _is_open_licence(lic: str) -> bool:
 
 
 class Location:
-    def __init__(self, route: str, url: str, licence: str = "unknown", service: str = "", note: str = ""):
+    def __init__(self, route: str, url: str, licence: str = "unknown", service: str = "", note: str = "", version: str = ""):
         self.route, self.url, self.licence, self.note = route, url, licence_name(licence) if licence != "unknown" else "unknown", note
         self.service = service or f"pdf:{urllib.parse.urlparse(url).netloc.lower()}"
+        self.version = version     # "published", "accepted" or "preprint" when the source says; else ""
 
     def as_dict(self) -> dict:
         return {"route": self.route, "url": self.url, "licence": self.licence}
@@ -96,6 +111,26 @@ def _biorxiv(http: Http, csl: dict) -> list[Location]:
     return []
 
 
+def _app_name(http: Http) -> str:
+    """The app's name from the User-Agent ("prose/0.2 (…)" -> "prose"), as NCBI's `tool`."""
+    m = re.match(r"\s*([A-Za-z][A-Za-z0-9_.\-]{0,40})", getattr(http, "user_agent", "") or "")
+    return m.group(1) if m else ""
+
+
+def _pmc_location(loc: dict | None) -> list[Location]:
+    if not loc:
+        return []
+    return [Location("pmc", loc["url"], loc.get("licence") or "unknown", service=pmc.SERVICE, note=loc.get("host") or "",
+                     version=loc.get("version") or "")]
+
+
+def _pmc(http: Http, csl: dict) -> list[Location]:
+    try:
+        return _pmc_location(pmc.pdf_location(http, pmc.ids_of(csl), tool=_app_name(http)))
+    except LookupFailed:
+        return []
+
+
 def _europepmc(http: Http, csl: dict) -> list[Location]:
     doi, pmid, pmcid = idmod.norm_doi(csl.get("DOI")), str(csl.get("PMID") or "").strip(), str(csl.get("PMCID") or "").strip().upper()
     query = f"PMCID:{pmcid}" if pmcid else f'DOI:"{doi}"' if doi else f"EXT_ID:{pmid} AND SRC:MED" if pmid else ""
@@ -106,11 +141,14 @@ def _europepmc(http: Http, csl: dict) -> list[Location]:
         return []
     out = []
     for u in ((rec.get("fullTextUrlList") or {}).get("fullTextUrl") or []):
-        if u.get("availabilityCode") == "OA" and u.get("documentStyle") == "pdf" and u.get("url"):
+        if u.get("availabilityCode") == "OA" and u.get("documentStyle") == "pdf" and u.get("url") and not pmc.is_pmc_page(u["url"]):
             out.append(Location("europepmc", u["url"], rec.get("license") or "unknown"))
-    if not out and rec.get("pmcid"):
-        out.append(Location("europepmc", f"https://europepmc.org/articles/{rec['pmcid']}?pdf=render", rec.get("license") or "unknown"))
-    out.sort(key=lambda loc: 0 if "europepmc.org" in loc.url else 1)
+    if rec.get("pmcid"):
+        # (Europe PMC's own PDF page wants a browser now: PMC's dataset has the same file)
+        try:
+            out += _pmc_location(pmc.pdf_location(http, {"pmcid": rec.get("pmcid")}, tool=_app_name(http)))
+        except LookupFailed:
+            pass
     return out
 
 
@@ -127,7 +165,7 @@ def _unpaywall(http: Http, csl: dict, contact: str) -> list[Location]:
     locs, seen = [], set()
     for loc in [got.get("best_oa_location") or {}] + list(got.get("oa_locations") or []):
         url = loc.get("url_for_pdf")
-        if url and url not in seen:
+        if url and url not in seen and usable(url):   # (a PMC page doesn't use up one of the three)
             seen.add(url)
             locs.append(Location("unpaywall", url, loc.get("license") or "unknown", note=loc.get("host_type") or ""))
     return locs[:3]
@@ -184,14 +222,28 @@ def _doaj(http: Http, csl: dict) -> list[Location]:
     return out
 
 
+def usable(url: str) -> bool:
+    """Whether a PDF link is worth asking: not a PMC / Europe PMC page (they want a browser now) and
+    not plainly something else (a .bib, .ris, .xml…)."""
+    return bool(url) and not pmc.is_pmc_page(url) and not NOT_PDF.search(urllib.parse.urlsplit(url).path)
+
+
 def locations(http: Http, csl: dict, contact: str = "", routes=ROUTES):
     """Where the paper's open-access PDF may be, route by route (a generator: a route is asked only
-    when the ones before it gave nothing that worked)."""
+    when the ones before it gave nothing that worked). Links that can't work (usable) are left out."""
+    for loc in _locations(http, csl, contact, routes):
+        if usable(loc.url):
+            yield loc
+
+
+def _locations(http: Http, csl: dict, contact: str, routes):
     for route in routes:
         if route == "arxiv":
             yield from _arxiv(http, csl)
         elif route == "biorxiv":
             yield from _biorxiv(http, csl)
+        elif route == "pmc":
+            yield from _pmc(http, csl)
         elif route == "europepmc":
             yield from _europepmc(http, csl)
         elif route == "unpaywall":
@@ -202,17 +254,36 @@ def locations(http: Http, csl: dict, contact: str = "", routes=ROUTES):
             yield from _doaj(http, csl)
 
 
+def verify_pdf(path: str, content_type: str = "") -> None:
+    """NotPdf unless the file is a whole PDF: "%PDF-" at its start (after at most a byte-order mark
+    and a little whitespace) and "%%EOF" in its last few kilobytes (a download cut short has none)."""
+    try:
+        size = os.path.getsize(path)
+        with open(path, "rb") as fh:
+            head = fh.read(1024)
+            fh.seek(max(0, size - TAIL))
+            tail = fh.read()
+    except OSError as exc:
+        raise NotPdf(f"the download couldn't be read: {exc}") from exc
+    if not re.match(rb"^(?:\xef\xbb\xbf)?\s{0,16}%PDF-\d", head):
+        looks = head.lstrip()[:200].lower()
+        page = looks.startswith((b"<!doctype html", b"<html", b"<?xml", b"<head", b"{")) or (content_type or "").startswith("text/html")
+        raise NotPdf("gave a web page, not a PDF (it may want a login)" if page else "gave something that isn't a PDF")
+    if b"%%EOF" not in tail:
+        raise NotPdf("gave a PDF that was cut short")
+
+
 def fetch(http: Http, loc: Location, folder: str) -> str:
-    """The PDF at a location, saved in folder (a new file there); NotPdf when it is anything else."""
+    """The PDF at a location, saved in folder (a new file there) and checked (verify_pdf); NotPdf when
+    it is anything else."""
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, f"oa-{uuid.uuid4().hex[:12]}.pdf")
     try:
         ans = http.get(loc.service, loc.url, accept="application/pdf", timeout=90, max_bytes=MAX_PDF, to_file=path)
-        with open(path, "rb") as fh:
-            head = fh.read(1024)
-        if b"%PDF-" not in head:
-            raise NotPdf(f"{urllib.parse.urlparse(ans.url or loc.url).netloc} gave a web page, not a PDF"
-                         + (" (it may want a login)" if ans.content_type.startswith("text/html") else ""))
+        try:
+            verify_pdf(path, ans.content_type)
+        except NotPdf as exc:
+            raise NotPdf(f"{urllib.parse.urlparse(ans.url or loc.url).netloc} {exc}") from exc
         return path
     except Exception:
         if os.path.exists(path):
@@ -221,17 +292,21 @@ def fetch(http: Http, loc: Location, folder: str) -> str:
 
 
 def find(http: Http, csl: dict, folder: str, contact: str = "", routes=ROUTES) -> dict:
-    """The paper's open-access PDF: the first location that gives one. {"found", "path", "route",
-    "source", "licence", "url", "tried": [{"route", "url", "why"}]}."""
-    tried = []
+    """The paper's open-access PDF: the first location that gives a whole one. {"found", "path", "route",
+    "source", "licence", "version", "url", "tried": [{"route", "url", "licence", "why"}]}. An address
+    two routes give is asked once."""
+    tried, seen = [], set()
     for loc in locations(http, csl, contact, routes):
+        if loc.url in seen:
+            continue
+        seen.add(loc.url)
         try:
             path = fetch(http, loc, folder)
         except LookupFailed as exc:
             tried.append({**loc.as_dict(), "why": str(exc)})
             continue
         return {"found": True, "path": path, "route": loc.route, "source": f"open-access:{loc.route}", "licence": loc.licence,
-                "url": loc.url, "tried": tried}
+                "version": loc.version, "url": loc.url, "tried": tried}
     return {"found": False, "path": None, "tried": tried}
 
 

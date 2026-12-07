@@ -20,6 +20,8 @@ level either: `assistant` imports the provider's package only when a request is 
     mcpserver     the connection for an outside agent: a Model Context Protocol server over stdio,
                   for both protocol eras (per-request 2026-07-28 and the initialize handshake)
     connect       the lines a person pastes to connect Claude Code or Claude Desktop
+    cli           the AI agents tab: a chat with the agent program on the person's computer (Claude Code,
+                  Codex, Gemini CLI, a custom command), reached only through labapp.agentchat.Gate
 
 How an app adopts it (archive is the worked example: archive/agent/, archive/app/api_agents.py,
 ui-src/agents/):
