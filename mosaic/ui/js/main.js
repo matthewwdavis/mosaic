@@ -485,9 +485,13 @@ const app = {
     const note = await panels.askText("Save Checkpoint", "A note for this checkpoint, such as what it was for. "
       + "A checkpoint with a note is kept until you delete it.", "", "Sent to the journal");
     if (note === null) return;
-    if (!store.path || store.dirty) {
+    // (saved first too when the file has no id yet, or is a copy of another figure made outside
+    // mosaic: its own history starts with that save, and the checkpoint never goes in the other's)
+    const placed = async () => ["same", "moved", "new"].includes(
+      await rpc("history_status", store.doc.meta?.document_id || null, store.path || null).catch(() => "same"));
+    if (!store.path || store.dirty || !(await placed())) {
       await this.save();
-      if (!store.path || store.dirty) return;
+      if (!store.path || store.dirty || !(await placed())) return;
     }
     try {
       const e = await rpc("history_keep", store.doc, store.path, note);

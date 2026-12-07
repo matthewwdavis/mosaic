@@ -4233,6 +4233,34 @@ async function historyChecks(app, out) {
     "Open as Copy writes the checkpoint out as a figure with an id of its own, its history carried, and opens it",
     `${store.path} ${copyId} ${copied.entries.length} ${copied.entries.some((e) => e.id === namedId)} ${panels.lastMessage || ""}`);
 
+    // A copy made outside mosaic (as the Finder makes one, the file carrying the figure's id): File ▸
+    // History… says its own history starts when it's saved, and Save Checkpoint saves it first, as a
+    // figure of its own, so nothing goes in the original's history
+    const dupPath = `${out}/selftest-history-dup-${run}.mff`;
+    const original = (await rpc("open_document", path)).doc;
+    await app.historyCall("set_settings", { changes: { enabled: false } });
+    await rpc("save_document", original, dupPath);   // (History off: saved with the id it has)
+    await app.historyCall("set_settings", { changes: { enabled: true } });
+    for (let i = 0; i < 300 && (await app.historyCall("import")).running; i++) await wait(100);
+    const beforeDup = (await list()).entries.map((e) => e.id).join();
+    closeAll();
+    const dup = await rpc("open_document", dupPath);
+    store.setDoc(dup.doc, dup.path);
+    await app.run("history");
+    dlg = top();
+    await until(() => /copy of another figure/.test(dlg?.textContent || ""));
+    check(store.doc.meta?.document_id === ident && /copy of another figure/.test(dlg?.textContent || "")
+      && !dlg.querySelector(".labapp-history-row"),
+    "a copy made outside mosaic: File ▸ History… says its own history starts when it's saved (not the original's list)", dlg?.textContent);
+    closeAll();
+    answers.push("The copy's");
+    await app.run("saveCheckpoint");
+    const dupId = store.doc.meta?.document_id;
+    const dupList = dupId && dupId !== ident ? await app.historyCall("list", { doc: dupId }) : { entries: [] };
+    check(dupId && dupId !== ident && dupList.entries[0]?.note === "The copy's" && (await list()).entries.map((e) => e.id).join() === beforeDup,
+      "Save Checkpoint on that copy saves it first, as a figure of its own; the original's history stays as it was",
+      `${dupId} ${JSON.stringify(dupList.entries.map((e) => e.note))}`);
+
     // Off again: Save Checkpoint offers to turn it on (here: on), Browse Versions comes back when off
     await app.historyCall("set_settings", { changes: { enabled: false } });
     const offMenu = fileMenu().includes("Browse Versions…");

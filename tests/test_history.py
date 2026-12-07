@@ -217,6 +217,47 @@ def test_a_finder_copy_gets_its_own_history_or_asks(on, docs):
     assert shared["document_id"] == first
 
 
+def test_a_finder_copy_never_puts_a_checkpoint_in_the_originals_history(on, docs):
+    # (File ▸ Save Checkpoint… on a Finder copy opened and not edited, the original saved since:
+    # the copy's state went into the original's history and took its record, so the original
+    # counted as the copy at its next save and lost its id)
+    api = on
+    a, b = str(docs / "a.mff"), str(docs / "a copy.mff")
+    d = figure(boxes=1)
+    first = api.save_document(d, a)["document_id"]
+    shutil.copy(a, b)
+    d["pages"][0]["items"].append(model.text_item("later", 30, 30))
+    api.save_document(d, a)
+    before = [e["id"] for e in entries(api, first)]
+    copy = docfile.load(b)
+    assert api.history_status(first, b) == "copy" and api.history_status(first, a) == "same"
+    with pytest.raises(ValueError):
+        api.history_keep(copy, b, "Sent to the journal")
+    assert [e["id"] for e in entries(api, first)] == before and figurehistory.same(api._history.store.record(first)["path"], a)
+    # Saved first (as the editor does), the copy is a figure of its own, and the checkpoint its own
+    ident = api.save_document(copy, b)["document_id"]
+    assert ident != first and api.history_status(ident, b) == "same"
+    assert api.history_keep(copy, b, "Sent to the journal")["note"] == "Sent to the journal"
+    assert api.save_document(docfile.load(a), a)["document_id"] == first
+
+
+def test_history_status_says_where_a_figure_stands(api, docs):
+    path = str(docs / "fig.mff")
+    assert api.history_status(None, path) == "off"
+    api.save_document(figure("one"), path)
+    api.save_document(figure("two"), path)
+    api.history("set_settings", {"changes": {"enabled": True}})
+    assert wait(lambda: api._history.importing["done"])
+    assert api.history_status(None, path) == "adopt"                 # (earlier versions brought in, not taken up)
+    assert api.history_status(None, str(docs / "other.mff")) == "none"
+    assert api.history_status("unknown1", path) == "new"
+    ident = api.save_document(docfile.load(path), path)["document_id"]
+    assert api.history_status(ident, path) == "same"
+    moved = str(docs / "moved.mff")
+    os.rename(path, moved)                                            # (moved in the Finder)
+    assert api.history_status(ident, moved) == "moved"
+
+
 def test_a_renamed_file_keeps_its_history(on, docs):
     api = on
     path = str(docs / "fig.mff")

@@ -1386,15 +1386,24 @@ export const panels = {
 
   // File ▸ History…: the figure's checkpoints, newest first, to restore one, open one as a copy,
   // name one, or keep alternate versions. The panel says when History is off (and turns it on)
-  historyDialog() {
+  async historyDialog() {
     const app = this.app, ident = store.doc?.meta?.document_id || null;
     const name = store.path ? store.path.split(/[\\/]/).pop() : "";
     let dlg = null;
     const body = h("div", { class: "history-body" });
-    if (app.historyOn() && !ident) {
-      body.append(h("p", { class: "hint" }, store.path
-        ? "This figure's history starts the next time it's saved: a checkpoint is kept each time you save it."
-        : "This figure hasn't been saved yet: its history starts when it's saved."));
+    // (a copy made outside mosaic carries the original's id until it's saved: its panel would be
+    // the original's, and Restore would put a checkpoint in the original's history)
+    const status = app.historyOn() ? await rpc("history_status", ident, store.path || null).catch(() => "same") : "off";
+    if (app.historyOn() && (!ident || status === "copy")) {
+      body.append(h("p", { class: "hint" }, status === "copy"
+        ? "This figure is a copy of another figure, made outside mosaic. Its own history starts when it's saved "
+          + "(Settings ▸ History says whether it starts with the original's checkpoints)."
+        : status === "adopt"
+          ? "The earlier versions mosaic kept of this figure were brought into History. They're listed here once it's "
+            + "saved, when its file takes them up; a checkpoint is kept each time you save it."
+          : store.path
+            ? "This figure's history starts the next time it's saved: a checkpoint is kept each time you save it."
+            : "This figure hasn't been saved yet: its history starts when it's saved."));
     } else {
       const panel = historyPanel(document, {
         appName: "mosaic", docId: ident, docName: name,

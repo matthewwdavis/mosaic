@@ -1194,8 +1194,36 @@ class Api:
         if not ident:
             raise ValueError("Save the figure first: its history starts when it's saved.")
         path = os.path.abspath(os.path.expanduser(path))
+        if self.history_status(ident, path) == "copy":   # (the editor saves it first: app.saveCheckpoint)
+            raise ValueError("This figure is a copy of another, made outside mosaic: save it first, and "
+                             "its own history starts.")
         return svc.checkpoint(ident, figurehistory.checkpoint_files(doc, path), (note or "").strip() or None,
                               path=path, name=os.path.basename(path))
+
+    def history_status(self, ident: str | None, path: str | None) -> str:
+        """Where the figure open from `path` (its id `ident`) stands in History, changing nothing:
+        "off"; "none" (no id: its history starts when it's saved); "adopt" (no id yet, but the
+        earlier versions mosaic kept of its file were brought in, and its next save takes them
+        up); "new" (an id History doesn't know); "same"; "moved" (its file renamed or moved outside
+        mosaic: its history follows at its next save); "copy" (a copy of another figure's file,
+        made outside mosaic, or a figure carrying another file's id: its own history starts when
+        it's saved, as Settings ▸ History says). Until it's saved, a copy's History panel and Save
+        Checkpoint would be the other figure's."""
+        if not self._history_on():
+            return "off"
+        svc = self._history_service()
+        path = os.path.abspath(os.path.expanduser(path)) if path else None
+        if not ident:
+            return "adopt" if path and svc.exists() and figurehistory.adopted_at(svc.store, path) else "none"
+        rec = svc.store.record(ident) if svc.exists() else None
+        if rec is None:
+            return "new"
+        old = rec.get("path")
+        if not old or (path and figurehistory.same(old, path)):
+            return "same"
+        if not path or (os.path.exists(old) and figurehistory.id_at(old) == ident):
+            return "copy"
+        return "moved"
 
     def history_unsaved(self, doc: dict, doc_path: str | None) -> dict | None:
         """The figure's unsaved work kept as a checkpoint at once (before the History panel puts
