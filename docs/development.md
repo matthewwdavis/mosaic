@@ -88,7 +88,11 @@ keeping` recovery copies, AutoSave, Browse Versions and recovering as the docume
 of waiting for autosave's 10 s pauses), `--only history` History (Settings ▸ History, Save
 Checkpoint, and in File ▸ History…: thumbnails, restore and Undo Restore from the status bar, a
 new draft (named in the status bar), switching back, Open as Copy; a copy made outside mosaic
-saved first by Save Checkpoint; the panel while History is off; `tests/test_history.py` has the engine side's glue), `--only progress` the progress bars of export (in the
+saved first by Save Checkpoint; the panel while History is off; `tests/test_history.py` has the engine side's glue), `--only
+compare` History's Compare window (opened from the panel and from command search, History off too:
+the list in words, pages drawn lazily at the engine's widths, the marks, picking from the list,
+one zoom without a CSS scale, scrolling together, sides changed and swapped, closing letting the
+engine drop them; `tests/test_history_compare.py` has figurediff's cases and the held states), `--only progress` the progress bars of export (in the
 window, carried over the page, Stop) and Refresh all pictures, with the engine stood in for
 (headless Chrome's clock stands still while a request is out, so a page can't watch a job there;
 in the app's window it also watches a real export's own progress), `--only

@@ -395,6 +395,11 @@ pre-export check says so.
     Thumbnails: page 1 of a checkpoint at 96 px, drawn lazily from only that page's pictures and
     kept in `history-thumbs/<id>/<checkpoint>.png`. The status bar names an open draft that
     isn't the figure's first (`history_draft`).
+    *Compare (2026-12-07):* `ui/js/compare.js` shows two held states (`figuresides.py`: any
+    checkpoint, or the editor's figure) side by side, pages matched by id, and outlines what
+    `figurediff.compare` says was added, removed or changed (one line weight, Okabe-Ito colours,
+    words too); each page is drawn and its boxes fetched only as it scrolls into view, at the
+    engine's set widths, and both sides are sized by width and height (no CSS scale).
   - *Progress bars (2026-11-13, Matthew's choices):* an export of his 6-page figure took ~25 s
     (PDF 13 s, PNG 600 dpi 11 s, 1200 dpi 19 s) with only "Exporting…" at the window's foot.
     `mosaic/progress.py`: a job plans weighted steps (run.py's W_* rough seconds at 600 dpi, images

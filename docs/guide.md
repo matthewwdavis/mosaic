@@ -1510,6 +1510,20 @@ versions of your figures, it offers once to turn it on.
     change on disk, or when you choose **Refresh All Pictures**.
   - **Open as Copy…** saves it as a new figure under a name you choose, and opens it. The copy's
     history starts with this figure's, up to that checkpoint.
+  - **Compare…** opens it beside the figure as it is now (unsaved changes too), to look at,
+    changing nothing. Above each side you can choose what it shows: the figure as it is now, or
+    any checkpoint of any draft; **Swap Sides** swaps them. Pages are matched up side by side (a
+    page added or removed shows beside an empty space). What changed is outlined over the pages:
+    green for what was added (on the right), orange for what was removed (on the left), blue for
+    what changed (on both), each with a word or two. The list beside them says it all in words,
+    page by page ("Text box “a” — moved, text changed"; pages added, removed, moved or changed;
+    the figure's own settings). Click a line, or go through the list with ↑ and ↓, to pick its
+    object out on both sides and scroll to it. **Zoom** (Fit width, or 25% to 400%: type one or
+    choose from ▾) sizes both sides alike; scrolling one scrolls the other unless you untick
+    **Scroll together**, and **Marks** hides the outlines. Pages are drawn as they come into view,
+    so a large figure opens at once. It works with History off too. **Compare with a
+    Checkpoint** (command search, ⌘⇧P) opens it without the panel: the newest checkpoint (the one
+    before it when nothing is unsaved) beside the figure as it is.
   - **Name…** gives it a name (or changes or removes one). **Delete…** removes it (the newest
     stays: it's the figure as it is).
   - **While editing** shows or hides the checkpoints kept while you edited; **Named only** shows

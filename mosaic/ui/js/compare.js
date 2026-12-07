@@ -409,7 +409,8 @@ function compareView(ui, ident, drafts, leftSpec, rightSpec, focusPicker) {
     state.zoom = next;
     size();
     zoomBox.show(state.zoom);
-    if (keep) {
+    if (keep && state.selected) select(state.selected, { fromList: true });   // (the object picked stays in the middle)
+    else if (keep) {
       for (const p of [panes.right, panes.left]) {
         moveTo(p, cy * p.scrollHeight - p.clientHeight / 2, cx * p.scrollWidth - p.clientWidth / 2);
       }
