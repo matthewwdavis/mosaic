@@ -54,13 +54,14 @@ def root() -> str:
     return os.path.join(config_dir(), "history")
 
 
-def make_service(prefs_get, prefs_set, notify=None) -> HistoryService:
+def make_service(prefs_get, prefs_set, notify=None, backup_target=None) -> HistoryService:
     """The app's History. prefs_get(): the preferences' "history" (or None: never set);
-    prefs_set(d): keep it. notify(notice): a quiet notice for the person (the size notice)."""
+    prefs_set(d): keep it. notify(notice): a quiet notice for the person (the size notice).
+    backup_target(doc): where a figure is backed up (historybackup.py), or None."""
     home = config_dir()
     return HistoryService(root(), "mosaic", prefs_get, prefs_set, author=None, log=diagnostics.note,
                           importer=lambda store, progress: historyimport.import_mosaic(store, home, progress),
-                          notify=notify)
+                          notify=notify, backup_target=backup_target, normalise=normalise)
 
 
 def doc_id(doc: dict | None) -> str | None:
@@ -107,6 +108,38 @@ def _document_bytes(doc: dict) -> bytes:
             if isinstance(var, dict):
                 var.pop("held", None)
     return json_bytes(doc, indent=1)
+
+
+def normalise(files: dict) -> dict:
+    """A checkpoint's files as mosaic's next save of them will make them (HistoryService's
+    `normalise`, used when a restore keeps its checkpoint): a figure brought in from before
+    History holds its document.json as its file had it, with what each save rewrites (its date,
+    the mosaic that saved it) and pictures nothing used. Without this, the save right after
+    restoring one would make a second checkpoint. Pure: files in, files out (the same ones when
+    there's nothing to change)."""
+    raw = files.get("document.json")
+    if raw is None:
+        return files
+    try:
+        doc = json.loads(raw)
+    except ValueError:
+        return files
+    if not isinstance(doc, dict):
+        return files
+    if "mosaic" not in doc and "figassemble" in doc:
+        doc["mosaic"] = doc.pop("figassemble")   # (saved while mosaic was called FigAssemble: load renames it)
+    from ..model import used_assets
+    keep = used_assets(doc)
+    doc["assets"] = {k: v for k, v in (doc.get("assets") or {}).items() if k in keep}
+    wanted = {f"assets/{var.get('sha256', '')}{KIND_EXT.get(kind, '.' + str(kind))}"
+              for a in doc["assets"].values() for kind, var in ((a or {}).get("variants") or {}).items()}
+    out = {"document.json": _document_bytes(doc)}
+    for name, data in files.items():
+        if name.startswith("assets/") and name in wanted:
+            out[name] = data
+        elif name != "document.json" and not name.startswith("assets/"):
+            out[name] = data
+    return files if out == files else out
 
 
 def _pictures(doc: dict, cache, zipped: zipfile.ZipFile | None = None) -> dict:
