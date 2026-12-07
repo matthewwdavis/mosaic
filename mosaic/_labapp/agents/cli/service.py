@@ -17,6 +17,11 @@ Actions (payload keys in brackets; every answer is a dict, {"error": "plain word
     new        [conversation] stop it and forget it: the next message starts afresh
     activity   [limit] the activity list (what was sent, allowed, refused, changed: never content)
 
+extra_args (optional, a ChatService/Gate keyword): extra_args(agent_id, folder) -> a list of arguments
+added to that agent's command line for every turn of a new conversation (not the custom command's),
+e.g. archive's `--mcp-config` so Claude Code reaches archive's own connection for that chat only.
+None or an empty list: nothing added (an exception: nothing added either).
+
 Settings keys it reads and writes through the app's prefs (labapp.agentchat.PREFS has the
 defaults): agentChatAgent, agentChatLevel, agentChatConfirmed, agentChatCustom, agentChatPaths.
 """
@@ -37,8 +42,9 @@ KEEP_CONVERSATIONS = 12
 
 class ChatService:
     def __init__(self, prefs_get, prefs_set, app: str = "", folder: str | None = None, search: bool = True,
-                 shell: bool = True, activity: Activity | None = None, home: str | None = None):
+                 shell: bool = True, activity: Activity | None = None, home: str | None = None, extra_args=None):
         self._get = prefs_get
+        self.extra_args = extra_args
         self._set = prefs_set
         self.app = app
         self.search = search
@@ -194,6 +200,11 @@ class ChatService:
             if conv is not None and conv.running:
                 return {"error": f"{conv.provider.name} is still working: press Stop first, or wait."}
             prov = providers.make(agent, self._custom())
+            if self.extra_args is not None and agent != "custom":
+                try:
+                    prov.extra_args = tuple(str(a) for a in (self.extra_args(agent, folder) or ()))
+                except Exception:   # noqa: BLE001 (the app's extra: left out, the chat still works)
+                    prov.extra_args = ()
             path = found[agent]["path"]
             if not path:
                 return {"error": f"{prov.name} couldn't be found."}

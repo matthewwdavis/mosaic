@@ -25,6 +25,7 @@ from ..journals import DEFAULT_SIZE
 from ..resolve import Resolver, shape_outline
 from ..updates import parse_version
 from . import clipboard, figurehistory, kept, powerpoint
+from .._labapp import agentchat   # (the AI agents tab's switch: imports no agent code, _labapp/agentchat.py)
 from .._labapp.history import new_document_id
 
 DECK_EXTENSIONS = (".pptx", ".pptm", ".potx")
@@ -79,6 +80,9 @@ PREFS_DEFAULTS = {
     # History (figurehistory.py, Settings ▸ History): its settings, as the shared History has them
     # (None: never set, so History is off), and whether the one-time offer to turn it on was made
     "history": None, "history_offered": False,
+    # The AI agents tab (Preferences ▸ AI agents; labapp's agentchat.py): "agents" is its one switch,
+    # off by default, and the agentChat* keys its own settings. Nothing else reads them
+    **agentchat.PREFS,
 }
 PREFS_VERSION = 2
 
@@ -149,7 +153,28 @@ def _unlock(fh) -> None:
         pass
 
 
-class Api:
+def _stamp(path: str) -> list | None:
+    """A file as it is on disk now, to tell whether something else wrote it since: [mtime_ns, size]."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return [st.st_mtime_ns, st.st_size]
+
+
+def _digest(path: str) -> str | None:
+    """A file's contents as a hash (only its date changing, by a backup or a sync, isn't a change)."""
+    h = hashlib.sha256()
+    try:
+        with open(path, "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                h.update(chunk)
+    except OSError:
+        return None
+    return h.hexdigest()
+
+
+class Api(agentchat.AgentChatApi):
     def __init__(self):
         self._first_run = not os.path.exists(_prefs_path())   # (before anything saves a setting)
         # The app's windows, by number (pywebview's Window objects; none in browser mode), and
@@ -187,6 +212,16 @@ class Api:
         self._history = None                  # figurehistory's HistoryService, made when first needed
         self._history_resumed = False         # (an import mosaic stopped during, taken up at the first editor's start)
         self._history_auto: dict[str, float] = {}   # figure -> when AutoSave's saves last kept a checkpoint
+        # Each document file as mosaic last read or wrote it ({"stamp": _stamp, "sha": _digest}): one
+        # changed since by something else (another program, an AI agent) is kept before mosaic saves
+        # over it (save_document)
+        self._disk: dict[str, dict] = {}
+        # The AI agents tab (Preferences ▸ AI agents, off by default): agentchat(action, payload)
+        # answers only {"on": false} while it's off, and its chat (labapp.agents.cli) is imported
+        # only on the first call made while it's on. The conversations each window started, to
+        # stop with the window
+        self._agentchat_gate = agentchat.Gate(self.prefs_get, self.prefs_set, app="mosaic", folder=config_dir())
+        self._agent_talks: dict[str, set] = {}
 
     # Windows ----------------------------------------------------------------------------
 
@@ -230,6 +265,9 @@ class Api:
         for key, (_, owner) in list(self._autosave_locks.items()):
             if owner == win:
                 self._unlock_autosave(key)
+        # (and the AI agents it was talking to stop: nothing is left working for a window that's gone)
+        for cid in self._agent_talks.pop(win, ()):
+            self._agentchat_gate.handle("new", {"conversation": cid})
 
     def _show(self, w) -> None:
         if not self.hidden_windows:
@@ -579,7 +617,47 @@ class Api:
             stored.update(prefs or {})
             stored["prefs_version"] = PREFS_VERSION
             _write_prefs_file(_choices_only(stored))
-            return self._prefs()
+            got = self._prefs()
+        if "agents" in (prefs or {}) and not prefs["agents"]:
+            self._agentchat_gate.switched(False)   # AI agents turned off: any still working stop now
+        return got
+
+    # The AI agents tab (labapp's agentchat.py and web/agentchat.js; Preferences ▸ AI agents) -----------
+
+    def agentchat(self, action: str, payload: dict | None = None) -> dict:
+        """The tab's one call (agentchat.AgentChatApi), noting which window each conversation is for."""
+        got = super().agentchat(action, payload)
+        cid = got.get("conversation") if isinstance(got, dict) else None
+        win = self._caller_win()
+        if cid and win is not None:
+            self._agent_talks.setdefault(win, set()).add(cid)
+        return got
+
+    def stop_agents(self) -> None:
+        """mosaic quitting: every AI agent still working stopped (nothing was imported if none ran)."""
+        self._agentchat_gate.shutdown()
+
+    def document_changed(self, path: str | None) -> dict:
+        """Whether the document's file has changed on disk since mosaic last read or wrote it
+        (something else wrote it: another program, an AI agent). {"changed", "stamp"}."""
+        if not path:
+            return {"changed": False, "stamp": None}
+        path = os.path.abspath(os.path.expanduser(path))
+        key = _same_file(path)
+        was, now = self._disk.get(key), _stamp(path)
+        if not was or not now or now == was["stamp"]:
+            return {"changed": False, "stamp": now}
+        sha = _digest(path)
+        if sha is not None and sha == was["sha"]:   # (only its date changed)
+            self._disk[key] = {"stamp": now, "sha": sha}
+            return {"changed": False, "stamp": now}
+        return {"changed": True, "stamp": now}
+
+    def _note_disk(self, path: str) -> None:
+        """The document's file as mosaic has just read or written it."""
+        stamp = _stamp(path)
+        if stamp is not None:
+            self._disk[_same_file(path)] = {"stamp": stamp, "sha": _digest(path)}
 
     def _remember(self, path: str) -> None:
         prefs = self.prefs_get()
@@ -685,6 +763,7 @@ class Api:
             return {"doc": doc, "path": None, "report": got["report"],
                     "suggested": os.path.splitext(path)[0] + docfile.EXTENSION}
         doc = docfile.load(path)
+        self._note_disk(path)
         self._remember(path)
         # Saved by a newer mosaic: saving it here could drop what this version doesn't know
         saved_by = (doc.get("meta") or {}).get("saved_by")
@@ -866,22 +945,43 @@ class Api:
         path = os.path.abspath(os.path.expanduser(path))
         path = docfile.with_extension(path)   # (an older .mosaic or .figasm document saves as itself)
         history = self._history_on()
+        # The file changed on disk since mosaic last read or wrote it (another program, an AI agent):
+        # that version is kept before this save goes over it, whatever AutoSave's pace (History on:
+        # a named checkpoint; off: an earlier version in File > Browse Versions)
+        outside = self.document_changed(path)["changed"]
         if history:
             if self._history_place(doc, path, save_as_from, choice).get("ask"):
                 return {"ask": True, "path": path}
+            if outside:
+                self._keep_outside(doc, path)
         else:
             try:
-                kept.keep_version(path, auto, os.path.basename(path))
+                kept.keep_version(path, auto and not outside, os.path.basename(path))
             except OSError as exc:   # (saving goes ahead: the file itself matters more)
                 print(f"Couldn't keep the earlier version of {path}: {exc}", file=sys.stderr, flush=True)
         warnings = docfile.save(doc, path)
+        self._note_disk(path)
         if remember:
             self._remember(path)
         out = {"path": path, "warnings": warnings}
+        if outside:
+            out["outside"] = True
         if history:
             out["document_id"] = figurehistory.doc_id(doc)
             self._history_saved(doc, path, auto)
         return out
+
+    def _keep_outside(self, doc: dict, path: str) -> None:
+        """History on: the file as something else left it kept as a named checkpoint of the figure."""
+        ident = figurehistory.doc_id(doc)
+        if not ident:
+            return
+        try:
+            self._history_service().checkpoint(ident, figurehistory.file_files(path),
+                                               "Its file as changed outside mosaic, before mosaic saved over it",
+                                               path=path, name=os.path.basename(path))
+        except Exception as exc:   # noqa: BLE001 (not a figure file any more, say: the save goes ahead)
+            self._history_note("keeping a file changed outside mosaic", exc)
 
     def rename_document(self, path: str, name: str) -> dict:
         """Rename a saved document's file where it is (the title bar's name, File > Rename): the
@@ -917,6 +1017,8 @@ class Api:
         except OSError:
             pass
         self._history_moved(new)   # (and its history, with History on)
+        if old_key in self._disk:
+            self._disk[_same_file(new)] = self._disk.pop(old_key)
         # Open Recent and this window's record of its file follow
         recent = [new if _same_file(p) == old_key else p for p in self.prefs_get().get("recent", [])]
         self.prefs_set({"recent": recent})

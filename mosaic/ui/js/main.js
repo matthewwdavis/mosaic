@@ -124,6 +124,8 @@ const app = {
         { title: "Glass", items: GLASS_LEVELS.map(([k, name]) => tick(name, `glass_${k}`)) },
         { title: "Colour-Vision Preview", items: [...VISION.map(([mode, title]) => tick(title, `vision:${mode}`)), "-",
           c("Side by Side…", "compareVision")] }, "-",
+        // (only while Preferences ▸ AI agents is on: agents.js adds the command)
+        ...(this.commands.toggleAgents ? [tick("AI Agents", "toggleAgents"), "-"] : []),
         { title: "Enter Full Screen", selector: "toggleFullScreen:", keys: "⌃⌘F" }] },
       { title: "Window", window: true },
       { title: "Help", help: true, items: [c("Keyboard Shortcuts and Help", "shortcuts"), c("Search Commands…", "commandSearch"), "-",
@@ -142,6 +144,7 @@ const app = {
       togglePageEdge: this.prefs.show_page_edge !== false, toggleDimOffPage: this.prefs.dim_off_page !== false,
       togglePreview: !!canvas.preview, toggleAutoSave: !!store.doc?.meta?.autosave,
       ...Object.fromEntries(GLASS_LEVELS.map(([k]) => [`glass_${k}`, glassLevel(this.prefs.glass) === k])),
+      ...(this.commands.toggleAgents ? { toggleAgents: !!agentsTab?.showing } : {}),
       ...Object.fromEntries(VISION.map(([mode]) => [`vision:${mode}`, vision === mode])) };
   },
   syncMenus() {
@@ -333,7 +336,9 @@ const app = {
   async autoSaveFile(version) {
     const path = store.path;
     try {
-      if (!(await this.saveTo(path, { auto: true }))) {
+      const res = await this.saveTo(path, { auto: true });
+      if (res?.outside) announce(`AutoSave saved ${path.split(/[\\/]/).pop()}${this.outsideNote(res)}`);
+      if (!res) {
         // (History's question about a copy made outside mosaic, cancelled: AutoSave waits for a save)
         this.autoSaveHeld = path;
         announce(`AutoSave waits until ${path.split(/[\\/]/).pop()} is saved (${this.commands.save.keys}); a recovery copy is kept meanwhile`);
@@ -386,7 +391,8 @@ const app = {
     store.markSaved(res.path);
     this.autoSaveHeld = null;
     rpc("discard_autosave", store.autosaveKey).catch(() => {});
-    announce(`Saved ${res.path.split(/[\\/]/).pop()}` + (res.warnings.length ? `, with ${res.warnings.length} warnings` : ""));
+    announce(`Saved ${res.path.split(/[\\/]/).pop()}` + (res.warnings.length ? `, with ${res.warnings.length} warnings` : "")
+      + this.outsideNote(res));
     if (res.warnings.length) panels.reportDialog("Saved, with warnings", res.warnings);
   },
   // Save the figure to a file (save_document). With History on, the figure's id comes back (given
@@ -406,6 +412,28 @@ const app = {
       else delete meta.document_id;
     }
     return res;
+  },
+
+  // A save that went over a file changed on disk since mosaic last read or wrote it (another
+  // program, an AI agent): where that version was kept first (save_document)
+  outsideNote(res) {
+    if (!res?.outside) return "";
+    return `; its file had been changed outside mosaic, and that version was kept first (${this.historyOn() ? "File ▸ History…" : "File ▸ Browse Versions…"})`;
+  },
+  // The figure as its file now is on disk (changed there by another program, an AI agent), in place
+  // of what the editor has, as one undo step: Undo puts that back. Saved, then, as the file is
+  async takeFileVersion(label = "Open the file's version") {
+    if (!store.path) return false;
+    const res = await rpc("open_document", store.path);
+    upgradeDoc(res.doc);   // (as a document opened is)
+    store.update(label, (doc) => {
+      for (const k of Object.keys(doc)) delete doc[k];
+      Object.assign(doc, finishEdits(res.doc));
+    });
+    store.setPage(store.pageIndex);
+    store.markSaved(res.path);
+    announce(`${label}: the figure is as ${res.path.split(/[\\/]/).pop()} now holds it. Undo puts back what you had`);
+    return true;
   },
 
   // History (labapp's history.js: File ▸ History…, File ▸ Save Checkpoint…, Settings ▸ History).
@@ -3359,6 +3387,27 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
   inspector.render();
 });
 
+// The AI agents tab (agents.js): imported, and its tab and command made, only while Preferences ▸
+// AI agents is on; taken away again when it goes off (in this window or, on coming to the front,
+// another's). Off, nothing of it is loaded and no call is made
+let agentsTab = null, agentsWanted = false;
+async function followAgents() {
+  const on = !!app.prefs.agents;
+  if (on === agentsWanted) return;
+  agentsWanted = on;
+  if (on) {
+    const { agents } = await import("./agents.js");
+    if (!agentsWanted) return;
+    agentsTab = agents;
+    await agents.start(app, { inspector, panels });
+    if (!agentsWanted) agents.stop();
+  } else if (agentsTab) {
+    agentsTab.stop();
+    agentsTab = null;
+  }
+  if (app.macMenus) rpc("set_menus", app.menuSpec()).catch(() => {});   // (View ▸ AI Agents comes and goes)
+}
+
 // Start-up ------------------------------------------------------------------------------------
 
 async function start() {
@@ -3455,7 +3504,7 @@ async function start() {
   window.addEventListener("blur", () => app.keepNow());   // (to another app or window)
   window.addEventListener("beforeunload", (e) => { if (store.dirty && !app.info.native) { e.preventDefault(); e.returnValue = ""; } });
   window.addEventListener("focus", () => app.refreshPrefs());   // Settings changed in another window
-  Object.assign(window.FA, { app, store, canvas, panels, inspector, updates });   // for the smoke test's checks
+  Object.assign(window.FA, { app, store, canvas, panels, inspector, updates, agentsTab: () => agentsTab });   // for the smoke test's checks
   app.offerRecovery = offerRecovery;
   if (app.info.native && app.info.platform === "darwin") {
     // The Mac menu bar: File, Edit, View, Window and Help (macmenu.py), ticks kept up to date
@@ -3463,6 +3512,8 @@ async function start() {
     rpc("set_menus", app.menuSpec()).catch(() => {});
     document.addEventListener("fa-colour-vision", () => app.syncMenus());
   }
+  document.addEventListener("fa-prefs", () => followAgents().catch((err) => console.error(err)));
+  followAgents().catch((err) => console.error(err));
   document.body.classList.add("ready");
   announce("mosaic is ready. Drop figure files onto the page, or press I to insert a picture.");
   if (params.get("selftest")) import("./selftest.js").then((m) => m.run(app, params));

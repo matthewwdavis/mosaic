@@ -5855,6 +5855,108 @@ async function textComboChecks(app) {
 // Command search (labapp's web/cmdsearch.js, shared with prose; Matthew, 2 Dec 2026): ⌘⇧P opens
 // it as prose's does, ⌘/ still does; every command with its shortcut and menu; letters in order
 // find one; the ones used lately on top; Return runs, Escape closes; Help ▸ Search Commands… shows ⌘⇧P
+// The AI agents tab (Preferences ▸ AI agents, agents.js): off, nothing of it anywhere; on, a tab
+// beside Properties with its command, button and menu item, a turn with a stand-in agent (agentbin:
+// a folder of stand-ins named claude, codex, gemini and myagent, never a real agent), the figure's
+// file changed on disk taken in as one undo step; off again, the panel as it was
+async function agentsChecks(app, params) {
+  if (!store.doc) { store.setDoc(await rpc("new_document")); await settle(); }
+  for (const d of document.querySelectorAll("dialog[open]")) d.close();
+  const loaded = () => performance.getEntriesByType("resource").map((r) => r.name).filter((n) => /agentchat|agents\.(js|css)/.test(n));
+  const viewMenu = () => app.menuSpec().find((m) => m.title === "View").items.map((i) => i?.title).filter(Boolean);
+  const aside = document.getElementById("inspector");
+  const noTrace = () => !app.prefs.agents && !document.querySelector(".pane-tabs, #ipane-agents, .labapp-agentchat, [data-cmd=toggleAgents], link[data-agents]")
+    && !app.commands.toggleAgents && !viewMenu().includes("AI Agents") && !window.FA.agentsTab() && inspector.root === aside;
+  check(noTrace() && !loaded().length, "AI agents off (the default): no tab, button, command or menu item, and none of its code loaded",
+    `${JSON.stringify(loaded())} ${!!app.commands.toggleAgents}`);
+  const bin = params.get("agentbin");
+  if (!bin) { log(true, "AI agents: the tab itself not tried (no stand-in agents given: agentbin)", ""); return; }
+  // Only the stand-ins: Claude Code, Codex and Gemini CLI's paths and the custom command are theirs
+  const sep = bin.includes("\\") ? "\\" : "/";
+  await rpc("prefs_set", { agentChatAgent: "custom", agentChatLevel: "ask",
+    agentChatCustom: { name: "Echo", command: `${bin}${sep}myagent` },
+    agentChatPaths: { claude: `${bin}${sep}claude`, codex: `${bin}${sep}codex`, gemini: `${bin}${sep}gemini` } });
+  await app.refreshPrefs();
+  // Preferences ▸ AI agents: the switch, off; turned on there
+  panels.preferencesDialog("agents");
+  const box = document.getElementById("pref-agents");
+  const wasOff = box && !box.checked && !document.querySelector(".agents-settings")?.children.length;
+  box.click();
+  await until(() => window.FA.agentsTab()?.chat && document.querySelector(".agents-settings .agent-row"), 8000);
+  const rows = [...document.querySelectorAll(".agents-settings .agent-row")].map((r) => r.textContent);
+  check(wasOff && rows.length === 3 && rows.every((r) => !/not found/.test(r) && r.includes(bin)) && document.getElementById("pref-agent-custom-command")?.value.endsWith("myagent")
+    && document.querySelector(".agents-contract-text")?.textContent.includes("{prompt}"),
+  "Preferences ▸ AI agents: off at first; on, each agent program found (here the stand-ins) with a path box, the custom command and what it must do",
+    `${wasOff} ${JSON.stringify(rows)}`);
+  for (const d of document.querySelectorAll("dialog[open]")) d.close();
+  // On: two tabs over the properties panel, Properties showing; the button, command and View menu item
+  inspector.render();
+  const tabs = [...document.querySelectorAll("#inspector > .pane-tabs [role=tab]")];
+  check(tabs.map((t) => t.textContent).join("|") === "Properties|AI agents" && tabs[0].getAttribute("aria-selected") === "true"
+    && inspector.root === document.getElementById("ipane-properties") && document.querySelector("#ipane-properties .insp-kind, #ipane-properties .section")
+    && document.getElementById("ipane-agents").hidden && document.querySelector(".quick [data-cmd=toggleAgents]")
+    && viewMenu().includes("AI Agents") && !!app.commands.toggleAgents,
+  "AI agents on: Properties and AI agents tabs over the properties panel (Properties showing), with the ribbon's button and View ▸ AI Agents",
+    `${tabs.map((t) => `${t.textContent}:${t.getAttribute("aria-selected")}`)} root ${inspector.root?.id} body ${document.getElementById("ipane-properties")?.innerHTML.slice(0, 120)} `
+    + `agents hidden ${document.getElementById("ipane-agents")?.hidden} button ${!!document.querySelector(".quick [data-cmd=toggleAgents]")}`);
+  // A figure saved in a folder of its own: the agent works there
+  const doc0 = store.doc;
+  const pathA = await rpc("selftest_scratch", "agents-a.mff", "");
+  const a = await app.saveTo(pathA);
+  store.markSaved(a.path);
+  app.run("toggleAgents");
+  const chat = window.FA.agentsTab().chat;
+  await until(() => chat.state().settings, 4000);
+  const pane = document.getElementById("ipane-agents");
+  const panel = pane.querySelector(".labapp-agentchat");
+  check(!pane.hidden && document.getElementById("ipane-properties").hidden && app.menuChecks().toggleAgents === true
+    && document.activeElement === pane.querySelector(".agentchat-input") && chat.state().settings.agent === "custom"
+    && panel.scrollWidth <= panel.clientWidth + 1,
+  "the AI agents tab shows the chat (the message box ready), ticked in the View menu, with nothing cut off at the panel's width",
+    `${pane.hidden} ${chat.state().settings?.agent} ${panel.scrollWidth}/${panel.clientWidth}`);
+  // A plain key typed there stays there (Delete, a tool's letter): the page's objects are left alone
+  const before = store.items().length;
+  pane.querySelector(".agentchat-input").dispatchEvent(new KeyboardEvent("keydown", { key: "r", bubbles: true, cancelable: true }));
+  check(canvas.tool === "select" && store.items().length === before, "keys typed in the chat stay in it (R doesn't choose the rectangle tool)", canvas.tool);
+  // A turn, with the stand-in: the reply, in the figure's folder; the context says the figure
+  const input = pane.querySelector(".agentchat-input");
+  input.value = "hello mosaic";
+  pane.querySelector(".agentchat-send").click();
+  // (headless Chrome's clock runs ahead between requests while the stand-in starts: a long wait on it,
+  // over as soon as the reply is in)
+  const sent = performance.now();
+  await until(() => /HELLO\s+MOSAIC/.test(chat.text()) && chat.state().state === "idle", 90000);
+  info.agentTurnMs = Math.round(performance.now() - sent);
+  const folder = pathA.slice(0, pathA.lastIndexOf(sep));
+  check(/HELLO\s+MOSAIC/.test(chat.text()) && chat.text().includes("working in") && chat.state().state === "idle"
+    && pane.querySelector(".agentchat-where")?.textContent.startsWith("In "),
+  "a message to the agent (a stand-in) gets its reply, working in the figure's folder", `${chat.text()} | ${folder}`);
+  // The figure's own file changed on disk meanwhile: its version taken in as one undo step
+  const other = JSON.parse(JSON.stringify(store.doc));
+  other.meta = { ...(other.meta || {}), title: "Changed by the agent" };
+  const pathB = await rpc("selftest_scratch", "agents-b.mff", "");
+  await rpc("save_document", other, pathB, false, null, null, false);
+  await rpc("selftest_scratch", "agents-a.mff", await rpc("selftest_read", pathB));
+  const historyBefore = store.history.length;
+  await window.FA.agentsTab().checkFile(store.path);
+  check(store.doc.meta.title === "Changed by the agent" && !store.dirty && store.history.length === historyBefore + 1
+    && store.history.at(-1).label === "Open the file's version",
+  "the figure's file changed on disk while the agent worked: its version is offered, and taken in as one undo step", `${store.doc.meta.title} ${store.dirty}`);
+  app.undo();
+  await settle();
+  check(store.doc.meta.title !== "Changed by the agent", "Undo puts back what the editor had", store.doc.meta.title);
+  // Back to Properties, and off again (Preferences): the panel exactly as it was
+  app.run("toggleAgents");
+  check(!document.getElementById("ipane-properties").hidden && app.menuChecks().toggleAgents === false, "the command goes back to Properties");
+  if (params.get("agentsShow")) { app.run("toggleAgents"); return; }   // (left showing, for a screenshot)
+  await app.savePrefs({ agents: false });
+  await until(() => noTrace(), 2000);
+  inspector.render();
+  check(noTrace() && aside.querySelector(":scope > .insp-kind, :scope > .section"), "AI agents off again: the tab, button, command and menu item gone, the properties panel as it was");
+  store.setDoc(doc0);
+  await settle();
+}
+
 async function commandSearchChecks(app) {
   if (!store.doc) { store.setDoc(await rpc("new_document")); await settle(); }
   for (const d of document.querySelectorAll("dialog[open]")) d.close();
@@ -6013,6 +6115,7 @@ export async function run(app, params) {
     if (params.get("only") === "resizefit") { await resizeFitChecks(app); throw ONLY; }
     if (params.get("only") === "textcombo") { await textComboChecks(app); throw ONLY; }
     if (params.get("only") === "cmdsearch") { await commandSearchChecks(app); throw ONLY; }
+    if (params.get("only") === "agents") { await agentsChecks(app, params); throw ONLY; }
     if (params.get("only") === "rename") { await renameChecks(app, out); throw ONLY; }
     if (params.get("only") === "keeping") { await keepingChecks(app, out); throw ONLY; }
     if (params.get("only") === "history") { await historyChecks(app, out); throw ONLY; }
@@ -7324,6 +7427,7 @@ export async function run(app, params) {
     await resizeFitChecks(app);
     await textComboChecks(app);
     await commandSearchChecks(app);
+    await agentsChecks(app, params);
     if (out) await renameChecks(app, out);
     if (out) await keepingChecks(app, out);
     if (out) await historyChecks(app, out);

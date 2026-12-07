@@ -1,0 +1,292 @@
+"""The AI agents tab (Preferences ▸ AI agents, off by default; labapp's agentchat.py and agents/cli),
+mosaic's side: the switch, the one call, agents stopped with their window or when it's turned off,
+and a figure's file changed on disk by something else kept before mosaic saves over it. The agent
+programs are stand-ins (tests/data/fake_agent.py, a copy of labapp's): no network, no real agent,
+nobody's usage spent."""
+import json
+import os
+import subprocess
+import sys
+import time
+import zipfile
+
+import pytest
+
+from mosaic import docfile, model
+from mosaic._labapp import agentchat
+from mosaic.app import api as api_mod, kept
+from mosaic.app.api import Api
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+FAKE = os.path.join(HERE, "data", "fake_agent.py")
+posix_only = pytest.mark.skipif(os.name == "nt", reason="the stand-ins are scripts with a #! line")
+
+
+def fake(folder, name):
+    """A copy of the stand-in, as a program called name (a copy, never a link)."""
+    path = os.path.join(folder, name)
+    with open(FAKE, encoding="utf-8") as src, open(path, "w", encoding="utf-8") as dst:
+        dst.write(f"#!{sys.executable}\n" + src.read())
+    os.chmod(path, 0o755)
+    return path
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    try:   # (a zombie child of this test's process counts as gone)
+        return os.waitpid(pid, os.WNOHANG) == (0, 0)
+    except ChildProcessError:
+        return True
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    """Settings of this test's own (never the session's, nor anyone's real ones)."""
+    h = tmp_path / "home"
+    h.mkdir()
+    monkeypatch.setenv("MOSAIC_HOME", str(h))
+    return h
+
+
+@pytest.fixture
+def on(home, tmp_path, monkeypatch):
+    """AI agents on, with the stand-ins only: a custom agent chosen, and Claude Code's path pointed
+    at a stand-in too, so nothing real is ever found or run."""
+    bins = tmp_path / "bin"
+    bins.mkdir()
+    work = tmp_path / "Figures"
+    work.mkdir()
+    monkeypatch.setenv("FAKE_AGENT_LOG", str(tmp_path / "runs.jsonl"))
+    monkeypatch.setenv("FAKE_AGENT_PIDS", str(tmp_path / "pids"))
+    monkeypatch.delenv("FAKE_AGENT_MODE", raising=False)
+    api = Api()
+    api._agentchat_gate = agentchat.Gate(api.prefs_get, api.prefs_set, app="mosaic", folder=str(home), search=False, shell=False)
+    api.prefs_set({"agents": True, "agentChatAgent": "custom",
+                   "agentChatCustom": {"name": "Echo", "command": fake(str(bins), "myagent")},
+                   "agentChatPaths": {"claude": fake(str(bins), "claude")}})
+    yield {"api": api, "work": str(work), "tmp": tmp_path}
+    api.stop_agents()
+
+
+def wait(api, cid, timeout=20.0):
+    events, after, deadline = [], 0, time.time() + timeout
+    while time.time() < deadline:
+        p = api.agentchat("progress", {"conversation": cid, "after": after})
+        events += p.get("events", [])
+        after = p.get("seq", after)
+        if p.get("state") == "idle" and not p.get("more") and events and events[-1]["kind"] == "done":
+            return events
+        time.sleep(0.05)
+    raise AssertionError(f"not done after {timeout} s: {events}")
+
+
+def pids(tmp):
+    for _ in range(200):
+        if os.path.exists(tmp / "pids") and open(tmp / "pids").read().strip():
+            return list(map(int, open(tmp / "pids").read().split()))
+        time.sleep(0.05)
+    raise AssertionError("the stand-in never started")
+
+
+def gone(*pids_):
+    for pid in pids_:
+        for _ in range(100):
+            if not alive(pid):
+                break
+            time.sleep(0.05)
+        assert not alive(pid), pid
+
+
+# Off: exactly as before ------------------------------------------------------------------------------
+
+def test_off_by_default_and_nothing_of_the_agents_imported(home):
+    code = ("import sys, json; from mosaic.app.api import Api; import mosaic.app.server, mosaic.app.window; a = Api(); "
+            "print(json.dumps([a.prefs_get()['agents'], a.agentchat('state'), a.agentchat('send', {'text': 'hi'}), "
+            "a.agentchat('detect', {})])); a.stop_agents(); "
+            "print(json.dumps(sorted(m for m in sys.modules if '.agents' in m)))")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=ROOT, check=True,
+                         env={**os.environ, "MOSAIC_HOME": str(home)}).stdout.splitlines()
+    off, state, send, detect = json.loads(out[0])
+    assert off is False
+    assert state == {"on": False}
+    assert send["on"] is False and "AI agents are off" in send["error"]
+    assert detect["on"] is False
+    assert json.loads(out[1]) == []   # (labapp.agents never imported)
+    # and the settings file holds none of it (only real choices are written)
+    Api().prefs_set({"units": "mm"})
+    stored = json.load(open(home / "prefs.json"))
+    assert not any(k == "agents" or k.startswith("agentChat") for k in stored)
+
+
+def test_the_defaults_are_the_backbones():
+    for k, v in agentchat.PREFS.items():
+        assert api_mod.PREFS_DEFAULTS[k] == v
+    assert api_mod.PREFS_DEFAULTS["agents"] is False
+
+
+def test_the_page_loads_none_of_it_while_off():
+    # main.js imports agents.js (and agents.js labapp's agentchat.js) only from followAgents, and
+    # index.html links neither stylesheet: off, the page loads none of the tab
+    ui = os.path.join(ROOT, "mosaic", "ui")
+    html = open(os.path.join(ui, "index.html"), encoding="utf-8").read()
+    assert "agentchat" not in html and "agents.css" not in html
+    for name in os.listdir(os.path.join(ui, "js")):
+        if name == "agents.js":
+            continue
+        text = open(os.path.join(ui, "js", name), encoding="utf-8").read()
+        assert "agentchat.js" not in text, name
+        assert 'from "./agents.js"' not in text, name   # (only import("./agents.js"), while on)
+    main = open(os.path.join(ui, "js", "main.js"), encoding="utf-8").read()
+    assert main.count('import("./agents.js")') == 1 and "if (on === agentsWanted) return;" in main
+
+
+# On --------------------------------------------------------------------------------------------------
+
+@posix_only
+def test_on_a_message_gets_its_reply_in_the_figures_folder(on):
+    api = on["api"]
+    st = api.agentchat("state")
+    assert st["on"] is True and st["app"] == "mosaic" and st["agent"] == "custom"
+    got = api.agentchat("send", {"text": "hello figure", "context": {"app": "mosaic", "path": os.path.join(on["work"], "fig.mff"),
+                                                                    "folder": on["work"], "selection": ""}})
+    assert "error" not in got, got
+    events = wait(api, got["conversation"])
+    assert any(e["kind"] == "start" and e["cwd"] == on["work"] for e in events)
+    assert "HELLO" in "".join(e.get("text", "") for e in events if e["kind"] == "text")
+    run = [json.loads(x) for x in open(on["tmp"] / "runs.jsonl")][-1]
+    assert run["cwd"] == os.path.realpath(on["work"]) or run["cwd"] == on["work"]
+    assert "In mosaic, the open document is" in run["stdin"]
+    # (the activity list says a message was sent, never what it said)
+    acts = api.agentchat("activity", {"limit": 10})["entries"]
+    assert acts and "hello" not in json.dumps(acts).lower()
+
+
+@posix_only
+def test_turning_it_off_stops_what_runs(on, monkeypatch):
+    monkeypatch.setenv("FAKE_AGENT_MODE", "slow")
+    api = on["api"]
+    got = api.agentchat("send", {"text": "take your time", "context": {"folder": on["work"]}})
+    assert "error" not in got, got
+    leader, child = pids(on["tmp"])
+    api.prefs_set({"agents": False})
+    gone(leader, child)
+    assert api.agentchat("state") == {"on": False}
+
+
+@posix_only
+def test_a_window_closing_stops_its_agents(on, monkeypatch):
+    monkeypatch.setenv("FAKE_AGENT_MODE", "slow")
+    api = on["api"]
+    api._windows["7"] = object()
+    api._caller.win = "7"
+    try:
+        got = api.agentchat("send", {"text": "take your time", "context": {"folder": on["work"]}})
+    finally:
+        api._caller.win = None
+    assert api._agent_talks == {"7": {got["conversation"]}}
+    leader, child = pids(on["tmp"])
+    api._remove_window("7")
+    gone(leader, child)
+    assert "7" not in api._agent_talks
+
+
+@posix_only
+def test_quitting_stops_every_agent(on, monkeypatch):
+    monkeypatch.setenv("FAKE_AGENT_MODE", "slow")
+    api = on["api"]
+    got = api.agentchat("send", {"text": "take your time", "context": {"folder": on["work"]}})
+    assert "error" not in got, got
+    leader, child = pids(on["tmp"])
+    api.stop_agents()
+    gone(leader, child)
+
+
+def test_quit_and_ctrl_c_stop_the_agents():
+    text = open(os.path.join(ROOT, "mosaic", "app", "window.py"), encoding="utf-8").read()
+    leaving = text[text.index("def leaving():"):text.index("api.updater.stop()")]
+    assert "api.stop_agents()" in leaving
+    assert "except KeyboardInterrupt:\n            api.stop_agents()" in text
+
+
+# A figure's file changed on disk by something else (an AI agent, another program) ------------------------
+
+def _doc(title):
+    d = model.new_document(title)
+    return d
+
+
+def _titles(folder):
+    """The titles of the earlier versions kept in a folder (File > Browse Versions)."""
+    out = []
+    for f in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+        if f.endswith(docfile.EXTENSION):
+            with zipfile.ZipFile(os.path.join(folder, f)) as z:
+                out.append(json.loads(z.read(docfile.DOC_NAME))["meta"]["title"])
+    return out
+
+
+def test_a_file_changed_outside_is_kept_before_mosaic_saves_over_it(home, tmp_path):
+    api = Api()
+    path = str(tmp_path / "fig.mff")
+    folder = os.path.join(kept.versions_root(), kept.file_key(path))
+    api.save_document(_doc("Mine"), path)
+    api.save_document(_doc("Mine, saved again"), path)   # ("Mine" kept: a version only minutes old now)
+    assert _titles(folder) == ["Mine"]
+    assert api.document_changed(path) == {"changed": False, "stamp": api_mod._stamp(path)}
+    docfile.save(_doc("The agent's"), path)   # (written by something else)
+    os.utime(path, ns=(time.time_ns(), time.time_ns() + 5_000_000))
+    assert api.document_changed(path)["changed"] is True
+    # AutoSave's own save keeps an earlier version only every 10 minutes: this one is kept anyway
+    got = api.save_document(_doc("Mine, autosaved"), path, auto=True)
+    assert got["outside"] is True
+    assert "The agent's" in _titles(folder)
+    assert api.document_changed(path)["changed"] is False   # (mosaic wrote it last now)
+    assert "outside" not in api.save_document(_doc("Mine, autosaved again"), path, auto=True)
+    assert "Mine, autosaved" not in _titles(folder)   # (AutoSave's own pace otherwise, as before)
+
+
+def test_with_history_on_it_is_a_named_checkpoint(home, tmp_path):
+    api = Api()
+    api.history("set_settings", {"changes": {"enabled": True}})
+    path = str(tmp_path / "fig.mff")
+    doc = _doc("Mine")
+    got = api.save_document(doc, path)
+    ident = got["document_id"]
+    doc.setdefault("meta", {})["document_id"] = ident
+    agents = _doc("The agent's")
+    agents["meta"]["document_id"] = ident
+    docfile.save(agents, path)
+    os.utime(path, ns=(time.time_ns(), time.time_ns() + 5_000_000))
+    assert api.save_document(doc, path)["outside"] is True
+    entries = api.history("list", {"doc": ident})
+    text = json.dumps(entries)
+    assert "changed outside mosaic" in text
+
+
+def test_opening_a_file_takes_it_as_it_is(home, tmp_path):
+    api = Api()
+    path = str(tmp_path / "fig.mff")
+    docfile.save(_doc("One"), path)
+    assert api.document_changed(path)["changed"] is False   # (never read or written by mosaic: nothing to say)
+    api.open_document(path)
+    assert api.document_changed(path)["changed"] is False
+    docfile.save(_doc("Two"), path)
+    os.utime(path, ns=(time.time_ns(), time.time_ns() + 5_000_000))
+    assert api.document_changed(path)["changed"] is True
+    assert api.open_document(path)["doc"]["meta"]["title"] == "Two"   # (the file's version, taken in the editor)
+    assert api.document_changed(path)["changed"] is False
+
+
+def test_only_a_files_date_changing_is_no_change(home, tmp_path):
+    api = Api()
+    path = str(tmp_path / "fig.mff")
+    api.save_document(_doc("Mine"), path)
+    os.utime(path, (time.time() - 3600, time.time() - 3600))   # (a backup or a sync touching it)
+    assert api.document_changed(path)["changed"] is False
+    assert "outside" not in api.save_document(_doc("Mine"), path)

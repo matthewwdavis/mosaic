@@ -30,6 +30,22 @@ def find_chrome() -> str | None:
     return next((c for c in cands if c and os.path.exists(c)), None)
 
 
+def stand_in_agents(folder: str) -> str | None:
+    """The AI agents tab's stand-ins (tests/data/fake_agent.py, a copy of labapp's) as programs called
+    claude, codex, gemini and myagent in a folder of their own: copies, never links, so the self-test
+    never finds or runs a real agent. None on Windows (they're scripts with a #! line)."""
+    src = os.path.join(ROOT, "tests", "data", "fake_agent.py")
+    if os.name == "nt" or not os.path.isfile(src):
+        return None
+    os.makedirs(folder, exist_ok=True)
+    for name in ("claude", "codex", "gemini", "myagent"):
+        path = os.path.join(folder, name)
+        with open(src, encoding="utf-8") as fh, open(path, "w", encoding="utf-8") as dst:
+            dst.write(f"#!{sys.executable}\n" + fh.read())
+        os.chmod(path, 0o755)
+    return folder
+
+
 def run_selftest(files: list[str], chrome: str, shot: str, out: str, budget: int = 240000, only: str | None = None) -> dict:
     """Returns {"lines": SELFTEST lines, "errors": other console errors, "done": bool, "failed": bool}.
 
@@ -48,8 +64,10 @@ def run_selftest(files: list[str], chrome: str, shot: str, out: str, budget: int
     fake_before = os.environ.get("MOSAIC_FAKE_CLIPBOARD")
     os.environ["MOSAIC_FAKE_CLIPBOARD"] = "1"
     srv = start_server(Api())
+    agents = stand_in_agents(os.path.join(os.path.abspath(out), "agents-bin"))
     query = urllib.parse.urlencode({"selftest": 1, "files": ",".join(os.path.abspath(f) for f in files),
-                                    "out": os.path.abspath(out), "finalSelect": "curve", **({"only": only} if only else {})})
+                                    "out": os.path.abspath(out), "finalSelect": "curve", **({"only": only} if only else {}),
+                                    **({"agentbin": agents} if agents else {})})
     url = srv.url + "ui/index.html?" + query
     with tempfile.TemporaryDirectory() as profile:
         cmd = [chrome, "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",

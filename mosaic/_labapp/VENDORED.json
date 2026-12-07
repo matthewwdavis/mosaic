@@ -1,7 +1,7 @@
 {
  "note": "A copy of labapp. Don't edit it here: change labapp and run its tools/vendor.py.",
  "version": "0.1.0",
- "commit": "d0d85c9",
+ "commit": "165d4fd",
  "branch": "main",
  "files": {
   "__init__.py": "31a5f079dced0670595cd1e2d977994f631cca696ddcd2e3eca56fa2aaf8b09a",
@@ -47,8 +47,8 @@
   "agents/cli/__init__.py": "de89a9459c7e2792864288be03a2ff8e171998b2a7dc3b7f5d43340c4d399a78",
   "agents/cli/find.py": "9d4838df9ac3a9de931aa74897ac34a3a8c4053f74fd316c63298660e7ea49cf",
   "agents/cli/levels.py": "ff914f3fd2a61f07a53eabe5280428cd0f34e0c07c538430d6ef9030ea778abb",
-  "agents/cli/providers.py": "1ea4a489dc80d862eab048da351acd3503f443b02f08a32ed22bdd6c1e21e1b0",
-  "agents/cli/service.py": "8a560cd7178b72e22251d819e7a0a226022fa749b9cf3bbb6e32026693679fcf",
+  "agents/cli/providers.py": "fc9951e367828a5ba23a055e7e3cf959d070d637e89b24425c3ed93a84916f18",
+  "agents/cli/service.py": "d62ba757ee07216c9a7427ea15429f40dc1dad32154e3fa5efa49cce0ed3b0a3",
   "agents/cli/session.py": "8fafe852ed1f3cba9d24d38420de7adbf0d110bfc002e066b7fad10689b6d552",
   "builtin_journals/biorxiv_monroe.json": "cba45c8d39e44d1f0eb092c144f642756e0abebba4c71ae83ae4c0ed56c5d4e7",
   "builtin_journals/cell.json": "d00a4f7bb2da1f90de088824b3a7de93d533183144278e1e0a5741b63da5fc62",
@@ -102,7 +102,7 @@
   "references/preprints.py": "03260699f83a4ca19f6e9e317761ae6b9532349b42a358b572e42ecc86ee2b52",
   "references/store.py": "4d5b5fc6c9491aa1abf098fa4db8f33e357746c9b19321dddedc4b86f3bc1feb",
   "web/agentchat.css": "d7db4c8bd615d18f4dffd4da034e64ae38cdd76a1b2895eb85618a5632ce373f",
-  "web/agentchat.js": "796742e53dd1acff670aa98554714ec0abbbb0829e84621a765c3dfda02835fd",
+  "web/agentchat.js": "efd2612a701751a9c6bf7f97ee42f5fe7f85a1031975d6db51083ec688bc43c7",
   "web/cmdsearch.css": "ad5992afe03888395ba139e4721720da49116691b04b9c4402417a7adcc1ccf9",
   "web/cmdsearch.js": "d4925f72ba304610999e56716e271072a3a892915ca3fc45e31075c67cd7d0b4",
   "web/history.css": "cae0b2ce5ae3e6600589ab1595c23d30dc4521679fe4eea989989d9e1db0e3b9",

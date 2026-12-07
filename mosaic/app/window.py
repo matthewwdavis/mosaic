@@ -34,6 +34,10 @@ def run_app(document: str | None = None, browser: bool = False, port: int = 0) -
         """mosaic is closing (once, however it closes): a downloaded update starts installing."""
         if not left.acquire(blocking=False):
             return
+        try:   # AI agents still working stop (Preferences ▸ AI agents; nothing to do while that's off)
+            api.stop_agents()
+        except Exception as exc:   # noqa: BLE001 (quitting goes on)
+            print(f"Couldn't stop the AI agents: {exc}", file=sys.stderr, flush=True)
         api.updater.stop()
         try:
             api.updater.on_quit()
@@ -63,6 +67,7 @@ def run_app(document: str | None = None, browser: bool = False, port: int = 0) -
             while True:
                 time.sleep(3600)
         except KeyboardInterrupt:
+            api.stop_agents()
             return 0
     if sys.platform == "win32":
         from . import winruntime

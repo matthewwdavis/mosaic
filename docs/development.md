@@ -98,8 +98,10 @@ and back), and
 journal's line widths, resolution by picture kind and Export window flags, and `--only zoombox`
 the zoom percentage to type into and its ▾ list (labapp's zoombox.js), `--only resizefit` the page
 fitting the view again as its size changes (and the switch), `--only textcombo` the text size and
-font boxes' ▾ lists (labapp's zoombox.js as a combo box), and `--only cmdsearch` command
-search (⌘⇧P and ⌘/, labapp's cmdsearch.js). To run it in
+font boxes' ▾ lists (labapp's zoombox.js as a combo box), `--only cmdsearch` command
+search (⌘⇧P and ⌘/, labapp's cmdsearch.js), and `--only agents` the optional AI agents tab
+(off: nothing of it anywhere; on: the tab, a turn with stand-in agents from `tests/data/fake_agent.py`,
+never a real one, and the figure's file changed on disk taken in). To run it in
 the app's own window (WebKit on a Mac):
 
 ```sh

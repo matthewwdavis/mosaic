@@ -90,6 +90,7 @@ class Provider:
     name = ""
     program = ""
     can_ask = False
+    extra_args: tuple = ()   # (added to every turn's command line: ChatService's extra_args, e.g. archive's MCP connection)
 
     def info(self) -> dict:
         i = INSTALL.get(self.id, {})
@@ -166,7 +167,7 @@ class Claude(Provider):
             "--disallowed-tools", "AskUserQuestion"]
 
     def command(self, exe, *, level, session, prompt):
-        args = [exe, *self.BASE, *levels.plan(self.id, level)["args"]]
+        args = [exe, *self.BASE, *levels.plan(self.id, level)["args"], *self.extra_args]
         if session:
             args += ["--resume", session]
         lines = [{"type": "control_request", "request_id": "labapp_init", "request": {"subtype": "initialize"}},
@@ -266,7 +267,7 @@ class Codex(Provider):
     id, name, program = "codex", "Codex", "codex"
 
     def command(self, exe, *, level, session, prompt):
-        args = [exe, "exec", "--json", "--skip-git-repo-check", *levels.plan(self.id, level)["args"]]
+        args = [exe, "exec", "--json", "--skip-git-repo-check", *levels.plan(self.id, level)["args"], *self.extra_args]
         if session:
             args += ["resume", session]
         return Command(args + ["-"], prompt)
@@ -352,7 +353,7 @@ class Gemini(Provider):
     id, name, program = "gemini", "Gemini CLI", "gemini"
 
     def command(self, exe, *, level, session, prompt):
-        args = [exe, "--output-format", "stream-json", *levels.plan(self.id, level)["args"]]
+        args = [exe, "--output-format", "stream-json", *levels.plan(self.id, level)["args"], *self.extra_args]
         if session:
             args += ["--resume", session]
         return Command(args + ["--prompt", prompt], None)

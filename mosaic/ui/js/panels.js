@@ -1835,7 +1835,8 @@ export const panels = {
     await check(start);
   },
 
-  preferencesDialog() {
+  // (section "agents": opened at Preferences ▸ AI agents, from the AI agents tab)
+  preferencesDialog(section = null) {
     const p = this.app.prefs;
     const set = (key) => (v) => this.app.savePrefs({ [key]: v });
     const unitOpts = [["pt", "Points"], ["mm", "Millimetres"], ["cm", "Centimetres"], ["in", "Inches"]];
@@ -1889,6 +1890,7 @@ export const panels = {
           + "Things snap only to lines you can see.")),
       this.recoveryFieldset(),
       this.historyFieldset(),
+      this.agentsFieldset(),
       updates.settingsFieldset(),
       h("fieldset", {}, h("legend", {}, "New documents"),
         selectField("Page size", JSON.stringify(p.new_page || { standard: "A4" }), this.newPageOptions(),
@@ -1904,6 +1906,35 @@ export const panels = {
         h("p", { class: "hint" }, "On a page with a journal's size, panel labels take that journal's look instead.")),
       h("p", { class: "hint version" }, `mosaic ${this.app.info.version}`),
     ));
+    if (section === "agents") document.getElementById("pref-agents-set")?.scrollIntoView({ block: "start" });
+  },
+
+  // Preferences ▸ AI agents: the switch, off by default. On, the AI agents tab is beside Properties
+  // and the rest of its settings show here (agents.js, imported only then); off, mosaic loads none
+  // of it and makes no call
+  agentsFieldset() {
+    const app = this.app;
+    const box = h("input", { type: "checkbox", id: "pref-agents", checked: !!app.prefs.agents });
+    const more = h("div", { class: "agents-settings" });
+    const fill = async () => {
+      more.replaceChildren();
+      if (!app.prefs.agents) return;
+      const { agentsSettings } = await import("./agents.js");
+      if (app.prefs.agents) await agentsSettings(more);
+    };
+    box.addEventListener("change", async () => {
+      await app.savePrefs({ agents: box.checked });
+      announce(box.checked ? "AI agents on: the AI agents tab is beside Properties" : "AI agents off");
+      fill().catch(() => {});
+    });
+    fill().catch(() => {});
+    return h("fieldset", { class: "agents-fieldset", id: "pref-agents-set" }, h("legend", {}, "AI agents"),
+      h("label", { class: "check-line", for: "pref-agents" }, box,
+        h("span", {}, "Show the AI agents tab, beside Properties: a chat with an agent program you already have on this computer "
+          + "(Claude Code, Codex, Gemini CLI or your own), which works in the figure's folder")),
+      h("p", { class: "hint" }, "The agent runs with your own sign-in and settings; how much it may do is set in the tab, from "
+        + "looking only to working on its own. Off, mosaic shows none of this and runs nothing."),
+      more);
   },
 
   // Every size a new document can start at: the standard sizes, then each journal's figure types

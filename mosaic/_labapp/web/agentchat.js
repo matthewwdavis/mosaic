@@ -15,6 +15,7 @@
 //     openSettings: () => …,                                          // optional (Settings ▸ AI agents)
 //   });
 //   chat.refresh()   look for the agents again;   chat.focus()   the message box;   chat.destroy()
+//   chat.update()    the open document changed (saved somewhere, another opened): "In <folder>" follows
 //
 // The words are plain ones: what the agent may do, not the programs' own names for their modes.
 
@@ -258,9 +259,13 @@ export function mountAgentChat(container, opts = {}) {
     agentSel.value = st.agent;
     const name = (found.find((a) => a.id === st.agent) || found[0]).name;
     input.setAttribute("placeholder", `Message ${name}…`);
-    const ctx = safeContext();
-    where.textContent = ctx.folder || ctx.path ? `In ${shortFolder(ctx.folder || dirname(ctx.path))}` : "";
+    drawWhere();
     drawLevel();
+  }
+
+  // Where the next message's agent works: the open document's folder (the home folder when none)
+  function drawWhere(ctx = safeContext()) {
+    where.textContent = ctx.folder || ctx.path ? `In ${shortFolder(ctx.folder || dirname(ctx.path))}` : "";
   }
 
   function safeContext() {
@@ -307,8 +312,10 @@ export function mountAgentChat(container, opts = {}) {
     if (!text || busy || ["running", "asking", "stopping"].includes(state)) return;
     busy = true;
     drawState();
+    const ctx = safeContext();
+    drawWhere(ctx);
     try {
-      const got = await call("send", { conversation: conv, text, context: safeContext(), after: model.seq });
+      const got = await call("send", { conversation: conv, text, context: ctx, after: model.seq });
       if (got && !got.error) input.value = "";
       if (got && got.conversation && got.conversation !== conv) { conv = got.conversation; }
       take(got);
@@ -372,6 +379,7 @@ export function mountAgentChat(container, opts = {}) {
   return {
     el: root,
     refresh,
+    update: () => { if (st && !gone) drawWhere(); },
     focus: () => input.focus(),
     conversation: () => conv,
     state: () => ({ state, conversation: conv, seq: model.seq, settings: st }),
