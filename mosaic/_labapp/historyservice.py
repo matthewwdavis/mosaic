@@ -15,7 +15,7 @@ An app makes one `HistoryService` and:
 - forwards the panel's calls, `history(action, payload)` in its API, to `handle(action, payload)`.
 
 Thinning (the person's rules) runs after each checkpoint and the store's upkeep at most once a day,
-both off the caller's thread. Nothing is written while History is off: not even the store's folder.
+both off the caller's thread; so does a backup when one is due (`backup_target`, historysync.py). Nothing is written while History is off: not even the store's folder.
 The app calls `resume_import()` at its start, so an import the app stopped during goes on.
 
 The person's settings live in the app's own preferences, under "history" (`prefs_get`/`prefs_set`).
@@ -29,26 +29,43 @@ import threading
 import time
 
 from . import history as _h
+from . import historysync as _sync
 from .history import HistoryError, Store
 from . import kept as _kept
 from .kept import same_path as _same
 
 UPKEEP_EVERY = 24 * 3600     # s between the store's upkeep (prune, pack)
+# What the panel can't do while History is off (it can look, Restore, Undo Restore, Open as Copy)
+OFF_REFUSED = ("name", "delete", "new_version", "switch_version", "rename_version", "delete_version",
+               "undelete_version", "backup_now")
 
 
 class HistoryService:
-    def __init__(self, root: str, app: str, prefs_get, prefs_set, author=None, log=None, importer=None):
+    def __init__(self, root: str, app: str, prefs_get, prefs_set, author=None, log=None, importer=None,
+                 notify=None, backup_target=None, normalise=None):
         """root: the store's folder (in the app's settings folder; tests: a scratch one). prefs_get():
         the app's preferences' "history" dict (or None); prefs_set(d): keep it. author(): the name
         checkpoints are made by (or None). log(text): a line in the app's log (no names, no text).
-        importer(store, progress): bring in the app's earlier kept copies; returns a report."""
+        importer(store, progress): bring in the app's earlier kept copies; returns a report.
+        notify(notice): something to tell the person quietly (see `notices`), called from a
+        background thread; the app shows it with web/history.js `historyNotice` (or polls
+        handle("notices") instead). backup_target(doc): where a document is backed up, {"url",
+        "token", "username" (optional)}, or None (not set up for it: nothing is sent); None for
+        an app that doesn't back up (Settings then doesn't offer it); "lfs_url" only when the
+        large-file storage isn't GitHub's usual <repo>.git/info/lfs. normalise(files): a
+        checkpoint's files as the app would save them after opening them ({name: bytes} in and
+        out; mosaic: an imported figure's document.json without what its save rewrites), used when
+        a restore keeps its checkpoint, so the save that follows makes no second one."""
         self.root, self.app = root, app
         self._prefs_get, self._prefs_set = prefs_get, prefs_set
-        self._author, self._log, self._importer = author, log, importer
+        self._author, self._log, self._importer, self._notify = author, log, importer, notify
+        self._backup_target = backup_target
+        self._normalise = normalise
+        self._notices: list[dict] = []
         self._store: Store | None = None
         self._guard = threading.Lock()
         self._last: dict[str, float] = {}       # doc -> when its last checkpoint was made (this run)
-        self._upkept = 0.0
+        self._upkept: float | None = None        # when the store's upkeep last ran (upkeep.json, any run)
         self.importing: dict = {"running": False, "done": False, "report": None, "error": None, "step": ""}
 
     # Settings, the store ------------------------------------------------------------------------
@@ -131,6 +148,7 @@ class HistoryService:
         if not (r["enabled"] and r["on_save"]):
             return None
         e = self.store.checkpoint(doc, files, kind="save", path=path, name=name, words=words)
+        self._repaired()
         self._made(doc, e)
         return e
 
@@ -167,24 +185,142 @@ class HistoryService:
         self._made(doc, e)
         return e
 
+    def keep_current(self, doc: str | None, files: dict, words: int | None = None, name: str | None = None,
+                     path: str | None = None) -> dict | None:
+        """The document as it is in the editor (unsaved work too), kept before the panel changes what's
+        open (the panel's `beforeChange`: a restore, a switch of draft). With History on, an editing
+        checkpoint; with History off, only for a document that already has a history (so a restore
+        made while History is off can still be undone; nothing else is kept). None when nothing
+        was kept; one identical to the newest isn't kept twice."""
+        if not doc or not self.exists():
+            return None
+        if not self.enabled() and self.store.record(doc) is None:
+            return None
+        e = self.store.checkpoint(doc, files, kind="editing", words=words, name=name, path=path)
+        self._last[doc] = e["t"]
+        return e
+
     def _made(self, doc: str, e: dict) -> None:
         self._last[doc] = e["t"]
+        if not self.enabled():   # (History off: a restore keeps its checkpoint, but no upkeep runs)
+            return
         rules = self.rules()
-        threading.Thread(target=self._upkeep, args=(doc, rules), name="history-upkeep", daemon=True).start()
+        threading.Thread(target=self._upkeep, args=(doc, rules, bool(e.get("named"))), name="history-upkeep",
+                         daemon=True).start()
 
-    def _upkeep(self, doc: str, rules: dict) -> None:
+    # Notices ----------------------------------------------------------------------------------------
+
+    def _tell(self, notice: dict) -> None:
+        self._notices.append(notice)
+        if self._notify:
+            try:
+                self._notify(notice)
+            except Exception:   # noqa: BLE001 (a notice never stops anything)
+                pass
+
+    def notices(self) -> list[dict]:
+        """Notices not yet fetched (handle("notices")), oldest first, each once: {"kind": "size",
+        "text", "bytes", "warn_gb", "action": "settings"}."""
+        out, self._notices = self._notices, []
+        return out
+
+    def check_size(self, rules: dict | None = None) -> dict | None:
+        """The size notice, once: when all history first passes the person's limit (warn_gb), not
+        again until it has gone back under and passes it again, across runs of the app
+        (history/size.json). The notice when there is one."""
+        r = rules or self.rules()
+        if not r["enabled"] or not self.exists():
+            return None
+        state_path = os.path.join(self.root, "size.json")
+        was = _kept.read_json(state_path, {})
+        was_over = bool(was.get("over")) if isinstance(was, dict) else False
+        over = self.store.too_big(r)
+        if over == was_over:
+            return None
+        _kept.write_json(state_path, {"over": over, "t": time.time()})
+        if not over:
+            return None
+        size = _kept.tree_bytes(self.root)
+        gb = f"{size / 1024 ** 3:.1f}".rstrip("0").rstrip(".")
+        notice = {"kind": "size", "bytes": size, "warn_gb": r["warn_gb"], "action": "settings",
+                  "text": f"History now takes {gb} GB on this computer, more than the {r['warn_gb']:g} GB set in Settings ▸ History."}
+        self.note("history passed the size set in Settings")
+        self._tell(notice)
+        return notice
+
+    def _last_upkeep(self) -> float:
+        if self._upkept is None:
+            got = _kept.read_json(os.path.join(self.root, "upkeep.json"), {})
+            self._upkept = float(got.get("t") or 0) if isinstance(got, dict) else 0.0
+        return self._upkept
+
+    def _mark_upkeep(self) -> None:
+        self._upkept = time.time()
+        try:
+            _kept.write_json(os.path.join(self.root, "upkeep.json"), {"t": self._upkept})
+        except OSError:
+            pass
+
+    def _upkeep(self, doc: str, rules: dict, named: bool = False) -> None:
         try:
             gone = self.store.thin_out(doc, rules)
             if gone:
                 self.note(f"{gone} older checkpoints thinned out")
-            if time.time() - self._upkept > UPKEEP_EVERY and not self.importing["running"]:
-                self._upkept = time.time()
-                got = self.store.prune()
-                self.note(f"upkeep: {got['removed']} unused objects removed, {got['packed']} packed")
+            self.check_size(rules)
+            with self._guard:   # (once a day, whichever run of the app it falls in; one thread at a time)
+                due = time.time() - self._last_upkeep() > UPKEEP_EVERY and not self.importing["running"]
+                if due:
+                    self._mark_upkeep()
+            if due:
+                up = self.store.upgrade()   # (names kept in the repository too: an older store's, once)
+                if up:
+                    self.note(f"{up} document records kept in the repository too")
+                _sync.sweep_incoming(self.store)
+                self._report(self.store.prune(compact=rules["compact"]), "upkeep")
+            if self.backup_due(doc, rules, named):
+                self._backup(doc)
         except HistoryError as e:
             self.note(f"upkeep put off: {e}")
         except Exception as e:   # noqa: BLE001 (upkeep never stops a save)
             self.note(f"upkeep failed: {type(e).__name__}: {e}")
+
+    def _report(self, got: dict, what: str) -> None:
+        self.note(f"{what}: {got.get('removed', 0)} unused objects removed, {got.get('packed', 0)} packed")
+        c = got.get("compacted")
+        if c:
+            self.note(f"{what}: compacted: " + ", ".join(f"{k} {v}" for k, v in c.items()))
+        if self._store is not None:
+            for d in sorted(self._store.unreadable):
+                try:
+                    self._store.repair(d)
+                except Exception as exc:   # noqa: BLE001
+                    self.note(f"a document record can't be read or rebuilt ({d[:8]}): {type(exc).__name__}")
+            self._repaired()
+
+    def _repaired(self) -> None:
+        """Say in the log which documents' records were rebuilt from their history (names lost)."""
+        if self._store is not None and self._store.repaired:
+            for d in sorted(self._store.repaired):
+                if d in self._store.names_lost:
+                    self.note(f"a document's record couldn't be read and was rebuilt from its history ({d[:8]}): "
+                              "its checkpoint names and draft names are lost, its checkpoints are all there")
+                else:
+                    self.note(f"a document's record couldn't be read and was rebuilt from its history ({d[:8]}): "
+                              "its checkpoints, names and drafts are all there")
+            self._store.repaired.clear()
+            self._store.names_lost.clear()
+
+    def moved(self, old: str, new: str) -> str | None:
+        """The app renamed or moved a document's file (old path -> new): its history follows,
+        including an imported history the file hasn't taken up yet (mosaic's figures without an id).
+        Done whenever a store is there (History on or off, so turning it on later still finds it);
+        never makes one. The document's id, or None."""
+        if not self.exists():
+            return None
+        got = self.store.moved(old, new)
+        if got:
+            self.note("a document's file moved: its history follows")
+        return got
 
     # Reading back ------------------------------------------------------------------------------
 
@@ -195,6 +331,167 @@ class HistoryService:
 
     def extract(self, doc: str, cid: str, folder: str, only=None) -> list[str]:
         return self.store.extract(doc, cid, folder, only)
+
+    # Combining ------------------------------------------------------------------------------------
+
+    def _sides(self, doc: str, theirs: str | None, other: str | None, version: str | None, mine: str | None):
+        s = self.store
+        rec = s.record(doc)
+        if rec is None:
+            raise HistoryError("This document has no history yet.")
+        if mine is None:
+            got = s.latest(doc)
+            if got is None:
+                raise HistoryError("Save the document once before combining.")
+            mine = got["id"]
+        odoc = other or doc
+        if theirs is None:
+            got = s.latest(odoc, version if odoc == doc else None) if s.record(odoc) else None
+            if got is None:
+                raise HistoryError("There's nothing there to combine with.")
+            theirs = got["id"]
+        base = s.ancestor(doc, mine, odoc, theirs)
+        return base, (doc, mine), (odoc, theirs)
+
+    def combine_base(self, doc: str, theirs: str | None = None, other: str | None = None,
+                     version: str | None = None, mine: str | None = None) -> dict:
+        """What a combine would join, without reading the files: {"base", "mine", "theirs"}, each a
+        checkpoint's entry with its "doc" (base None when the two share nothing: the app combines
+        two ways then, or says it can't). theirs: a checkpoint id (of `other`, another document,
+        when given); or `version`: another draft's newest; or `other` alone: that document's newest.
+        mine: the open draft's newest by default."""
+        base, (md, mi), (td, ti) = self._sides(doc, theirs, other, version, mine)
+        s = self.store
+        side = lambda d, cid: {**s.entry(d, cid), "doc": d}   # noqa: E731
+        return {"base": side(base["doc"], base["id"]) if base else None, "mine": side(md, mi), "theirs": side(td, ti)}
+
+    def combine_sides(self, doc: str, theirs: str | None = None, other: str | None = None,
+                      version: str | None = None, mine: str | None = None, only=None) -> dict:
+        """`combine_base` with each side's files read too ("files": {name: bytes}), for the app's
+        three-way merge. only: the names to read (a list, or a function name -> bool); a figure
+        the merge doesn't need needn't be read."""
+        got = self.combine_base(doc, theirs, other, version, mine)
+        keep = (lambda n: True) if only is None else (only if callable(only) else set(only).__contains__)
+        s = self.store
+        for side in got.values():
+            if side is not None:
+                side["files"] = {n: s.repo.object_store[b].data for n, b in s.files(side["doc"], side["id"]).items() if keep(n)}
+        return got
+
+    def combined(self, doc: str, files: dict, theirs: str, other: str | None = None, note: str | None = None,
+                 words: int | None = None, name: str | None = None, path: str | None = None) -> dict:
+        """The app combined the open document with `theirs` (a checkpoint from combine_base: of
+        `other` when it's another document's): the result kept as a checkpoint on the current draft,
+        joined to both, undone like a restore (handle("undo_restore") or "undo_combine"). History
+        must be on. Its entry."""
+        if not self.enabled():
+            raise HistoryError("History is off, so a combine can't be kept. Turn it on in Settings ▸ History.")
+        e = self.store.combine(doc, files, theirs, other=other, note=note, words=words, name=name, path=path)
+        self._made(doc, e)
+        return e
+
+    # Export with History, and taking it in -----------------------------------------------------------
+
+    def export_history(self, doc: str, document_path: str, dest: str) -> dict:
+        """Export with History: a copy of the document's file (document_path, as just saved) at dest
+        with its whole history inside (historysync.export_document). History on or off: it only
+        reads. {"refs", "bytes", ...}."""
+        if not self.exists() or self.store.record(doc) is None:
+            raise HistoryError("This document has no history yet.")
+        got = _sync.export_document(self.store, doc, document_path, dest)
+        self.note(f"a document exported with its history ({got['bytes'] // 1024 ** 2} MB)")
+        return got
+
+    def has_history(self, path: str) -> bool:
+        """Whether the file being opened carries a history (an Export with History)."""
+        return _sync.has_history(path)
+
+    def import_history(self, path: str) -> dict | None:
+        """The history the file being opened carries, taken in (joined with what's here: never
+        twice). None when it carries none; {"status": "off"} with History off (nothing is written:
+        the app may offer to turn it on and call again). Else Store.join's answer ("reload": the
+        open draft moved ahead, the app opens its newest)."""
+        if not _sync.has_history(path):
+            return None
+        if not self.enabled():
+            return {"status": "off", "doc": None}
+        got = _sync.import_document(self.store, path)
+        self.note(f"a document's history brought in from its file: {got['status']}")
+        return got
+
+    # Backup ------------------------------------------------------------------------------------------
+
+    def backup_state(self, doc: str) -> dict:
+        """What the panel says of a document's backup: {"on", "when", "available", "last_ok",
+        "last_error", "next_try", "refused", "lfs_bytes" (large-file storage its backup uses), "running"}."""
+        r = self.rules()
+        st = _sync.backup_state(self.store, doc) if self.exists() else {}
+        st.pop("url", None)
+        return {"on": r["backup"], "when": r["backup_when"], "available": self._backup_target is not None,
+                "running": doc in _sync._running, **st}
+
+    def backup_due(self, doc: str, rules: dict | None = None, named: bool = False, now: float | None = None) -> bool:
+        """Whether a backup is due now by the person's settings: after a named checkpoint ("named"),
+        once a day ("daily"), never by itself ("manual"); one that failed is tried again after
+        RETRY_AFTER whatever the setting but manual."""
+        r = rules or self.rules()
+        if not (r["enabled"] and r["backup"]) or self._backup_target is None or r["backup_when"] == "manual":
+            return False
+        now = time.time() if now is None else now
+        st = _sync.backup_state(self.store, doc)
+        if st.get("last_error"):
+            return not st.get("next_try") or now >= st["next_try"]
+        if r["backup_when"] == "named":
+            return named
+        return not st.get("last_ok") or now - st["last_ok"] >= 86400
+
+    def back_up(self, doc: str, wait: bool = False):
+        """Back Up Now (or the app's own reason): in the background unless wait. Backups must be on
+        in Settings, and the app able to (`backup_target`)."""
+        r = self.rules()
+        if not (r["enabled"] and r["backup"]):
+            raise HistoryError("Backups are off. Turn them on in Settings ▸ History.")
+        if self._backup_target is None:
+            raise HistoryError("This app can't back up yet.")
+        if wait:
+            return self._backup(doc)
+        threading.Thread(target=self._backup, args=(doc,), name="history-backup", daemon=True).start()
+        return {"started": True}
+
+    def _backup(self, doc: str) -> dict | None:
+        """One backup, never raising (the save path never waits on this, and a failure is quiet:
+        remembered for the panel, tried again later)."""
+        if not _sync.claim(doc):
+            return None
+        try:
+            target = self._backup_target(doc) if self._backup_target else None
+            if not target or not target.get("url"):
+                return None
+            got = _sync.backup(self.store, doc, target["url"], target.get("token"), username=target.get("username"),
+                               lfs=target.get("lfs_url"))
+            if not got["unchanged"]:
+                self.note(f"a document backed up ({got['sent']} drafts or names sent)")
+            return got
+        except Exception as e:   # noqa: BLE001
+            try:
+                _sync.note_failure(self.store, doc, e)
+            except Exception:   # noqa: BLE001
+                pass
+            self.note(f"backup not made: {type(e).__name__}" + (f": {e}" if isinstance(e, HistoryError) else ""))
+            return {"error": str(e)}
+        finally:
+            _sync.done(doc)
+
+    def restore_backup(self, url: str, token: str | None = None, username: str | None = None,
+                       lfs_url: str | None = None) -> dict:
+        """Restore from Backup: a document's backup brought in (a new computer, or another computer's
+        checkpoints before backing up again). History must be on. Store.join's answer ("doc": the
+        app opens it)."""
+        if not self.enabled():
+            raise HistoryError("History is off. Turn it on in Settings ▸ History to bring a backup in.")
+        got = _sync.restore_backup(self.store, url, token, username=username, lfs=lfs_url)
+        self.note(f"a document's backup brought in: {got['status']}")
+        return got
 
     # The import ----------------------------------------------------------------------------------
 
@@ -234,21 +531,38 @@ class HistoryService:
         doc = p.get("doc")
         s = self.store if action not in ("settings", "set_settings", "import") else None
         if action == "settings":
-            return {"rules": self.rules(), "defaults": dict(_h.DEFAULTS), "exists": self.exists()}
+            return {"rules": self.rules(), "defaults": dict(_h.DEFAULTS), "exists": self.exists(),
+                    "backup_available": self._backup_target is not None}
         if action == "set_settings":
             return self.set_rules(p.get("changes") or {})
         if action == "import":
             return dict(self.importing)
+        if action == "notices":
+            return self.notices()
         if action == "list":
-            rec = s.record(doc) if doc else None
+            try:
+                rec = s.record(doc) if doc else None
+            except HistoryError:
+                if not (self.exists() and s.repair(doc)):
+                    raise
+                self._repaired()
+                rec = s.record(doc)
             return {"enabled": self.enabled(), "known": rec is not None,
                     "entries": s.entries(doc, p.get("version")) if rec else [],
                     "versions": s.versions(doc) if rec else [],
                     "deleted": s.deleted_versions(doc) if rec else [],
-                    "current": (rec or {}).get("current"), "importing": dict(self.importing)}
+                    "current": (rec or {}).get("current"), "importing": dict(self.importing),
+                    "backup": self.backup_state(doc) if rec else None}
         if action in ("room", "clean_up") and not self.exists():   # (nothing kept: no store made for asking)
             empty = {"bytes": 0, "documents": [], "too_big": False, "warn_gb": self.rules()["warn_gb"]}
             return empty if action == "room" else {"thinned": 0, "freed": 0, "bytes": 0}
+        if action != "list" and not self.exists():   # (nor for a change to a history that isn't there)
+            if action in ("name", "delete", "restore", "undo_restore", "undo_combine", "combine_base", "new_version", "switch_version",
+                          "rename_version", "delete_version", "undelete_version", "forget"):
+                raise HistoryError("This document has no history yet.")
+        if action in OFF_REFUSED and not self.enabled():   # (History off: look, Restore, Open as Copy only)
+            raise HistoryError("History is off, so nothing new is kept and drafts can't be changed. "
+                               "Turn it on in Settings ▸ History to do that.")
         if action == "room":
             room = s.room()
             names = {d["id"]: d for d in s.documents()}
@@ -259,11 +573,23 @@ class HistoryService:
                     "warn_gb": self.rules()["warn_gb"]}
         if action == "name":
             s.name(doc, p["id"], p.get("note"))
+            if p.get("note") and self.backup_due(doc, named=True):   # (a checkpoint named: "named" backups)
+                threading.Thread(target=self._backup, args=(doc,), name="history-backup", daemon=True).start()
             return True
+        if action == "backup_now":
+            return self.back_up(doc)
+        if action == "backup_state":
+            return self.backup_state(doc)
         if action == "delete":
             return s.delete(doc, list(p.get("ids") or []), p.get("version"))
         if action == "restore":
-            e = s.restore(doc, p["id"], p.get("version"))
+            e = s.restore(doc, p["id"], p.get("version"), normalise=self._normalise)
+            self._made(doc, e)
+            return e
+        if action == "combine_base":
+            return self.combine_base(doc, p.get("id"), p.get("other"), p.get("version"), p.get("mine"))
+        if action in ("undo_restore", "undo_combine"):   # (the restore's or combine's "replaced" checkpoint brought back)
+            e = s.undo_restore(doc, p["id"], normalise=self._normalise)
             self._made(doc, e)
             return e
         if action == "new_version":
@@ -286,10 +612,11 @@ class HistoryService:
             rules = self.rules()
             before = s.room()["bytes"]
             thinned = sum(s.thin_out(d["id"], rules) for d in s.documents())
-            got = s.prune()
-            self._upkept = time.time()
+            got = s.prune(compact=rules["compact"])
+            self._mark_upkeep()
             after = s.room()["bytes"]
-            self.note(f"clean up: {thinned} thinned, {got['removed']} removed")
+            self.note(f"clean up: {thinned} thinned")
+            self._report(got, "clean up")
             return {"thinned": thinned, "freed": max(0, before - after), "bytes": after}
         raise HistoryError(f"History can't do “{action}”.")
 

@@ -24,6 +24,7 @@ import { spacedStarts } from "./gaps.js";
 import { panels } from "./panels.js";
 import { citeDialog } from "./cite.js";
 import { textRibbon } from "./textribbon.js";
+import { historyNotice, restoreNotice } from "../../labapp/history.js";   // (History's notices in the status bar)
 import { installTips } from "../../labapp/tips.js";   // (a button's callout, shared with prose: labapp's web/tips.js)
 import { isSearchKey } from "../../labapp/cmdsearch.js";   // (command search's ⌘⇧P, shared with prose)
 import { updates } from "./updates.js";
@@ -387,6 +388,9 @@ const app = {
     this.autoSaveHeld = null;
     rpc("discard_autosave", store.autosaveKey).catch(() => {});
     announce(`Saved ${res.path.split(/[\\/]/).pop()}` + (res.warnings.length ? `, with ${res.warnings.length} warnings` : ""));
+    // (History's size notice comes from its upkeep after the save: asked for here too, for a page
+    // with no window of its own to be told, as the browser's)
+    if (this.historyOn()) setTimeout(() => this.historyNotices(), 2500);
     if (res.warnings.length) panels.reportDialog("Saved, with warnings", res.warnings);
   },
   // Save the figure to a file (save_document). With History on, the figure's id comes back (given
@@ -423,16 +427,19 @@ const app = {
     if (action === "set_settings") await this.refreshPrefs();   // (History on or off: the menus follow)
     return got;
   },
-  // Before the History panel changes what's open: unsaved work kept as a checkpoint first
+  // Before the History panel changes what's open: the figure as it is kept first (unsaved work
+  // too, and History on or off, so a restore can always be undone: HistoryService.keep_current)
   async historyBeforeChange() {
-    if (store.dirty) await rpc("history_unsaved", store.doc, store.path || null).catch(() => null);
+    await rpc("history_unsaved", store.doc, store.path || null).catch(() => null);
     return true;
   },
-  // A checkpoint (restored, or another alternate version's newest) in the editor, as one undo
-  // step, then saved so the file is that checkpoint. AutoSave and the figure's id stay as they are
+  // A checkpoint (restored, or another draft's newest) in the editor, as one undo step, then
+  // saved so the file is that checkpoint. AutoSave and the figure's id stay as they are; its
+  // linked pictures stay as they were then until their files change again (history_load holds
+  // them). After a restore, the status bar offers Undo Restore too (the panel may be closed)
   async historyLoad(entry) {
     const ident = store.doc.meta?.document_id, autosave = store.doc.meta?.autosave;
-    const res = await rpc("history_load", ident, entry.id);
+    const res = await rpc("history_load", ident, entry.id, store.path || null);
     upgradeDoc(res.doc);   // (as a document opened is: a checkpoint can be from before a change of form)
     const when = new Date(entry.t * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
     const label = `Put back the checkpoint from ${when}`;
@@ -449,6 +456,35 @@ const app = {
     canvas.fit();
     if (store.path) await this.save();
     announce(`${label}${store.path ? ", and saved" : ""}. Undo puts the figure back as it was`);
+    // (an Undo Restore is a restore too, of what that restore replaced: not offered to be undone again)
+    const undone = this.restoreShown && entry.replaced === this.restoreShown;
+    this.restoreShown = entry.kind === "restore" && ident && !undone ? entry.id : null;
+    this.historyStatusNotice(this.restoreShown ? restoreNotice(entry, ident) : null);
+    this.renderDraft();
+  },
+  // A History notice in the status bar (one at a time; null: none): a restore's, with Undo
+  // Restore, or the one-time notice that all history passed the size set in Settings ▸ History
+  historyStatusNotice(notice, timeout = 0) {
+    const slot = panels.historySlot;
+    if (!slot) return;
+    slot.replaceChildren();
+    if (!notice) return;
+    slot.append(historyNotice(document, notice, {
+      call: (action, payload) => this.historyCall(action, payload), load: (entry) => this.historyLoad(entry),
+      beforeChange: () => this.historyBeforeChange(), message: (title, text) => panels.tell(title, text),
+      openSettings: () => panels.preferencesDialog("history"), timeout }));
+  },
+  // History's notices not shown yet (the size notice): the service tells each window to ask
+  async historyNotices() {
+    const got = await rpc("history", "notices", {}).catch(() => []);
+    for (const n of got || []) this.historyStatusNotice(n);
+  },
+  // The draft open, in the status bar, when it isn't the figure's first (History ▸ Drafts)
+  async renderDraft() {
+    const ident = store.doc?.meta?.document_id;
+    const got = ident ? await rpc("history_draft", ident).catch(() => null) : null;
+    if (store.doc?.meta?.document_id !== ident) return;   // (another figure meanwhile)
+    panels.renderDraft(got);
   },
   // History's Open as Copy: asks where, writes the checkpoint there as a figure of its own (its
   // history starting with this one's, up to that checkpoint) and opens it. True when it did
@@ -485,9 +521,13 @@ const app = {
     const note = await panels.askText("Save Checkpoint", "A note for this checkpoint, such as what it was for. "
       + "A checkpoint with a note is kept until you delete it.", "", "Sent to the journal");
     if (note === null) return;
-    if (!store.path || store.dirty) {
+    // (saved first too when the file has no id yet, or is a copy of another figure made outside
+    // mosaic: its own history starts with that save, and the checkpoint never goes in the other's)
+    const placed = async () => ["same", "moved", "new"].includes(
+      await rpc("history_status", store.doc.meta?.document_id || null, store.path || null).catch(() => "same"));
+    if (!store.path || store.dirty || !(await placed())) {
       await this.save();
-      if (!store.path || store.dirty) return;
+      if (!store.path || store.dirty || !(await placed())) return;
     }
     try {
       const e = await rpc("history_keep", store.doc, store.path, note);
@@ -2838,7 +2878,7 @@ app.commands = {
   toggleAutoSave: cmd("AutoSave: save this figure into its file as you work", () => app.toggleAutoSave(), null, null, "AutoSave"),
   browseVersions: { ...cmd("Browse versions: earlier saved versions of this figure, and copies kept while editing",
     () => app.browseVersions(), null, null, "Versions"), hidden: () => app.historyOn() },   // (History replaces it while it's on)
-  history: cmd("History: this figure's checkpoints, to go back to one, name one or keep alternate versions",
+  history: cmd("History: this figure's checkpoints, to go back to one, name one or keep drafts",
     () => panels.historyDialog(), `${M}${S}H`, key("h", { shift: true }), "History"),
   saveCheckpoint: cmd("Save checkpoint: keep the figure as it is now in its History, with a note", () => app.saveCheckpoint(),
     `${M}${A}S`, (e) => mod(e) && e.altKey && !e.shiftKey && (e.code === "KeyS" || e.key.toLowerCase() === "s"), "Checkpoint"),

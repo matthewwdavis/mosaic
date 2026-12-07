@@ -366,7 +366,7 @@ pre-export check says so.
     file instead (`save_document(auto)`), changes made meanwhile staying unsaved; closing saves
     without asking (closing.ask, from doc_state's `autosave`); a failed save keeps a recovery copy
     and says so in the status bar.
-  - *History (2026-12-01):* checkpoints, the History panel, alternate versions and Open as Copy,
+  - *History (2026-12-01):* checkpoints, the History panel, drafts and Open as Copy,
     shared with prose (the shared library's history.py, historyservice.py and web/history.js;
     mosaic's side is `mosaic/app/figurehistory.py`). Off until turned on in Settings ▸ History
     (every rule a setting there); while it's on, kept.py's earlier versions and editing history
@@ -378,12 +378,23 @@ pre-export check says so.
     earlier versions were brought into, by its path, when next saved); Save As and a copy made in
     the Finder get their own, their history starting with the original's. A checkpoint is
     `document.json` as the file holds it (`docfile.prepared`) without `meta.modified` and
-    `meta.saved_by`, so an unchanged figure keeps no new one, plus `assets/<sha256><ext>` handed
-    over as the cache's files. Checkpoints come from saves (AutoSave's at most one per 10 minutes),
-    every 10 minutes of unsaved editing (where the recovery copy is written, for figures History
+    `meta.saved_by` (and its id and linked pictures' `held` marks), so an unchanged figure keeps no new one, plus `assets/<sha256><ext>` handed
+    over as the cache's files. Checkpoints come from saves (AutoSave's at most one per the
+    "while editing" setting's minutes), that many minutes of unsaved editing (where the recovery copy is written, for figures History
     knows at that file) and Save Checkpoint; `mosaic build --save` saves as the app does.
     Restoring or switching versions puts the checkpoint in the editor as one undo step and saves
     it; the figure's id belongs to its file, so Undo never brings an old one back (`store.restore`).
+    *(2026-12-07, Matthew's decisions):* what the History engine calls versions are "Drafts" in
+    all of mosaic's text. A figure put back from History (Restore, Undo Restore, a switch of
+    draft, Open as Copy) holds its linked pictures as they were then: `figurehistory.hold_pictures`
+    marks each linked file that differs as `held` (its mtime and size now), and
+    `assets.refresh_asset` passes it by until the file changes again or Refresh All Pictures
+    forces it. Undo Restore is one click in the status bar too (`restoreNotice`), as is the
+    one-time size notice (HistoryService's `notify`, each window asked to fetch its notices). Off,
+    the panel still looks back, restores and opens copies (`keep_current` keeps what was there).
+    Thumbnails: page 1 of a checkpoint at 96 px, drawn lazily from only that page's pictures and
+    kept in `history-thumbs/<id>/<checkpoint>.png`. The status bar names an open draft that
+    isn't the figure's first (`history_draft`).
   - *Progress bars (2026-11-13, Matthew's choices):* an export of his 6-page figure took ~25 s
     (PDF 13 s, PNG 600 dpi 11 s, 1200 dpi 19 s) with only "Exporting…" at the window's foot.
     `mosaic/progress.py`: a job plans weighted steps (run.py's W_* rough seconds at 600 dpi, images

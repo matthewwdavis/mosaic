@@ -27,6 +27,11 @@
    Variables (set by the app on :root, or left as these):
      --pane-solid           the app's solid panel colour (sticky parts are 96% of it)
      --pane-splitter-line   the line a splitter shows (else --accent)
+     --pane-sheen           the app's own shadow on a pane or the ribbon (its imitated glass's inset
+                            sheen, Windows and Linux), set on that element: laid with the shared
+                            shadow, not lost to it. A shadow, never "none" (that would void both)
+     --pane-sticky          (on a sticky part itself) its background in place of 96% of --pane-solid:
+                            History's day headings are 96% of the app's --history-day-bg (history.css)
    Each rule outweighs an app's own #id rules for its panes (the :not(#labapp-panes) in each), so a
    pane's border, corners and shadow are these whatever the app's stylesheet says. No transforms:
    a scrolling box inside a transformed one blurs in WebKit at a zoom other than 100%. */
@@ -49,12 +54,14 @@
 :root[data-glass]:not([data-glass="off"], #labapp-panes) .labapp-pane {
   border: 1px solid; border-color: var(--pane-rim) var(--pane-edge) var(--pane-edge) var(--pane-rim);
   border-radius: var(--pane-radius);
-  box-shadow: 1px 2px 6px -1px var(--pane-shadow), 0 0 0 .5px color-mix(in srgb, var(--pane-edge) 50%, transparent); }
+  box-shadow: var(--pane-sheen, 0 0 #0000), 1px 2px 6px -1px var(--pane-shadow), 0 0 0 .5px color-mix(in srgb, var(--pane-edge) 50%, transparent); }
 :root[data-glass]:not([data-glass="off"], #labapp-panes) .labapp-pane-clip { overflow: hidden; }
 
-/* The window's own edges: a shadow under the top bar, a rim over the bottom one */
+/* The window's own edges: a shadow under the top bar, a rim over the bottom one. (An app's own
+   shadow on a pane or the ribbon, its frosted sheen, comes in as --pane-sheen, laid with these; with
+   none set it is a shadow of nothing, so the panes look as they did) */
 :root[data-glass]:not([data-glass="off"], #labapp-panes) .labapp-pane-top {
-  border-bottom: 1px solid var(--pane-edge); box-shadow: 0 1px 6px -2px var(--pane-shadow); position: relative; z-index: 1; }
+  border-bottom: 1px solid var(--pane-edge); box-shadow: var(--pane-sheen, 0 0 #0000), 0 1px 6px -2px var(--pane-shadow); position: relative; z-index: 1; }
 :root[data-glass]:not([data-glass="off"], #labapp-panes) .labapp-pane-bottom { border-top: 1px solid var(--pane-rim); }
 
 /* A splitter in the row: in the middle of the gap (its margins take back its width and the two gaps

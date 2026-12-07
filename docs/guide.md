@@ -1492,20 +1492,22 @@ under one name. As with exporting, the window then closes and a note names the f
 ## History
 
 History keeps each figure's past on this computer, so you can go back to any point, name the
-ones that matter and keep alternate versions side by side. It's off until you turn it on in
+ones that matter and keep drafts side by side. It's off until you turn it on in
 **Settings ▸ History** (or when **File ▸ Save Checkpoint…** asks). If mosaic has kept earlier
 versions of your figures, it offers once to turn it on.
 
 - **Checkpoints:** with History on, mosaic keeps a checkpoint of the figure each time you save it
   (with AutoSave, at most one every 10 minutes) and every 10 minutes while you edit without
-  saving. Saving a figure that hasn't changed keeps none. Checkpoints are kept in the `.mosaic`
+  saving (Settings ▸ History sets those 10 minutes for both: 5, 10, 30 or never). Saving a figure that hasn't changed keeps none. Checkpoints are kept in the `.mosaic`
   folder in your home folder, outside the figure's file: a `.mff` you send to someone holds the
   figure only. A picture used by many checkpoints, or by several figures, is kept once.
 - **File ▸ History…** (⌘⇧H) lists the figure's checkpoints, newest first, under each day, with
-  the ones that have a name in bold. Choose one, then:
+  a small picture of each one's page 1 and the ones that have a name in bold. Choose one, then:
   - **Restore** makes it the figure again and saves it. What was there stays in History (as the
-    checkpoint before), so you can restore that one to undo it; Undo (⌘Z) also puts the figure
-    back.
+    checkpoint before): **Undo Restore**, in the panel and in the status bar at the foot of the
+    window, puts it back in one click; Undo (⌘Z) also puts the figure back. A restored figure's
+    linked pictures stay as they were at that checkpoint: they update again when their files
+    change on disk, or when you choose **Refresh All Pictures**.
   - **Open as Copy…** saves it as a new figure under a name you choose, and opens it. The copy's
     history starts with this figure's, up to that checkpoint.
   - **Name…** gives it a name (or changes or removes one). **Delete…** removes it (the newest
@@ -1513,30 +1515,36 @@ versions of your figures, it offers once to turn it on.
   - **While editing** shows or hides the checkpoints kept while you edited; **Named only** shows
     just the named ones. The foot of the list says how much room the figure's history takes.
 - **File ▸ Save Checkpoint…** (⌥⌘S) keeps the figure as it is now under a note, such as "Sent to
-  the journal". Unsaved changes are saved first. A checkpoint with a name is kept until you
-  delete it.
-- **Alternate versions:** **New Alternate Version…** starts another version of the figure from the
-  chosen checkpoint (a layout for a talk, say), puts it in the window and saves it; the version
-  you were on stays as it was. The **Version** menu shows another version's checkpoints, and
-  **Switch to This Version** opens it. Each version keeps its own checkpoints. **Rename…** renames
-  a version and **Delete Version…** removes one you're not on (**Bring Back a Version…** brings it
-  back within 30 days).
+  the journal". Unsaved changes are saved first (and a copy made outside mosaic, or a figure
+  saved before History, is saved first too, so the checkpoint is in its own history). A
+  checkpoint with a name is kept until you delete it.
+- **Drafts:** **New Draft…** starts another draft of the figure from the chosen checkpoint (a
+  layout for a talk, say), puts it in the window and saves it; the draft you were on stays as it
+  was. The **Draft** menu shows another draft's checkpoints, and **Switch to This Draft** opens
+  it. Each draft keeps its own checkpoints. **Rename Draft…** renames a draft and **Delete
+  Draft…** removes one you're not on (**Bring Back a Draft…** brings it back within 30 days).
+  While a draft other than the figure's first is open, the status bar says which (click it for
+  File ▸ History…).
 - **Thinning:** as checkpoints age, fewer are kept: all from the last hour, then one an hour for a
   day, one a day for a month, one a week for a year, then one a month. Named checkpoints, and the
-  ones an alternate version or a copy started from, are always kept.
+  ones a draft or a copy started from, are always kept.
 - **Save As** gives the new file a history of its own that starts with the original's past. A copy
   made outside mosaic (duplicated in the Finder, say) does the same the first time it's saved, or
   as Settings ▸ History says: share the original's history, start empty, or ask each time.
+  Until then, File ▸ History… on such a copy says so rather than showing the original's.
   Renaming the file (File ▸ Rename…) keeps its history.
 - **Turning History on** brings in the earlier versions and the copies kept while editing that
   mosaic kept before, with their dates (they stay where they were too). While History is on,
-  those aren't kept any more and **Browse Versions…** gives way to **History…**. Turned off,
-  nothing new is kept and everything is as before; what History has kept stays.
+  those aren't kept any more and **Browse Versions…** gives way to **History…**. A figure saved
+  before History lists them once it's saved again (its file then takes them up); Save As before
+  then carries them into the new file's history too. Turned off, nothing new is kept and
+  everything is as before; what History has kept stays, and File ▸ History… still looks back,
+  restores and opens a copy.
 - **Settings ▸ History** has every option: a checkpoint each time you save; one while you edit
   every 5, 10 or 30 minutes, or never; how many to keep as they age (or none past a year); whether
   the versions brought in from before History thin out too (they're kept as they were unless you
-  tick it); copies made outside mosaic; a warning when all history together passes a size (2 GB;
-  0 never); and **Clean Up Now**, which thins every figure's checkpoints by those rules and frees
+  tick it); copies made outside mosaic; a notice when all history together passes a size (2 GB;
+  0 never; said once, in the status bar); and **Clean Up Now**, which thins every figure's checkpoints by those rules and frees
   the room nothing uses any more.
 
 ## PowerPoint slides

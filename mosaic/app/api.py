@@ -858,7 +858,7 @@ class Api:
         """Save a document (auto: AutoSave's own save). With History off, a file saved over is kept
         first as an earlier version (kept.py; AutoSave's saves keep one less often). With History on
         (figurehistory.py) the figure carries its id, given now if it has none, and the save keeps
-        a checkpoint instead (AutoSave's saves at most every AUTO_EVERY s). save_as_from: the file
+        a checkpoint instead (AutoSave's saves as often as the while-editing one). save_as_from: the file
         the figure was before Save As (the new file's history starts with that one's past).
         choice: the person's answer for a copy of a figure made outside mosaic, when History's
         settings say to ask ({"ask": True} comes back first, with nothing written). remember False:
@@ -916,7 +916,7 @@ class Api:
             kept.moved(path, new)   # (its earlier versions go with it)
         except OSError:
             pass
-        self._history_moved(new)   # (and its history, with History on)
+        self._history_moved(path, new)   # (and its history, History on or off)
         # Open Recent and this window's record of its file follow
         recent = [new if _same_file(p) == old_key else p for p in self.prefs_get().get("recent", [])]
         self.prefs_set({"recent": recent})
@@ -1092,8 +1092,16 @@ class Api:
     def _history_service(self):
         if self._history is None:
             self._history = figurehistory.make_service(lambda: self.prefs_get().get("history"),
-                                                       lambda d: self.prefs_set({"history": d}))
+                                                       lambda d: self.prefs_set({"history": d}), self._history_notify)
         return self._history
+
+    def _history_notify(self, notice: dict) -> None:
+        """History's quiet notice (all history past the size set): the windows are told to fetch
+        it (history("notices"), the first to ask shows it); a page with no window of its own (the
+        browser's) fetches them after each save."""
+        for w in list(self._windows.values()):   # (off this thread: evaluate_js waits for the main one)
+            threading.Thread(target=lambda w=w: w.evaluate_js("window.FA && window.FA.app.historyNotices()"),
+                             daemon=True).start()
 
     def _history_on(self) -> bool:
         try:
@@ -1114,10 +1122,15 @@ class Api:
             if save_as_from and not figurehistory.same(save_as_from, path):
                 # Save As: a figure of its own, whose history starts with the original's past
                 old, ident = ident, new_document_id()   # (its own id even if carrying the history fails)
+                if not old:   # (a figure saved before History: the history brought in for its file, if any)
+                    old = figurehistory.adopted_at(svc.store, save_as_from)
                 if old and svc.store.record(old):
                     svc.store.fork(old, ident, path=path)
             else:
-                got = svc.prepare_save(ident, path, lambda: figurehistory.file_files(path),
+                # (files_fn: what the file being saved over holds, to find the checkpoint a Finder copy
+                # is of; a figure carrying another file's id saved where there's no file yet holds
+                # nothing, and its history starts at that figure's newest checkpoint)
+                got = svc.prepare_save(ident, path, lambda: figurehistory.file_files(path) if os.path.isfile(path) else None,
                                        id_at=figurehistory.id_at, choice=choice)
                 if got.get("ask"):
                     return {"ask": True}
@@ -1128,18 +1141,21 @@ class Api:
         return {}
 
     def _history_saved(self, doc: dict, path: str, auto: bool) -> None:
-        """A checkpoint of the figure just saved (AutoSave's: at most every AUTO_EVERY s)."""
+        """A checkpoint of the figure just saved (AutoSave's: as often as Settings ▸ History's while-editing one)."""
         ident = figurehistory.doc_id(doc)
         if not ident:
             return
         svc = self._history_service()
         try:
-            if auto:
+            if auto:   # (AutoSave's saves: a checkpoint as often as Settings ▸ History's while-editing one)
+                every = svc.rules()["every_minutes"] * 60
+                if not every:
+                    return
                 last = self._history_auto.get(ident)
                 if last is None:
                     latest = svc.store.latest(ident) if svc.store.record(ident) else None
                     last = latest["t"] if latest else 0.0
-                if time.time() - last < figurehistory.AUTO_EVERY:
+                if time.time() - last < every:
                     return
             if svc.saved(ident, path, figurehistory.checkpoint_files(doc, path), name=os.path.basename(path)):
                 self._history_auto[ident] = time.time()
@@ -1155,7 +1171,7 @@ class Api:
         svc = self._history_service()
         try:
             rec = svc.store.record(ident) if svc.exists() else None
-            if rec is None or not figurehistory.same(rec.get("path"), doc_path):
+            if rec is None or not figurehistory.at_home(rec, doc_path):
                 return None
             if not now and not svc.editing_due(ident):
                 return None
@@ -1164,16 +1180,13 @@ class Api:
             self._history_note("a checkpoint while editing", exc)
             return None
 
-    def _history_moved(self, path: str) -> None:
-        """A figure's file renamed (File > Rename…): its history follows it."""
-        if not self._history_on():
-            return
-        ident = figurehistory.id_at(path)
+    def _history_moved(self, old: str, new: str) -> None:
+        """A figure's file renamed (File > Rename…): its history follows, History on or off (so
+        turning it on later still finds it), and so does one brought in for a figure saved before
+        History that hasn't taken it up yet. Never makes a store."""
         try:
-            svc = self._history_service()
-            if ident and svc.exists() and svc.store.record(ident):
-                svc.store.claim(ident, path, figurehistory.id_at)
-        except Exception as exc:   # noqa: BLE001 (the next save puts it right)
+            self._history_service().moved(old, new)
+        except Exception as exc:   # noqa: BLE001 (a figure with an id: its next save puts it right)
             self._history_note("following a renamed file", exc)
 
     def history(self, action: str, payload: dict | None = None):
@@ -1189,24 +1202,69 @@ class Api:
         if not ident:
             raise ValueError("Save the figure first: its history starts when it's saved.")
         path = os.path.abspath(os.path.expanduser(path))
+        if self.history_status(ident, path) == "copy":   # (the editor saves it first: app.saveCheckpoint)
+            raise ValueError("This figure is a copy of another, made outside mosaic: save it first, and "
+                             "its own history starts.")
         return svc.checkpoint(ident, figurehistory.checkpoint_files(doc, path), (note or "").strip() or None,
                               path=path, name=os.path.basename(path))
 
-    def history_unsaved(self, doc: dict, doc_path: str | None) -> dict | None:
-        """The figure's unsaved work kept as a checkpoint at once (before the History panel puts
-        another checkpoint in the editor). Its entry, or None (nothing kept)."""
-        if not self._history_on():
-            return None
-        return self._history_editing(doc, os.path.abspath(os.path.expanduser(doc_path)) if doc_path else None, now=True)
+    def history_status(self, ident: str | None, path: str | None) -> str:
+        """Where the figure open from `path` (its id `ident`) stands in History, changing nothing:
+        "off" (History off, and nothing kept of this figure); "none" (no id: its history starts when
+        it's saved); "adopt" (no id yet, but the earlier versions mosaic kept of its file were
+        brought in, and its next save takes them up); "new" (an id History doesn't know); "same"
+        (its own file, or one the person chose to have share its history); "moved" (its file
+        renamed or moved outside mosaic: its history follows at its next save); "copy" (a copy of
+        another figure's file, made outside mosaic, or a figure carrying another file's id: its own
+        history starts when it's saved, as Settings ▸ History says). Until it's saved, a copy's
+        History panel and Save Checkpoint would be the other figure's."""
+        on = self._history_on()
+        svc = self._history_service()
+        if not svc.exists():
+            return "none" if on else "off"
+        path = os.path.abspath(os.path.expanduser(path)) if path else None
+        if not ident:
+            if not on:
+                return "off"
+            return "adopt" if path and figurehistory.adopted_at(svc.store, path) else "none"
+        rec = svc.store.record(ident)
+        if rec is None:
+            return "new" if on else "off"
+        old = rec.get("path")
+        if not old or (path and figurehistory.at_home(rec, path)):
+            return "same"
+        if not path or (os.path.exists(old) and figurehistory.id_at(old) == ident):
+            return "copy"
+        return "moved"
 
-    def history_load(self, ident: str, cid: str) -> dict:
-        """A checkpoint's figure for the editor ({"doc"}), its placed files back in the cache."""
-        return {"doc": figurehistory.checkpoint_doc(self._history_service().store, ident, cid)}
+    def history_unsaved(self, doc: dict, doc_path: str | None) -> dict | None:
+        """The figure as it is in the editor (unsaved work too) kept before the History panel puts
+        another checkpoint in it (its beforeChange): History on or off, so a restore can always be
+        undone; one the same as the newest isn't kept twice. Never for a copy made outside mosaic
+        (that would go in the original's history). Its entry, or None (nothing kept)."""
+        ident = figurehistory.doc_id(doc)
+        path = os.path.abspath(os.path.expanduser(doc_path)) if doc_path else None
+        if not ident or not path or self.history_status(ident, path) not in ("same", "moved"):
+            return None
+        try:
+            return self._history_service().keep_current(ident, figurehistory.checkpoint_files(doc, path),
+                                                        name=os.path.basename(path), path=path)
+        except Exception as exc:   # noqa: BLE001 (the panel goes on; the restore itself is kept)
+            self._history_note("keeping the figure before a change from History", exc)
+            return None
+
+    def history_load(self, ident: str, cid: str, path: str | None = None) -> dict:
+        """A checkpoint's figure for the editor ({"doc"}), its placed files back in the cache and
+        its linked pictures held as they were then (figurehistory.hold_pictures; path: the
+        figure's file, to find them by)."""
+        doc = figurehistory.checkpoint_doc(self._history_service().store, ident, cid)
+        figurehistory.hold_pictures(doc, path)
+        return {"doc": doc}
 
     def history_open_copy(self, ident: str, cid: str, path: str) -> dict:
         """History's Open as Copy: the checkpoint written as a new figure at `path`, with an id of
-        its own and a history that starts with the original's up to that checkpoint. As
-        save_document returns."""
+        its own and a history that starts with the original's up to that checkpoint, its linked
+        pictures held as they were then. As save_document returns."""
         path = docfile.with_extension(os.path.abspath(os.path.expanduser(path)))
         store = self._history_service().store
         rec = store.record(ident)
@@ -1214,10 +1272,40 @@ class Api:
             raise ValueError("That's this figure's own file: choose another name for the copy "
                              "(Restore puts an earlier checkpoint back in this one).")
         doc = figurehistory.checkpoint_doc(store, ident, cid)
+        figurehistory.hold_pictures(doc, path)
         new = new_document_id()
         store.fork(ident, new, at=cid, path=path)
         figurehistory.set_id(doc, new)
         return self.save_document(doc, path)
+
+    def history_draft(self, ident: str | None) -> dict | None:
+        """The draft of the figure open now, when it isn't its first ({"id", "name"}), for the
+        status bar; None otherwise (or with no history)."""
+        if not ident:
+            return None
+        try:
+            svc = self._history_service()
+            rec = svc.store.record(ident) if svc.exists() else None
+        except Exception:   # noqa: BLE001
+            return None
+        cur = (rec or {}).get("current")
+        if not rec or not cur or cur == "v1":
+            return None
+        return {"id": cur, "name": ((rec.get("versions") or {}).get(cur) or {}).get("name") or cur}
+
+    def history_thumbnail(self, ident: str, cid: str) -> str | None:
+        """Page 1 of a checkpoint, small, as a PNG data URL (drawn once, then kept on disk:
+        figurehistory.thumbnail); None if it can't be drawn. One at a time, beside saving."""
+        try:
+            with self._thumb_lock:
+                out = figurehistory.thumbnail(self._history_service().store, ident, cid, fonts=get_font_index())
+            if not out:
+                return None
+            with open(out, "rb") as fh:
+                return "data:image/png;base64," + base64.b64encode(fh.read()).decode("ascii")
+        except Exception as exc:   # noqa: BLE001 (a row without its picture)
+            self._history_note("a checkpoint's thumbnail", exc)
+            return None
 
     def history_offer(self, seen: bool = False) -> dict:
         """The one-time offer to turn History on, for someone with copies mosaic kept before it

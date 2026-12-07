@@ -46,6 +46,7 @@ def _js(call: str) -> str:
 FIELD_ACTIONS = {"cut": "cut:", "copy": "copy:", "paste": "paste:", "selectAll": "selectAll:", "delete": "delete:",
                  "undo": None, "redo": None}
 _state: dict = {}   # target, api, items by action, the Open Recent menu, the window last in front
+DISABLED = 0x6c61   # (the tag of a greyed item: validateMenuItem_ says no to it)
 
 
 def note_front(uid: str | None) -> None:
@@ -129,7 +130,7 @@ def _target():
                 act(str(sender.representedObject()))
 
             def validateMenuItem_(self, item):
-                return True
+                return item.tag() != DISABLED   # (greyed: an item the editor marked enabled: false)
         _state["target"] = LabappMenuTarget.alloc().init()
         _state["AppKit"] = AppKit
     return _state["target"]
@@ -169,9 +170,10 @@ def act(action: str) -> None:
         view.evaluateJavaScript_completionHandler_(_js(f"menu({json.dumps(action)})"), None)
 
 
-def _item(title: str, action: str | None = None, keys=None, selector: str | None = None, check=None):
+def _item(title: str, action: str | None = None, keys=None, selector: str | None = None, check=None, enabled: bool = True):
     """A menu item that runs an action of ours (`action`) or AppKit's (`selector`, sent along the
-    responder chain); `keys` as the editor writes a shortcut, or (key, modifiers)."""
+    responder chain); `keys` as the editor writes a shortcut, or (key, modifiers); enabled False:
+    greyed (it can't be chosen; the menu says why in an item of its own)."""
     AppKit = _state["AppKit"]
     key, mask = keys if isinstance(keys, tuple) else (key_equivalent(keys) or ("", 0))
     item = AppKit.NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, selector or "menuAction:", key)
@@ -183,6 +185,9 @@ def _item(title: str, action: str | None = None, keys=None, selector: str | None
         _state["items"].setdefault(action, []).append(item)
     if check is not None:
         item.setState_(1 if check else 0)
+    if not enabled:
+        item.setTag_(DISABLED)
+        item.setEnabled_(False)
     return item
 
 
@@ -198,7 +203,7 @@ def _submenu(parent, title: str):
 def _fill(menu, items: list) -> None:
     """A menu's items from the editor's description: "-" for a line; {title, items} a submenu;
     {title, recent} Open Recent; {title, url}; {title, selector, keys} AppKit's own action;
-    {title, action, keys, check}."""
+    {title, action, keys, check, enabled}."""
     AppKit = _state["AppKit"]
     for it in items:
         if it == "-":
@@ -213,7 +218,7 @@ def _fill(menu, items: list) -> None:
         elif it.get("selector"):
             menu.addItem_(_item(it["title"], keys=it.get("keys"), selector=it["selector"]))
         else:
-            menu.addItem_(_item(it["title"], it["action"], it.get("keys"), check=it.get("check")))
+            menu.addItem_(_item(it["title"], it.get("action"), it.get("keys"), check=it.get("check"), enabled=it.get("enabled") is not False))
 
 
 def build(window, api, spec: list, recent: list[str]) -> None:
