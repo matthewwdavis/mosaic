@@ -432,12 +432,17 @@ def refresh_asset(asset: dict, cache: AssetCache, doc_dir: str | None = None, fo
             continue
         if not force and var.get("mtime") == st.st_mtime and var.get("bytes") == st.st_size:
             continue
+        # (a picture put back from History is held as it was while its file stays as it was then:
+        # figurehistory.hold_pictures; a change to the file, or Refresh All, reads it again)
+        if not force and var.get("held") == [st.st_mtime, st.st_size]:
+            continue
         new = make_variant(src, cache, link=True)
         if new["sha256"] != var["sha256"]:
             asset["variants"][kind] = new
             changed.append(kind)
         else:
             var["mtime"], var["bytes"] = st.st_mtime, st.st_size
+            var.pop("held", None)
     if force:
         changed += _new_copies(asset, cache, doc_dir)
     if changed:

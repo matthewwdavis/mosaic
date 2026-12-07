@@ -207,6 +207,7 @@ export const panels = {
       if (what === "doc" || what === "selection" || what === "page") refreshGaps(this.app);   // (mid-drag too: the gaps as they are)
       if (what === "doc" && detail?.live) return;   // mid-drag: the lists don't change
       if (["doc", "page", "saved"].includes(what)) { this.renderPages(); this.renderLayers(); this.renderSaveState(); }
+      if ((what === "doc" && detail?.reset) || what === "saved") this.app.renderDraft?.();   // (History's draft, in the status bar)
       if (what === "pages") this.renderPages();   // (the pages selected changed)
       if (what === "selection") this.renderLayers();
     });
@@ -1334,11 +1335,23 @@ export const panels = {
       title: "Dangerous mode is on: a double-click on a placed plot's text lifts it out as a text box. Click to turn it off." },
     "⚠ Dangerous mode");
     this.dangerBadge.addEventListener("click", () => this.app.toggleDangerous(false));
-    bar.append(this.message, h("span", { class: "spacer" }), this.dangerBadge, zoom, this.nudge, this.cursor, this.autoSaveBtn, this.saveState);
+    // History: its notices (Undo Restore after a restore; all history past the size set), and the
+    // draft open when it isn't the figure's first (a click opens File ▸ History…)
+    this.historySlot = h("span", { class: "history-slot" });
+    this.draftBadge = h("button", { type: "button", class: "btn small draft-badge", hidden: true });
+    this.draftBadge.addEventListener("click", () => this.app.run("history"));
+    bar.append(this.message, h("span", { class: "spacer" }), this.historySlot, this.draftBadge, this.dangerBadge, zoom, this.nudge, this.cursor, this.autoSaveBtn, this.saveState);
     this.renderNudge();
   },
   renderPreview() {
     this.previewButton?.setAttribute("aria-pressed", canvas.preview ? "true" : "false");
+  },
+  // The draft open (app.renderDraft: {id, name}, or null for the figure's first draft)
+  renderDraft(draft) {
+    if (!this.draftBadge) return;
+    this.draftBadge.hidden = !draft;
+    this.draftBadge.textContent = draft ? `Draft: ${draft.name}` : "";
+    this.draftBadge.title = draft ? `This figure's draft “${draft.name}” is open, not its first. File ▸ History… switches drafts.` : "";
   },
   renderDangerous() {
     if (this.dangerBadge) this.dangerBadge.hidden = !this.app.dangerous;
@@ -1385,7 +1398,8 @@ export const panels = {
   // History (labapp's web/history.js, the same panel as prose's) ------------------------------------
 
   // File ▸ History…: the figure's checkpoints, newest first, to restore one, open one as a copy,
-  // name one, or keep alternate versions. The panel says when History is off (and turns it on)
+  // name one, or keep drafts. While History is off the panel still shows a figure's history (look,
+  // Restore, Undo Restore, Open as Copy) and says how to turn it on
   async historyDialog() {
     const app = this.app, ident = store.doc?.meta?.document_id || null;
     const name = store.path ? store.path.split(/[\\/]/).pop() : "";
@@ -1393,8 +1407,8 @@ export const panels = {
     const body = h("div", { class: "history-body" });
     // (a copy made outside mosaic carries the original's id until it's saved: its panel would be
     // the original's, and Restore would put a checkpoint in the original's history)
-    const status = app.historyOn() ? await rpc("history_status", ident, store.path || null).catch(() => "same") : "off";
-    if (app.historyOn() && (!ident || status === "copy")) {
+    const status = await rpc("history_status", ident, store.path || null).catch(() => "same");
+    if (status === "copy" || (app.historyOn() && !ident)) {
       body.append(h("p", { class: "hint" }, status === "copy"
         ? "This figure is a copy of another figure, made outside mosaic. Its own history starts when it's saved "
           + "(Settings ▸ History says whether it starts with the original's checkpoints)."
@@ -1411,6 +1425,9 @@ export const panels = {
         beforeChange: () => app.historyBeforeChange(),
         load: (entry) => app.historyLoad(entry),
         openCopy: (entry) => app.historyOpenCopy(entry),
+        // (page 1 of each checkpoint, small: drawn once on the engine's side and kept, figurehistory.thumbnail)
+        thumbnail: (entry) => (ident ? rpc("history_thumbnail", ident, entry.id) : Promise.resolve(null)),
+        openSettings: () => { dlg?.close(); return this.preferencesDialog("history"); },
         confirm: (title, text) => this.confirm(title, text),
         ask: (title, prompt, value, placeholder) => this.askText(title, prompt, value, placeholder),
         message: (title, text) => this.tell(title, text),
@@ -1421,6 +1438,7 @@ export const panels = {
     }
     dlg = this.dialog(name ? `History of ${name}` : "History", body);
     dlg.classList.add("history-dialog");
+    dlg.addEventListener("close", () => app.renderDraft());   // (a draft switched to, or back)
     return dlg;
   },
   // Settings ▸ History: every knob (labapp's historySettings)
@@ -1465,7 +1483,7 @@ export const panels = {
       const dlg = this.dialog("Keep a history of your figures?", h("div", {},
         h("p", {}, "mosaic can now keep a history of each figure, on this computer: a checkpoint each time you save, and one "
           + "every 10 minutes while you edit. You can go back to any checkpoint, name the ones that matter and keep "
-          + "alternate versions (File ▸ History…)."),
+          + "drafts (File ▸ History…)."),
         h("p", {}, `The ${copies} earlier version${copies === 1 ? "" : "s"} mosaic kept of your figures ${copies === 1 ? "is" : "are"} `
           + "brought in, with their dates; the copies themselves stay where they are."),
         h("p", { class: "hint" }, "Settings ▸ History has every option, and turns it off again.")), [ok], "Not Now");
@@ -1845,7 +1863,8 @@ export const panels = {
     await check(start);
   },
 
-  preferencesDialog() {
+  // (section "history": opened at Settings ▸ History, as History's notices and panel ask)
+  preferencesDialog(section = null) {
     const p = this.app.prefs;
     const set = (key) => (v) => this.app.savePrefs({ [key]: v });
     const unitOpts = [["pt", "Points"], ["mm", "Millimetres"], ["cm", "Centimetres"], ["in", "Inches"]];
@@ -1864,7 +1883,7 @@ export const panels = {
     const label = p.panel_label || {};
     const grid = p.grid || {};
     const keys = (cmd) => this.app.commands[cmd].keys;
-    this.dialog("Preferences", h("div", {},
+    const dlg = this.dialog("Preferences", h("div", {},
       h("fieldset", {}, h("legend", {}, "Measurements"),
         selectField("Positions and sizes in", p.units || "cm", unitOpts, set("units")),
         selectField("Page sizes in", p.page_units || "mm", unitOpts, set("page_units"))),
@@ -1914,6 +1933,8 @@ export const panels = {
         h("p", { class: "hint" }, "On a page with a journal's size, panel labels take that journal's look instead.")),
       h("p", { class: "hint version" }, `mosaic ${this.app.info.version}`),
     ));
+    if (section === "history") dlg.querySelector(".history-settings")?.scrollIntoView({ block: "start" });
+    return dlg;
   },
 
   // Every size a new document can start at: the standard sizes, then each journal's figure types
