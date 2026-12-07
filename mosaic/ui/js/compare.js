@@ -275,12 +275,13 @@ function compareView(ui, ident, drafts, leftSpec, rightSpec, focusPicker) {
   let scanning = 0;
   const scanSoon = () => { clearTimeout(scanning); scanning = setTimeout(scan, 60); };
   function scan() {
+    if (state.closed) return;
     for (const side of ["left", "right"]) {
       const p = panes[side], top = p.scrollTop - MARGIN, bottom = p.scrollTop + p.clientHeight + MARGIN;
       for (const slot of sheets[side].querySelectorAll(".compare-slot[data-side]")) {
-        if (state.visible.has(slot) || slot.offsetTop > bottom || slot.offsetTop + slot.offsetHeight < top) continue;
+        if (slot.offsetTop > bottom || slot.offsetTop + slot.offsetHeight < top) { state.visible.delete(slot); continue; }
         state.visible.add(slot);
-        show(slot);
+        show(slot);   // (a larger picture asked for when zoomed in)
       }
     }
   }
@@ -394,8 +395,7 @@ function compareView(ui, ident, drafts, leftSpec, rightSpec, focusPicker) {
       }
     });
     for (const side of ["left", "right"]) Object.assign(sheets[side].style, { width: `${sheetW}px`, padding: `${PAD}px`, rowGap: `${GAP}px` });
-    for (const slot of state.visible) picture(slot);
-    scanSoon();
+    scanSoon();   // (only the pages in view after the zoom are asked for again, larger)
   }
 
   // Zoom: z (or Fit width), keeping what's in the middle of the right side there
