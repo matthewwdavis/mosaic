@@ -981,6 +981,22 @@ pre-export check says so.
   see-through PNG; a lone picture is just the picture; groups stay editable. Since every copy
   now carries a picture, Edit ▸ Paste as Picture of a mosaic copy pastes that picture (it used to
   paste the objects again).
+- **A file back at another size resets its picture (2026-12-06, Matthew's request):** a picture
+  used to keep its crop fractions and per-axis scale when its file came back at a new size, so a
+  re-rendered plot stayed stretched or scaled and Check kept flagging it. Now (ui/js/reloadreset.js
+  `takeNewFile`, refresh.py `take_new_file` for `mosaic build`), on every way a file is swapped
+  (a linked file saved again, Refresh All Pictures, Replace…/Shift-drop), a size change of more
+  than 0.001 pt on the page shown puts the picture at 100% of the new file, crop and crop shape
+  cleared, top-left corner and every other property kept; the same size keeps everything, as
+  before (Replace… at the same size keeps its old behaviour: same scale, uncropped). Zoom insets
+  keep the old rule (they follow their box). What it had goes in the item as `before_reload
+  {size, frame, crop, mask, shown}` (none if it was at 100% and uncropped already), saved with the
+  document; Restore previous adjustments (under the size fields) maps it onto the new file as the
+  old refresh did: the same crop fractions, the same scale across and down (frame = new cropped
+  size × old scale), the crop shape back, from the same top-left. The record counts only while
+  the picture's frame size is `shown`, uncropped, with no crop shape; `store.update`/`endLive`
+  drop it once that's no longer so (a hand resize or crop; moves and turns don't count), and a
+  new version of the file replaces it. Reset and restore are one undo step each.
 - **Repository:** `~/Projects/mosaic`, private GitHub repo `matthewwdavis/mosaic`;
   tests run on Windows and Linux via GitHub Actions (macOS is tested locally).
   Called FigAssemble, a working name, until 2026-11-03, when Matthew named it mosaic.

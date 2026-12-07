@@ -708,10 +708,11 @@ async function linkedFileChecks(app) {
     await wait(3000);   // more than one 2 s look
     const whileHidden = asset().size_pt.join();
     showing(true);
-    await soon(() => asset().size_pt[0] === 140 && live() === "Updated linked_plot.svg from its file", 8000);
-    check(status === "linked" && whileHidden === "100,50" && asset().size_pt.join() === "140,50" && frame() === "80,120,210,75"
-      && live() === "Updated linked_plot.svg from its file",
-    "a linked picture whose file is re-saved under the same name updates by itself once the window shows, keeping its place and scale",
+    await soon(() => asset().size_pt[0] === 140 && live().startsWith("Updated linked_plot.svg from its file"), 8000);
+    // (at another size: 100% of the new file, its top-left kept, its 150% kept to restore: reloadResetChecks)
+    check(status === "linked" && whileHidden === "100,50" && asset().size_pt.join() === "140,50" && frame() === "80,120,140,50"
+      && live().startsWith("Updated linked_plot.svg from its file; a picture whose file changed size is at 100% of the new size"),
+    "a linked picture whose file is re-saved under the same name updates by itself once the window shows, keeping its place, at 100% of its new size",
     `${status}; hidden ${whileHidden}; ${asset().size_pt}; ${frame()}; ${live()}`);
     // Undo asks first, naming the picture, since it rolls it back to a version its file no longer
     // has: Cancel, where focus starts, keeps the update; Roll back rolls it back
@@ -741,7 +742,7 @@ async function linkedFileChecks(app) {
     app.run("undo");
     await rpc("selftest_scratch", "linked_plot.svg", plot(120, "#339933", "third"));
     await soon(() => asset().size_pt[0] === 120, 8000);
-    check(redone === "140,50" && asset().size_pt.join() === "120,50" && frame() === "80,120,180,75",
+    check(redone === "140,50" && asset().size_pt.join() === "120,50" && frame() === "80,120,120,50",
       "redo takes the update back, and the file saved again comes in", `${redone}; ${asset().size_pt}; ${frame()}`);
   } finally {
     delete document.hidden;   // the browser's own again
@@ -797,6 +798,145 @@ async function refreshAllChecks(app) {
       "with nothing new, Refresh All says all is up to date and adds no undo step", said());
   } finally {
     delete document.hidden;
+  }
+}
+
+// A picture whose file comes back at another size (reloadreset.js): at 100% of the new file,
+// uncropped, no crop shape, its top-left corner, turn, name, group and layer kept, in one undo
+// step, by every way a file comes back (its file saved again, Refresh All Pictures, Replace…).
+// Restore previous adjustments, under its size, puts its crop, scale and crop shape back (the same
+// fractions and scale, on the new file); undo brings the offer back; it's kept through saving and
+// opening, and goes once the picture is resized or cropped by hand (not when it's moved). A file
+// back at the same size keeps the crop and scale
+async function reloadResetChecks(app) {
+  const showing = (on) => Object.defineProperty(document, "hidden", { get: () => !on, configurable: true });
+  const soon = async (cond, ms) => { const t0 = performance.now(); while (!cond() && performance.now() - t0 < ms) await wait(50); return cond(); };
+  const said = () => document.getElementById("live").textContent;
+  const plot = (w, hh, colour) => btoa(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}pt" height="${hh}pt" viewBox="0 0 ${w} ${hh}">`
+    + `<rect x="5" y="5" width="${w - 10}" height="${hh - 10}" fill="${colour}"/></svg>`);
+  const r3 = (v) => +v.toFixed(3);
+  try {
+    showing(true);
+    store.setDoc(await rpc("new_document"));
+    canvas.fit();
+    await settle();
+    const path = await rpc("selftest_scratch", "reset_plot.svg", plot(100, 50, "#336699"));
+    await app.placeFiles([path], [80, 120], false);
+    const picId = store.items().find((it) => it.type === "picture")?.id;
+    if (!picId) return check(false, "a figure is placed linked, to reset", path);
+    // Cropped, 150% across and 120% down, turned, a crop shape, a name; in a group under a rectangle
+    const adjusted = { frame: [80, 120, 100 * 0.8 * 1.5, 50 * 0.8 * 1.2], crop: [0.1, 0.2, 0.1, 0], rot: 30, name: "Panel a",
+      mask: { geom: "roundRect", rounding: 0.2 } };
+    store.update("Adjust the plot", (doc) => {
+      const items = doc.pages[store.pageIndex].items, at = items.findIndex((it) => it.id === picId);
+      const pic = Object.assign(items[at], JSON.parse(JSON.stringify(adjusted)));
+      items.splice(at, 1, { id: "rr-group", type: "group", name: "", items: [gRectFor("rr-mark", 300, 300, 10, 10), pic] });
+      items.push(gRectFor("rr-top", 60, 100, 20, 20));
+    });
+    const pic = () => findDeep(store.items(), picId);
+    const frame = () => pic().frame.map(r3).join();
+    const offer = () => document.querySelector("#inspector .reload-restore button, .reload-restore button");
+    const select = async () => { store.setScope(["rr-group"]); store.select([picId]); await settle(); inspector.render(); };
+    // Saved again by R at another size: one "Update from file" step
+    const steps = store.history.length;
+    await rpc("selftest_scratch", "reset_plot.svg", plot(140, 70, "#993333"));
+    await soon(() => store.doc.assets[pic().asset].size_pt[0] === 140, 8000);
+    await settle();
+    const top = store.items().map((it) => it.id);
+    check(frame() === "80,120,140,70" && pic().crop.every((v) => v === 0) && !pic().mask && pic().rot === 30 && pic().name === "Panel a"
+      && top.join() === "rr-group,rr-top" && store.item("rr-group").items.map((it) => it.id).join() === `rr-mark,${picId}`
+      && store.history.length === steps + 1 && store.history.at(-1).label === "Update from file"
+      && said().includes("at 100% of the new size"),
+    "a file saved again at another size puts its picture at 100% of it, uncropped, in one undo step, keeping its corner, turn, name, group and layer",
+    `${frame()}; ${pic().crop}; ${JSON.stringify(pic().mask)}; ${pic().rot}; ${top}; ${store.history.length - steps}; ${said()}`);
+    check(JSON.stringify(pic().before_reload) === JSON.stringify({ size: [100, 50], frame: [120, 48], crop: [0.1, 0.2, 0.1, 0],
+      mask: { geom: "roundRect", rounding: 0.2 }, shown: [140, 70] }), "its crop and scale from before are kept with it",
+    JSON.stringify(pic().before_reload));
+    // One undo puts the old file and every adjustment back; redo takes the reset again
+    await app.run("undo");
+    const undone = [frame(), pic().crop.join(), pic().mask?.geom, store.doc.assets[pic().asset].size_pt.join(), !!pic().before_reload];
+    await app.run("redo");
+    check(undone.join(";") === `80,120,120,48;0.1,0.2,0.1,0;roundRect;100,50;false` && frame() === "80,120,140,70" && pic().before_reload,
+      "one undo puts back the old file with its crop, scale and crop shape; redo resets it again", `${undone.join("; ")}; ${frame()}`);
+    // Restore previous adjustments: under the size fields, with a callout; the old crop fractions and
+    // scale on the new file, the crop shape back, as its own undo step
+    await select();
+    const btn = offer();
+    const tip = btn && tipOf(btn);
+    check(btn && btn.textContent === "Restore previous adjustments" && btn.closest(".insp-strip") && tip?.name === "Restore previous adjustments"
+      && /crop and scale/.test(tip?.desc || ""), "a reset picture offers Restore previous adjustments under its size, with a callout",
+    `${btn?.textContent}; ${JSON.stringify(tip)}`);
+    btn?.click();
+    await settle();
+    check(frame() === `80,120,${r3(140 * 0.8 * 1.5)},${r3(70 * 0.8 * 1.2)}` && pic().crop.join() === "0.1,0.2,0.1,0"
+      && pic().mask?.geom === "roundRect" && pic().rot === 30 && !pic().before_reload && store.history.at(-1).label === "Restore previous adjustments",
+    "Restore previous adjustments puts back the crop, the scale across and down, and the crop shape, on the new file",
+    `${frame()}; ${pic().crop}; ${JSON.stringify(pic().mask)}; ${store.history.at(-1).label}`);
+    inspector.render();
+    check(!offer(), "once restored, the offer goes", offer()?.textContent);
+    await app.run("undo");
+    await settle();
+    inspector.render();
+    check(frame() === "80,120,140,70" && pic().before_reload && offer(), "undo takes the restore back, with the offer", `${frame()}; ${!!offer()}`);
+    // Saved and opened again: still offered
+    const docPath = (await rpc("save_document", store.doc, path.replace(/reset_plot\.svg$/, "reset_figure.mff"))).path;
+    const opened = await rpc("open_document", docPath);
+    store.setDoc(opened.doc, docPath);
+    await settle();
+    await select();
+    check(frame() === "80,120,140,70" && pic().before_reload?.shown?.join() === "140,70" && offer(),
+      "the offer is kept through saving and opening the figure", `${frame()}; ${JSON.stringify(pic().before_reload)}`);
+    // Moved: still offered; resized by hand: gone (undo brings it back)
+    store.update("Move", (doc) => { findDeep(doc.pages[store.pageIndex].items, picId).frame[0] += 10; });
+    const afterMove = !!pic().before_reload;
+    store.update("Resize", (doc) => { const f = findDeep(doc.pages[store.pageIndex].items, picId).frame; f[2] *= 1.1; f[3] *= 1.1; });
+    const afterResize = !!pic().before_reload;
+    await app.run("undo");
+    const back = !!pic().before_reload;
+    resetCrop(picId);   // (the whole picture already: no change to its frame or crop)
+    cropToSize(picId, 2, 100);
+    const afterCrop = !!pic().before_reload;
+    check(afterMove && !afterResize && back && !afterCrop, "moving keeps the offer; resizing or cropping by hand drops it",
+      `moved ${afterMove}, resized ${afterResize}, undone ${back}, cropped ${afterCrop}`);
+    // The same size again: crop and scale kept, nothing to restore
+    store.update("Adjust the plot again", (doc) => {
+      Object.assign(findDeep(doc.pages[store.pageIndex].items, picId), { frame: [90, 120, 140 * 0.8 * 1.5, 70 * 0.8 * 1.2], crop: [0.1, 0.2, 0.1, 0] });
+    });
+    const kept = frame();
+    await rpc("selftest_scratch", "reset_plot.svg", plot(140, 70, "#339933"));
+    await soon(() => store.history.at(-1).label === "Update from file", 8000);
+    check(store.history.at(-1).label === "Update from file" && frame() === kept && pic().crop.join() === "0.1,0.2,0.1,0" && !pic().before_reload,
+      "a file saved again at the same size keeps its picture's crop and scale", `${frame()} vs ${kept}; ${pic().crop}`);
+    // Refresh All Pictures (⌘⇧R) at another size (the window hidden, so only it takes the file)
+    showing(false);
+    await rpc("selftest_scratch", "reset_plot.svg", plot(120, 60, "#996633"));
+    await app.run("refreshAll");
+    await soon(() => said().startsWith("Refreshed"), 3000);
+    check(frame() === "90,120,120,60" && pic().crop.every((v) => v === 0) && pic().before_reload?.crop.join() === "0.1,0.2,0.1,0"
+      && said().includes("at 100% of the new size"), "Refresh All Pictures resets a picture whose file changed size, keeping what it had",
+    `${frame()}; ${said()}`);
+    showing(true);
+    // Replace… with a file of another size: reset, restorable; of the same size: its scale kept, as before
+    store.update("Adjust the plot again", (doc) => {
+      Object.assign(findDeep(doc.pages[store.pageIndex].items, picId), { frame: [90, 120, 120 * 0.5 * 2, 60 * 2], crop: [0.25, 0, 0.25, 0] });
+    });
+    const other = await rpc("selftest_scratch", "reset_other.svg", plot(80, 40, "#333333"));
+    await select();
+    await app.replacePicture([other]);
+    await settle();
+    const replaced = frame(), record = pic().before_reload;
+    app.restoreAdjustments(picId);
+    check(replaced === "90,120,80,40" && record?.size.join() === "120,60" && frame() === `90,120,${r3(80 * 0.5 * 2)},${r3(40 * 2)}`
+      && pic().crop.join() === "0.25,0,0.25,0", "Replace… with a file of another size resets the picture, and restoring works on it too",
+    `${replaced}; ${JSON.stringify(record)}; ${frame()}`);
+    const same = await rpc("selftest_scratch", "reset_same.svg", plot(80, 40, "#666666"));
+    await app.replacePicture([same]);
+    await settle();
+    check(frame() === `90,120,${r3(80 * 2)},${r3(40 * 2)}` && !pic().before_reload,
+      "Replace… with a file of the same size keeps the scale, as before", frame());
+  } finally {
+    delete document.hidden;
+    store.setScope([]);
   }
 }
 
@@ -5684,6 +5824,7 @@ export async function run(app, params) {
     if (params.get("only") === "journalchecks") { await journalCheckChecks(app); throw ONLY; }
     if (params.get("only") === "dangerous") { await dangerousModeChecks(app); throw ONLY; }
     if (params.get("only") === "refresh") { await refreshAllChecks(app); throw ONLY; }
+    if (params.get("only") === "reloadreset") { await reloadResetChecks(app); throw ONLY; }
     if (params.get("only") === "arrangetab") { await arrangeTabChecks(app); throw ONLY; }
     if (params.get("only") === "sizestrip") { await sizeStripChecks(app); throw ONLY; }
     if (params.get("only") === "groupresize") { await groupResizeChecks(app); throw ONLY; }
@@ -6992,6 +7133,7 @@ export async function run(app, params) {
     await journalCheckChecks(app);
     await dangerousModeChecks(app);
     await refreshAllChecks(app);
+    await reloadResetChecks(app);
     await arrangeTabChecks(app);
     await sizeStripChecks(app);
     await groupResizeChecks(app);

@@ -15,7 +15,9 @@ Every item has an `id` and a `type`:
             unit}: the line last measured on it and the length typed, kept to show and start from
             when it's measured again; inset {box}: a zoom inset showing what's in that box (zoom.js); picture_kind:
             photo|combination|line_art, for journals' resolution rules (guessed when absent,
-            picturekind.py)}
+            picturekind.py); before_reload {size, frame, crop, mask, shown}: the crop and scale it had
+            before its file came back at another size and reset it to 100% (refresh.take_new_file,
+            ui/js/reloadreset.js), for Restore previous adjustments; absent in older documents}
             A zoom inset's box is a shape with zoom {picture, seen}, and its two lines have zoomline
             {box, inset, which}; the editor keeps the three in step
 - shape    {geom (DrawingML preset name or "custom"), adj, frame, rot, flip_h, flip_v,

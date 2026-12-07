@@ -3,6 +3,7 @@
 
 import { clone } from "./util.js";
 import { upgradeDoc } from "./brackets.js";
+import { pruneReloads } from "./reloadreset.js";
 
 const MAX_HISTORY = 200;
 
@@ -123,6 +124,7 @@ export const store = {
     const snap = this.snapshot();
     const result = fn(this.doc);
     this.afterChange?.(this.doc);
+    pruneReloads(this.doc);   // (a picture resized or cropped by hand: its reload's old adjustments go, reloadreset.js)
     this.record(snap, label);
     if (select) this.selection = select;
     this.emit("doc", { label });
@@ -134,6 +136,7 @@ export const store = {
   live() { this.afterChange?.(this.doc); this.emit("doc", { live: true }); },
   endLive(label) {
     if (!this._live) return;
+    pruneReloads(this.doc);
     this.record(this._live, label);
     this._live = null;
     this.emit("doc", { label });

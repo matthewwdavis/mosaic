@@ -43,6 +43,7 @@ import { installDialogDrag } from "./dragdialog.js";
 import { GLASS_LEVELS, glass, glassLevel } from "./glass.js";
 import { canMove, containerAt, moveItems } from "./layers.js";
 import { cropToDrawnShape, drawnPair, ratioEntries, selectedPicture } from "./crop.js";
+import { previousAdjustments, restoreAdjustments, sourceSize, takeNewFile } from "./reloadreset.js";
 import {
   MOD, UNIT_LABEL, announce, clone, describeItem, display, fmt, h, isMac, itemBBox, itemLabel, itemsBBox, lengthText, lineMidpoints,
   roundStep, shapeCatalog, toUnit, uid,
@@ -923,19 +924,38 @@ const app = {
     const [r] = await rpc("add_files", [paths[0]], false);
     if (r.error) return panels.reportDialog("Couldn't replace", [r.error]);
     const old = store.doc.assets[it.asset];
+    let reset = false;
     store.update("Replace picture", (doc) => {
       doc.assets[r.asset_id] = r.asset;
       const o = findDeep(doc.pages[store.pageIndex].items, it.id);
-      const scale = o.frame[2] / (old.size_pt[0] * (1 - o.crop[0] - o.crop[2]));
+      const was = sourceSize(old, o.page_index), now = sourceSize(r.asset, o.page_index);
+      // A file of another size: 100% of it, uncropped, its old crop and scale kept to restore
+      // (reloadreset.js); one of the same size: at the same scale, uncropped, as before
+      if (Math.abs(was[0] - now[0]) > 1e-3 || Math.abs(was[1] - now[1]) > 1e-3) reset = takeNewFile(o, was, now);
+      else {
+        const scale = o.frame[2] / (old.size_pt[0] * (1 - o.crop[0] - o.crop[2]));
+        delete o.before_reload;
+        o.crop = [0, 0, 0, 0];
+        o.frame = [o.frame[0], o.frame[1], r.asset.size_pt[0] * scale, r.asset.size_pt[1] * scale];
+      }
       o.asset = r.asset_id;
       o.name = r.asset.name;
-      o.crop = [0, 0, 0, 0];
-      o.frame = [o.frame[0], o.frame[1], r.asset.size_pt[0] * scale, r.asset.size_pt[1] * scale];
     });
-    announce(`Replaced with ${r.asset.name}`);
+    announce(`Replaced with ${r.asset.name}` + (reset ? `, at 100% of its size${RESET_NOTE}` : ""));
+  },
+  // Restore previous adjustments (the size fields, inspector.js): the crop, scale and crop shape a
+  // picture had before its file came back at another size, put back for the new file (reloadreset.js)
+  restoreAdjustments(id = store.selected()[0]?.id) {
+    const it = id && store.item(id);
+    if (!previousAdjustments(it)) return announce("Nothing to restore: the picture's size or crop has changed since its file did");
+    const size = sourceSize(store.doc.assets[it.asset], it.page_index);
+    store.update("Restore previous adjustments", (doc) => {
+      restoreAdjustments(findDeep(doc.pages[store.pageIndex].items, id), size);
+    });
+    announce("Restored its crop and scale from before its file changed size");
   },
 
-  // Linked files that change on disk refresh in place, keeping each picture's scale (not while
+  // Linked files that change on disk refresh in place, as takeUpdates says (not while
   // dragging; the next look takes it). An update that was undone stays undone until the file
   // is saved again (declined: asset id -> that version's copies)
   declined: {},
@@ -952,19 +972,22 @@ const app = {
       return !!store.doc.assets[id];
     });
     if (!ids.length) return;
-    const dropped = await this.takeUpdates(changed, ids);
-    if (dropped === null) return;
+    const took = await this.takeUpdates(changed, ids);
+    if (took === null) return;
     announce(`Updated ${ids.map((id) => changed[id].name).join(", ")} from ${ids.length === 1 ? "its file" : "their files"}`
-      + this.droppedNote(dropped));
+      + this.resetNote(took.reset) + this.droppedNote(took.dropped));
   },
-  // Pictures' files read again: each picture keeps its place and scale, as one undo step. Texts
-  // lifted out of these plots in dangerous mode are lifted out of the new files too; those no
-  // longer there are dropped (liftedtext.js). The dropped edits, or null if a drag began meanwhile
+  // Pictures' files read again, as one undo step: each picture keeps its place; one whose file
+  // came back at another size goes to 100% of it, uncropped, with its old crop and scale kept to
+  // restore (reloadreset.js), and one at the same size keeps its crop and scale. Texts lifted out
+  // of these plots in dangerous mode are lifted out of the new files too; those no longer there
+  // are dropped (liftedtext.js). {dropped: the dropped edits, reset: the pictures reset}, or null
+  // if a drag began meanwhile
   async takeUpdates(changed, ids) {
     const lost = {};
     for (const id of ids) Object.assign(lost, await lostAfterUpdate(store.doc, id, changed[id]));
     if (store._live) return null;
-    let dropped = [];
+    let dropped = [], reset = 0;
     store.update(UPDATE_FROM_FILE, (doc) => {
       dropped = dropLost(doc, lost);
       for (const id of ids) {
@@ -973,14 +996,18 @@ const app = {
         const walk = (items) => items.forEach((it) => {
           if (it.type === "group") walk(it.items);
           if (it.type !== "picture" || it.asset !== id) return;
-          const [ow, oh] = old.size_pt, [nw, nh] = neu.size_pt;
-          it.frame = [it.frame[0], it.frame[1], it.frame[2] * nw / ow, it.frame[3] * nh / oh];
+          if (takeNewFile(it, sourceSize(old, it.page_index), sourceSize(neu, it.page_index))) reset += 1;
         });
         doc.pages.forEach((p) => walk(p.items));
         doc.assets[id] = neu;
       }
     });
-    return dropped;
+    return { dropped, reset };
+  },
+  resetNote(n) {
+    if (!n) return "";
+    return `; ${n === 1 ? "a picture whose file changed size is" : `${n} pictures whose files changed size are`} at 100% of the new `
+      + `size${RESET_NOTE}`;
   },
   droppedNote(dropped) {
     const one = dropped.length === 1;
@@ -1014,8 +1041,8 @@ const app = {
     const { changed, added, missing } = got;
     const ids = Object.keys(changed).filter((id) => store.doc.assets[id]);
     for (const id of Object.keys(linked)) delete this.declined[id];
-    const dropped = ids.length ? await this.takeUpdates(changed, ids) : [];
-    if (dropped === null) return announce("Not refreshed: something was being dragged");
+    const took = ids.length ? await this.takeUpdates(changed, ids) : { dropped: [], reset: 0 };
+    if (took === null) return announce("Not refreshed: something was being dragged");
     const name = (id) => linked[id]?.name || id;
     const copies = Object.entries(added || {}).flatMap(([id, kinds]) => kinds.map((k) => `${k.toUpperCase()} of ${name(id)}`));
     const n = Object.keys(linked).length;
@@ -1023,7 +1050,7 @@ const app = {
       + (ids.length ? `${ids.map(name).join(", ")} updated` : "all up to date")
       + (copies.length ? `; new copies found: ${copies.join(", ")}` : "")
       + (missing?.length ? `; file not found for ${missing.map(name).join(", ")} (using the stored copy)` : "")
-      + this.droppedNote(dropped));
+      + this.resetNote(took.reset) + this.droppedNote(took.dropped));
   },
   // Undo and redo. Undoing an update from a linked file keeps the version before it until the
   // file is saved again (refreshLinks); redoing it takes the update back. That undo asks first,
@@ -2683,6 +2710,7 @@ const KEEP_QUIET = 10000;      // ms after the last change before unsaved work i
 const KEEP_AT_LEAST = 60000;   // ms: kept this often too while changes go on without a pause
 // The undo step of a picture updated from its linked file
 const UPDATE_FROM_FILE = "Update from file";
+const RESET_NOTE = ", uncropped (Restore previous adjustments, under its size, brings back its crop and scale)";
 // Which version of its files a picture shows: its copies' (PDF, SVG, PNG…) content hashes, in a fixed order
 function fileVersion(asset) { return Object.keys(asset.variants).sort().map((k) => asset.variants[k].sha256); }
 function reidPage(p) { p.id = uid("pg"); p.items = copyItems(p.items); return p; }

@@ -1,5 +1,6 @@
 """`mosaic build` (mosaic/refresh.py, cli.py): a figure rebuilt from plots a script just re-made.
-Every linked picture is read again from its file, keeping its place and scale, and the figure
+Every linked picture is read again from its file, keeping its place (one whose file changed size
+goes to 100% of it, as in the editor: test_reload_reset.py), and the figure
 is exported; the document itself changes only with --save, its earlier state kept as a version."""
 import json
 import os
@@ -49,7 +50,7 @@ def test_build_reads_the_plots_again_and_exports_without_touching_the_document(t
     assert open(path, "rb").read() == before   # the document: as it was
 
 
-def test_build_save_keeps_the_scale_and_an_earlier_version(tmp_path, monkeypatch, capsys):
+def test_build_save_resets_a_resized_plot_and_keeps_an_earlier_version(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("MOSAIC_HOME", str(tmp_path / "home"))
     path, plots = figure(tmp_path)
     plot(plots / "linked.svg", 140, "#993333")
@@ -58,7 +59,9 @@ def test_build_save_keeps_the_scale_and_an_earlier_version(tmp_path, monkeypatch
     assert got["saved"] == path
     doc = docfile.load(path)
     linked = next(it for it in doc["pages"][0]["items"] if it["frame"][1] == 30)
-    assert [round(v, 3) for v in linked["frame"]] == [20, 30, 210, 75]   # still at 150%, where it was
+    # At 100% of the wider plot, where it was, its 150% kept to restore (refresh.take_new_file)
+    assert [round(v, 3) for v in linked["frame"]] == [20, 30, 140, 50]
+    assert linked["before_reload"] == {"size": [100, 50], "frame": [150, 75], "crop": [0.0, 0.0, 0.0, 0.0], "shown": [140, 50]}
     assert len(kept.listing(path)["versions"]) == 1                     # the file as it was: under Browse Versions
     # Nothing changed since: nothing saved, nothing more kept
     assert cli.main(["build", path, "-f", "svg", "--save", "--json"]) == 0
