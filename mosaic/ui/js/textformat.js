@@ -82,3 +82,32 @@ export function common(values) {
   const keys = values.map((v) => JSON.stringify(v ?? null));
   return keys.length && keys.every((k) => k === keys[0]) ? values[0] : undefined;
 }
+
+// Every new text's font. On a computer without it (Windows, Linux) it's drawn with Arial or
+// another font with the same letter widths (fonts.py), so it stays a font to choose
+export const DEFAULT_FONT = "Helvetica";
+
+// The fonts the font boxes offer: those on this computer, Helvetica, the font now and every font
+// the figure's text uses, once each (any case), in alphabetical order. 7 Dec 2026: on Windows and
+// Linux, which have no Helvetica, ▾ listed neither it (the font of every new text, ticked nowhere
+// and not to be chosen back) nor the fonts of a figure made on another computer
+export function fontChoices(installed, doc, now) {
+  const names = new Map();
+  const add = (f) => {
+    const name = typeof f === "string" ? f.trim() : "";
+    if (name && !names.has(name.toLowerCase())) names.set(name.toLowerCase(), name);
+  };
+  (installed || []).forEach(add);   // (first, so a font keeps this computer's spelling of its name)
+  add(DEFAULT_FONT);
+  add(now);
+  const walk = (items) => {
+    for (const it of items || []) {
+      add(it.font);   // (a label's)
+      for (const p of it.text?.paragraphs || []) for (const r of p.runs || []) add(r.font);
+      walk(it.items);
+    }
+  };
+  for (const pg of doc?.pages || []) walk(pg.items);
+  for (const sym of doc?.symbols || []) walk(sym.items);
+  return [...names.values()].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+}

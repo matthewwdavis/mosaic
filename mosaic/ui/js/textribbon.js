@@ -11,7 +11,7 @@ import { contextMenu } from "./contextmenu.js";
 import { store } from "./store.js";
 import { linked } from "./swatches.js";
 import { applyToParagraph } from "./textstyles.js";
-import { collapsed, common, nextSize, ordered, runsIn } from "./textformat.js";
+import { collapsed, common, fontChoices, nextSize, ordered, runsIn } from "./textformat.js";
 import { announce, fmt, h, keepFieldKeys, pathIcon } from "./util.js";
 // (the font and size: a field to type in with ▾ for the whole list, labapp's zoom box as a combo box)
 import { makeComboBox } from "../../labapp/zoombox.js";
@@ -66,13 +66,14 @@ export const textRibbon = {
     // The font and size: type one in, or ▾ for the whole list, whatever the field holds (6 Dec 2026:
     // as <datalist>s, WebKit listed only the choices matching the field's text, so after a change
     // the list came up with one choice or none). Typing a font narrows its list to the fonts with
-    // what's typed in their names
+    // what's typed in their names. The fonts: this computer's, Helvetica and the figure's (fontChoices)
     // (after Enter, Escape or a choice: typing in the text carries on, else the keys go back to the page)
     const back = () => { if (canvas.editing) canvas.restoreSelection(); else canvas.stage?.focus({ preventScroll: true }); };
     this.now = { font: "", size: null };
     els.fontBox = makeComboBox(document, {
       get: () => this.now.font || null, set: (v) => this.change("Font", { run: (r) => { r.font = v; } }),
-      parse: (text) => text.trim() || null, entries: () => (this.app.fonts || []).map((f) => ({ value: f })), filter: true,
+      parse: (text) => text.trim() || null, filter: true,
+      entries: () => fontChoices(this.app.fonts, store.doc, this.now.font).map((f) => ({ value: f })),
       format: (v) => v ?? "", done: back, label: "Font", title: "Font: type a font's name, or ▾ for every font",
       choicesTip: "Every font to choose from" });
     els.sizeBox = makeComboBox(document, {

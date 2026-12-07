@@ -16,6 +16,7 @@ import { ringsOf, toLocal, toPageOf } from "./pen.js";
 import { cropMenu, cropToDrawnShape, cropToRatio, cropToSize, parseRatio, resetCrop } from "./crop.js";
 import { objectTab, selectionTab } from "./ribbonfollow.js";
 import { SIZE_LIST, parseSize } from "./textribbon.js";
+import { fontChoices } from "./textformat.js";
 import { tipOf } from "../../labapp/tips.js";
 
 const MMPT = 72 / 25.4;
@@ -5813,17 +5814,51 @@ async function textComboChecks(app) {
     "Text size box: a size typed (13.5) sizes the text, and ▾ still lists every size", `${run().size} ${JSON.stringify(o)}`);
   await typeIn(size, "huge");
   check(run().size === 13.5 && size.value === "13.5", "Text size box: words that aren't a size change nothing", `${run().size} ${size.value}`);
-  // The font: every font, the one now ticked; typing narrows the list; ▾ shows them all again
-  const fonts = app.fonts || [];
+  // The font: every font, the one now ticked; typing narrows the list; ▾ shows them all again.
+  // Every font: this computer's, with Helvetica (every new text's) and the figure's, wherever it
+  // runs (7 Dec 2026: Windows and Linux have no Helvetica, and ▾ ticked nothing)
+  const fonts = fontChoices(app.fonts, store.doc);
   o = open(font);
   close(font);
-  check(fonts.length > 0 && o.names.length === fonts.length && o.ticked === "Helvetica", "Font box: ▾ lists every font, the one now ticked",
-    `${o.names.length} of ${fonts.length}, ${o.ticked}`);
-  const other = fonts.find((f) => f !== "Helvetica" && !/helvetica/i.test(f)) || "Arial";
+  check(fonts.length > 0 && fonts.includes("Helvetica") && o.names.join() === fonts.join() && o.ticked === "Helvetica",
+    "Font box: ▾ lists every font, the one now ticked", `${o.names.length} of ${fonts.length}, ${o.ticked}`);
+  // (as on a computer without Helvetica, and with a figure's font from another: both listed, the
+  // text's ticked, typing finds them; and with no font list at all, Helvetica still there)
+  const installed = app.fonts;
+  let away;
+  try {
+    app.fonts = ["DejaVu Sans", "Liberation Sans", "Noto Sans"];
+    store.update("Text", (doc) => {
+      doc.pages[0].items.push({ id: "tcB", type: "shape", geom: "rect", textbox: true, frame: [40, 90, 120, 30], rot: 0, stroke: null, fill: null,
+        text: { paragraphs: [{ align: "l", runs: [{ t: "From a Mac", font: "Avenir Next", size: 6 }] }], insets: [0, 0, 0, 0], wrap: false, anchor: "t", autofit: "shape" } });
+    }, { select: ["tcA"] });
+    await settle();
+    const elsewhere = open(font);
+    close(font);
+    font.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+    font.value = "helv";
+    font.dispatchEvent(new Event("input", { bubbles: true }));
+    const found = listed().map((l) => l.textContent);
+    close(font);
+    close(font);
+    app.fonts = [];
+    const none = open(font);
+    close(font);
+    away = { elsewhere, found, none };
+  } finally {
+    app.fonts = installed;
+    store.update("Text", (doc) => { doc.pages[0].items = doc.pages[0].items.filter((it) => it.id !== "tcB"); }, { select: ["tcA"] });
+    await settle();
+  }
+  check(away.elsewhere.names.join() === "Avenir Next,DejaVu Sans,Helvetica,Liberation Sans,Noto Sans" && away.elsewhere.ticked === "Helvetica"
+    && away.found.join() === "Helvetica" && away.none.names.join() === "Avenir Next,Helvetica" && away.none.ticked === "Helvetica" && run().font === "Helvetica",
+  "Font box: on a computer without Helvetica, ▾ still lists it, ticked, with the figure's fonts from another computer",
+  `${away.elsewhere.names.join("/")} ticked ${away.elsewhere.ticked}; helv: ${away.found.join("/")}; none: ${away.none.names.join("/")} ticked ${away.none.ticked}; ${run().font}`);
+  const other = fonts.find((f) => !/helv/i.test(f)) || "Arial";
   await typeIn(font, other);
   o = open(font);
   close(font);
-  check(run().font === other && o.names.length === fonts.length && o.ticked === other,
+  check(run().font === other && o.names.join() === fontChoices(app.fonts, store.doc).join() && o.ticked === other,
     "Font box: after a change ▾ still lists every font, the new one ticked", `${run().font} ${o.names.length} ${o.ticked}`);
   font.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
   font.value = "helv";
@@ -5847,7 +5882,8 @@ async function textComboChecks(app) {
   const field2 = document.getElementById([...document.querySelectorAll("#inspector label")].find((l) => l.textContent === "Font")?.htmlFor);
   const o2 = field2 ? open(field2) : { names: [] };
   if (field2) close(field2);
-  check(o.names.length === fonts.length && run().font === "Helvetica" && o2.names.length === fonts.length && o2.ticked === "Helvetica",
+  check(o.names.join() === fontChoices(app.fonts, store.doc).join() && run().font === "Helvetica" && o2.names.join() === o.names.join()
+    && o2.ticked === "Helvetica",
     "Properties panel's Font: ▾ lists every font, before and after a change", `${o.names.length} ${run().font} ${o2.names.length} ${o2.ticked}`);
   store.select([]);
 }

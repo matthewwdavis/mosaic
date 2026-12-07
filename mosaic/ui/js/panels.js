@@ -21,6 +21,7 @@ import { zoomShapePicture } from "./pictures.js";
 import { ZOOM_SHAPES } from "./zoom.js";
 import { cropMenu } from "./crop.js";
 import { textRibbon } from "./textribbon.js";
+import { fontChoices } from "./textformat.js";
 import { selectionKey, selectionTab } from "./ribbonfollow.js";
 import { describeResult, typeLabels } from "./journalfind.js";
 import { UNIT_LABEL, announce, fmt, h, isMac, itemLabel, keepFieldKeys, pathIcon, s, shapeName, toUnit, uid } from "./util.js";
@@ -2095,7 +2096,7 @@ export const panels = {
         rows.length ? h("table", { class: "fonts" },
           h("thead", {}, h("tr", {}, h("th", {}, "Font"), h("th", {}, "Used by"), h("th", {}, "Status"), h("th", {}, "Replace with"))),
           h("tbody", {}, ...rows)) : h("p", {}, "No text in this figure yet."),
-        h("datalist", { id: listId }, ...(this.app.fonts || []).map((f) => h("option", { value: f }))),
+        h("datalist", { id: listId }, ...fontChoices(this.app.fonts, store.doc).map((f) => h("option", { value: f }))),
         h("p", { class: "hint" }, "Text inside placed pictures keeps its own fonts; fonts missing from placed PDFs are "
           + "embedded when you export."));
     };
