@@ -75,6 +75,17 @@ def id_at(path: str) -> str | None:
         return None
 
 
+def adopted_at(store, path: str | None) -> str | None:
+    """The id of the history brought in for the file at `path` (historyimport: a figure saved
+    before History, whose file doesn't carry an id yet), or None. As Store.place adopts one."""
+    if not path:
+        return None
+    ident = store.find_by_path(path)
+    rec = store.record(ident) if ident else None
+    adopt = (rec or {}).get("adopt_path")
+    return ident if adopt and same(adopt, path) else None
+
+
 def _document_bytes(doc: dict) -> bytes:
     meta = doc.get("meta")
     if isinstance(meta, dict):

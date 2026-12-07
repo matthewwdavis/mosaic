@@ -246,6 +246,42 @@ def test_turning_history_on_brings_in_earlier_versions_which_the_file_then_takes
     assert [e["kind"] for e in entries(api, ident)] == ["save", "save", "save"]   # the two brought in, then this save
 
 
+def test_save_as_of_a_figure_saved_before_history_carries_what_was_brought_in(api, docs):
+    # (main_figures_v7 saved as main_figures_v8 the first time after turning History on: v8's
+    # history starts with v7's earlier versions, and v7 still takes up its own when next saved)
+    path, new = str(docs / "v7.mff"), str(docs / "v8.mff")
+    for k in range(3):
+        api.save_document(figure(str(k), boxes=k), path)
+        t = time.time() - 3600 + k * 60
+        os.utime(path, (t, t))
+    api.history("set_settings", {"changes": {"enabled": True}})
+    assert wait(lambda: api._history.importing["done"])
+    brought = api._history.importing["report"]["paths"]
+    [old] = brought
+    d = docfile.load(path)
+    got = api.save_document(d, new, False, path)
+    assert got["document_id"] != old and figurehistory.id_at(new) == got["document_id"]
+    assert [e["id"] for e in entries(api, got["document_id"])][1:] == [e["id"] for e in entries(api, old)]
+    assert figurehistory.id_at(path) is None
+    assert api.save_document(docfile.load(path), path)["document_id"] == old   # (v7 takes up its own)
+
+
+def test_a_figure_carrying_an_id_saved_somewhere_new_leaves_the_originals_history_alone(on, docs):
+    # (a figure with another file's id, saved where no file is yet, not by Save As: a copy of that
+    # figure, as a Finder duplicate is, never the original's own history moving to the new file)
+    api = on
+    a, b = str(docs / "a.mff"), str(docs / "b.mff")
+    d = figure(boxes=1)
+    first = api.save_document(d, a)["document_id"]
+    before = [e["id"] for e in entries(api, first)]
+    d["pages"][0]["items"].append(model.text_item("the copy's", 30, 30))
+    got = api.save_document(d, b)
+    assert got["document_id"] != first and figurehistory.id_at(b) == got["document_id"]
+    assert [e["id"] for e in entries(api, first)] == before
+    assert figurehistory.same(api._history.store.record(first)["path"], a)
+    assert api.save_document(docfile.load(a), a)["document_id"] == first   # (the original stays itself)
+
+
 def test_the_offer_is_made_once_and_not_without_earlier_copies(api, docs):
     assert api.history_offer() == {"offer": False, "copies": 0}
     path = str(docs / "fig.mff")

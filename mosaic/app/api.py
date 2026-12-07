@@ -1114,10 +1114,15 @@ class Api:
             if save_as_from and not figurehistory.same(save_as_from, path):
                 # Save As: a figure of its own, whose history starts with the original's past
                 old, ident = ident, new_document_id()   # (its own id even if carrying the history fails)
+                if not old:   # (a figure saved before History: the history brought in for its file, if any)
+                    old = figurehistory.adopted_at(svc.store, save_as_from)
                 if old and svc.store.record(old):
                     svc.store.fork(old, ident, path=path)
             else:
-                got = svc.prepare_save(ident, path, lambda: figurehistory.file_files(path),
+                # (files_fn: what the file being saved over holds, to find the checkpoint a Finder copy
+                # is of; a figure carrying another file's id saved where there's no file yet holds
+                # nothing, and its history starts at that figure's newest checkpoint)
+                got = svc.prepare_save(ident, path, lambda: figurehistory.file_files(path) if os.path.isfile(path) else None,
                                        id_at=figurehistory.id_at, choice=choice)
                 if got.get("ask"):
                     return {"ask": True}
