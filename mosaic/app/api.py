@@ -1296,14 +1296,19 @@ class Api:
     def history_thumbnail(self, ident: str, cid: str) -> str | None:
         """Page 1 of a checkpoint, small, as a PNG data URL (drawn once, then kept on disk:
         figurehistory.thumbnail); None if it can't be drawn. One at a time, beside saving."""
+        import sys, time, traceback  # CI-DEBUG
+        t0 = time.time()  # CI-DEBUG
+        print(f"CI-DEBUG thumb ask {ident} {cid}", file=sys.stderr, flush=True)  # CI-DEBUG
         try:
             with self._thumb_lock:
                 out = figurehistory.thumbnail(self._history_service().store, ident, cid, fonts=get_font_index())
+            print(f"CI-DEBUG thumb {cid} -> {out} {time.time() - t0:.2f}s", file=sys.stderr, flush=True)  # CI-DEBUG
             if not out:
                 return None
             with open(out, "rb") as fh:
                 return "data:image/png;base64," + base64.b64encode(fh.read()).decode("ascii")
         except Exception as exc:   # noqa: BLE001 (a row without its picture)
+            traceback.print_exc()  # CI-DEBUG
             self._history_note("a checkpoint's thumbnail", exc)
             return None
 

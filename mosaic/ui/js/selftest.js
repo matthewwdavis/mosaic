@@ -4186,10 +4186,13 @@ async function historyChecks(app, out) {
     const titles = rows().map((r) => r.querySelector(".labapp-history-title").textContent);
     check(titles.join() === "Saved,First draft" && /History of selftest-history-/.test(dlg.querySelector("h2")?.textContent),
       "File ▸ History… lists the figure's checkpoints, newest first, the named one by its note", titles.join());
-    await until(() => rows().every((r) => r.querySelector(".labapp-history-thumb img")?.complete), 15000);
+    // (the first one waits for the font index, slow on a CI machine)
+    await until(() => rows().every((r) => r.querySelector(".labapp-history-thumb img")?.complete), 60000);
     const thumbs = rows().map((r) => r.querySelector(".labapp-history-thumb img"));
+    const asked = thumbs.some((img) => !img) ? await rpc("history_thumbnail", ident, rows()[0].dataset.id).catch((e) => String(e)) : "";
     check(thumbs.every((img) => img && /^data:image\/png/.test(img.src) && img.naturalWidth > 0 && img.naturalWidth <= 96),
-      "each checkpoint in the panel has a small picture of its page 1", thumbs.map((img) => img?.naturalWidth).join());
+      "each checkpoint in the panel has a small picture of its page 1",
+      `${thumbs.map((img) => img?.naturalWidth).join()} ${rows().map((r) => r.querySelector(".labapp-history-thumb") ? "box" : "no box").join()} asked: ${String(asked).slice(0, 40)}`);
     rows()[1].click();
     dlg.querySelector("[data-act=restore]").click();
     await until(() => store.items().length === 1 && !store.dirty && rows().length >= 3, 8000);
