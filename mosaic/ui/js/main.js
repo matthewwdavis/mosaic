@@ -2882,6 +2882,8 @@ app.commands = {
     () => panels.historyDialog(), `${M}${S}H`, key("h", { shift: true }), "History"),
   saveCheckpoint: cmd("Save checkpoint: keep the figure as it is now in its History, with a note", () => app.saveCheckpoint(),
     `${M}${A}S`, (e) => mod(e) && e.altKey && !e.shiftKey && (e.code === "KeyS" || e.key.toLowerCase() === "s"), "Checkpoint"),
+  compareCheckpoint: cmd("Compare with a checkpoint: the figure as it is beside an earlier checkpoint (or two checkpoints), what changed marked",
+    () => import("./compare.js").then((m) => m.openCompare(panels)), null, null, "Compare"),   // (compare.js)
   rename: cmd("Rename the document's file", () => app.rename(), null, null, "Rename"),
   export: cmd("Export", () => panels.exportDialog(), `${M}E`, key("e"), "Export"),
   preflight: cmd("Check before export", () => panels.preflightDialog(), `${M}${S}E`, key("e", { shift: true }), "Check"),
