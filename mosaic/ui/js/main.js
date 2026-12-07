@@ -110,7 +110,8 @@ const app = {
         // (History replaces Browse Versions while it's on: labapp's history.js, Settings ▸ History)
         c("History…", "history"), ...(this.historyOn() ? [] : [c("Browse Versions…", "browseVersions")]), "-",
         c("Refresh All Pictures", "refreshAll"), "-",
-        c("Export…", "export"), c("Check Before Export…", "preflight"), c("Figure Report…", "figureReport")] },
+        c("Export…", "export"), c("Export with History…", "exportWithHistory"), c("Check Before Export…", "preflight"),
+        c("Figure Report…", "figureReport")] },
       { title: "Edit", items: [c("Undo", "undo"), c("Redo", "redo"), "-",
         c("Cut", "cut"), c("Copy", "copy"), c("Paste", "paste"), c("Paste as Picture", "pastePicture"),
         c("Duplicate", "duplicate"), c("Transform Again", "transformAgain"), c("Delete", "delete"), c("Select All", "selectAll"),
@@ -269,6 +270,7 @@ const app = {
     if (res.report?.length) panels.reportDialog("Imported from PowerPoint", res.report);
     announce(`Opened ${res.doc.meta?.title || "document"}, ${res.doc.pages.length} pages`);
     if (res.newer) updates.newerDocument(res.newer);
+    if (res.history && res.path) this.historyFromFile(res.path);   // (exported with its history: taken in, not waited for)
     return true;
   },
   // Documents double-clicked in the Finder (or chosen with Open With, or dropped on the Dock
@@ -537,6 +539,56 @@ const app = {
       panels.reportDialog("Couldn't save the checkpoint", [plainError(err)]);
     }
     return null;
+  },
+  // File ▸ Export with History…: the figure saved, then a copy of its file that carries its whole
+  // History (every draft and checkpoint name) written where the person says. Opening that copy
+  // on another computer brings its History in (historyFromFile)
+  async exportWithHistory() {
+    if (!store.path || store.dirty) {
+      await this.save();
+      if (!store.path || store.dirty) return null;
+    }
+    const suggested = `${stripDocExt(docName())} with history${docExtOf(store.path) || docExt()}`;
+    const dir = dirOf(store.path);
+    const dest = this.info.native ? await rpc("save_dialog", suggested, dir)
+      : await panels.pathDialog("Export with History: save the copy as", `${dir ? `${dir}/` : ""}${suggested}`);
+    if (!dest) return null;
+    announce("Exporting with History…");
+    try {
+      const got = await rpc("history_export", store.path, dest);
+      announce(`Exported ${got.path.split(/[\\/]/).pop()} with its History (${Math.max(1, Math.round(got.bytes / 1048576))} MB)`);
+      return got;
+    } catch (err) {
+      panels.reportDialog("Couldn't export with History", [plainError(err)]);
+      return null;
+    }
+  },
+  // A figure exported with its History, just opened: its History taken in (once: opening it again
+  // changes nothing). With History off, an offer to turn it on first. Drafts that came in, and a
+  // newer checkpoint than the file's (put in the editor and saved, as a restore is), are said
+  async historyFromFile(path) {
+    const take = () => rpc("history_import_file", path).catch((err) => {
+      panels.reportDialog("Couldn't bring in the figure's History", [plainError(err)]);
+      return null;
+    });
+    let got = await take();
+    if (got?.status === "off") {
+      const ok = await panels.confirm("Bring In Its History?", `${path.split(/[\\/]/).pop()} carries its History (it was exported with it). `
+        + "History is off: turn it on to bring that History in? Settings ▸ History has every option.", "Turn On History");
+      if (!ok) return null;
+      await this.historyCall("set_settings", { changes: { enabled: true } });
+      got = await take();
+    }
+    if (!got || got.status === "off" || store.path !== path) return got;
+    const drafts = got.drafts?.length ? ` Its other ${got.drafts.length === 1 ? "draft" : "drafts"} came in as ${got.drafts.map((n) => `“${n}”`).join(", ")}.` : "";
+    if (got.latest && store.doc?.meta?.document_id === got.doc) {
+      await this.historyLoad(got.latest);
+      panels.tell("History", `Its History came in, with a newer checkpoint than the file had: that's open now, and saved.${drafts} File ▸ History… lists it all.`);
+    } else if (got.status !== "unchanged") {
+      panels.tell("History", `${got.status === "new" ? "Its History came in" : "Its History came in, joined with what this computer had"}: File ▸ History… lists it.${drafts}`);
+    }
+    this.renderDraft();
+    return got;
   },
   // Once, for someone with earlier versions mosaic kept and History never set: an offer to turn
   // it on (which brings them in). Not now keeps it off; Settings ▸ History switches it any time
@@ -2884,6 +2936,8 @@ app.commands = {
     `${M}${A}S`, (e) => mod(e) && e.altKey && !e.shiftKey && (e.code === "KeyS" || e.key.toLowerCase() === "s"), "Checkpoint"),
   rename: cmd("Rename the document's file", () => app.rename(), null, null, "Rename"),
   export: cmd("Export", () => panels.exportDialog(), `${M}E`, key("e"), "Export"),
+  exportWithHistory: cmd("Export with history: a copy of the figure's file that carries its whole History, to send or move to another computer",
+    () => app.exportWithHistory(), null, null, "Export with History"),
   preflight: cmd("Check before export", () => panels.preflightDialog(), `${M}${S}E`, key("e", { shift: true }), "Check"),
   insertPicture: cmd("Insert picture", () => app.insertPicture(), "I", (e) => plain(e) && !e.shiftKey && e.key.toLowerCase() === "i", "Picture"),
   undo: cmd("Undo", () => app.undo(), `${M}Z`, key("z"), "Undo"),

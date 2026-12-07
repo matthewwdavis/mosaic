@@ -100,3 +100,93 @@ def test_restoring_a_figure_brought_in_from_before_history_makes_no_second_check
     api.save_document(doc, path)
     after = entries(api, ident)
     assert len(after) == before + 1 and after[0]["kind"] == "restore"   # the restore only: no "Saved" above it
+
+
+# Export with History, and opening one -----------------------------------------------------------
+
+def other_computer(tmp_path, monkeypatch, on=True):
+    """A second mosaic with a settings folder of its own (another computer)."""
+    monkeypatch.setenv("MOSAIC_HOME", str(tmp_path / "home2"))
+    b = Api()
+    if on:
+        b.history("set_settings", {"changes": {"enabled": True}})
+        wait(lambda: b._history.importing["done"])
+    return b
+
+
+def test_export_with_history_carries_every_draft_and_name_and_opens_on_another_computer(on, docs, tmp_path, monkeypatch):
+    api = on
+    path = str(docs / "fig.mff")
+    ident = api.save_document(figure(boxes=1), path)["document_id"]
+    d = figure(boxes=2)
+    figurehistory.set_id(d, ident)
+    api.save_document(d, path)
+    first = entries(api, ident)[-1]["id"]
+    api.history("name", {"doc": ident, "id": first, "note": "Sent to the journal"})
+    api.history("new_version", {"doc": ident, "name": "Talk", "from": first, "switch": False})
+    dest = str(tmp_path / "out" / "fig with history.mff")
+    os.makedirs(os.path.dirname(dest))
+    got = api.history_export(path, dest)
+    assert got["path"] == dest and os.path.isfile(dest) and got["bytes"] > 0
+    with zipfile.ZipFile(dest) as z:
+        assert "history.bundle" in z.namelist() and "held" not in z.read("document.json").decode()
+    assert file_doc(dest)["meta"]["document_id"] == ident
+    # Another computer opens it: its whole History comes in, once
+    api._history.close()
+    b = other_computer(tmp_path, monkeypatch)
+    opened = b.open_document(dest)
+    assert opened["history"] is True
+    took = b.history_import_file(dest)
+    assert took["status"] == "new" and took["doc"] == ident and took["latest"] is None
+    there = b.history("list", {"doc": ident})
+    assert len(there["entries"]) == 2 and any(e.get("note") == "Sent to the journal" for e in there["entries"])
+    assert len(there["versions"]) == 2 and "Talk" in [v["name"] for v in there["versions"]]
+    assert b.history_import_file(dest)["status"] == "unchanged"
+    # Saved there, the file no longer carries it (a fresh file), and its id stays
+    b.save_document(file_doc(dest), dest)
+    with zipfile.ZipFile(dest) as z:
+        assert "history.bundle" not in z.namelist()
+    assert figurehistory.id_at(dest) == ident
+    b._history.close()
+
+
+def test_opening_an_export_with_history_off_writes_nothing_until_turned_on(on, docs, tmp_path, monkeypatch):
+    api = on
+    path = str(docs / "fig.mff")
+    api.save_document(figure(boxes=1), path)
+    dest = str(tmp_path / "fig with history.mff")
+    api.history_export(path, dest)
+    api._history.close()
+    b = other_computer(tmp_path, monkeypatch, on=False)
+    assert b.history_import_file(dest) == {"status": "off", "doc": None}
+    from mosaic.app import figurehistory as fh
+    assert not os.path.exists(fh.root())
+    b.history("set_settings", {"changes": {"enabled": True}})
+    wait(lambda: b._history.importing["done"])
+    assert b.history_import_file(dest)["status"] == "new"
+    b._history.close()
+
+
+def test_export_with_history_refuses_a_figure_without_one_and_its_own_file(api, on, docs):
+    path = str(docs / "fig.mff")
+    on.save_document(figure(), path)
+    with pytest.raises(ValueError, match="another name"):
+        on.history_export(path, path)
+    plain = str(docs / "plain.mff")
+    docfile.save(figure(), plain)
+    with pytest.raises(ValueError, match="no history yet"):
+        on.history_export(plain, str(docs / "x.mff"))
+    assert on.history_import_file(plain) is None
+
+
+def test_a_kept_copy_of_an_export_leaves_its_history_out(on, docs, tmp_path):
+    from mosaic.app import kept
+    api = on
+    path = str(docs / "fig.mff")
+    api.save_document(figure(boxes=1), path)
+    dest = str(tmp_path / "fig with history.mff")
+    api.history_export(path, dest)
+    copy = str(tmp_path / "kept.mff")
+    kept._slim(dest, copy)
+    with zipfile.ZipFile(copy) as z:
+        assert "history.bundle" not in z.namelist() and "document.json" in z.namelist()

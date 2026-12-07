@@ -691,7 +691,13 @@ class Api:
         # Saved by a newer mosaic: saving it here could drop what this version doesn't know
         saved_by = (doc.get("meta") or {}).get("saved_by")
         newer = saved_by if parse_version(saved_by) > parse_version(__version__) else None
-        return {"doc": doc, "path": path, "report": [], "newer": newer}
+        # (a figure exported with its history: the editor takes it in once the figure is open,
+        # history_import_file, so a big history doesn't hold up the opening)
+        try:
+            carries = self._history_service().has_history(path)
+        except Exception:   # noqa: BLE001
+            carries = False
+        return {"doc": doc, "path": path, "report": [], "newer": newer, "history": carries}
 
     def figure_pages(self, path: str) -> dict:
         """Another document's pages, to add to the one open (a .mosaic dropped on the window), with
@@ -1377,6 +1383,48 @@ class Api:
         """What changed from held state a to b, object by object (figurediff.compare)."""
         from . import figurediff
         return figurediff.compare(self.sides.side(token, a), self.sides.side(token, b))
+
+    # Export with History, and opening one ......................................................
+
+    def history_export(self, path: str, dest: str) -> dict:
+        """File ▸ Export with History…: the figure saved at `path` (the editor saves it first) as a
+        figure file at `dest` carrying its whole history (every draft and name; its linked pictures'
+        held marks left out). History on or off. {"path", "bytes"}."""
+        path = os.path.abspath(os.path.expanduser(path))
+        dest = docfile.with_extension(os.path.abspath(os.path.expanduser(dest)))
+        if figurehistory.same(path, dest):
+            raise ValueError("Choose another name: that's the figure's own file.")
+        ident = figurehistory.id_at(path)
+        svc = self._history_service()
+        if not ident or not svc.exists() or svc.store.record(ident) is None:
+            raise ValueError("This figure has no history yet: History keeps one once it's on and the figure is saved.")
+        tmp = f"{dest}.{os.getpid()}.export-source{docfile.EXTENSION}"
+        try:
+            figurehistory.without_held(path, tmp)
+            got = svc.export_history(ident, tmp, dest)
+        finally:
+            if os.path.exists(tmp):
+                os.remove(tmp)   # (this call's own copy)
+        return {"path": dest, "bytes": got.get("bytes", os.path.getsize(dest))}
+
+    def history_import_file(self, path: str) -> dict | None:
+        """The history a figure file carries (Export with History), taken in when it's opened: None
+        (it carries none); {"status": "off"} (History off: nothing written; the editor offers to
+        turn it on); else {"status": "new" | "joined" | "unchanged", "doc", "drafts": [names of
+        drafts that came in], "latest": the open draft's newest checkpoint when it moved ahead of
+        the file (the editor puts it in), or None}."""
+        path = os.path.abspath(os.path.expanduser(path))
+        svc = self._history_service()
+        got = svc.import_history(path)
+        if not got or got.get("status") == "off":
+            return got
+        ident = got.get("doc")
+        added = set(got.get("added") or [])
+        names = [v["name"] for v in svc.store.versions(ident) if v.get("id") in added] if ident and added else []
+        latest = svc.store.latest(ident) if got.get("reload") and ident else None
+        if latest and figurehistory.id_at(path) != ident:
+            latest = None
+        return {"status": got.get("status"), "doc": ident, "drafts": names, "latest": latest}
 
     def history_offer(self, seen: bool = False) -> dict:
         """The one-time offer to turn History on, for someone with copies mosaic kept before it

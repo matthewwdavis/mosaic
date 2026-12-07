@@ -231,6 +231,28 @@ def hold_pictures(doc: dict, path: str | None) -> int:
     return n
 
 
+def without_held(path: str, dest: str) -> None:
+    """A copy of the figure file at `path` at `dest` without its linked pictures' `held` marks
+    (they're this computer's: what its files were when a checkpoint was put back), for Export
+    with History. Every other member as it is."""
+    with zipfile.ZipFile(path) as z, zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as out:
+        for m in z.infolist():
+            if m.filename == docfile.DOC_NAME:
+                doc = json.loads(z.read(m))
+                for asset in (doc.get("assets") or {}).values():
+                    for var in ((asset or {}).get("variants") or {}).values():
+                        if isinstance(var, dict):
+                            var.pop("held", None)
+                out.writestr(m, json.dumps(doc, ensure_ascii=False, indent=1))
+            else:
+                with z.open(m) as src, out.open(m, "w") as dst:
+                    while True:
+                        chunk = src.read(1 << 20)
+                        if not chunk:
+                            break
+                        dst.write(chunk)
+
+
 def thumbs_root() -> str:
     return os.path.join(config_dir(), "history-thumbs")
 
