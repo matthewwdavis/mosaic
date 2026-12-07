@@ -409,7 +409,10 @@ pre-export check says so.
     branch set to Main once; Settings and the panel offer backups only while signed in (api
     `history` answers `backup_available` / `available` accordingly). Restore from Backup lists
     `mosaic-*` repositories of the account, restores, and keeps the figure with its id
-    (`history_backup_open`).
+    (`history_backup_open`). All of it is inert until a GitHub app allowed to make and write
+    repositories is set up (labapp/docs/history-backup-github-app.md) and its client ID is in
+    `mosaic/data/backup.json`: `Backups.set_up()`; the sign-in then has to become that app's own
+    (today it borrows the updates' read-only one).
     *Combine (2026-12-07):* `mosaic/app/figurecombine.py` merges three ways by id (base: the
     engine's `ancestor`; mine: the editor's figure; theirs: the other draft's checkpoint or a
     copy's newest): objects (a group's own keys apart from its objects; dicts key by key, a

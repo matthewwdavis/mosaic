@@ -4350,10 +4350,22 @@ async function historyTransferChecks(app, out) {
     const took = await app.historyFromFile(dest);
     check(took?.status === "unchanged" && !told.length, "opening it where its History is already kept takes nothing in twice",
       `${JSON.stringify(took)} ${told.join(" | ")}`);
-    // Settings ▸ History: no sign-in, no backups offered; signed in (stood in for), they are
-    await rpc("selftest_update", { ...base, signed_in: null });
+    // Settings ▸ History: no GitHub app for backups in this copy yet: said so, no sign-in offered,
+    // even signed in for updates
+    await rpc("selftest_update", { ...base, signed_in: "selftest-user", backup_set_up: false });
     await app.run("preferences");
     let dlg = top();
+    await until(() => /isn't set up/.test(dlg?.querySelector(".history-backup-account")?.textContent || ""));
+    check(!dlg.querySelector(".labapp-history-settings [data-key=backup]") && !dlg.querySelector(".history-backup-account button")
+      && /isn't set up/.test(dlg.querySelector(".history-backup-account")?.textContent || ""),
+    "backups not set up in this copy: Settings ▸ History says so, offers no backups and no sign-in (signed in for updates or not)",
+    dlg?.querySelector(".history-backup-account")?.textContent);
+    closeAll();
+    base.backup_set_up = true;   // (from here: a copy with a GitHub app for backups, stood in for)
+    // Set up: no sign-in, no backups offered; signed in (stood in for), they are
+    await rpc("selftest_update", { ...base, signed_in: null });
+    await app.run("preferences");
+    dlg = top();
     await until(() => dlg?.querySelector(".history-backup-account button"));
     check(!dlg.querySelector(".labapp-history-settings [data-key=backup]")
       && /Sign In to GitHub/.test(dlg.querySelector(".history-backup-account")?.textContent || ""),

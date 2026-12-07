@@ -1459,12 +1459,14 @@ export const panels = {
       confirm: (title, text) => this.confirm(title, text),
       message: (title, text) => this.tell(title, text),
     });
-    // Backups to GitHub: offered (above) only while mosaic is signed in to GitHub; this line says
-    // which account, or how to sign in. Nothing else ever asks
+    // Backups to GitHub: offered (above) only while this copy is set up for them and signed in to
+    // GitHub; this line says which account, how to sign in, or that backups aren't set up yet.
+    // Nothing else ever asks
     const account = h("p", { class: "hint history-backup-account" });
     const drawAccount = async () => {
       const a = await rpc("history_backup_account").catch(() => null);
       if (!a) return account.replaceChildren();
+      if (!a.set_up) return account.replaceChildren(a.not_set_up || "");   // (no GitHub app for backups yet: no sign-in offered)
       if (a.login) {
         account.replaceChildren(`Backups go to your GitHub account, ${a.login}: each figure its own private repository. `,
           button("Sign out of GitHub: forget mosaic's GitHub sign-in on this computer (its updates use it too)", async () => {

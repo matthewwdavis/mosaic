@@ -19,12 +19,22 @@ HistoryService's `backup_target`); this says where.
   repository it won't make: BackupError with words for the panel's foot (the engine tries again an
   hour on).
 
+**Not set up yet (inert):** mosaic's updates app can only read, so backups wait for a GitHub app
+allowed to make and write private repositories (labapp/docs/history-backup-github-app.md, the
+steps Matthew does on GitHub). Until its client ID is in mosaic/data/backup.json ("client_id"),
+`set_up()` is False: Settings ▸ History says backing up isn't set up and offers no sign-in, the
+panel has no backup line, Restore from Backup lists nothing, and nothing is ever sent. Before
+turning it on, the sign-in below has to become that app's own (a shared GitHub account helper in
+labapp, as prose's backup.Account): today it borrows the updates' sign-in, which GitHub won't let
+make repositories. MOSAIC_BACKUP_CLIENT_ID stands in for the file (tests, with the stand-in GitHub).
+
 MOSAIC_UPDATE_API / MOSAIC_UPDATE_WEB point at a stand-in GitHub, as for updates (the tests use
 labapp's fakegithub.FakeGitHubSync).
 """
 from __future__ import annotations
 
 import json
+import os
 import re
 import threading
 import urllib.error
@@ -35,6 +45,21 @@ from .._labapp.history import HistoryError
 
 PREF = "history_backups"
 USER_AGENT = "mosaic-history"
+DATA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "backup.json")
+NOT_SET_UP = "Backing up to GitHub isn't set up in this copy of mosaic yet: it has no GitHub app allowed to make backups."
+
+
+def config() -> dict:
+    """mosaic/data/backup.json (the backup app's client ID), MOSAIC_BACKUP_CLIENT_ID over it."""
+    try:
+        with open(DATA, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        data = {}
+    data = data if isinstance(data, dict) else {}
+    if os.environ.get("MOSAIC_BACKUP_CLIENT_ID"):
+        data["client_id"] = os.environ["MOSAIC_BACKUP_CLIENT_ID"]
+    return data
 
 
 class BackupError(HistoryError):
@@ -124,14 +149,26 @@ class Backups:
         self._lock = threading.Lock()
 
     # The account
+    def set_up(self) -> bool:
+        """Whether this copy of mosaic has a GitHub app for backups (see the top): if not, nothing is
+        offered and nothing is sent. (The editor self-test fakes it through the updater's fake.)"""
+        fake = getattr(self._updater(), "fake", None) if self._updater else None
+        if isinstance(fake, dict) and "backup_set_up" in fake:
+            return bool(fake["backup_set_up"])
+        return bool(config().get("client_id"))
+
     def token(self, refresh: bool = False) -> str | None:
+        if not self.set_up():
+            return None
         try:
             return self._updater()._token(refresh=refresh)
         except Exception:   # noqa: BLE001 (no keychain to ask, or the sign-in couldn't be renewed: not signed in)
             return None
 
     def login(self) -> str | None:
-        """The GitHub name signed in, or None (asks nothing of GitHub)."""
+        """The GitHub name signed in, or None (asks nothing of GitHub); None while not set up."""
+        if not self.set_up():
+            return None
         try:
             return self._updater().status().get("signed_in")
         except Exception:   # noqa: BLE001
@@ -248,7 +285,9 @@ class Backups:
     # Restore from Backup
     def backups(self) -> list[dict]:
         """The signed-in person's figure backups on GitHub: [{"owner", "name", "url", "updated"}],
-        newest first (repositories named mosaic-…, made by this)."""
+        newest first (repositories named mosaic-…, made by this). None while not set up."""
+        if not self.set_up():
+            return []
         out, page = [], 1
         while page <= 10:
             status, _, got = self._api("GET", f"user/repos?per_page=100&page={page}&sort=pushed&affiliation=owner")

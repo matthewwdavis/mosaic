@@ -1580,7 +1580,8 @@ versions of your figures, it offers once to turn it on.
   comes in, joined with what's there (never twice; drafts that went another way come in as
   “… (imported)”, and a newer checkpoint than the file's is put in the window); with History off,
   mosaic offers to turn it on first. Saved again, the file holds the figure only.
-- **Backups to GitHub** (off until you turn them on in Settings ▸ History): each figure's History
+- **Backups to GitHub** (not set up yet in this copy of mosaic: Settings ▸ History says so, and
+  nothing is sent; once it is, off until you turn them on in Settings ▸ History): each figure's History
   goes to a private repository of its own in your GitHub account, made for it the first time
   (named after the figure), after each named checkpoint, once a day, or only when you click
   **Back Up Now** in File ▸ History…, whose foot says when it was last backed up, or why not, and

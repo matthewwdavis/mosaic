@@ -1214,7 +1214,8 @@ class Api:
     def history(self, action: str, payload: dict | None = None):
         """The History panel's and Settings ▸ History's calls (labapp's web/history.js), as the
         shared HistoryService answers them. Backups are offered (Settings' switch, the panel's line)
-        only while mosaic is signed in to GitHub: no account, nothing said of them."""
+        only while this copy is set up for them and signed in to GitHub (historybackup.py): until
+        then, nothing said of them."""
         got = self._history_service().handle(action, payload or {})
         if action == "settings" and isinstance(got, dict) and got.get("backup_available"):
             got["backup_available"] = self.backups.signed_in()
@@ -1451,9 +1452,13 @@ class Api:
     # Backups to GitHub (historybackup.py) .......................................................
 
     def history_backup_account(self) -> dict:
-        """Settings ▸ History's backup line: {"login" (signed in as, or None), "can_sign_in"}."""
-        st = self.updater.status()
-        return {"login": st.get("signed_in"), "can_sign_in": bool(st.get("configured"))}
+        """Settings ▸ History's backup line: {"set_up" (this copy has a GitHub app for backups:
+        historybackup.py), "not_set_up" (the words when not), "login" (signed in as, or None),
+        "can_sign_in"}."""
+        from .historybackup import NOT_SET_UP
+        if not self.backups.set_up():
+            return {"set_up": False, "not_set_up": NOT_SET_UP, "login": None, "can_sign_in": False}
+        return {"set_up": True, "login": self.backups.login(), "can_sign_in": bool(self.updater.status().get("configured"))}
 
     def history_backups(self) -> list[dict]:
         """File ▸ Restore from Backup…: the figures backed up to the signed-in GitHub account."""

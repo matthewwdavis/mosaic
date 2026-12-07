@@ -200,6 +200,7 @@ def github(tmp_path, monkeypatch):
     gh = FakeGitHubSync(str(tmp_path / "github"), users={"tok-alice": "alice"}).start()
     monkeypatch.setenv("MOSAIC_UPDATE_API", gh.api)
     monkeypatch.setenv("MOSAIC_UPDATE_WEB", gh.web)
+    monkeypatch.setenv("MOSAIC_BACKUP_CLIENT_ID", "Iv-stand-in")   # (a backup app, as data/backup.json will hold)
     yield gh
     gh.stop()
 
@@ -216,6 +217,36 @@ def backed_up_figure(api, docs, title="Fig 1"):
     ident = api.save_document(figure(title, boxes=1), path)["document_id"]
     api.history("set_settings", {"changes": {"backup": True, "backup_when": "manual"}})
     return path, ident
+
+
+def test_until_a_backup_app_is_set_up_nothing_is_offered_or_sent_even_signed_in(on, docs, github, monkeypatch):
+    """No client ID in data/backup.json: signed in for updates or not, backups stay inert."""
+    from mosaic.app import historybackup
+
+    class Updater:   # (signed in to GitHub for updates)
+        fake = None
+
+        def _token(self, refresh=False):
+            return "tok-alice"
+
+        def status(self):
+            return {"signed_in": "alice", "configured": True}
+    monkeypatch.delenv("MOSAIC_BACKUP_CLIENT_ID")
+    monkeypatch.setattr(historybackup, "DATA", str(docs / "no-backup.json"))
+    on._backups = historybackup.Backups(lambda: Updater(), on.prefs_get, on.prefs_set)
+    path, ident = backed_up_figure(on, docs)
+    assert not on.backups.set_up() and on.backups.token() is None and not on.backups.signed_in()
+    assert on.history("settings")["backup_available"] is False
+    assert on.history("list", {"doc": ident})["backup"]["available"] is False
+    acct = on.history_backup_account()
+    assert acct["set_up"] is False and acct["login"] is None and "isn't set up" in acct["not_set_up"]
+    assert on.backups.target(ident) is None and on.history_backups() == []
+    assert on._history_service().back_up(ident, wait=True) is None
+    assert github.repos() == []
+    # (the file's client ID turns it on)
+    (docs / "backup.json").write_text('{"client_id": "Iv-test"}')
+    monkeypatch.setattr(historybackup, "DATA", str(docs / "backup.json"))
+    assert on.backups.set_up() and on.backups.signed_in() and on.history_backup_account()["login"] == "alice"
 
 
 def test_with_no_github_sign_in_backups_arent_offered_and_nothing_is_sent(on, docs, github, monkeypatch):
