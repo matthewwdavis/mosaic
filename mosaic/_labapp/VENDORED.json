@@ -1,7 +1,7 @@
 {
  "note": "A copy of labapp. Don't edit it here: change labapp and run its tools/vendor.py.",
  "version": "0.1.0",
- "commit": "d6a04b5",
+ "commit": "d7f44e8",
  "files": {
   "__init__.py": "31a5f079dced0670595cd1e2d977994f631cca696ddcd2e3eca56fa2aaf8b09a",
   "citation.py": "e5baf5a6ca054f9416c95433599034b6f63af225f962c5faa62a5c58a329916a",
@@ -67,9 +67,11 @@
   "web/cmdsearch.js": "d4925f72ba304610999e56716e271072a3a892915ca3fc45e31075c67cd7d0b4",
   "web/history.css": "cae0b2ce5ae3e6600589ab1595c23d30dc4521679fe4eea989989d9e1db0e3b9",
   "web/history.js": "3049b6253ef7228b759e395fe0fc334bae0c5c6073c0fb1e631fb95741525d36",
+  "web/panes.css": "a7a5e53d22845463bde7378aed507c64e07c5975e8405d568a4870486db3484c",
+  "web/panes.js": "f45e838901c12a2a729fdac14272e367b4dfa7cc5501358f1e8bfb833a5cb7d4",
   "web/tips.css": "f454497164b7d8ccb5b86245cce3eda078654fc7949e0ac2f7e9a04f651a08da",
   "web/tips.js": "045131c1653912b6b148d565eb790f612dfe179be48d0864d2b7538198fb9b5c",
   "web/zoombox.css": "b53c7af11558d0e07e9b5bad24c4f57cb8358a933a03c7878e56090f8ba9046a",
-  "web/zoombox.js": "3d9beb950646de20e9cb1022d190baaf358323f2652c20178358deb54e2b0847"
+  "web/zoombox.js": "7c0a3753e32da875039b6ba72e8d3bd00d426338c79b820fcdf41272ec955abd"
  }
 }

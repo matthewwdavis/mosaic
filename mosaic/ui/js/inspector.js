@@ -3,7 +3,7 @@
 
 import { rpc } from "./api.js";
 // (a font field: type a name, or ▾ for every font; labapp's zoom box as a combo box)
-import { makeComboBox } from "../../labapp/zoombox.js";
+import { makeComboBox, sameFont } from "../../labapp/zoombox.js";
 import {
   SUBSCRIPT, SUPERSCRIPT, angleOf, canvas, detachMoved, findDeep, lineAngle, pageGuides, resizable, scaleTogether, shiftItem, sizeFactor,
   withRegionLines,
@@ -176,7 +176,7 @@ export const inspector = {
       entries.find((x) => x.key === active).tab.focus();
     });
     show(active);
-    const head = strip || entries.length > 1 ? h("div", { class: "insp-head" }, strip, entries.length > 1 ? list : null) : null;
+    const head = strip || entries.length > 1 ? h("div", { class: "insp-head labapp-pane-head" }, strip, entries.length > 1 ? list : null) : null;
     return [h("p", { class: "insp-kind" }, title), head, ...entries.map((e) => e.panel)];
   },
   // During drags only the numbers change
@@ -1875,14 +1875,15 @@ function unitName(u) {
   return { pt: "points", mm: "millimetres", cm: "centimetres", in: "inches", px: "pixels", deg: "degrees", "%": "percent" }[u] || u;
 }
 // opts.choices: a function giving names to choose from (the fonts): a box to type in, with ▾ for
-// every one, the one there ticked, whatever the field holds (6 Dec 2026: as a <datalist>, WebKit
-// listed only the names matching the field's text); typing narrows the list to the names with it in
+// every one, the one there ticked (in any case: labapp's sameFont), whatever the field holds (6 Dec
+// 2026: as a <datalist>, WebKit listed only the names matching the field's text); typing narrows the
+// list to the names with it in
 export function textField(text, value, onCommit, opts = {}) {
   const id = `f${++fieldId}`;
   if (opts.choices) {
     let now = opts.mixed ? null : value ?? null;
     const box = makeComboBox(document, {
-      get: () => now, set: (v) => { now = v; onCommit(v); }, parse: (t) => t.trim() || null, filter: true,
+      get: () => now, set: (v) => { now = v; onCommit(v); }, parse: (t) => t.trim() || null, filter: true, same: sameFont,
       entries: () => opts.choices().map((v) => ({ value: v })), format: (v) => v ?? "", label: text,
       title: `${text}: type a name, or ▾ for every one`, choicesTip: `Every ${text.toLowerCase()} to choose from`,
       done: () => box.field.blur() });

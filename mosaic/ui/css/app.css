@@ -197,10 +197,12 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* Layout ------------------------------------------------------------------ */
 .workspace { display: grid; grid-template-columns: var(--left-w, 15rem) auto minmax(0, 1fr) var(--right-w, 19rem);
   min-height: 0; position: relative; }
-/* The side panels' inner edges (splitters.js): a line shows on hover, while dragging and when focused */
+/* The side panels' inner edges (splitters.js): a line shows on hover, while dragging and when focused.
+   Over the glass each sits in the middle of the gap beside its panel (labapp's panes.css
+   --pane-splitter-inset: the workspace's padding and half the gap; 0 with Glass Off) */
 .splitter { position: absolute; top: 0; bottom: 0; width: 8px; z-index: 6; cursor: col-resize; touch-action: none; }
-.splitter.left { left: calc(var(--left-w, 15rem) - 4px); }
-.splitter.right { right: calc(var(--right-w, 19rem) - 4px); }
+.splitter.left { left: calc(var(--pane-splitter-inset, 0px) + var(--left-w, 15rem) - 4px); }
+.splitter.right { right: calc(var(--pane-splitter-inset, 0px) + var(--right-w, 19rem) - 4px); }
 .splitter::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; background: transparent;
   transition: background 0.12s; }
 .splitter:hover::after, .splitter.dragging::after, .splitter:focus-visible::after { background: var(--accent); }

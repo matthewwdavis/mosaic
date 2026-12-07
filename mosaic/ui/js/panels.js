@@ -857,7 +857,7 @@ export const panels = {
       if (e.key === "ArrowRight") { e.preventDefault(); e.stopPropagation(); this.openShapeMenu(); }
     });
     // The name of the shape under the pointer or focus, for anyone who doesn't know the icons
-    const hint = h("p", { class: "shape-hint", "aria-hidden": "true" }, "Choose a shape, then drag on the page");
+    const hint = h("p", { class: "shape-hint labapp-pane-sticky", "aria-hidden": "true" }, "Choose a shape, then drag on the page");
     const menu = h("div", { id: "shape-menu", class: "shape-menu", role: "menu", "aria-label": "Shapes", hidden: true },
       ...cat.groups.map((g) => h("div", { class: "shape-group", role: "group", "aria-label": g.title },
         h("div", { class: "shape-group-title", "aria-hidden": "true" }, g.title),

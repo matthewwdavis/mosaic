@@ -14,7 +14,7 @@ import { applyToParagraph } from "./textstyles.js";
 import { collapsed, common, fontChoices, nextSize, ordered, runsIn } from "./textformat.js";
 import { announce, fmt, h, keepFieldKeys, pathIcon } from "./util.js";
 // (the font and size: a field to type in with ▾ for the whole list, labapp's zoom box as a combo box)
-import { makeComboBox } from "../../labapp/zoombox.js";
+import { makeComboBox, sameFont } from "../../labapp/zoombox.js";
 
 const ICONS = {
   bigger: "M3 20L8.5 6 14 20M5.2 15h6.6M16.5 10.5L19 8l2.5 2.5M19 8v8",
@@ -72,7 +72,7 @@ export const textRibbon = {
     this.now = { font: "", size: null };
     els.fontBox = makeComboBox(document, {
       get: () => this.now.font || null, set: (v) => this.change("Font", { run: (r) => { r.font = v; } }),
-      parse: (text) => text.trim() || null, filter: true,
+      parse: (text) => text.trim() || null, filter: true, same: sameFont,   // (the font now ticked in any case)
       entries: () => fontChoices(this.app.fonts, store.doc, this.now.font).map((f) => ({ value: f })),
       format: (v) => v ?? "", done: back, label: "Font", title: "Font: type a font's name, or ▾ for every font",
       choicesTip: "Every font to choose from" });

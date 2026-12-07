@@ -59,42 +59,11 @@
   --muted: color-mix(in srgb, var(--glass-muted-src) var(--glass-muted, 45%), var(--glass-text));
   -webkit-backdrop-filter: blur(24px) saturate(1.5); backdrop-filter: blur(24px) saturate(1.5); }
 
-/* Each pane a raised bubble over the glass (6 Dec 2026: over the glass the 1 px lines between the
-   panes had all but gone): a little glass between them, a rim of light along the top and left edges
-   and a soft shadow along the bottom and right, as light from the top left would leave. The side
-   panels, the tool bar and the canvas are bubbles; the ribbon and the status bar, the window's own
-   edges, get the shadow under the ribbon and the rim over the status bar. light-dark() follows the
-   theme's color-scheme: a brighter rim and lighter shadow in a light theme, a faint rim and deeper
-   shadow in a dark one. */
-:root[data-glass]:not([data-glass="off"]) {
-  --pane-gap: 6px; --pane-radius: 10px;
-  --pane-rim: light-dark(rgba(255, 255, 255, .85), rgba(255, 255, 255, .16));
-  --pane-edge: light-dark(rgba(0, 0, 0, .13), rgba(0, 0, 0, .55));
-  --pane-shadow: light-dark(rgba(0, 0, 0, .16), rgba(0, 0, 0, .5));
-}
-:root[data-glass]:not([data-glass="off"]) .workspace { gap: var(--pane-gap); padding: var(--pane-gap); }
-:root[data-glass]:not([data-glass="off"]) :is(.sidebar.left, .sidebar.right, .toolbox, .stage-wrap) {
-  border: 1px solid; border-color: var(--pane-rim) var(--pane-edge) var(--pane-edge) var(--pane-rim);
-  border-radius: var(--pane-radius);
-  box-shadow: 1px 2px 6px -1px var(--pane-shadow), 0 0 0 .5px color-mix(in srgb, var(--pane-edge) 50%, transparent); }
-/* (the canvas, solid, keeps its rounded corners: the rulers and the page are cut off at them) */
-:root[data-glass]:not([data-glass="off"]) .stage-wrap { overflow: hidden; }
-:root[data-glass]:not([data-glass="off"]) .topbar { border-bottom: 1px solid var(--pane-edge);
-  box-shadow: 0 1px 6px -2px var(--pane-shadow); position: relative; z-index: 1; }
-:root[data-glass]:not([data-glass="off"]) .statusbar { border-top: 1px solid var(--pane-rim); }
-/* The side panels' splitters in the middle of the gap beside them (splitters.js reads the padding
-   and the gap) */
-:root[data-glass]:not([data-glass="off"]) .splitter.left { left: calc(var(--pane-gap) * 1.5 + var(--left-w, 15rem) - 4px); }
-:root[data-glass]:not([data-glass="off"]) .splitter.right { right: calc(var(--pane-gap) * 1.5 + var(--right-w, 19rem) - 4px); }
-
-/* Nothing scrolled shows through what stays put over it (6 Dec 2026: over the glass, the
-   properties panel's position and size strip and tabs, kept at the top as it scrolls, let the
-   fields scrolled under them show through). Those parts are all but solid, and blur what little
-   would show: the properties panel's head, the shapes menu's note, a History list's day headings */
-:root[data-glass]:not([data-glass="off"]) {
-  --glass-sticky: color-mix(in srgb, var(--glass-solid-panel) 96%, transparent); }
-:root[data-glass]:not([data-glass="off"]) :is(.insp-head, .shape-hint) {
-  background: var(--glass-sticky);
-  -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4); }
-:root[data-glass]:not([data-glass="off"]) .insp-head { box-shadow: 0 3px 6px -5px var(--pane-shadow); }
+/* Each pane a raised bubble over the glass, and what stays put over scrolled content all but solid:
+   labapp's panes.css, shared by the suite (index.html opts the panes in with its classes: the side
+   panels, the tool bar and the canvas are labapp-pane, the ribbon labapp-pane-top, the status bar
+   labapp-pane-bottom; the properties panel's head is labapp-pane-head and the shapes menu's note
+   labapp-pane-sticky). Its sticky parts are 96% of this, the theme's solid panel colour */
+:root[data-glass]:not([data-glass="off"]) { --pane-solid: var(--glass-solid-panel); }
+/* (a History list's day headings, in its window) */
 :root[data-glass]:not([data-glass="off"]) .dialog { --history-day-bg: var(--glass-solid-panel); --history-bg: var(--glass-solid-panel); }
