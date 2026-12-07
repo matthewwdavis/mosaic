@@ -356,7 +356,10 @@ class Gemini(Provider):
         args = [exe, "--output-format", "stream-json", *levels.plan(self.id, level)["args"], *self.extra_args]
         if session:
             args += ["--resume", session]
-        return Command(args + ["--prompt", prompt], None)
+        # (the message on its stdin, which it reads when that isn't a terminal and then runs without
+        # one: never in its command line, where one starting with "-" would be taken for an option,
+        # and Windows' npm launcher, gemini.cmd, would have cmd.exe read it)
+        return Command(args, prompt)
 
     def parse(self, line, turn):
         try:
