@@ -1,7 +1,7 @@
 {
  "note": "A copy of labapp. Don't edit it here: change labapp and run its tools/vendor.py.",
  "version": "0.1.0",
- "commit": "9875a40",
+ "commit": "d6a04b5",
  "files": {
   "__init__.py": "31a5f079dced0670595cd1e2d977994f631cca696ddcd2e3eca56fa2aaf8b09a",
   "citation.py": "e5baf5a6ca054f9416c95433599034b6f63af225f962c5faa62a5c58a329916a",
@@ -70,6 +70,6 @@
   "web/tips.css": "f454497164b7d8ccb5b86245cce3eda078654fc7949e0ac2f7e9a04f651a08da",
   "web/tips.js": "045131c1653912b6b148d565eb790f612dfe179be48d0864d2b7538198fb9b5c",
   "web/zoombox.css": "b53c7af11558d0e07e9b5bad24c4f57cb8358a933a03c7878e56090f8ba9046a",
-  "web/zoombox.js": "20f1b2ac73eed363cc928961e2439178f9478e0a8061215382a7f83415ab58d6"
+  "web/zoombox.js": "3d9beb950646de20e9cb1022d190baaf358323f2652c20178358deb54e2b0847"
  }
 }

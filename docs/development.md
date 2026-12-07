@@ -94,7 +94,9 @@ pictures` the Style tab's picture menus, `--only textribbon` the Home tab's Text
 and back), and
 `--only journallabels` panel labels following a page's journal, `--only journalchecks` the
 journal's line widths, resolution by picture kind and Export window flags, and `--only zoombox`
-the zoom percentage to type into and its ▾ list (labapp's zoombox.js), and `--only cmdsearch` command
+the zoom percentage to type into and its ▾ list (labapp's zoombox.js), `--only resizefit` the page
+fitting the view again as its size changes (and the switch), `--only textcombo` the text size and
+font boxes' ▾ lists (labapp's zoombox.js as a combo box), and `--only cmdsearch` command
 search (⌘⇧P and ⌘/, labapp's cmdsearch.js). To run it in
 the app's own window (WebKit on a Mac):
 

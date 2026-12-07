@@ -13,6 +13,8 @@ import { linked } from "./swatches.js";
 import { applyToParagraph } from "./textstyles.js";
 import { collapsed, common, nextSize, ordered, runsIn } from "./textformat.js";
 import { announce, fmt, h, keepFieldKeys, pathIcon } from "./util.js";
+// (the font and size: a field to type in with ▾ for the whole list, labapp's zoom box as a combo box)
+import { makeComboBox } from "../../labapp/zoombox.js";
 
 const ICONS = {
   bigger: "M3 20L8.5 6 14 20M5.2 15h6.6M16.5 10.5L19 8l2.5 2.5M19 8v8",
@@ -24,7 +26,16 @@ const ICONS = {
   bottom: "M4 4h16M4 20h16M8 12.5h8M8 16h8",
 };
 const SPACINGS = [0.8, 0.9, 1, 1.15, 1.5, 2, 2.5, 3];
-const SIZE_LIST = [5, 5.5, 6, 6.5, 7, 7.5, 8, 9, 10, 12, 14, 18, 24, 36];
+// The sizes the size field's ▾ lists (any other, decimals too, can be typed); the 0.5 pt steps
+// figure text uses at the small end
+export const SIZE_LIST = [4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 60, 72];
+// A typed text size in points ("7", "7.5", "7,5", "7 pt"), or null when it isn't one (0.5 to 4000 pt)
+export function parseSize(text) {
+  const t = String(text ?? "").trim().replace(/\s*pt$/i, "").replace(",", ".");
+  if (!/^(\d+\.?\d*|\.\d+)$/.test(t)) return null;
+  const pt = Number(t);
+  return pt >= 0.5 && pt <= 4000 ? pt : null;
+}
 const MIXED = "\u0000mixed";   // the style list's blank line, for text in several styles
 const NAMES = { bold: "Bold", italic: "Italic", underline: "Underline" };
 const ALIGN_NAMES = { l: "left", ctr: "centred", r: "right" }, ANCHOR_NAMES = { t: "top", ctr: "middle", b: "bottom" };
@@ -52,11 +63,33 @@ export const textRibbon = {
       return b;
     };
     els.style = h("select", { class: "text-style", "aria-label": "Text style", title: "Text style: one of the figure's named formats" });
-    els.font = h("input", { type: "text", class: "text-font", list: "ribbon-fonts", "aria-label": "Font", title: "Font",
-      spellcheck: "false", autocomplete: "off" });
-    els.size = h("input", { type: "text", inputmode: "decimal", class: "text-size", list: "ribbon-sizes",
-      "aria-label": "Text size in points", title: "Text size (pt)", spellcheck: "false", autocomplete: "off" });
-    els.fonts = h("datalist", { id: "ribbon-fonts" });
+    // The font and size: type one in, or ▾ for the whole list, whatever the field holds (6 Dec 2026:
+    // as <datalist>s, WebKit listed only the choices matching the field's text, so after a change
+    // the list came up with one choice or none). Typing a font narrows its list to the fonts with
+    // what's typed in their names
+    // (after Enter, Escape or a choice: typing in the text carries on, else the keys go back to the page)
+    const back = () => { if (canvas.editing) canvas.restoreSelection(); else canvas.stage?.focus({ preventScroll: true }); };
+    this.now = { font: "", size: null };
+    els.fontBox = makeComboBox(document, {
+      get: () => this.now.font || null, set: (v) => this.change("Font", { run: (r) => { r.font = v; } }),
+      parse: (text) => text.trim() || null, entries: () => (this.app.fonts || []).map((f) => ({ value: f })), filter: true,
+      format: (v) => v ?? "", done: back, label: "Font", title: "Font: type a font's name, or ▾ for every font",
+      choicesTip: "Every font to choose from" });
+    els.sizeBox = makeComboBox(document, {
+      get: () => this.now.size, set: (pt) => this.change("Text size", { run: (r) => { r.size = pt; } }),
+      parse: (text) => {
+        const pt = parseSize(text);
+        if (pt === null && text.trim()) announce(`“${text.trim()}” isn't a text size; type points, such as 6 or 7.5`);
+        return pt;
+      },
+      entries: SIZE_LIST.map((v) => ({ value: v })), format: (v) => (v == null ? "" : fmt(v, 2)), done: back,
+      label: "Text size in points", title: "Text size (pt): type any size, or ▾ for the list", choicesTip: "Text sizes to choose from" });
+    els.font = els.fontBox.field;
+    els.size = els.sizeBox.field;
+    els.font.classList.add("text-font");
+    els.size.classList.add("text-size");
+    els.fontBox.el.classList.add("text-combo", "font-combo");
+    els.sizeBox.el.classList.add("text-combo", "size-combo");
     els.bigger = mini("textBigger", icon("bigger"));
     els.smaller = mini("textSmaller", icon("smaller"));
     els.spacing = mini("lineSpacing", [icon("spacing"), glyph("▾", "more")]);
@@ -76,54 +109,28 @@ export const textRibbon = {
     const sep = () => h("span", { class: "text-sep", "aria-hidden": "true" });
     this.group = h("div", { class: "rgroup text-group", role: "group", "aria-labelledby": "rgroup-text" },
       h("div", { class: "rgroup-items text-rows" },
-        h("div", { class: "text-row" }, els.style, els.font, els.size, els.bigger, els.smaller, els.spacing),
+        h("div", { class: "text-row" }, els.style, els.fontBox.el, els.sizeBox.el, els.bigger, els.smaller, els.spacing),
         h("div", { class: "text-row" }, els.bold, els.italic, els.underline, els.sup, els.sub, els.colour, sep(),
           els.align.l, els.align.ctr, els.align.r, sep(), els.anchor.t, els.anchor.ctr, els.anchor.b)),
       h("div", { class: "rgroup-label", id: "rgroup-text" }, "Text"),
-      els.fonts, h("datalist", { id: "ribbon-sizes" }, ...SIZE_LIST.map((v) => h("option", { value: v }))), els.picker);
+      els.picker);
     this.fields();
     this.listen();
     return this.group;
   },
 
   // The font and size fields and the style list. While one has the focus, it works on what was
-  // selected when it got it (the words highlighted in the text, which no longer shows them)
+  // selected when it got it (the words highlighted in the text, which no longer shows them). The
+  // font and size boxes set what's typed on Enter, Tab or a click elsewhere, Escape puts it back
   fields() {
     const { font, size, style } = this.els;
     const back = () => { if (canvas.editing) canvas.restoreSelection(); };   // typing carries on
     for (const el of [font, size, style]) {
-      el.addEventListener("focus", () => {
-        this.held = this.target();
-        el.dataset.was = el.value;
-        if (el === font && !this.els.fonts.childElementCount) {
-          this.els.fonts.replaceChildren(...(this.app.fonts || []).map((f) => h("option", { value: f })));
-        }
-      });
+      el.addEventListener("focus", () => { this.held = this.target(); });
+      // (after the box has set what was typed, with what was held)
       el.addEventListener("blur", () => { this.held = null; queueMicrotask(() => this.refresh()); });
     }
-    const commit = (el, fn) => {
-      const v = el.value.trim();
-      if (!v || v === el.dataset.was) return;
-      if (fn(v) !== false) el.dataset.was = v;
-    };
-    const commitFont = () => commit(font, (v) => this.change("Font", { run: (r) => { r.font = v; } }));
-    const commitSize = () => commit(size, (v) => {
-      const pt = parseFloat(v.replace(",", "."));
-      if (!(pt >= 0.5 && pt <= 4000)) {
-        announce(`“${v}” isn't a text size; type points, such as 6 or 7.5`);
-        size.value = size.dataset.was;
-        return false;
-      }
-      return this.change("Text size", { run: (r) => { r.size = pt; } });
-    });
-    for (const [el, done] of [[font, commitFont], [size, commitSize]]) {
-      el.addEventListener("change", done);
-      el.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") { e.preventDefault(); done(); back(); }
-        else if (e.key === "Escape") { e.preventDefault(); el.value = el.dataset.was; back(); }
-        keepFieldKeys(e);
-      });
-    }
+    for (const el of [font, size]) el.addEventListener("keydown", keepFieldKeys);   // (typing never runs a tool's key)
     style.addEventListener("change", () => {
       if (style.value === MIXED) return;
       const st = (store.doc.text_styles || []).find((x) => x.id === style.value);
@@ -177,7 +184,7 @@ export const textRibbon = {
     const t = this.target();
     this.ribbon.followSelection();
     const els = this.els;
-    const controls = [els.style, els.font, els.size, els.bigger, els.smaller, els.spacing, els.bold, els.italic, els.underline,
+    const controls = [els.style, els.font, els.size, els.fontBox.arrow, els.sizeBox.arrow, els.bigger, els.smaller, els.spacing, els.bold, els.italic, els.underline,
       els.sup, els.sub, els.colour, ...Object.values(els.align), ...Object.values(els.anchor)];
     for (const el of controls) el.disabled = !t;
     if (!t && controls.some((el) => el.tabIndex === 0)) {
@@ -196,8 +203,10 @@ export const textRibbon = {
     press(els.sub, every((r) => (r.baseline || 0) < 0));
     const font = t ? common(runs.map((r) => r.font || "Helvetica")) : "";
     const size = t ? common(runs.map((r) => r.size ?? 6)) : null;
-    if (document.activeElement !== els.font) els.font.value = font ?? "";
-    if (document.activeElement !== els.size) els.size.value = size == null ? "" : fmt(size, 2);
+    this.now = { font: font ?? "", size: size ?? null };
+    if (!t) { els.fontBox.close(); els.sizeBox.close(); }
+    if (document.activeElement !== els.font) els.fontBox.show();
+    if (document.activeElement !== els.size) els.sizeBox.show();
     els.font.placeholder = t && font === undefined ? "Several" : "";
     const colour = t ? common(runs.map((r) => (r.color || "#000000").toLowerCase())) : null;
     els.bar.style.background = colour || "";

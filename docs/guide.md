@@ -95,6 +95,11 @@ clicking elsewhere sets it too; Escape puts the zoom back as it was. A number pa
 goes to that limit. The **▾** beside it lists set zooms from 25% to 4000% and Fit page in window
 (↓ opens it from the keyboard, ↑ ↓ and Enter choose).
 
+**Fit on window resize:** at Fit, making the window bigger or smaller (dragging its edge, zooming
+it, full screen) or changing a side panel's width fits the page to the new space. At a zoom of
+your own, the zoom stays and the middle of the view stays in the middle. Turn it off with **Fit on
+resize** on the View tab (or View > Fit on Window Resize, or Settings): Fit's zoom then stays too.
+
 **Panel widths:** drag the inner edge of either side panel to make it wider or narrower (or
 focus the edge and use the arrow keys). Double-click the edge to put the panel back. mosaic
 remembers the widths.
@@ -572,6 +577,11 @@ height you drag at, with the label above. Drag upright instead for one with its 
   **Smaller** (⌘⇧> and ⌘⇧<, through 5, 5.5, 6, 6.5… pt), line spacing; bold, italic,
   underline, superscript, subscript, colour (swatches, or any colour), left, centre or right, and
   top, middle or bottom of the box.
+  - **Font** and **size**: type a font's name or any size (decimals too: 7.5, or 7,5), then Enter,
+    Tab or click elsewhere; Escape puts it back. The **▾** beside each lists every font, or the
+    sizes from 4 to 72 pt, the one in use ticked, whatever the box shows. Typing in the font box
+    narrows its list to the fonts with what you've typed in their names. The properties panel's
+    Font works the same way.
   - With text boxes selected, one or several, it changes all their text. It shows what they
     share: a blank font or size means they differ.
   - While you type, it changes only the selected words, or with none selected what you type next.
@@ -1592,6 +1602,9 @@ The gear button (⌘,):
   is solid whatever you choose, and with Increase Contrast nearly solid. On a Mac it's the system's
   own glass (Liquid Glass on macOS 26 and later, the frosted look of Finder's sidebar before that);
   on Windows and Linux mosaic imitates it, and Windows' Transparency effects switch turns it off.
+  With glass on, the side panels, the tool bar and the canvas stand apart from each other as raised
+  panes, with a little glass between them, and parts that stay put while a panel scrolls (the
+  properties panel's size and tabs) are solid, so nothing scrolled shows through them.
 - **Measurements:** the unit for positions and sizes (cm by default; mm, points or inches) and for
   page sizes (mm). Font sizes and line widths are always in points.
 - **Interface:** text size, labels under toolbar buttons, the ribbon's tab following what you

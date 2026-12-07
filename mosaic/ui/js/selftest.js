@@ -2,7 +2,7 @@
 // Drives the real UI through pointer and keyboard events and reports through console.log.
 
 import { rpc } from "./api.js";
-import { canvas, findDeep, visionMatrix } from "./canvas.js";
+import { canvas, findDeep, resizeStep, visionMatrix } from "./canvas.js";
 import { inspector } from "./inspector.js";
 import { panels } from "./panels.js";
 import { rulers } from "./rulers.js";
@@ -15,6 +15,7 @@ import { glass, rgba } from "./glass.js";
 import { ringsOf, toLocal, toPageOf } from "./pen.js";
 import { cropMenu, cropToDrawnShape, cropToRatio, cropToSize, parseRatio, resetCrop } from "./crop.js";
 import { objectTab, selectionTab } from "./ribbonfollow.js";
+import { SIZE_LIST, parseSize } from "./textribbon.js";
 import { tipOf } from "../../labapp/tips.js";
 
 const MMPT = 72 / 25.4;
@@ -5514,6 +5515,159 @@ async function zoomBoxChecks(app) {
   canvas.fit();
 }
 
+// The view's size changing (6 Dec 2026: the window made bigger left the page small in the top
+// left): at Fit the page fits the new size; a zoom of one's own stays, the middle of the view kept in
+// the middle; View > Fit on Window Resize off keeps Fit's zoom too. The view's size is changed here
+// by the properties panel's width (the window's own size can't be in headless Chrome); the stage's
+// ResizeObserver sees either
+async function resizeFitChecks(app) {
+  store.setDoc(await rpc("new_document"));
+  store.update("Wide page", (doc) => { doc.pages[0].width = 500; doc.pages[0].height = 120; });   // (its zoom set by the view's width)
+  await settle();
+  // What a size change does, worked out
+  check(resizeStep([800, 600], [800, 600], true, true) === null && resizeStep([800, 600], [800.3, 600], true, true) === null
+    && resizeStep([800, 600], [1200, 900], true, true) === "fit"
+    && JSON.stringify(resizeStep([800, 600], [1200, 900], false, true)) === "[200,150]"
+    && JSON.stringify(resizeStep([800, 600], [600, 500], true, false)) === "[-100,-50]",
+  "Fit on resize: no change, a refit at Fit, else the zoom kept and the middle of the view kept in the middle", "");
+  const ws = document.querySelector(".workspace"), keepW = ws.style.getPropertyValue("--right-w");
+  const widthTo = async (rem) => {
+    const was = canvas.viewSize?.join();
+    ws.style.setProperty("--right-w", `${rem}rem`);
+    // (the ResizeObserver's turn; where the page draws no frames, headless, it's done for it)
+    observed = await until(() => canvas.viewSize?.join() !== was, 1000) || observed;
+    if (canvas.viewSize?.join() === was) canvas.layout();
+  };
+  let observed = false;
+  const view = () => { const r = canvas.stage.getBoundingClientRect(); return [r.width, r.height]; };
+  const fitFor = () => {   // (the zoom Fit gives the view as it is, and the page's middle on screen)
+    const p = store.page(), [w, h] = view();
+    return Math.min((w - 64) / (p.width * 96 / 72), (h - 64) / (p.height * 96 / 72));
+  };
+  const middle = () => canvas.toScreen(store.page().width / 2, store.page().height / 2);
+  await app.savePrefs({ fit_on_resize: true });
+  await widthTo(30);
+  canvas.fit();
+  const small = canvas.zoom;
+  await widthTo(15);
+  const [w1, h1] = view(), [mx, my] = middle();
+  check(canvas.atFit() && canvas.zoom > small && near(canvas.zoom, fitFor(), 1e-6) && near(mx, w1 / 2, 0.5) && near(my, h1 / 2, 0.5),
+    "Fit on resize: at Fit, a bigger view fits the page to it again, in the middle", `${small} → ${canvas.zoom} (${fitFor()}), middle ${mx},${my} of ${w1}x${h1}`);
+  canvas.setZoom(0.5);
+  const at = canvas.toPage(...view().map((v) => v / 2));
+  await widthTo(30);
+  const after = canvas.toPage(...view().map((v) => v / 2));
+  check(canvas.zoom === 0.5 && !canvas.atFit() && near(at[0], after[0], 0.5) && near(at[1], after[1], 0.5),
+    "Fit on resize: a zoom of one's own stays as the view changes, the point in the middle of the view staying there",
+    `${canvas.zoom} ${at} → ${after}`);
+  await widthTo(15);
+  canvas.fit();
+  await app.run("toggleFitOnResize");
+  const pressed = document.querySelector('#ribbon [data-pref="fit_on_resize"]')?.getAttribute("aria-pressed");
+  const fitted = canvas.zoom;
+  await widthTo(30);
+  check(app.prefs.fit_on_resize === false && pressed === "false" && app.menuChecks().toggleFitOnResize === false
+    && canvas.zoom === fitted && near(middle()[0], view()[0] / 2, 0.5),
+  "Fit on resize: switched off (View tab, View menu), Fit's zoom stays as the view changes, the page still in the middle",
+  `${app.prefs.fit_on_resize} ${pressed} ${fitted} → ${canvas.zoom}`);
+  await app.run("toggleFitOnResize");
+  check(app.prefs.fit_on_resize === true && document.querySelector('#ribbon [data-pref="fit_on_resize"]')?.getAttribute("aria-pressed") === "true",
+    "Fit on resize: and switched on again", "");
+  if (keepW) ws.style.setProperty("--right-w", keepW); else ws.style.removeProperty("--right-w");
+  await wait(120);
+  canvas.fit();
+}
+
+// The text size and font boxes (6 Dec 2026: as <datalist>s, WebKit listed only the choices that
+// matched the field's text, so after a change the size list came up with one size or none): ▾ lists
+// every size (4 to 72 pt) or every font, before and after a change, whatever was typed; typing a
+// font narrows its list; any size can be typed, decimals too. The properties panel's Font the same
+async function textComboChecks(app) {
+  store.setDoc(await rpc("new_document"));
+  await settle();
+  store.update("Text", (doc) => {
+    doc.pages[0].items.push({ id: "tcA", type: "shape", geom: "rect", textbox: true, frame: [40, 40, 120, 30], rot: 0, stroke: null, fill: null,
+      text: { paragraphs: [{ align: "l", runs: [{ t: "Size me", font: "Helvetica", size: 6 }] }], insets: [0, 0, 0, 0], wrap: false, anchor: "t", autofit: "shape" } });
+  }, { select: ["tcA"] });
+  document.getElementById("rtab-home")?.click();
+  await settle();
+  const size = document.querySelector("#rpanel-home .text-size"), font = document.querySelector("#rpanel-home .text-font");
+  const arrowOf = (f) => f?.parentElement.querySelector(".labapp-zoombox-arrow");
+  const run = () => store.item("tcA").text.paragraphs[0].runs[0];
+  const listed = () => [...(document.querySelector(".labapp-zoombox-list")?.querySelectorAll(".labapp-zoombox-item") || [])];
+  const open = (f) => {
+    arrowOf(f).dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+    arrowOf(f).click();
+    const items = listed();
+    return { names: items.map((l) => l.textContent), ticked: items.find((l) => l.getAttribute("aria-selected") === "true")?.textContent };
+  };
+  const close = (f) => f.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  const typeIn = async (f, value) => {
+    f.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+    f.value = value;
+    f.dispatchEvent(new Event("input", { bubbles: true }));
+    f.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await settle();
+  };
+  const sizes = SIZE_LIST.map((v) => fmt(v, 2)).join();
+  check(SIZE_LIST.length >= 20 && SIZE_LIST[0] === 4 && SIZE_LIST.at(-1) === 72 && parseSize("7,5") === 7.5 && parseSize("9 pt") === 9
+    && parseSize("13.25") === 13.25 && parseSize("abc") === null && parseSize("0.2") === null,
+  "Text size box: 4 to 72 pt to choose from, and any size typed (7,5, 9 pt, 13.25), but not words or under 0.5 pt", sizes);
+  let o = open(size);
+  check(o.names.join() === sizes && o.ticked === "6", "Text size box: ▾ lists every size, the one now ticked", JSON.stringify(o));
+  listed().find((l) => l.textContent === "14")?.click();
+  await settle();
+  check(run().size === 14 && size.value === "14" && !document.querySelector(".labapp-zoombox-list"),
+    "Text size box: a size chosen from the list sizes the text", `${run().size} ${size.value}`);
+  o = open(size);
+  close(size);
+  check(o.names.join() === sizes && o.ticked === "14", "Text size box: after a change ▾ still lists every size, the new one ticked", JSON.stringify(o));
+  await typeIn(size, "13.5");
+  o = open(size);
+  close(size);
+  check(run().size === 13.5 && o.names.join() === sizes && o.ticked === undefined,
+    "Text size box: a size typed (13.5) sizes the text, and ▾ still lists every size", `${run().size} ${JSON.stringify(o)}`);
+  await typeIn(size, "huge");
+  check(run().size === 13.5 && size.value === "13.5", "Text size box: words that aren't a size change nothing", `${run().size} ${size.value}`);
+  // The font: every font, the one now ticked; typing narrows the list; ▾ shows them all again
+  const fonts = app.fonts || [];
+  o = open(font);
+  close(font);
+  check(fonts.length > 0 && o.names.length === fonts.length && o.ticked === "Helvetica", "Font box: ▾ lists every font, the one now ticked",
+    `${o.names.length} of ${fonts.length}, ${o.ticked}`);
+  const other = fonts.find((f) => f !== "Helvetica" && !/helvetica/i.test(f)) || "Arial";
+  await typeIn(font, other);
+  o = open(font);
+  close(font);
+  check(run().font === other && o.names.length === fonts.length && o.ticked === other,
+    "Font box: after a change ▾ still lists every font, the new one ticked", `${run().font} ${o.names.length} ${o.ticked}`);
+  font.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+  font.value = "helv";
+  font.dispatchEvent(new Event("input", { bubbles: true }));
+  const narrowed = listed().map((l) => l.textContent);
+  close(font);
+  close(font);
+  check(narrowed.length > 0 && narrowed.length < fonts.length && narrowed.every((n) => /helv/i.test(n)) && run().font === other,
+    "Font box: typing narrows the list to the fonts with it in their names", narrowed.slice(0, 5).join());
+  // The properties panel's Font: the same box
+  canvas.stage.focus();
+  inspector.render();
+  await settle();
+  const pf = [...document.querySelectorAll("#inspector label")].find((l) => l.textContent === "Font");
+  const field = pf && document.getElementById(pf.htmlFor);
+  o = field ? open(field) : { names: [] };
+  listed().find((l) => l.textContent === "Helvetica")?.click();
+  await settle();
+  inspector.render();
+  await settle();
+  const field2 = document.getElementById([...document.querySelectorAll("#inspector label")].find((l) => l.textContent === "Font")?.htmlFor);
+  const o2 = field2 ? open(field2) : { names: [] };
+  if (field2) close(field2);
+  check(o.names.length === fonts.length && run().font === "Helvetica" && o2.names.length === fonts.length && o2.ticked === "Helvetica",
+    "Properties panel's Font: ▾ lists every font, before and after a change", `${o.names.length} ${run().font} ${o2.names.length} ${o2.ticked}`);
+  store.select([]);
+}
+
 // Command search (labapp's web/cmdsearch.js, shared with prose; Matthew, 2 Dec 2026): ⌘⇧P opens
 // it as prose's does, ⌘/ still does; every command with its shortcut and menu; letters in order
 // find one; the ones used lately on top; Return runs, Escape closes; Help ▸ Search Commands… shows ⌘⇧P
@@ -5672,6 +5826,8 @@ export async function run(app, params) {
     if (params.get("only") === "glass") { await glassChecks(app); throw ONLY; }
     if (params.get("only") === "tips") { await tipsChecks(app); throw ONLY; }
     if (params.get("only") === "zoombox") { await zoomBoxChecks(app); throw ONLY; }
+    if (params.get("only") === "resizefit") { await resizeFitChecks(app); throw ONLY; }
+    if (params.get("only") === "textcombo") { await textComboChecks(app); throw ONLY; }
     if (params.get("only") === "cmdsearch") { await commandSearchChecks(app); throw ONLY; }
     if (params.get("only") === "rename") { await renameChecks(app, out); throw ONLY; }
     if (params.get("only") === "keeping") { await keepingChecks(app, out); throw ONLY; }
@@ -6980,6 +7136,8 @@ export async function run(app, params) {
     await glassChecks(app);
     await tipsChecks(app);
     await zoomBoxChecks(app);
+    await resizeFitChecks(app);
+    await textComboChecks(app);
     await commandSearchChecks(app);
     if (out) await renameChecks(app, out);
     if (out) await keepingChecks(app, out);
