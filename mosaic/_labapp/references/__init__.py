@@ -1,0 +1,23 @@
+"""References: a person's library of papers, as archive keeps it and prose reads it.
+
+A library is a folder that is also a git repository: one small JSON file per reference, the
+folders and labels, annotations, and attached files by their SHA-256 (the format is in format.py).
+Shared by archive (which writes it) and prose (which cites from it,
+with archive closed or open).
+
+    format     reading, writing and checking the files
+    store      a library on disk: add, change, trash, folders, labels, files, checkpoints, undo
+    keys       citation keys (FamilyYear-xx) and the keys a reference was cited by before
+    index      the SQLite index beside a library: the list, search, (full text: filled by the PDF reader)
+    merge      three-way merge of a reference (and of folders, labels and annotations) by field
+    exchange   BibTeX, RIS and CSL JSON in and out
+    duplicates the same paper twice
+    documents  references inside documents (prose's references.json): what they carry, merged by paper
+    locate     where this person's libraries are (archive's libraries.json)
+    ids        what a typed or pasted identifier is (DOI, PMID, PMCID, arXiv, ISBN, address, title)
+    lookup     a paper's details from Crossref, DataCite, PubMed / Europe PMC, arXiv, bioRxiv, Open Library
+    openaccess a paper's open-access PDF, by lawful routes only (never a shadow library)
+    health     retracted, a preprint since published, details missing, a DOI to be found
+    preprints  a preprint folded into its published paper (and taken apart again); what a cited
+               key resolves to, and what to cite when a preprint is picked (the paper, when known)
+"""
