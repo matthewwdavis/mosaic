@@ -1513,8 +1513,9 @@ versions of your figures, it offers once to turn it on.
   - **While editing** shows or hides the checkpoints kept while you edited; **Named only** shows
     just the named ones. The foot of the list says how much room the figure's history takes.
 - **File ▸ Save Checkpoint…** (⌥⌘S) keeps the figure as it is now under a note, such as "Sent to
-  the journal". Unsaved changes are saved first. A checkpoint with a name is kept until you
-  delete it.
+  the journal". Unsaved changes are saved first (and a copy made outside mosaic, or a figure
+  saved before History, is saved first too, so the checkpoint is in its own history). A
+  checkpoint with a name is kept until you delete it.
 - **Alternate versions:** **New Alternate Version…** starts another version of the figure from the
   chosen checkpoint (a layout for a talk, say), puts it in the window and saves it; the version
   you were on stays as it was. The **Version** menu shows another version's checkpoints, and
@@ -1527,10 +1528,13 @@ versions of your figures, it offers once to turn it on.
 - **Save As** gives the new file a history of its own that starts with the original's past. A copy
   made outside mosaic (duplicated in the Finder, say) does the same the first time it's saved, or
   as Settings ▸ History says: share the original's history, start empty, or ask each time.
+  Until then, File ▸ History… on such a copy says so rather than showing the original's.
   Renaming the file (File ▸ Rename…) keeps its history.
 - **Turning History on** brings in the earlier versions and the copies kept while editing that
   mosaic kept before, with their dates (they stay where they were too). While History is on,
-  those aren't kept any more and **Browse Versions…** gives way to **History…**. Turned off,
+  those aren't kept any more and **Browse Versions…** gives way to **History…**. A figure saved
+  before History lists them once it's saved again (its file then takes them up); Save As before
+  then carries them into the new file's history too. Turned off,
   nothing new is kept and everything is as before; what History has kept stays.
 - **Settings ▸ History** has every option: a checkpoint each time you save; one while you edit
   every 5, 10 or 30 minutes, or never; how many to keep as they age (or none past a year); whether
