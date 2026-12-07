@@ -3054,6 +3054,8 @@ app.commands = {
     `${M}${A}S`, (e) => mod(e) && e.altKey && !e.shiftKey && (e.code === "KeyS" || e.key.toLowerCase() === "s"), "Checkpoint"),
   combineCopy: { ...cmd("Combine with a copy: bring the changes made in a copy of this figure (Save As, Open as Copy) back into it",
     () => app.historyCombineCopy(), null, null, "Combine with a Copy"), hidden: () => !app.historyOn() },   // (History's: only while it's on)
+  compareCheckpoint: cmd("Compare with a checkpoint: the figure as it is beside an earlier checkpoint (or two checkpoints), what changed marked",
+    () => import("./compare.js").then((m) => m.openCompare(panels)), null, null, "Compare"),   // (compare.js)
   rename: cmd("Rename the document's file", () => app.rename(), null, null, "Rename"),
   export: cmd("Export", () => panels.exportDialog(), `${M}E`, key("e"), "Export"),
   restoreFromBackup: cmd("Restore from backup: bring a figure's History in from its backup on GitHub (a new computer, say)",

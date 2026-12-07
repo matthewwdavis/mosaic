@@ -5,6 +5,7 @@ import { ZOOM_MAX, ZOOM_MIN, canvas, visionMatrix } from "./canvas.js";
 import { makeZoomBox } from "../../labapp/zoombox.js";   // (the zoom percentage to type into, shared with prose: labapp's web/zoombox.js)
 import { historyPanel, historySettings } from "../../labapp/history.js";   // (History's panel and settings, shared with prose: labapp's web/history.js)
 import { combineWindow } from "./combine.js";   // (History's Combine window)
+import { openCompare } from "./compare.js";   // (History's Compare window)
 import { menuPaths, openCommandSearch } from "../../labapp/cmdsearch.js";   // (command search, shared with prose: labapp's web/cmdsearch.js)
 import { alignToField, button, colourVisionField, gapField, inspector, refreshGaps, journalGroups, journalOptions, numField, pagePreset, selectField, standardOptions,
   widestOf } from "./inspector.js";
@@ -1429,6 +1430,8 @@ export const panels = {
         openCopy: (entry) => app.historyOpenCopy(entry),
         // (another draft's changes brought into the one open: the Combine window, then Undo Combine in the panel)
         combine: (entry) => app.historyCombine({ doc: ident, theirs: entry.id, version: entry.version }, panel),
+        // (the checkpoint beside the figure as it is now: compare.js)
+        compare: (entry) => openCompare(this, { left: { doc: ident, id: entry.id } }),
         // (page 1 of each checkpoint, small: drawn once on the engine's side and kept, figurehistory.thumbnail)
         thumbnail: (entry) => (ident ? rpc("history_thumbnail", ident, entry.id) : Promise.resolve(null)),
         openSettings: () => { dlg?.close(); return this.preferencesDialog("history"); },

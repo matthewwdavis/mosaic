@@ -95,7 +95,11 @@ while signed in to GitHub, the updater's sign-in stood in for; the panel's backu
 combine` History's Combine (two drafts, the Combine window with a picture of the one changed in
 both on each side, Combine, Undo Combine in the panel and the status bar, Combine with a Copy…
 refusing the figure itself; `tests/test_history_combine.py` has the merge rule by rule and the
-API's flow), `--only progress` the progress bars of export (in the
+API's flow), `--only
+compare` History's Compare window (opened from the panel and from command search, History off too:
+the list in words, pages drawn lazily at the engine's widths, the marks, picking from the list,
+one zoom without a CSS scale, scrolling together, sides changed and swapped, closing letting the
+engine drop them; `tests/test_history_compare.py` has figurediff's cases and the held states), `--only progress` the progress bars of export (in the
 window, carried over the page, Stop) and Refresh all pictures, with the engine stood in for
 (headless Chrome's clock stands still while a request is out, so a page can't watch a job there;
 in the app's window it also watches a real export's own progress), `--only

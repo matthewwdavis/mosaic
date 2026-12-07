@@ -1634,6 +1634,11 @@ class Api:
         self.sides.close(token)
         return e
 
+    def history_side_looks(self, token: str, name: str, ids: list) -> dict:
+        """Enough of a held state's objects to name them in Compare's list (figurediff.looks)."""
+        from . import figurediff
+        return figurediff.looks(self.sides.side(token, name), ids)
+
     def history_offer(self, seen: bool = False) -> dict:
         """The one-time offer to turn History on, for someone with copies mosaic kept before it
         and History never set: {"offer", "copies"}. seen: it was made, so it isn't again."""
