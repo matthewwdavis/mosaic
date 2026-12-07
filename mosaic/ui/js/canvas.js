@@ -166,12 +166,27 @@ export const canvas = {
   // View ------------------------------------------------------------------------
 
   get k() { return this.zoom * PX_PER_PT; },
-  layout() {
+  // The view's size changed (the window resized, zoomed or made full screen, a side panel's width
+  // dragged): at Fit, the page is fitted to the new size (View > Fit on Window Resize, on unless
+  // switched off); at a zoom of one's own, the zoom stays and the point that was in the middle of
+  // the view stays in the middle. keep: the caller has placed the page itself (setRulers)
+  layout(keep = false) {
     const r = this.stage.getBoundingClientRect();
     this.svg.setAttribute("width", r.width);
     this.svg.setAttribute("height", r.height);
+    const was = this.viewSize, now = [r.width, r.height];
+    if (now[0] > 0 && now[1] > 0) this.viewSize = now;
+    const step = !keep && was && now[0] > 0 && now[1] > 0 ? resizeStep(was, now, this.atFit(), this.defaults?.fit_on_resize !== false) : null;
+    if (step === "fit") return this.fit();
+    if (step) {
+      this.panX += step[0];
+      this.panY += step[1];
+    }
     this.applyView();
   },
+  // At Fit: the zoom is still the one Fit gave it (scrolling about at it doesn't count as a zoom
+  // of one's own; zooming in or out, or typing a zoom, does)
+  atFit() { return this.fitZoom != null && Math.abs(this.zoom - this.fitZoom) < 1e-9; },
   applyView() {
     this.keepInReach();
     this.view.setAttribute("transform", `translate(${this.panX} ${this.panY}) scale(${this.k})`);
@@ -188,6 +203,8 @@ export const canvas = {
     const r = this.stage.getBoundingClientRect();
     const z = Math.min((r.width - 64) / (p.width * PX_PER_PT), (r.height - 64) / (p.height * PX_PER_PT));
     this.zoom = clamp(z, ZOOM_MIN, ZOOM_MAX);
+    this.fitZoom = this.zoom;
+    if (r.width > 0 && r.height > 0) this.viewSize = [r.width, r.height];
     this.panX = (r.width - p.width * this.k) / 2;
     this.panY = (r.height - p.height * this.k) / 2;
     this.applyView();
@@ -1635,7 +1652,7 @@ export const canvas = {
     const after = this.stage.getBoundingClientRect();
     this.panX += before.left - after.left;
     this.panY += before.top - after.top;
-    this.layout();
+    this.layout(true);
   },
   // The page's guides, with the one being dragged where the pointer has it
   guideLines() {
@@ -3157,6 +3174,16 @@ export const canvas = {
 };
 
 // Helpers -------------------------------------------------------------------------------
+
+// What the view does when its size changes from was to now ([width, height] px): null (no real
+// change), "fit" (at Fit, with Fit on Window Resize on: fit the page again), or [dx, dy], how far to
+// move the page so the point in the middle of the view stays in the middle at the zoom it has
+export function resizeStep(was, now, atFit, fitOnResize) {
+  const dx = now[0] - was[0], dy = now[1] - was[1];
+  if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return null;
+  if (atFit && fitOnResize) return "fit";
+  return [dx / 2, dy / 2];
+}
 
 // What resizing objects together did, said aloud: "Resized the group to 150% wide and 150% tall;
 // text sizes and line widths kept"

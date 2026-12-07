@@ -51,6 +51,9 @@ PREFS_DEFAULTS = {
     "show_page_edge": True, "dim_off_page": True,
     # Arrow keys move a round amount that shrinks as you zoom in (False: always 1 pt)
     "nudge_zoom": True,
+    # At Fit, a change in the view's size (the window resized, zoomed or full screen, a side panel's
+    # width) fits the page to the new size again; a zoom of one's own stays (False: Fit stays as it was)
+    "fit_on_resize": True,
     # Resizing a group or several objects together (its handles, or Width and Height) scales their
     # text sizes and line widths too (False: those stay as they are, so a journal's sizes hold)
     "scale_text_lines": False,
