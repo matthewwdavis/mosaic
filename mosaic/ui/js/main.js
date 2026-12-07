@@ -108,7 +108,8 @@ const app = {
         { title: "Close", selector: "performClose:", keys: `${M}W` }, c("Save", "save"), c("Save As…", "saveAs"),
         c("Save Checkpoint…", "saveCheckpoint"), c("Rename…", "rename"), tick("AutoSave", "toggleAutoSave"),
         // (History replaces Browse Versions while it's on: labapp's history.js, Settings ▸ History)
-        c("History…", "history"), ...(this.historyOn() ? [] : [c("Browse Versions…", "browseVersions")]), "-",
+        c("History…", "history"), ...(this.historyOn() ? [] : [c("Browse Versions…", "browseVersions")]),
+        c("Restore from Backup…", "restoreFromBackup"), "-",
         c("Refresh All Pictures", "refreshAll"), "-",
         c("Export…", "export"), c("Export with History…", "exportWithHistory"), c("Check Before Export…", "preflight"),
         c("Figure Report…", "figureReport")] },
@@ -560,6 +561,53 @@ const app = {
       return got;
     } catch (err) {
       panels.reportDialog("Couldn't export with History", [plainError(err)]);
+      return null;
+    }
+  },
+  // File ▸ Restore from Backup…: a figure's History brought in from its backup on GitHub (the
+  // signed-in account's figures listed, or a backup's address typed), then the figure kept where
+  // the person says, with that History, and opened. History must be on (offered if it's off)
+  async restoreFromBackup() {
+    if (!this.historyOn()) {
+      const ok = await panels.confirm("Turn On History?", "Backups are brought in by History, which is off. Turn it on? "
+        + "Settings ▸ History has every option.", "Turn On History");
+      if (!ok) return null;
+      await this.historyCall("set_settings", { changes: { enabled: true } });
+    }
+    const account = await rpc("history_backup_account").catch(() => ({}));
+    let list = [];
+    if (account.login) {
+      announce("Looking for backups on GitHub…");
+      list = await rpc("history_backups").catch((err) => { panels.tell("Restore from Backup", plainError(err)); return null; });
+      if (list === null) return null;
+    }
+    const url = await panels.backupPicker(list);
+    if (!url) return null;
+    announce("Bringing in the backup…");
+    let got;
+    try {
+      got = await rpc("history_restore_backup", url);
+    } catch (err) {
+      panels.reportDialog("Couldn't bring in the backup", [plainError(err)
+        + (account.login ? "" : " (A private backup needs mosaic to be signed in to GitHub: Settings ▸ History.)")]);
+      return null;
+    }
+    if (!got.latest) return panels.tell("Restore from Backup", "Its History came in, but it holds no checkpoint to open.");
+    const suggested = `${stripDocExt(got.name || "Figure")}${docExt()}`;
+    const dir = dirOf(store.path);
+    const path = this.info.native ? await rpc("save_dialog", suggested, dir)
+      : await panels.pathDialog("Restore from Backup: keep the figure as", `${dir ? `${dir}/` : ""}${suggested}`);
+    if (!path) {
+      announce("Its History came in: open the figure's file, or Restore from Backup again to keep a copy of it");
+      return got;
+    }
+    try {
+      const res = await rpc("history_backup_open", got.doc, got.latest.id, path);
+      await this.open(res.path, { reuse: true });
+      announce(`Opened ${res.path.split(/[\\/]/).pop()}, with its History from the backup`);
+      return res;
+    } catch (err) {
+      panels.reportDialog("Couldn't keep the figure", [plainError(err)]);
       return null;
     }
   },
@@ -2936,6 +2984,8 @@ app.commands = {
     `${M}${A}S`, (e) => mod(e) && e.altKey && !e.shiftKey && (e.code === "KeyS" || e.key.toLowerCase() === "s"), "Checkpoint"),
   rename: cmd("Rename the document's file", () => app.rename(), null, null, "Rename"),
   export: cmd("Export", () => panels.exportDialog(), `${M}E`, key("e"), "Export"),
+  restoreFromBackup: cmd("Restore from backup: bring a figure's History in from its backup on GitHub (a new computer, say)",
+    () => app.restoreFromBackup(), null, null, "Restore from Backup"),
   exportWithHistory: cmd("Export with history: a copy of the figure's file that carries its whole History, to send or move to another computer",
     () => app.exportWithHistory(), null, null, "Export with History"),
   preflight: cmd("Check before export", () => panels.preflightDialog(), `${M}${S}E`, key("e", { shift: true }), "Check"),

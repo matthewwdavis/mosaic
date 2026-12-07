@@ -4316,6 +4316,86 @@ async function historyChecks(app, out) {
   }
 }
 
+// History beyond this computer: File ▸ Export with History… writes a copy of the figure's file that
+// carries its History, and opening that copy (here, on the computer that has it) takes nothing in
+// twice; Settings ▸ History offers backups to GitHub only while mosaic is signed in (the updater's
+// sign-in stood in for), says which account, and the panel then has the backup line and Back Up
+// Now; File ▸ Restore from Backup… asks which backup. Off again at the end
+async function historyTransferChecks(app, out) {
+  const run = Date.now().toString(36), path = `${out}/selftest-transfer-${run}.mff`, dest = `${out}/selftest-transfer-${run} with history.mff`;
+  const pathDialog = panels.pathDialog, native = app.info.native, tell = panels.tell, picker = panels.backupPicker;
+  const top = () => [...document.querySelectorAll("dialog[open]")].pop();
+  const closeAll = () => { for (const d of document.querySelectorAll("dialog[open]")) d.close(); };
+  const told = [];
+  const base = { kind: "installed", mode: "off", channel: "stable", access: "public", configured: true, error: null, busy: null,
+    failed: null, update: null, staged: null, previous: null, updated: null, installing: false, checked: Date.now() / 1000 };
+  try {
+    await app.historyCall("set_settings", { changes: { enabled: true, backup: false } });
+    for (let i = 0; i < 300 && (await app.historyCall("import")).running; i++) await wait(100);
+    panels.tell = (title, text) => { told.push(text); };
+    store.setDoc(await rpc("new_document"));
+    store.update("Box", (doc) => doc.pages[0].items.push(gRectFor("tr1", 10, 10, 30, 20)));
+    app.info.native = false;
+    const asked = [path, dest];   // (Save first, as the figure was never saved; then where the copy goes)
+    panels.pathDialog = async () => asked.shift() || null;
+    await app.exportWithHistory();
+    const exported = await rpc("open_document", dest).catch(() => null);
+    check(/selftest-transfer-[a-z0-9]+\.mff$/.test(store.path || "") && !store.dirty && exported?.history === true
+      && exported.doc.meta?.document_id === store.doc.meta?.document_id,
+      "Export with History saves the figure, then writes a copy of its file that carries its History (and its id)",
+      `${store.path} ${exported?.history}`);
+    // (opened on the computer that has its History: nothing new comes in, nothing is said)
+    told.length = 0;
+    const took = await app.historyFromFile(dest);
+    check(took?.status === "unchanged" && !told.length, "opening it where its History is already kept takes nothing in twice",
+      `${JSON.stringify(took)} ${told.join(" | ")}`);
+    // Settings ▸ History: no sign-in, no backups offered; signed in (stood in for), they are
+    await rpc("selftest_update", { ...base, signed_in: null });
+    await app.run("preferences");
+    let dlg = top();
+    await until(() => dlg?.querySelector(".history-backup-account button"));
+    check(!dlg.querySelector(".labapp-history-settings [data-key=backup]")
+      && /Sign In to GitHub/.test(dlg.querySelector(".history-backup-account")?.textContent || ""),
+    "not signed in to GitHub: Settings ▸ History offers no backups, only a line on signing in",
+    dlg?.querySelector(".history-backup-account")?.textContent);
+    closeAll();
+    await rpc("selftest_update", { ...base, signed_in: "selftest-user" });
+    await app.run("preferences");
+    dlg = top();
+    await until(() => dlg?.querySelector(".labapp-history-settings [data-key=backup]") && /selftest-user/.test(dlg.querySelector(".history-backup-account")?.textContent || ""));
+    check(dlg.querySelector(".labapp-history-settings [data-key=backup]") && dlg.querySelector(".labapp-history-settings [data-key=backup_when]")
+      && /selftest-user/.test(dlg.querySelector(".history-backup-account")?.textContent || ""),
+    "signed in: Settings ▸ History has backups (on or off, and when) and says which GitHub account",
+    dlg?.querySelector(".history-backup-account")?.textContent);
+    closeAll();
+    await app.historyCall("set_settings", { changes: { backup: true, backup_when: "manual" } });
+    await app.run("history");
+    dlg = top();
+    await until(() => dlg?.querySelector(".labapp-history-backup"));
+    check(/Not backed up yet/.test(dlg?.querySelector(".labapp-history-backup")?.textContent || "")
+      && [...dlg.querySelectorAll(".labapp-history-backup button")].some((b) => b.textContent === "Back Up Now"),
+    "with backups on, File ▸ History… says how the figure's backup stands, with Back Up Now", dlg?.querySelector(".labapp-history-backup")?.textContent);
+    closeAll();
+    // File ▸ Restore from Backup…: which backup (cancelled here)
+    let offered = null;
+    panels.backupPicker = async (list) => { offered = list; return null; };
+    await rpc("selftest_update", { ...base, signed_in: null });
+    await app.run("restoreFromBackup");
+    check(Array.isArray(offered) && offered.length === 0 && app.commands.restoreFromBackup && app.menuSpec().find((m) => m.title === "File").items
+      .some((it) => it.title === "Restore from Backup…"),
+    "File ▸ Restore from Backup… asks which backup (not signed in: none listed, an address can be typed)", JSON.stringify(offered));
+  } finally {
+    panels.pathDialog = pathDialog;
+    panels.tell = tell;
+    panels.backupPicker = picker;
+    app.info.native = native;
+    closeAll();
+    await rpc("selftest_update", null).catch(() => {});
+    await app.historyCall("set_settings", { changes: { enabled: false, backup: false } }).catch(() => {});
+    store.setDoc(await rpc("new_document"));
+  }
+}
+
 // A long job shows its progress: the Export window's settings greyed out and a bar at the top,
 // filling, with what it's on and (after a while) about how long is left; Keep working closes the
 // window and the bar carries on over the page; Stop stops it and says its files were removed. One
@@ -6119,6 +6199,7 @@ export async function run(app, params) {
     if (params.get("only") === "rename") { await renameChecks(app, out); throw ONLY; }
     if (params.get("only") === "keeping") { await keepingChecks(app, out); throw ONLY; }
     if (params.get("only") === "history") { await historyChecks(app, out); throw ONLY; }
+    if (params.get("only") === "transfer") { await historyTransferChecks(app, out); throw ONLY; }
     if (params.get("only") === "pagedrag") { await pageDragChecks(app); throw ONLY; }
     if (params.get("only") === "pageselect") { await pageSelectChecks(app); throw ONLY; }
     if (params.get("only") === "clickthrough") { await clickThroughChecks(app); throw ONLY; }
@@ -7430,6 +7511,7 @@ export async function run(app, params) {
     if (out) await renameChecks(app, out);
     if (out) await keepingChecks(app, out);
     if (out) await historyChecks(app, out);
+    if (out) await historyTransferChecks(app, out);
     await pageDragChecks(app);
     await pageSelectChecks(app);
     await clickThroughChecks(app);

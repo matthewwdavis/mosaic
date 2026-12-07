@@ -190,3 +190,148 @@ def test_a_kept_copy_of_an_export_leaves_its_history_out(on, docs, tmp_path):
     kept._slim(dest, copy)
     with zipfile.ZipFile(copy) as z:
         assert "history.bundle" not in z.namelist() and "document.json" in z.namelist()
+
+
+# Backups to GitHub (against labapp's stand-in GitHub) -------------------------------------------------
+
+@pytest.fixture
+def github(tmp_path, monkeypatch):
+    from mosaic._labapp.fakegithub import FakeGitHubSync
+    gh = FakeGitHubSync(str(tmp_path / "github"), users={"tok-alice": "alice"}).start()
+    monkeypatch.setenv("MOSAIC_UPDATE_API", gh.api)
+    monkeypatch.setenv("MOSAIC_UPDATE_WEB", gh.web)
+    yield gh
+    gh.stop()
+
+
+def signed_in(api, monkeypatch, token="tok-alice", login="alice"):
+    from mosaic.app.historybackup import Backups
+    monkeypatch.setattr(Backups, "token", lambda self, refresh=False: token)
+    monkeypatch.setattr(Backups, "login", lambda self: login)
+    return api
+
+
+def backed_up_figure(api, docs, title="Fig 1"):
+    path = str(docs / f"{title}.mff")
+    ident = api.save_document(figure(title, boxes=1), path)["document_id"]
+    api.history("set_settings", {"changes": {"backup": True, "backup_when": "manual"}})
+    return path, ident
+
+
+def test_with_no_github_sign_in_backups_arent_offered_and_nothing_is_sent(on, docs, github, monkeypatch):
+    from mosaic.app.historybackup import Backups
+    monkeypatch.setattr(Backups, "token", lambda self, refresh=False: None)
+    monkeypatch.setattr(Backups, "login", lambda self: None)
+    path, ident = backed_up_figure(on, docs)
+    assert on.history("settings")["backup_available"] is False
+    assert on.history("list", {"doc": ident})["backup"]["available"] is False
+    assert on.backups.target(ident) is None
+    assert on._history_service().back_up(ident, wait=True) is None
+    assert github.repos() == []
+
+
+def test_a_backup_goes_to_an_empty_private_repository_of_its_own(on, docs, github, monkeypatch):
+    api = signed_in(on, monkeypatch)
+    path, ident = backed_up_figure(api, docs)
+    assert api.history("settings")["backup_available"] is True
+    got = api._history_service().back_up(ident, wait=True)
+    assert got and not got.get("error") and got["sent"] >= 2
+    name = f"mosaic-fig-1-{ident[:8]}"
+    assert github.repos() == [("alice", name)] and github.meta("alice", name)["private"] is True
+    assert github.head("alice", name) is not None                                # the Main draft's line
+    assert api.backups.place(ident)["name"] == name
+    b = api.history("list", {"doc": ident})["backup"]
+    assert b["available"] and b["last_ok"] and not b.get("last_error")
+    # The same again: nothing new sent; a new checkpoint: sent to the same repository
+    assert api._history_service().back_up(ident, wait=True)["unchanged"]
+    d = figure("Fig 1", boxes=2)
+    figurehistory.set_id(d, ident)
+    api.save_document(d, path)
+    assert not api._history_service().back_up(ident, wait=True)["unchanged"]
+    assert github.repos() == [("alice", name)]
+
+
+def test_a_repository_deleted_on_github_is_made_again_and_filled(on, docs, github, monkeypatch):
+    import shutil
+    api = signed_in(on, monkeypatch)
+    path, ident = backed_up_figure(api, docs)
+    api._history_service().back_up(ident, wait=True)
+    name = api.backups.place(ident)["name"]
+    shutil.rmtree(github._repo_dir("alice", name))                          # (deleted on GitHub)
+    github._metas.pop(("alice", name), None)
+    d = figure("Fig 1", boxes=3)
+    figurehistory.set_id(d, ident)
+    api.save_document(d, path)
+    got = api._history_service().back_up(ident, wait=True)
+    assert got and not got.get("error") and github.exists("alice", name) and github.head("alice", name)
+
+
+def test_a_renamed_repository_is_followed(on, monkeypatch):
+    from mosaic.app import historybackup
+    api = signed_in(on, monkeypatch)
+    api.backups._remember("abc12345", {"owner": "alice", "name": "mosaic-old-abc12345", "main": True})
+    seen = []
+
+    def fake(method, url, token, body=None, timeout=30):
+        seen.append((method, url))
+        return 200, url.replace("mosaic-old", "mosaic-new"), {"name": "mosaic-new-abc12345", "owner": {"login": "alice"},
+                                                              "default_branch": "main"}
+    monkeypatch.setattr(historybackup, "request", fake)
+    got = api.backups.target("abc12345")
+    assert got["url"].endswith("/alice/mosaic-new-abc12345.git") and got["token"] == "tok-alice"
+    assert api.backups.place("abc12345")["name"] == "mosaic-new-abc12345"
+
+
+def test_backup_failures_are_said_plainly_and_quietly(on, docs, github, monkeypatch):
+    from mosaic.app import historybackup
+    api = signed_in(on, monkeypatch, token="tok-unknown")                     # (GitHub doesn't take the sign-in)
+    path, ident = backed_up_figure(api, docs)
+    got = api._history_service().back_up(ident, wait=True)
+    assert "sign in again" in got["error"]
+    assert "sign in again" in api.history("list", {"doc": ident})["backup"]["last_error"]
+    signed_in(on, monkeypatch)
+    github.offline = True                                                       # (no connection)
+    got = api._history_service().back_up(ident, wait=True)
+    assert "No connection" in got["error"]
+    github.offline = False
+
+    def refused(method, url, token, body=None, timeout=30):                      # (the app may not make repositories)
+        if method == "POST":
+            return 403, url, {"message": "Resource not accessible by integration"}
+        return 404, url, {"message": "Not Found"}
+    monkeypatch.setattr(historybackup, "request", refused)
+    api.backups.forget(ident)
+    got = api._history_service().back_up(ident, wait=True)
+    assert "isn't allowed to make a repository" in got["error"]
+    assert github.repos() == []
+
+
+def test_restore_from_backup_on_another_computer_goes_on_with_that_history(on, docs, github, tmp_path, monkeypatch):
+    api = signed_in(on, monkeypatch)
+    path, ident = backed_up_figure(api, docs)
+    api._history_service().back_up(ident, wait=True)
+    api._history.close()
+    b = signed_in(other_computer(tmp_path, monkeypatch), monkeypatch)
+    listed = b.history_backups()
+    assert [x["name"] for x in listed] == [f"mosaic-fig-1-{ident[:8]}"]
+    got = b.history_restore_backup(listed[0]["url"])
+    assert got["doc"] == ident and got["status"] == "new" and got["latest"]
+    there = str(tmp_path / "there" / "Fig 1.mff")
+    os.makedirs(os.path.dirname(there))
+    saved = b.history_backup_open(ident, got["latest"]["id"], there)
+    assert saved["document_id"] == ident and figurehistory.id_at(there) == ident
+    assert len(b.history("list", {"doc": ident})["entries"]) == 1   # (the save is that checkpoint: none more)
+    assert b.backups.place(ident)["name"] == f"mosaic-fig-1-{ident[:8]}"   # (its next backups go back there)
+    d = figure("Fig 1", boxes=4)
+    figurehistory.set_id(d, ident)
+    b.save_document(d, there)
+    assert len(b.history("list", {"doc": ident})["entries"]) == 2
+    b._history.close()
+
+
+def test_restore_from_backup_needs_history_on_and_a_backups_address(on, tmp_path, monkeypatch):
+    on.history("set_settings", {"changes": {"enabled": False}})
+    with pytest.raises(Exception, match="History is off"):
+        on.history_restore_backup("alice/mosaic-x-12345678")
+    with pytest.raises(ValueError, match="isn't a backup's address"):
+        on.history_restore_backup("not an address")

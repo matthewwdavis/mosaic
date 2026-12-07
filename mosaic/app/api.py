@@ -188,6 +188,7 @@ class Api:
         self._history_resumed = False         # (an import mosaic stopped during, taken up at the first editor's start)
         self._history_auto: dict[str, float] = {}   # figure -> when AutoSave's saves last kept a checkpoint
         self._sides = None                    # figuresides.Sessions: states of a figure held to compare or combine
+        self._backups = None                  # historybackup.Backups, made when first needed
         self._side_lock = threading.Lock()    # (one page drawn at a time, beside saving)
 
     # Windows ----------------------------------------------------------------------------
@@ -1100,8 +1101,21 @@ class Api:
     def _history_service(self):
         if self._history is None:
             self._history = figurehistory.make_service(lambda: self.prefs_get().get("history"),
-                                                       lambda d: self.prefs_set({"history": d}), self._history_notify)
+                                                       lambda d: self.prefs_set({"history": d}), self._history_notify,
+                                                       backup_target=lambda ident: self.backups.target(ident))
         return self._history
+
+    @property
+    def backups(self):
+        """Where figures' History is backed up on GitHub (historybackup.py), through mosaic's GitHub sign-in."""
+        if self._backups is None:
+            from .historybackup import Backups
+
+            def name_of(ident):
+                rec = self._history_service().store.record(ident) if self._history_service().exists() else None
+                return (rec or {}).get("name")
+            self._backups = Backups(lambda: self.updater, self.prefs_get, self.prefs_set, name_of)
+        return self._backups
 
     def _history_notify(self, notice: dict) -> None:
         """History's quiet notice (all history past the size set): the windows are told to fetch
@@ -1199,8 +1213,16 @@ class Api:
 
     def history(self, action: str, payload: dict | None = None):
         """The History panel's and Settings ▸ History's calls (labapp's web/history.js), as the
-        shared HistoryService answers them."""
-        return self._history_service().handle(action, payload or {})
+        shared HistoryService answers them. Backups are offered (Settings' switch, the panel's line)
+        only while mosaic is signed in to GitHub: no account, nothing said of them."""
+        got = self._history_service().handle(action, payload or {})
+        if action == "settings" and isinstance(got, dict) and got.get("backup_available"):
+            got["backup_available"] = self.backups.signed_in()
+        elif action in ("list", "backup_state") and isinstance(got, dict):
+            b = got.get("backup") if action == "list" else got
+            if isinstance(b, dict) and b.get("available"):
+                b["available"] = self.backups.signed_in()
+        return got
 
     def history_keep(self, doc: dict, path: str, note: str | None = None) -> dict:
         """File > Save Checkpoint…: the figure as it is now kept in its history, under the note
@@ -1425,6 +1447,62 @@ class Api:
         if latest and figurehistory.id_at(path) != ident:
             latest = None
         return {"status": got.get("status"), "doc": ident, "drafts": names, "latest": latest}
+
+    # Backups to GitHub (historybackup.py) .......................................................
+
+    def history_backup_account(self) -> dict:
+        """Settings ▸ History's backup line: {"login" (signed in as, or None), "can_sign_in"}."""
+        st = self.updater.status()
+        return {"login": st.get("signed_in"), "can_sign_in": bool(st.get("configured"))}
+
+    def history_backups(self) -> list[dict]:
+        """File ▸ Restore from Backup…: the figures backed up to the signed-in GitHub account."""
+        from .historybackup import BackupError
+        try:
+            return self.backups.backups()
+        except BackupError as exc:
+            raise ValueError(str(exc)) from None
+
+    def history_restore_backup(self, url: str) -> dict:
+        """A figure's History brought in from its backup on GitHub (History must be on): {"doc",
+        "status", "name" (the figure's), "latest" (its open draft's newest checkpoint)}. The editor
+        then asks where to keep the figure (history_backup_open)."""
+        from .historybackup import BackupError
+        url = (url or "").strip()
+        if not re.match(r"^(https?://|file://|/)", url):
+            if re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", url):
+                url = f"{self.backups_web()}/{url}"
+            else:
+                raise ValueError("That isn't a backup's address (such as https://github.com/you/mosaic-figure-1a2b3c4d).")
+        if url.startswith(("http://", "https://")) and not url.endswith(".git"):
+            url += ".git"
+        svc = self._history_service()
+        token = self.backups.token() if url.startswith(("http://", "https://")) else None
+        try:
+            got = svc.restore_backup(url, token, username="x-access-token" if token else None)
+        except BackupError as exc:
+            raise ValueError(str(exc)) from None
+        ident = got.get("doc")
+        if ident and url.startswith(("http://", "https://")):
+            self.backups.remember_restored(ident, url)
+        rec = svc.store.record(ident) if ident else None
+        return {"doc": ident, "status": got.get("status"), "name": (rec or {}).get("name"),
+                "latest": svc.store.latest(ident) if ident else None}
+
+    def backups_web(self) -> str:
+        from .historybackup import web_base
+        return web_base()
+
+    def history_backup_open(self, ident: str, cid: str, path: str) -> dict:
+        """A figure brought in from its backup, kept at `path` (its own id kept, so it goes on
+        with that History): as save_document returns."""
+        path = docfile.with_extension(os.path.abspath(os.path.expanduser(path)))
+        if os.path.exists(path) and figurehistory.id_at(path) not in (None, ident):
+            raise ValueError("Another figure is there: choose another name.")
+        doc = figurehistory.checkpoint_doc(self._history_service().store, ident, cid)
+        figurehistory.hold_pictures(doc, path)
+        figurehistory.set_id(doc, ident)
+        return self.save_document(doc, path)
 
     def history_offer(self, seen: bool = False) -> dict:
         """The one-time offer to turn History on, for someone with copies mosaic kept before it

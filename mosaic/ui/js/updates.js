@@ -291,8 +291,10 @@ export const updates = {
     dlg.addEventListener("close", () => { rpc("update_seen").catch(() => {}); });
   },
 
-  // Signing in to GitHub with a code (GitHub's device flow), while the repository is private
-  async signInDialog() {
+  // Signing in to GitHub with a code (GitHub's device flow), while the repository is private, or
+  // (why "backup") for History's backups to GitHub (Settings ▸ History). Resolves once signed in, or
+  // when it couldn't be or the dialog was closed
+  async signInDialog(why = "updates") {
     let s;
     try {
       s = await rpc("github_signin_start");
@@ -308,8 +310,11 @@ export const updates = {
       state.textContent = "On GitHub, paste the code, then click Continue and Authorize. Waiting…";
     });
     const dlg = this.panels.dialog("Sign in to GitHub", h("div", {},
-      h("p", {}, "mosaic's updates are private for now, so it signs in to GitHub, once, to download them. "
-        + "It can only read mosaic's repository."),
+      h("p", {}, why === "backup"
+        ? "To back figures up, mosaic signs in to GitHub, once on this computer. Each figure's History then goes to a "
+          + "private repository of its own in your account, made for it; mosaic changes nothing else there."
+        : "mosaic's updates are private for now, so it signs in to GitHub, once, to download them. "
+          + "It can only read mosaic's repository."),
       h("p", {}, "Your code:"),
       h("p", { class: "signin-code", "aria-label": `Your code: ${s.user_code.split("").join(" ")}` }, s.user_code),
       state), [open], "Cancel");
@@ -321,7 +326,8 @@ export const updates = {
       if (!st || st.state === "waiting") continue;
       done = true;
       if (st.state === "done") {
-        state.textContent = `Signed in as ${st.login || "you"}. mosaic looks for updates now.`;
+        state.textContent = why === "backup" ? `Signed in as ${st.login || "you"}. Settings ▸ History can turn backups on now.`
+          : `Signed in as ${st.login || "you"}. mosaic looks for updates now.`;
         announce(state.textContent);
         open.hidden = true;
         dlg.querySelector("button[value=close]").textContent = "Close";
