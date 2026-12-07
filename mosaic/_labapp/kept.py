@@ -48,12 +48,16 @@ def replace(src: str, dest: str, wait: float = REPLACE_WAIT) -> None:
             time.sleep(0.02)
 
 
-def write_json(path: str, data, indent: int | None = None) -> None:
-    """A JSON file written beside itself first, then moved into place (never half a file)."""
+def write_json(path: str, data, indent: int | None = None, fsync: bool = False) -> None:
+    """A JSON file written beside itself first, then moved into place (never half a file).
+    fsync: on the disk before it takes the old one's place (so a power cut can't leave it empty)."""
     tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
     try:
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(data, fh, ensure_ascii=False, indent=indent)
+            if fsync:
+                fh.flush()
+                os.fsync(fh.fileno())
         replace(tmp, path)
     except BaseException:
         try:
