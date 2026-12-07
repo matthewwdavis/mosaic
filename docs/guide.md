@@ -1512,6 +1512,14 @@ versions of your figures, it offers once to turn it on.
     history starts with this figure's, up to that checkpoint.
   - **Name…** gives it a name (or changes or removes one). **Delete…** removes it (the newest
     stays: it's the figure as it is).
+  - **Combine…** (shown while you look at another draft's checkpoints) brings the changes made in
+    that draft since the two parted into the draft that's open. A window says what comes in and
+    lists anything changed differently in both (or changed in one and deleted in the other), one
+    per row, with a small picture of it in each: choose **Keep this figure's** (the start) or
+    **Use the other's** for each, then **Combine**. Changes to different things, or to different
+    parts of one thing (moved in one, recoloured in the other), all come in. The result is one
+    Undo step and is saved; **Undo Combine**, in the panel and in the status bar, puts the figure
+    back as it was. Combine needs History on.
   - **While editing** shows or hides the checkpoints kept while you edited; **Named only** shows
     just the named ones. The foot of the list says how much room the figure's history takes.
 - **File ▸ Save Checkpoint…** (⌥⌘S) keeps the figure as it is now under a note, such as "Sent to
@@ -1532,6 +1540,12 @@ versions of your figures, it offers once to turn it on.
   made outside mosaic (duplicated in the Finder, say) does the same the first time it's saved, or
   as Settings ▸ History says: share the original's history, start empty, or ask each time.
   Until then, File ▸ History… on such a copy says so rather than showing the original's.
+- **File ▸ Combine with a Copy…** (while History is on) brings the changes made in a copy of this
+  figure back into it: one made with Save As or Open as Copy, or one copied in the Finder and
+  since saved in mosaic. Choose the copy's file; the same Combine window as for a draft follows.
+  It says so when the file is this figure itself, has no history of its own (saved while History
+  was off, or a Finder copy not yet saved in mosaic: open it and save it once), has changes its
+  history doesn't have yet (open it and save it), or shares no past with this figure.
   Renaming the file (File ▸ Rename…) keeps its history.
 - **Turning History on** brings in the earlier versions and the copies kept while editing that
   mosaic kept before, with their dates (they stay where they were too). While History is on,
