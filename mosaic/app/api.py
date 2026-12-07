@@ -187,6 +187,8 @@ class Api:
         self._history = None                  # figurehistory's HistoryService, made when first needed
         self._history_resumed = False         # (an import mosaic stopped during, taken up at the first editor's start)
         self._history_auto: dict[str, float] = {}   # figure -> when AutoSave's saves last kept a checkpoint
+        self._sides = None                    # figuresides.Sessions: states of a figure held to compare or combine
+        self._side_lock = threading.Lock()    # (one page drawn at a time, beside saving)
 
     # Windows ----------------------------------------------------------------------------
 
@@ -1306,6 +1308,75 @@ class Api:
         except Exception as exc:   # noqa: BLE001 (a row without its picture)
             self._history_note("a checkpoint's thumbnail", exc)
             return None
+
+    # States of a figure held to compare or combine (figuresides.py) ............................
+
+    @property
+    def sides(self):
+        if self._sides is None:
+            from .figuresides import Sessions
+            self._sides = Sessions()
+        return self._sides
+
+    def _side_doc(self, spec: dict, current: dict | None) -> tuple[dict, tuple | None]:
+        """One state: {"current": true} (the editor's figure, as given) or {"doc": id, "id":
+        checkpoint id}. (doc, where its pictures come from: (id, checkpoint) or None)."""
+        if spec.get("current"):
+            if current is None:
+                raise ValueError("The figure as it is wasn't given.")
+            return json.loads(json.dumps(current)), None
+        ident, cid = spec.get("doc"), spec.get("id")
+        if not ident or not cid:
+            raise ValueError("Which checkpoint?")
+        # (the figure only: each page's pictures are put in the cache when it's drawn)
+        doc = figurehistory.checkpoint_doc(self._history_service().store, ident, cid, pages=[])
+        return doc, (ident, cid)
+
+    def history_sides_open(self, specs: dict, current: dict | None = None) -> dict:
+        """Hold states of a figure ({name: {"current": true} | {"doc", "id"}}) to compare or combine:
+        {"token", "sides": {name: {"pages": [{"id", "name", "width", "height"}], "title"}}}."""
+        sides, origins = {}, {}
+        for name, spec in (specs or {}).items():
+            sides[name], origins[name] = self._side_doc(spec or {}, current)
+        token = self.sides.open(sides, origins=origins)
+        return {"token": token, "sides": {n: {"title": (d.get("meta") or {}).get("title") or "",
+                                               "pages": [{"id": p.get("id"), "name": p.get("name") or "",
+                                                          "width": p.get("width"), "height": p.get("height")}
+                                                         for p in d.get("pages") or []]}
+                                           for n, d in sides.items()}}
+
+    def history_sides_close(self, token: str) -> bool:
+        self.sides.close(token)
+        return True
+
+    def _side_pictures(self, token: str, name: str, index: int) -> dict:
+        """A held state with page `index`'s pictures in the cache (a checkpoint's, put there now)."""
+        s = self.sides.get(token)
+        doc = s["sides"][name]
+        origin = (s.get("origins") or {}).get(name)
+        done = s.setdefault("pictures", set())
+        if origin and (name, index) not in done:
+            figurehistory.checkpoint_doc(self._history_service().store, origin[0], origin[1], pages=[index])
+            done.add((name, index))
+        return doc
+
+    def history_side_png(self, token: str, name: str, index: int, px: int) -> str | None:
+        """A held state's page drawn about px wide: the PNG's path (the server's sides/ URL)."""
+        from . import figuresides
+        doc = self._side_pictures(token, name, index)
+        with self._side_lock:
+            return figuresides.page_png(doc, int(index), int(px), fonts=get_font_index())
+
+    def history_side_boxes(self, token: str, name: str, index: int) -> dict:
+        """A held state's page: {"size": [w, h] in points, "boxes": {object id: [x0, y0, x1, y1]}}."""
+        from . import figuresides
+        doc = self._side_pictures(token, name, index)
+        return {"size": figuresides.page_size(doc, int(index)), "boxes": figuresides.boxes(doc, int(index), fonts=get_font_index())}
+
+    def history_side_diff(self, token: str, a: str, b: str) -> dict:
+        """What changed from held state a to b, object by object (figurediff.compare)."""
+        from . import figurediff
+        return figurediff.compare(self.sides.side(token, a), self.sides.side(token, b))
 
     def history_offer(self, seen: bool = False) -> dict:
         """The one-time offer to turn History on, for someone with copies mosaic kept before it
