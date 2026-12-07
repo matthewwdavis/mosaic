@@ -136,14 +136,14 @@ def test_a_checkpoint_holds_what_the_file_does_less_what_changes_each_save(on, d
                 assert fh.read() == z.read(n)
     assert sorted(n for n in files if n != "document.json") == pictures
     kept_doc = json.loads(files["document.json"])
-    for k in ("modified", "saved_by"):
+    for k in ("modified", "saved_by", "document_id"):   # (what changes each save, and the id it's kept under)
         on_disk["meta"].pop(k)
     assert kept_doc == on_disk and "modified" not in kept_doc["meta"]
     assert figurehistory.file_files(path) .keys() == files.keys()
     assert figurehistory.file_files(path)["document.json"] == files["document.json"]
 
 
-def test_autosaves_keep_a_checkpoint_at_most_every_ten_minutes(on, docs, monkeypatch):
+def test_autosaves_keep_a_checkpoint_as_often_as_the_while_editing_setting(on, docs):
     api = on
     path = str(docs / "fig.mff")
     d = figure()
@@ -151,11 +151,21 @@ def test_autosaves_keep_a_checkpoint_at_most_every_ten_minutes(on, docs, monkeyp
     for k in range(3):
         d["pages"][0]["items"].append(model.text_item(str(k), 10, 10))
         api.save_document(d, path, True)
+    assert len(entries(api, ident)) == 1            # (every 10 minutes, by default)
+    api._history_auto[ident] -= 5 * 60 + 1          # (5 minutes on)
+    d["pages"][0]["items"].append(model.text_item("five", 10, 10))
+    api.save_document(d, path, True)
     assert len(entries(api, ident)) == 1
-    monkeypatch.setattr(figurehistory, "AUTO_EVERY", 0)
-    d["pages"][0]["items"].append(model.text_item("later", 10, 10))
+    api.history("set_settings", {"changes": {"every_minutes": 5}})
     api.save_document(d, path, True)
     assert len(entries(api, ident)) == 2
+    api.history("set_settings", {"changes": {"every_minutes": 0}})   # (never: only ⌘S's saves)
+    api._history_auto[ident] -= 3600
+    d["pages"][0]["items"].append(model.text_item("never", 10, 10))
+    api.save_document(d, path, True)
+    assert len(entries(api, ident)) == 2
+    api.save_document(d, path)
+    assert len(entries(api, ident)) == 3
 
 
 def test_unsaved_editing_keeps_a_checkpoint_every_few_minutes(on, docs):
@@ -207,7 +217,8 @@ def test_a_finder_copy_gets_its_own_history_or_asks(on, docs):
     copy = docfile.load(b)
     got = api.save_document(copy, b)
     assert got["document_id"] != first and figurehistory.id_at(a) == first
-    assert [e["id"] for e in entries(api, got["document_id"])][1:] == [e["id"] for e in entries(api, first)]
+    # (the original's checkpoints; the copy's save, the same figure, makes none of its own)
+    assert [e["id"] for e in entries(api, got["document_id"])] == [e["id"] for e in entries(api, first)]
     api.history("set_settings", {"changes": {"duplicates": "ask"}})
     shutil.copy(a, c)
     copy = docfile.load(c)
@@ -215,6 +226,47 @@ def test_a_finder_copy_gets_its_own_history_or_asks(on, docs):
     assert asked == {"ask": True, "path": c} and figurehistory.id_at(c) == first   # nothing written yet
     shared = api.save_document(copy, c, False, None, "share")
     assert shared["document_id"] == first
+
+
+def test_a_finder_copy_never_puts_a_checkpoint_in_the_originals_history(on, docs):
+    # (File ▸ Save Checkpoint… on a Finder copy opened and not edited, the original saved since:
+    # the copy's state went into the original's history and took its record, so the original
+    # counted as the copy at its next save and lost its id)
+    api = on
+    a, b = str(docs / "a.mff"), str(docs / "a copy.mff")
+    d = figure(boxes=1)
+    first = api.save_document(d, a)["document_id"]
+    shutil.copy(a, b)
+    d["pages"][0]["items"].append(model.text_item("later", 30, 30))
+    api.save_document(d, a)
+    before = [e["id"] for e in entries(api, first)]
+    copy = docfile.load(b)
+    assert api.history_status(first, b) == "copy" and api.history_status(first, a) == "same"
+    with pytest.raises(ValueError):
+        api.history_keep(copy, b, "Sent to the journal")
+    assert [e["id"] for e in entries(api, first)] == before and figurehistory.same(api._history.store.record(first)["path"], a)
+    # Saved first (as the editor does), the copy is a figure of its own, and the checkpoint its own
+    ident = api.save_document(copy, b)["document_id"]
+    assert ident != first and api.history_status(ident, b) == "same"
+    assert api.history_keep(copy, b, "Sent to the journal")["note"] == "Sent to the journal"
+    assert api.save_document(docfile.load(a), a)["document_id"] == first
+
+
+def test_history_status_says_where_a_figure_stands(api, docs):
+    path = str(docs / "fig.mff")
+    assert api.history_status(None, path) == "off"
+    api.save_document(figure("one"), path)
+    api.save_document(figure("two"), path)
+    api.history("set_settings", {"changes": {"enabled": True}})
+    assert wait(lambda: api._history.importing["done"])
+    assert api.history_status(None, path) == "adopt"                 # (earlier versions brought in, not taken up)
+    assert api.history_status(None, str(docs / "other.mff")) == "none"
+    assert api.history_status("unknown1", path) == "new"
+    ident = api.save_document(docfile.load(path), path)["document_id"]
+    assert api.history_status(ident, path) == "same"
+    moved = str(docs / "moved.mff")
+    os.rename(path, moved)                                            # (moved in the Finder)
+    assert api.history_status(ident, moved) == "moved"
 
 
 def test_a_renamed_file_keeps_its_history(on, docs):
@@ -244,6 +296,42 @@ def test_turning_history_on_brings_in_earlier_versions_which_the_file_then_takes
     assert figurehistory.doc_id(d) is None
     ident = api.save_document(d, path)["document_id"]
     assert [e["kind"] for e in entries(api, ident)] == ["save", "save", "save"]   # the two brought in, then this save
+
+
+def test_save_as_of_a_figure_saved_before_history_carries_what_was_brought_in(api, docs):
+    # (main_figures_v7 saved as main_figures_v8 the first time after turning History on: v8's
+    # history starts with v7's earlier versions, and v7 still takes up its own when next saved)
+    path, new = str(docs / "v7.mff"), str(docs / "v8.mff")
+    for k in range(3):
+        api.save_document(figure(str(k), boxes=k), path)
+        t = time.time() - 3600 + k * 60
+        os.utime(path, (t, t))
+    api.history("set_settings", {"changes": {"enabled": True}})
+    assert wait(lambda: api._history.importing["done"])
+    brought = api._history.importing["report"]["paths"]
+    [old] = brought
+    d = docfile.load(path)
+    got = api.save_document(d, new, False, path)
+    assert got["document_id"] != old and figurehistory.id_at(new) == got["document_id"]
+    assert [e["id"] for e in entries(api, got["document_id"])][1:] == [e["id"] for e in entries(api, old)]
+    assert figurehistory.id_at(path) is None
+    assert api.save_document(docfile.load(path), path)["document_id"] == old   # (v7 takes up its own)
+
+
+def test_a_figure_carrying_an_id_saved_somewhere_new_leaves_the_originals_history_alone(on, docs):
+    # (a figure with another file's id, saved where no file is yet, not by Save As: a copy of that
+    # figure, as a Finder duplicate is, never the original's own history moving to the new file)
+    api = on
+    a, b = str(docs / "a.mff"), str(docs / "b.mff")
+    d = figure(boxes=1)
+    first = api.save_document(d, a)["document_id"]
+    before = [e["id"] for e in entries(api, first)]
+    d["pages"][0]["items"].append(model.text_item("the copy's", 30, 30))
+    got = api.save_document(d, b)
+    assert got["document_id"] != first and figurehistory.id_at(b) == got["document_id"]
+    assert [e["id"] for e in entries(api, first)] == before
+    assert figurehistory.same(api._history.store.record(first)["path"], a)
+    assert api.save_document(docfile.load(a), a)["document_id"] == first   # (the original stays itself)
 
 
 def test_the_offer_is_made_once_and_not_without_earlier_copies(api, docs):
@@ -289,7 +377,7 @@ def test_save_checkpoint_load_and_open_as_copy(on, docs, tmp_path, monkeypatch):
     got = api.history_open_copy(ident, named["id"], copy)
     assert got["path"] == copy and got["document_id"] != ident
     assert len(file_doc(copy)["pages"][0]["items"]) == 1
-    assert [e["id"] for e in entries(api, got["document_id"])][1:] == [named["id"]]
+    assert [e["id"] for e in entries(api, got["document_id"])] == [named["id"]]   # (its save, the same: none of its own)
     with pytest.raises(ValueError):
         api.history_open_copy(ident, named["id"], path)   # (never over the figure's own file)
 
@@ -329,3 +417,175 @@ def test_an_import_mosaic_stopped_during_goes_on_at_the_next_start(api, docs, mo
     assert wait(lambda: later._history.importing["done"])
     assert later._history.importing["report"]["checkpoints"] == 1
     later._history.close()
+
+
+# Round 2 (2026-12-07): pictures held after a restore, no extra checkpoint, renames, History off,
+# shared files, thumbnails, the draft open, the size notice --------------------------------------
+
+def linked_figure(tmp_path, colour="#336699"):
+    from mosaic.assets import get_cache, new_asset
+    plots = tmp_path / "Figures"
+    plots.mkdir(exist_ok=True)
+    plot = plots / "p.svg"
+    redraw(plot, colour, 0)
+    d = figure()
+    aid, asset, _ = new_asset(str(plot), get_cache())
+    d["assets"][aid] = asset
+    d["pages"][0]["items"].append(model.picture_item(aid, asset, 10, 10))
+    return d, aid, plot
+
+
+def redraw(plot, colour, later):
+    """The plot saved again by R (another colour), its time `later` seconds on."""
+    plot.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="80pt" height="50pt" viewBox="0 0 80 50">'
+                    f'<rect x="5" y="5" width="70" height="40" fill="{colour}"/></svg>')
+    t = time.time() + later
+    os.utime(plot, (t, t))
+
+
+def look(api, d, path, force=False):
+    """The editor's look for changed linked files: what it would update."""
+    linked = {k: a for k, a in d["assets"].items() if a.get("auto_update")}
+    return api.refresh_assets(linked, path, force)["changed"]
+
+
+def test_a_restored_figure_holds_its_pictures_until_their_files_change_again(on, docs, tmp_path):
+    api = on
+    path = str(docs / "fig.mff")
+    d, aid, plot = linked_figure(tmp_path)
+    ident = api.save_document(d, path)["document_id"]
+    first = entries(api, ident)[0]
+    redraw(plot, "#993333", 10)                     # (R saved the plot again: the editor takes it in)
+    d["assets"][aid] = look(api, d, path)[aid]
+    api.save_document(d, path)
+    # Restore the first checkpoint, as the panel and editor do it
+    api.history_unsaved(d, path)
+    got = api.history("restore", {"doc": ident, "id": first["id"]})
+    back = api.history_load(ident, got["id"], path)["doc"]
+    assert back["assets"][aid]["variants"]["svg"]["sha256"] == first_sha(api, ident, first["id"], aid)
+    assert look(api, back, path) == {}              # held: the plot as it was, not today's
+    back["meta"]["document_id"] = ident
+    api.save_document(back, path)
+    assert look(api, docfile.load(path), path) == {}   # (and still when the figure is opened again)
+    assert entries(api, ident)[0]["kind"] == "restore"   # (the save makes no second checkpoint)
+    assert look(api, back, path, force=True)        # Refresh All reads it anyway
+    redraw(plot, "#339933", 20)                     # a real change later: taken in as always
+    assert aid in look(api, back, path)
+
+
+def first_sha(api, ident, cid, aid):
+    d = json.loads(api._history.files(ident, cid)["document.json"])
+    return d["assets"][aid]["variants"]["svg"]["sha256"]
+
+
+def test_open_as_copy_holds_its_pictures_too(on, docs, tmp_path):
+    api = on
+    path = str(docs / "fig.mff")
+    d, aid, plot = linked_figure(tmp_path)
+    ident = api.save_document(d, path)["document_id"]
+    first = entries(api, ident)[0]
+    redraw(plot, "#993333", 10)
+    copy = str(docs / "copy.mff")
+    api.history_open_copy(ident, first["id"], copy)
+    assert look(api, docfile.load(copy), copy) == {}
+
+
+def test_a_figure_renamed_before_taking_up_its_imported_history_still_finds_it(api, docs):
+    path = str(docs / "fig.mff")
+    for k in range(3):
+        api.save_document(figure(str(k)), path)
+        t = time.time() - 3600 + k * 60
+        os.utime(path, (t, t))
+    api.history("set_settings", {"changes": {"enabled": True}})
+    assert wait(lambda: api._history.importing["done"])
+    [old] = api._history.importing["report"]["paths"]
+    new = api.rename_document(path, "renamed")["path"]
+    assert api.history_status(None, new) == "adopt"
+    assert api.save_document(docfile.load(new), new)["document_id"] == old
+    # Off: a renamed figure's history follows too (so turning History on later finds it)
+    api.history("set_settings", {"changes": {"enabled": False}})
+    newer = api.rename_document(new, "again")["path"]
+    assert figurehistory.same(api._history.store.record(old)["path"], newer)
+
+
+def test_with_history_off_a_figure_with_a_history_can_restore_and_undo_it(on, docs):
+    api = on
+    path = str(docs / "fig.mff")
+    d = figure(boxes=1)
+    ident = api.save_document(d, path)["document_id"]
+    first = entries(api, ident)[0]
+    api.history("set_settings", {"changes": {"enabled": False}})
+    d["pages"][0]["items"].append(model.text_item("saved while off", 30, 30))
+    api.save_document(d, path)                       # (not kept: History is off)
+    assert len(entries(api, ident)) == 1
+    kept_now = api.history_unsaved(d, path)          # the panel's beforeChange keeps it anyway
+    assert kept_now and len(entries(api, ident)) == 2
+    got = api.history("restore", {"doc": ident, "id": first["id"]})
+    undone = api.history("undo_restore", {"doc": ident, "id": got["id"]})
+    back = api.history_load(ident, undone["id"], path)["doc"]
+    assert len(back["pages"][0]["items"]) == 2       # the figure as saved while off, back
+    with pytest.raises(Exception):
+        api.history("name", {"doc": ident, "id": first["id"], "note": "x"})   # (the rest waits for History on)
+
+
+def test_files_sharing_one_history_keep_checkpoints_while_editing(on, docs):
+    api = on
+    a, b = str(docs / "a.mff"), str(docs / "b.mff")
+    d = figure(boxes=1)
+    first = api.save_document(d, a)["document_id"]
+    shutil.copy(a, b)
+    copy = docfile.load(b)
+    assert api.save_document(copy, b, False, None, "share")["document_id"] == first
+    api.save_document(docfile.load(a), a)            # (the record's path back to a)
+    assert api.history_status(first, b) == "same" and api.history_status(first, a) == "same"
+    copy["pages"][0]["items"].append(model.text_item("edit in b", 30, 30))
+    assert api.history_unsaved(copy, b) is not None
+
+
+def test_thumbnails_are_page_one_drawn_once(on, docs, tmp_path):
+    api = on
+    path = str(docs / "fig.mff")
+    d, _, _ = linked_figure(tmp_path)
+    ident = api.save_document(d, path)["document_id"]
+    cid = entries(api, ident)[0]["id"]
+    got = api.history_thumbnail(ident, cid)
+    assert got and got.startswith("data:image/png;base64,")
+    kept = os.listdir(os.path.join(figurehistory.thumbs_root(), ident))
+    assert len(kept) == 1
+    from PIL import Image
+    with Image.open(os.path.join(figurehistory.thumbs_root(), ident, kept[0])) as im:
+        assert im.width <= figurehistory.THUMB_PX and im.height <= figurehistory.THUMB_PX
+    assert api.history_thumbnail(ident, cid) == got
+    assert api.history_thumbnail(ident, "../x") is None
+    # Another page edited: the next checkpoint's page 1 is the same, so it shares that thumbnail;
+    # page 1 changed: one of its own
+    d["pages"].append(model.new_document("p2")["pages"][0])
+    d["meta"]["document_id"] = ident
+    api.save_document(d, path)
+    cid2 = entries(api, ident)[0]["id"]
+    assert cid2 != cid and api.history_thumbnail(ident, cid2) == got
+    assert len(os.listdir(os.path.join(figurehistory.thumbs_root(), ident))) == 1
+    d["pages"][0]["items"].append(model.text_item("new", 5, 5))
+    api.save_document(d, path)
+    cid3 = entries(api, ident)[0]["id"]
+    assert api.history_thumbnail(ident, cid3) not in (None, got)
+    assert len(os.listdir(os.path.join(figurehistory.thumbs_root(), ident))) == 2
+
+
+def test_the_draft_open_is_said_unless_it_is_the_first(on, docs):
+    api = on
+    path = str(docs / "fig.mff")
+    ident = api.save_document(figure(boxes=1), path)["document_id"]
+    assert api.history_draft(ident) is None and api.history_draft(None) is None
+    api.history("new_version", {"doc": ident, "name": "For the talk"})
+    assert api.history_draft(ident)["name"] == "For the talk"
+
+
+def test_the_size_notice_comes_once(on, docs):
+    api = on
+    api.history("set_settings", {"changes": {"warn_gb": 0.0000001}})
+    path = str(docs / "fig.mff")
+    api.save_document(figure(boxes=1), path)
+    assert wait(lambda: api._history._notices, 10)
+    got = api.history("notices", {})
+    assert [n["kind"] for n in got] == ["size"] and api.history("notices", {}) == []

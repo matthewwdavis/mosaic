@@ -1,0 +1,378 @@
+"""Preprints that have since been published: a preprint linked to its paper, folded into it (one
+reference left: the paper, keeping the preprint's notes, labels, folders, files, highlights and
+key), taken apart again, and the two questions a citing app asks.
+
+What a folded preprint leaves in the paper's reference file (beside related.preprint_of and
+related.published_as, which link two references both kept):
+
+    related.preprints = [{
+        "key":    the preprint's citation key (it, and the preprint's aliases, are now the paper's aliases),
+        "id":     the preprint's reference id (its file is gone; Separate Again makes it again with this id),
+        "csl":    the preprint's own details, as they were (what a document citing it renders from),
+        "folded": when (ISO time, as the format writes times),
+        "ref":    the preprint's other fields as they were: aliases, folders, labels, flags, attachments
+                  (whole), notes (their ids: the notes themselves moved to the paper), origin, added,
+                  added_by, health, related, and any field a newer version wrote,
+        "gave":   what the paper got from it: "aliases", "folders", "labels", "notes",
+                  "attachments", "annotations" (ids), and "flags" (the paper's own, before)}]
+
+A library written before this field reads as before (no folded preprints); nothing but this module
+needs it. Sync merges the field as one value, like any other in "related".
+
+Writes here make no checkpoint: the caller wraps them in one (archive: Libraries.act; prose:
+`with lib.lock(): ...; lib.checkpoint(message, by=...)`), so each is one Undo.
+
+    paper = preprints.link(lib, preprint_id, paper=found_or_None, csl=looked_up_csl, by=name)
+    paper = preprints.fold(lib, preprint_id, paper_id, by=name)        # Replace with the Published Paper
+    pre   = preprints.separate(lib, paper_id, preprint_key, by=name)   # Separate Again
+
+The two questions:
+
+    got = preprints.resolve(lib, key)   # a key already cited in a document: what it is now
+    got = preprints.to_cite(lib, ref)   # a reference picked now: what to cite (the paper when known)
+
+The check for a published version itself is health.published_version (the network); a finding
+archive kept on this device (health.json, beside the library's index) is read by kept_finding.
+"""
+from __future__ import annotations
+
+import copy
+import os
+
+from . import duplicates
+from . import format as fmt
+from . import health as rules
+from . import keys as keymod
+from .index import default_path
+from .match import arxiv_id, matcher_for, norm_doi
+from .store import LibraryError
+
+HEALTH_FILE = "health.json"
+# The preprint's fields the fold keeps whole in its entry's "ref" (besides these, everything but
+# its id, key, csl, format, modified and deleted is kept too: a newer version's fields)
+_NOT_KEPT = ("id", "key", "csl", "format", "modified", "deleted")
+
+
+# Reading ----------------------------------------------------------------------------------------------
+
+def is_preprint(csl: dict) -> bool:
+    """A preprint (bioRxiv, medRxiv, arXiv, Research Square, SSRN, Preprints.org, or typed
+    posted-content): health.is_preprint."""
+    return rules.is_preprint(csl or {})
+
+
+def server(csl: dict) -> str:
+    """The preprint server, in words: "bioRxiv", "medRxiv", "arXiv", "Research Square", "SSRN",
+    "Preprints.org", else the item's container or publisher, else "preprint"."""
+    csl = csl or {}
+    doi = norm_doi(csl.get("DOI"))
+    where = f"{csl.get('container-title', '')} {csl.get('publisher', '')}".lower()
+    if "medrxiv" in where:
+        return "medRxiv"
+    if doi.startswith("10.1101/") or "biorxiv" in where:
+        return "bioRxiv"
+    if arxiv_id(csl) or "arxiv" in where:
+        return "arXiv"
+    if doi.startswith("10.21203/rs.") or "research square" in where:
+        return "Research Square"
+    if doi.startswith("10.2139/ssrn") or "ssrn" in where:
+        return "SSRN"
+    if doi.startswith("10.20944/preprints") or "preprints.org" in where:
+        return "Preprints.org"
+    return fmt.plain(csl.get("container-title") or csl.get("publisher")) or "preprint"
+
+
+def folded(ref: dict | None) -> list[dict]:
+    """The preprints folded into this reference (its related.preprints), oldest first."""
+    return [p for p in ((ref or {}).get("related") or {}).get("preprints") or [] if isinstance(p, dict) and p.get("key")]
+
+
+def keys_of(entry: dict) -> list[str]:
+    """The keys a folded preprint was cited by: its own and its aliases."""
+    return [entry["key"], *[a for a in (entry.get("ref") or {}).get("aliases") or [] if a != entry["key"]]]
+
+
+def folded_entry(ref: dict | None, key_or_id: str) -> dict | None:
+    """The preprint folded into `ref` that had this key (or alias, or reference id), or None."""
+    for p in folded(ref):
+        if key_or_id == p.get("id") or key_or_id in keys_of(p):
+            return p
+    return None
+
+
+def published_paper(lib, ref: dict) -> dict | None:
+    """The paper a preprint is linked to (related.published_as), when it's in the library and not in
+    the Trash."""
+    pid = ((ref or {}).get("related") or {}).get("published_as")
+    paper = lib.get(pid) if pid else None
+    return paper if paper is not None and not paper.get("deleted") else None
+
+
+def find_paper(lib, doi: str) -> dict | None:
+    """The reference in the library with this DOI (not in the Trash), or None."""
+    if not norm_doi(doi):
+        return None
+    ref, how = matcher_for(lib).find({"DOI": doi})
+    return ref if how == "doi" else None
+
+
+def health_path(lib) -> str:
+    """Where archive keeps a library's health findings on this device: health.json beside the
+    library's index ({"refs": {id: {"checked", "modified", "issues": [{"kind", ...}]}},
+    "dismissed": {id: [kinds]}}). Made by archive's checks; never synced."""
+    return os.path.join(os.path.dirname(default_path(lib)), HEALTH_FILE)
+
+
+def kept_finding(lib, ref: dict, data: dict | None = None) -> dict | None:
+    """A published version archive found for this preprint and kept on this device, while the
+    reference is as it was when checked and the person didn't say "Not a Problem":
+    {"doi", "journal", "date"}, or None. data: health.json's content, when the caller has read it."""
+    if not ref:
+        return None
+    d = data if data is not None else (fmt.read_json(health_path(lib), {}) or {})
+    if "published" in ((d.get("dismissed") or {}).get(ref["id"]) or []):
+        return None
+    kept = (d.get("refs") or {}).get(ref["id"]) or {}
+    if kept.get("modified") != ref.get("modified"):
+        return None
+    for i in kept.get("issues") or []:
+        if isinstance(i, dict) and i.get("kind") == "published" and i.get("doi"):
+            return {"doi": norm_doi(i["doi"]), "journal": i.get("journal") or "", "date": i.get("date") or ""}
+    return None
+
+
+def _brief(ref: dict) -> dict:
+    return {"id": ref["id"], "key": ref["key"], "csl": copy.deepcopy(ref.get("csl") or {})}
+
+
+# The two questions ---------------------------------------------------------------------------------------
+
+def resolve(lib, key: str, findings: bool = True) -> dict | None:
+    """A citation key already in a document (decision: the document is never changed by itself):
+    what it resolves to now. None: no reference outside the Trash has this key or alias.
+
+        {"key":       the key asked about,
+         "ref":       the reference holding it now (the paper, for a folded preprint's key),
+         "csl":       the details to render the citation from: the folded preprint's own kept
+                      details for a folded preprint's key (so the reference list doesn't change by
+                      itself), else the reference's,
+         "folded":    the related.preprints entry when the key is a folded preprint's, else None,
+         "preprint":  whether what the key cites is a preprint,
+         "published": {"id", "key", "csl"} of the published paper the citation could be replaced
+                      by (the paper it was folded into, or the one a preprint is linked to), else None,
+         "finding":   {"doi", "journal", "date"}: a published version archive found and kept but
+                      not yet added (findings=True, only when "published" is None), else None}
+
+    Replacing (the person's click): for "folded", the citation's key becomes published["key"];
+    for a linked preprint, fold(lib, ref id, published id) first (or just cite published["key"]);
+    for a finding, link() the paper (looked up by its DOI) and fold, then swap."""
+    ref = lib.by_key(key) if key else None
+    if ref is None or ref.get("deleted"):
+        return None
+    entry = folded_entry(ref, key) if key != ref.get("key") else None
+    if entry is not None:
+        return {"key": key, "ref": ref, "csl": copy.deepcopy(entry.get("csl") or {}), "folded": entry, "preprint": True,
+                "published": _brief(ref), "finding": None}
+    paper = published_paper(lib, ref)
+    pre = paper is not None or is_preprint(ref.get("csl") or {})
+    finding = kept_finding(lib, ref) if (pre and paper is None and findings) else None
+    return {"key": key, "ref": ref, "csl": copy.deepcopy(ref.get("csl") or {}), "folded": None, "preprint": pre,
+            "published": _brief(paper) if paper is not None else None, "finding": finding}
+
+
+def to_cite(lib, ref: dict, prefer: bool = True, findings: bool = True) -> dict:
+    """A reference picked to be cited now (decision: the peer-reviewed paper takes precedence): what
+    to cite. prefer: the setting "Cite the published paper when a preprint has one" (False: what was
+    picked, always).
+
+        {"ref":     the reference to cite (its own key and details: for a folded pair that is the
+                    paper, never the preprint's kept details),
+         "picked":  the reference picked,
+         "swapped": True when "ref" is the published paper in place of the picked preprint,
+         "finding": {"doi", "journal", "date"} when the paper is known only as a finding archive
+                    kept (not in the library yet): the caller adds and links it (link(), one
+                    checkpoint), then cites it; else None}"""
+    out = {"ref": ref, "picked": ref, "swapped": False, "finding": None}
+    if not prefer or not ref:
+        return out
+    paper = published_paper(lib, ref)
+    if paper is not None and paper["id"] != ref["id"]:
+        return {**out, "ref": paper, "swapped": True}
+    if findings and is_preprint(ref.get("csl") or {}):
+        out["finding"] = kept_finding(lib, ref)
+    return out
+
+
+# Writing (no checkpoint: the caller's) -----------------------------------------------------------------------
+
+def _union(*lists) -> list:
+    return list(dict.fromkeys(x for xs in lists for x in (xs or [])))
+
+
+def link(lib, preprint_id: str, paper: dict | None = None, csl: dict | None = None, by: str = "",
+         origin: dict | None = None) -> dict:
+    """A preprint and its published paper linked both ways (related.preprint_of / published_as), both
+    kept: the paper is `paper` (already in the library: it gets the preprint's folders and labels
+    too), else a new reference made from `csl` (a looked-up record) in the preprint's folders and
+    with its labels. The paper's reference."""
+    with lib.lock():
+        pre = lib.get(preprint_id)
+        if pre is None:
+            raise LibraryError("That preprint isn't in the library any more")
+        if paper is None:
+            if not csl:
+                raise LibraryError("The published paper's details are needed to add it")
+            have = find_paper(lib, csl.get("DOI"))
+            paper = have
+        if paper is None:
+            paper = lib.add(csl, by=by, origin=origin or {"via": "identifier"}, added_by=by,
+                            folders=list(pre.get("folders") or []), labels=list(pre.get("labels") or []))
+        else:
+            paper = lib.get(paper["id"]) or paper
+            folders = _union(paper.get("folders"), pre.get("folders"))
+            labels = _union(paper.get("labels"), pre.get("labels"))
+            if folders != (paper.get("folders") or []) or labels != (paper.get("labels") or []):
+                lib.change(paper["id"], folders=folders, labels=labels)
+        if paper["id"] == preprint_id:
+            raise LibraryError("A preprint can't be its own published paper")
+        lib.change(paper["id"], related={"preprint_of": preprint_id})
+        lib.change(preprint_id, related={"published_as": paper["id"]})
+        return lib.get(paper["id"])
+
+
+def fold(lib, preprint_id: str, paper_id: str, by: str = "", when: str | None = None) -> dict:
+    """The preprint folded into its published paper ("Replace with the Published Paper"): one
+    reference remains, the paper, with its own details, plus the preprint's notes, labels, folders,
+    files (the preprint's PDF a second file, "supplement"), highlights and star / read marks, and
+    the preprint's key and aliases as its aliases (citations of the preprint still resolve). The
+    preprint's own details and everything needed to take it apart again are kept in the paper's
+    related.preprints (the module's docstring); the preprint's file is removed. The paper's reference.
+    Undo is the caller's checkpoint reverted; separate() takes it apart later."""
+    with lib.lock():
+        pre, paper = lib.get(preprint_id), lib.get(paper_id)
+        if pre is None:
+            raise LibraryError("That preprint isn't in the library any more")
+        if paper is None or paper.get("deleted"):
+            raise LibraryError("The published paper isn't in the library (or is in the Trash)")
+        if preprint_id == paper_id:
+            raise LibraryError("A preprint can't be folded into itself")
+        if folded(pre):
+            raise LibraryError("That reference has preprints folded into it itself: separate them first")
+        merged = duplicates.combine([paper, pre], paper_id)
+        for a in merged["attachments"]:   # (the preprint's PDF a second file, whether or not the paper has one yet)
+            if a.get("id") not in {x.get("id") for x in paper.get("attachments") or []} and a.get("role") == "main":
+                a["role"] = "supplement"
+        p_notes = {n.get("id") for n in paper.get("notes") or []}
+        p_atts = {a.get("id") for a in paper.get("attachments") or []}
+        pre_atts = {a.get("id") for a in pre.get("attachments") or []}
+        ann_paper = lib.annotations(paper_id)
+        have_ann = {a.get("id") for a in ann_paper.get("annotations") or []}
+        moved = [a for a in lib.annotations(preprint_id).get("annotations") or [] if a.get("id") not in have_ann]
+        gave = {"aliases": [a for a in merged["aliases"] if a not in (paper.get("aliases") or [])],
+                "folders": [f for f in merged["folders"] if f not in (paper.get("folders") or [])],
+                "labels": [x for x in merged["labels"] if x not in (paper.get("labels") or [])],
+                "notes": [n.get("id") for n in merged["notes"] if n.get("id") not in p_notes],
+                "attachments": [a.get("id") for a in merged["attachments"] if a.get("id") in pre_atts and a.get("id") not in p_atts],
+                "annotations": [a.get("id") for a in moved],
+                "flags": copy.deepcopy(paper.get("flags") or {})}
+        kept = {k: copy.deepcopy(v) for k, v in pre.items() if k not in _NOT_KEPT}
+        kept["notes"] = [n.get("id") for n in pre.get("notes") or []]
+        entry = {"key": pre["key"], "id": pre["id"], "csl": copy.deepcopy(pre.get("csl") or {}), "folded": when or fmt.now(),
+                 "ref": kept, "gave": gave}
+        related = dict(paper.get("related") or {})
+        if related.get("preprint_of") == preprint_id:
+            related["preprint_of"] = None
+        related["preprints"] = folded(paper) + [entry]
+        # (another reference the preprint is linked with, besides the paper, now links to the paper)
+        rel = pre.get("related") or {}
+        for k, back in (("preprint_of", "published_as"), ("published_as", "preprint_of")):
+            other = lib.get(rel[k]) if rel.get(k) and rel.get(k) != paper_id else None
+            if other is not None and (other.get("related") or {}).get(back) == preprint_id:
+                lib.change(other["id"], related={back: paper_id})
+        lib.purge(preprint_id)
+        if moved:
+            ann_paper["annotations"] = list(ann_paper.get("annotations") or []) + copy.deepcopy(moved)
+            lib.write_annotations(paper_id, ann_paper)
+        out = lib.get(paper_id)
+        for k in ("aliases", "folders", "labels", "notes", "attachments", "flags"):
+            out[k] = merged[k]
+        out["related"] = related
+        lib._save_ref(out)
+        lib._forget_keys()
+        return lib.get(paper_id)
+
+
+def separate(lib, paper_id: str, key_or_id: str, by: str = "") -> dict:
+    """Separate Again: a preprint folded into this paper made its own reference again, with its id,
+    key, aliases, details, folders, labels, star and read marks, notes, files and highlights as they
+    were (a note or file it brought that was taken off the paper since stays off), and taken off the
+    paper. The two stay linked (related.preprint_of / published_as). The preprint's reference."""
+    with lib.lock():
+        paper = lib.get(paper_id)
+        if paper is None:
+            raise LibraryError("That paper isn't in the library any more")
+        entry = folded_entry(paper, key_or_id)
+        if entry is None:
+            raise LibraryError("That preprint isn't folded into this paper")
+        if lib.get(entry["id"]) is not None:
+            raise LibraryError("There's a reference with the preprint's id already")
+        kept = copy.deepcopy(entry.get("ref") or {})
+        gave = entry.get("gave") or {}
+        g = {k: set(gave.get(k) or []) for k in ("aliases", "folders", "labels", "notes", "attachments", "annotations")}
+        # What goes back to the preprint, as it is on the paper now
+        notes_now = {n.get("id"): n for n in paper.get("notes") or []}
+        pre_notes = [copy.deepcopy(notes_now[i]) for i in kept.get("notes") or [] if i in notes_now]
+        atts_now = {a.get("id"): a for a in paper.get("attachments") or []}
+        shas_now = {a.get("sha256") for a in paper.get("attachments") or []}
+        pre_atts = []
+        for a in kept.get("attachments") or []:
+            if a.get("id") in atts_now:
+                pre_atts.append({**copy.deepcopy(atts_now[a["id"]]), "role": a.get("role", "main")})
+            elif a.get("id") not in g["attachments"] and a.get("sha256") in shas_now:
+                pre_atts.append(copy.deepcopy(a))   # (the same file was the paper's own too: it never moved)
+        # The paper without what the preprint gave it
+        paper["aliases"] = [a for a in paper.get("aliases") or [] if a not in g["aliases"]]
+        paper["folders"] = [f for f in paper.get("folders") or [] if f not in g["folders"]]
+        paper["labels"] = [x for x in paper.get("labels") or [] if x not in g["labels"]]
+        paper["notes"] = [n for n in paper.get("notes") or [] if n.get("id") not in g["notes"]]
+        paper["attachments"] = [a for a in paper.get("attachments") or [] if a.get("id") not in g["attachments"]]
+        flags = dict(paper.get("flags") or {})
+        before, theirs = gave.get("flags") or {}, kept.get("flags") or {}
+        for f in ("starred", "read"):
+            after_fold = bool(before.get(f)) or bool(theirs.get(f))
+            if f in before and bool(flags.get(f)) == after_fold:
+                flags[f] = before[f]   # (changed since the fold: the person's later choice stays)
+        paper["flags"] = flags
+        related = dict(paper.get("related") or {})
+        rest = [p for p in folded(paper) if p is not entry]
+        if rest:
+            related["preprints"] = rest
+        else:
+            related.pop("preprints", None)
+        related["preprint_of"] = entry["id"]
+        paper["related"] = related
+        lib._save_ref(paper)
+        lib._forget_keys()
+        # The preprint again
+        taken = lib.keys_taken()
+        key = entry["key"] if entry["key"] not in taken else keymod.make(entry.get("csl") or {}, taken)
+        aliases = [a for a in kept.get("aliases") or [] if a not in taken and a != key]
+        if key != entry["key"] and entry["key"] not in taken:
+            aliases.append(entry["key"])
+        pre = fmt.normalise_ref({**kept, "format": fmt.FORMAT, "id": entry["id"], "key": key, "aliases": aliases,
+                                 "csl": copy.deepcopy(entry.get("csl") or {}), "notes": pre_notes, "attachments": pre_atts,
+                                 "deleted": None})
+        pre["related"] = {**(pre.get("related") or {}), "published_as": paper_id}
+        lib._save_ref(pre)
+        lib._forget_keys()
+        # Its highlights back
+        if g["annotations"]:
+            ann = lib.annotations(paper_id)
+            back = [a for a in ann.get("annotations") or [] if a.get("id") in g["annotations"]]
+            ann["annotations"] = [a for a in ann.get("annotations") or [] if a.get("id") not in g["annotations"]]
+            lib.write_annotations(paper_id, ann)
+            if back:
+                mine = lib.annotations(entry["id"])
+                mine["annotations"] = list(mine.get("annotations") or []) + back
+                lib.write_annotations(entry["id"], mine)
+        return lib.get(entry["id"])

@@ -1,0 +1,16 @@
+/* The theme gallery (themes.js): a small picture of each theme, the chosen one outlined. The app's
+   own colours where the page has them (--themes-* to set them outright; else the app's --text,
+   --muted, --line, --hover, --sel and --pressed), these otherwise. The class names are mosaic's. */
+.theme-group { font-size: 0.8rem; font-weight: 650; color: var(--themes-muted, var(--muted, #55554f)); margin: 0.7rem 0 0.3rem; }
+.theme-group:first-child { margin-top: 0.2rem; }
+.theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(5.6rem, 1fr)); gap: 0.35rem; }
+.theme-tile { display: flex; flex-direction: column; gap: 0.25rem; padding: 0.3rem; border: 2px solid transparent;
+  border-radius: 0.45rem; background: transparent; color: var(--themes-text, var(--text, #1b1b19)); font: inherit; font-size: 0.8rem;
+  line-height: 1.2; text-align: center; cursor: pointer; }
+.theme-tile svg { display: block; width: 100%; height: auto; border-radius: 0.25rem; border: 1px solid var(--themes-line, var(--line, #d6d6d0)); }
+.theme-tile:hover { background: var(--themes-hover, var(--hover, #ececea)); }
+.theme-tile[aria-checked="true"] { border-color: var(--themes-sel, var(--sel, #0a63d6)); background: var(--themes-pressed, var(--pressed, #dbe7fa)); }
+.theme-tile:focus-visible { outline: 2px solid var(--themes-sel, var(--sel, #0a63d6)); outline-offset: 1px; }
+.theme-daynight { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; margin-top: 0.6rem; }
+.theme-daynight[hidden] { display: none; }
+@media (forced-colors: active) { .theme-tile[aria-checked="true"] { outline: 3px solid Highlight; } }

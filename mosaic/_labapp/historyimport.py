@@ -32,7 +32,7 @@ import time
 import zipfile
 
 from . import kept as _kept
-from .history import Store, json_bytes, new_document_id
+from .history import _CID_RE, Store, json_bytes, new_document_id
 
 _MOSAIC_ASSET = re.compile(r"[0-9a-f]{64}\.[a-z0-9]{1,8}")
 
@@ -97,10 +97,6 @@ def _mark(store: Store, done: dict) -> None:
     _kept.write_json(os.path.join(store.root, "imports.json"), done, indent=1)
 
 
-def _own_checkpoints(store: Store, doc: str, imported: set[str]) -> bool:
-    return any(e["id"] not in imported for e in store.entries(doc))
-
-
 # prose ---------------------------------------------------------------------------------------------
 
 def import_prose(store: Store, versions_root: str, progress=None) -> dict:
@@ -119,9 +115,12 @@ def import_prose(store: Store, versions_root: str, progress=None) -> dict:
         tried: list[str] = []
 
         def items(folder=folder, doc=doc, index=index, mine=mine, tried=tried):
-            for e in sorted(index, key=lambda e: e.get("t") or 0):
+            for e in sorted((e for e in index if isinstance(e, dict)), key=lambda e: _num(e.get("t")) or 0):
                 vid = e.get("id")
                 if not vid or vid in mine:
+                    continue
+                if not isinstance(vid, str) or not _CID_RE.fullmatch(vid) or _num(e.get("t")) is None:
+                    report["skipped"].append((f"{doc}/{vid}", "unreadable"))   # (one odd entry never stops the rest)
                     continue
                 try:
                     with gzip.open(os.path.join(folder, vid + ".json.gz"), "rt", encoding="utf-8") as fh:
@@ -152,12 +151,28 @@ def import_prose(store: Store, versions_root: str, progress=None) -> dict:
 
 # mosaic ----------------------------------------------------------------------------------------------
 
+def _num(v) -> float | None:
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def _copy_time(p: str) -> float:
+    """When mosaic kept a copy: its file's time, unless that's not the time its name says
+    (<YYYYmmdd-HHMMSS>.mff, local time) give or take a minute: a copy copied since (Finder, a
+    restored backup, `cp` without -p) has a new file time, and its name keeps the real one."""
+    t = os.path.getmtime(p)
+    try:
+        named = time.mktime(time.strptime(os.path.basename(p)[:15], "%Y%m%d-%H%M%S"))
+    except ValueError:
+        return t
+    return t if 0 <= t - named < 60 else named
+
+
 def _mosaic_copies(folder: str) -> list[tuple[str, float]]:
     out = []
     for n in os.listdir(folder):
         if n.lower().endswith((".mff", ".mosaic", ".figasm")):
             p = os.path.join(folder, n)
-            out.append((p, os.path.getmtime(p)))
+            out.append((p, _copy_time(p)))
     return sorted(out, key=lambda c: c[1])
 
 
@@ -198,7 +213,7 @@ def import_mosaic(store: Store, config_dir: str, progress=None) -> dict:
                     continue
                 try:
                     files, missing = mosaic_files(p, assets)
-                except (OSError, ValueError, KeyError, zipfile.BadZipFile):
+                except (OSError, ValueError, KeyError, AttributeError, TypeError, zipfile.BadZipFile):   # (one odd copy never stops the rest)
                     report["skipped"].append((rel, "unreadable"))
                     continue
                 report["missing_figures"] += len(missing)
@@ -211,10 +226,7 @@ def import_mosaic(store: Store, config_dir: str, progress=None) -> dict:
         imported_cids.update(added)
         mine.update(tried)
         if added:
-            rec = store.record(doc)
-            if not _own_checkpoints(store, doc, imported_cids):
-                rec["adopt_path"] = got["path"]   # (mosaic's file doesn't carry the id yet)
-                store._save_record(rec)
+            store.adopt(doc, got["path"], imported_cids)   # (mosaic's file doesn't carry the id yet; under the store's lock)
             report["documents"] += 1
             report["checkpoints"] += len(added)
             report["paths"][doc] = got["path"]
