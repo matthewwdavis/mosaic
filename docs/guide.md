@@ -1546,6 +1546,25 @@ versions of your figures, it offers once to turn it on.
   tick it); copies made outside mosaic; a notice when all history together passes a size (2 GB;
   0 never; said once, in the status bar); and **Clean Up Now**, which thins every figure's checkpoints by those rules and frees
   the room nothing uses any more.
+- **File ▸ Export with History…** saves the figure, then writes a copy of its file that carries
+  its whole History (every draft, checkpoint and name), to send to someone or move to another
+  computer. It opens like any figure, in any mosaic. Opened where History is on, its History
+  comes in, joined with what's there (never twice; drafts that went another way come in as
+  “… (imported)”, and a newer checkpoint than the file's is put in the window); with History off,
+  mosaic offers to turn it on first. Saved again, the file holds the figure only.
+- **Backups to GitHub** (off until you turn them on in Settings ▸ History): each figure's History
+  goes to a private repository of its own in your GitHub account, made for it the first time
+  (named after the figure), after each named checkpoint, once a day, or only when you click
+  **Back Up Now** in File ▸ History…, whose foot says when it was last backed up, or why not, and
+  how much of GitHub's large-file storage it uses (files over 100 MB go there: 1 GB is free).
+  Backups need mosaic signed in to GitHub: Settings ▸ History says which account, or has **Sign In
+  to GitHub…**; until then backups aren't offered and nothing is sent. A repository renamed on
+  GitHub is followed; one deleted there is made again. A backup never replaces checkpoints this
+  computer doesn't have: bring them in first with Restore from Backup.
+- **File ▸ Restore from Backup…** lists the figures backed up to your GitHub account (or takes a
+  backup's address), brings the one you choose into History (on a new computer, say, or after
+  another computer backed it up), and keeps the figure where you say, carrying on with that
+  History.
 
 ## PowerPoint slides
 

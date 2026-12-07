@@ -1485,7 +1485,8 @@ export const panels = {
           `${b.name}${b.updated ? ` (backed up ${when(b.updated)})` : ""}`)));
       const typed = h("input", { type: "text", class: "backup-url", "aria-label": "A backup's address",
         placeholder: "https://github.com/you/mosaic-figure-1a2b3c4d" });
-      const ok = h("button", { type: "button", class: "btn primary" }, "Bring In");
+      const ok = h("button", { type: "button", class: "btn primary",
+        title: "Bring in the chosen backup's whole History, then choose where to keep the figure" }, "Bring In");
       const dlg = this.dialog("Restore from Backup", h("div", {},
         backups.length
           ? h("p", {}, "The figures backed up to your GitHub account. Choose one: its whole History comes into this computer, "

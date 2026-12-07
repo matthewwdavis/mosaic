@@ -395,6 +395,21 @@ pre-export check says so.
     Thumbnails: page 1 of a checkpoint at 96 px, drawn lazily from only that page's pictures and
     kept in `history-thumbs/<id>/<checkpoint>.png`. The status bar names an open draft that
     isn't the figure's first (`history_draft`).
+    *(2026-12-07, phases 4-6, app side; branch history-phase36):* `figurediff.py` matches objects
+    (in groups too) and pages by id and says how each changed; `figuresides.py` holds states of a
+    figure (checkpoints, or the editor's figure) by token for Compare and Combine, draws their
+    pages once each (`history-thumbs/pages/<page key>-<width>.png`, 240/480/960/1920 px, served
+    at `sides/<token>/<side>/<page>`) and gives each object's box. Restores keep their checkpoint
+    as mosaic's next save makes it (`figurehistory.normalise`). Export with History saves first
+    and exports a copy without `held` marks; opening a file that carries `history.bundle` takes it
+    in after the figure is open (`history_import_file`), offering to turn History on; kept copies
+    leave the bundle out (`kept._slim`). Backups (`historybackup.py`) use mosaic's updates
+    sign-in: one private repository per figure, `mosaic-<name>-<id[:8]>`, made empty, the mapping
+    in settings (`history_backups`), renamed ones followed, deleted ones made again, the default
+    branch set to Main once; Settings and the panel offer backups only while signed in (api
+    `history` answers `backup_available` / `available` accordingly). Restore from Backup lists
+    `mosaic-*` repositories of the account, restores, and keeps the figure with its id
+    (`history_backup_open`).
   - *Progress bars (2026-11-13, Matthew's choices):* an export of his 6-page figure took ~25 s
     (PDF 13 s, PNG 600 dpi 11 s, 1200 dpi 19 s) with only "Exporting…" at the window's foot.
     `mosaic/progress.py`: a job plans weighted steps (run.py's W_* rough seconds at 600 dpi, images
