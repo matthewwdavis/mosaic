@@ -1672,6 +1672,50 @@ async function exportNoteChecks(app, out) {
       "with warnings it closes too, and the note lists them and stays", `open ${dlg.open}; ${warned.join(" | ") || "no note"}`);
     note()?.querySelector(".done-note-close").click();
     check(!note(), "its × closes it");
+    // Several pages as PDF: one PDF with every page, or a separate PDF for each page, named as the PNGs
+    // are; the choice shows only with PDF ticked and more than one page, and is remembered
+    await app.run("export");
+    dlg = lastDialog();
+    const pdfBox = dlg.querySelector(".pdf-pages");
+    const tick = (fmts) => {
+      for (const i of dlg.querySelectorAll(".formats input, .advanced input[value]")) i.checked = fmts.includes(i.value);
+      dlg.dispatchEvent(new Event("change"));
+    };
+    const pagesOf = () => document.getElementById([...dlg.querySelectorAll("label")].find((l) => l.textContent === "Pages").htmlFor);
+    pagesOf().value = "current";
+    tick(["pdf"]);
+    const hiddenOne = pdfBox.hidden;
+    pagesOf().value = "all";
+    tick(["png"]);
+    const hiddenPng = pdfBox.hidden;
+    tick(["pdf"]);
+    const shownPdf = !pdfBox.hidden;
+    pdfBox.querySelector("select").value = "each";
+    press(dlg, "Export…");
+    await panels.writing;
+    const each = note()?.querySelector("span")?.textContent || "";
+    check(hiddenOne && hiddenPng && shownPdf && /^Exported selftest-note_01_[^ ]+\.pdf and selftest-note_02_[^ ]+\.pdf$/.test(each)
+      && app.prefs.export?.separate_pdfs === true,
+    "with several pages and PDF ticked, Export offers a separate PDF for each page, named as the PNGs are, and remembers it",
+    `hidden for one page ${hiddenOne}, for PNG ${hiddenPng}; shown for PDF ${shownPdf}; ‹${each}›; kept ${app.prefs.export?.separate_pdfs}`);
+    note()?.querySelector(".done-note-close").click();
+    await app.run("export");
+    dlg = lastDialog();
+    const kept = dlg.querySelector(".pdf-pages select").value;
+    dlg.querySelector(".pdf-pages select").value = "one";
+    pagesOf().value = "all";
+    tick(["pdf"]);
+    press(dlg, "Export…");
+    await panels.writing;
+    const one = note()?.querySelector("span")?.textContent || "";
+    check(kept === "each" && one === "Exported selftest-note.pdf" && app.prefs.export?.separate_pdfs === false,
+      "the next Export starts on that choice, and One PDF with every page writes one", `${kept}; ‹${one}›`);
+    note()?.querySelector(".done-note-close").click();
+    // The name chosen for an export loses whatever extension it ends in (the save panel once gave back
+    // README.md, and every PNG was README.md_01_….png), not a name's own dots
+    const bases = ["/d/README.md", "/d/fig.pdf", "/d/fig.tiff", "/d/Fig.S1", "/d/fig_v1.2", "/a.b/fig", "C:\\d\\fig.png"].map((x) => app.exportBaseOf(x));
+    check(bases.join("|") === "/d/README|/d/fig|/d/fig|/d/Fig.S1|/d/fig_v1.2|/a.b/fig|C:\\d\\fig",
+      "the name an export is given loses its extension, whatever it is", bases.join("|"));
     // A plain note (fonts embedded for placed PDFs) is a plain line, and doesn't keep the note open
     panels.doneNote("Exported selftest.pdf", [`${out}/selftest.pdf`], [], ["embedded fonts the placed PDFs lacked: Helvetica"]);
     const plain = note()?.querySelector(".notes li")?.textContent, warned2 = !!note()?.querySelector(".warnings");

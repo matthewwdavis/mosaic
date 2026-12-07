@@ -66,15 +66,28 @@ W_PPTX = 1.0        # a page of the PowerPoint
 W_EPS = 1.0         # an EPS page
 
 
+FORMAT_NAMES = {"pdf": "PDF", "svg": "SVG", "png": "PNG", "tiff": "TIFF", "jpeg": "JPEG", "eps": "EPS", "pptx": "PowerPoint"}
+
+
+def _and(names: list[str]) -> str:
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
 def export_document(doc: dict, base: str, formats=("pdf",), pages: list[int] | None = None, dpi: float = 600.0,
                     transparent: bool = True, cmyk: bool = False, cmyk_profile: str | None = None,
                     doc_dir: str | None = None, cache: AssetCache | None = None,
-                    fonts: FontIndex | None = None, embed_fonts: bool = True, progress: Progress | None = None) -> dict:
+                    fonts: FontIndex | None = None, embed_fonts: bool = True, progress: Progress | None = None,
+                    separate_pdfs: bool = False) -> dict:
     """Write the chosen pages in each format. `base` is the output path without extension.
 
-    PDF holds all chosen pages in one file; other formats write one file per page. `progress`
-    hears each step (progress.py); stopped part-way (Cancelled), the files this export had
-    written are removed again.
+    PDF holds all chosen pages in one file, or with `separate_pdfs` one file per page, named as
+    the other formats name theirs (page_filename); other formats write one file per page.
+    `progress` hears each step (progress.py); stopped part-way (Cancelled), the files this export
+    had written are removed again.
+
+    What it says (progress steps, warnings, notes) names only the formats being written: PNG,
+    TIFF, JPEG and EPS are drawn from a PDF made in memory, which isn't mentioned unless a PDF
+    is exported too.
     """
     p = progress or Progress()
     cache = cache or get_cache()
@@ -83,11 +96,18 @@ def export_document(doc: dict, base: str, formats=("pdf",), pages: list[int] | N
     n = len(sel)
     which = lambda i: f"page {i + 1} of {n}" if n > 1 else "the page"   # noqa: E731
     fmts = [f.lower().replace("jpg", "jpeg").replace("tif", "tiff").replace("tifff", "tiff") for f in formats]
+    separate = bool(separate_pdfs) and n > 1   # (one page: the one PDF is that page's)
     scale = (float(dpi) / 600.0) ** 2
-    weight = {"pdf": W_CMYK if cmyk else 0, "svg": n * W_SVG, "png": n * (W_RENDER + W_SAVE) * scale,
+    weight = {"pdf": (W_CMYK * (n if separate else 1) if cmyk else 0) + (n * (W_COMPOSE + W_FINISH) if separate else 0),
+              "svg": n * W_SVG, "png": n * (W_RENDER + W_SAVE) * scale,
               "tiff": n * (W_RENDER + W_SAVE) * scale, "jpeg": n * (W_RENDER + W_SAVE) * scale, "pptx": n * W_PPTX, "eps": n * W_EPS}
-    needs_pdf = any(f in ("pdf", "png", "tiff", "jpeg", "eps") for f in fmts)
+    # The formats drawn from the whole selection's PDF (made once, in memory); a single PDF exported is that one too
+    drawn = [f for f in fmts if f in ("png", "tiff", "jpeg", "eps")]
+    needs_pdf = bool(drawn) or ("pdf" in fmts and not separate)
     p.plan(n * W_LAYOUT + (n * W_COMPOSE + W_FINISH if needs_pdf else 0) + sum(weight.get(f, 0) for f in fmts))
+    # What the PDF of every page is for, in what it says: "the PDF" only when it's the one exported
+    one_pdf = "pdf" in fmts and not separate
+    for_what = _and([FORMAT_NAMES[f] for f in drawn] or ["PDF"])
     resolver = Resolver(doc, fonts)
     # Items parked entirely off the page (PowerPoint's pasteboard habit) aren't exported
     resolved = []
@@ -99,35 +119,47 @@ def export_document(doc: dict, base: str, formats=("pdf",), pages: list[int] | N
     files: list[str] = []
     warnings: list[str] = []
     notes: list[str] = []      # what went as it should but is worth saying (fonts embedded for placed PDFs)
+    embedded: dict[str, int] = {}   # fonts placed PDFs lacked, supplied (pdffix): one note for them all, at the end
     for r_page in resolved:
         for r in r_page:
             warnings += r.warnings
 
+    def compose(idx: list[int], building, finishing: str, purpose: str) -> bytes:
+        """The pages `idx` (of sel) as one PDF's bytes. `purpose` names what it's for, in notes."""
+        src = SourceResolver(doc, cache, doc_dir)
+        src.purpose = purpose
+        w = PdfWriter(src, title=doc.get("meta", {}).get("title", ""))
+        for i in idx:
+            p.step(building(i))
+            w.add_page(sel[i], resolved[i])
+            p.advance(W_COMPOSE)
+        p.step(finishing)
+        buf = io.BytesIO()
+        w.finish(embed_fonts)
+        described = [(sel[i].get("name") or f"Page {i + 1}", sel[i]["alt"].strip()) for i in idx if (sel[i].get("alt") or "").strip()]
+        if described:   # the figure in words (the Page panel's Description), as the PDF's Subject
+            subject = described[0][1] if len(idx) == 1 else "\n".join(f"{name}: {alt}" for name, alt in described)
+            w.pdf.docinfo[pikepdf.Name.Subject] = pikepdf.String(subject)
+        w.pdf.save(buf, compress_streams=True, recompress_flate=False, deterministic_id=True,
+                   object_stream_mode=pikepdf.ObjectStreamMode.generate)
+        w.close_sources()
+        warnings.extend(w.warnings + src.notes)
+        for font, k in w.embedded.items():
+            embedded[font] = max(embedded.get(font, 0), k)
+        p.advance(W_FINISH)
+        return buf.getvalue()
+
     pdf_bytes: bytes | None = None
 
     def compose_pdf() -> bytes:
+        """Every chosen page in one PDF: the one PDF exported, and what PNG, TIFF, JPEG and EPS are drawn from."""
         nonlocal pdf_bytes
         if pdf_bytes is None:
-            src = SourceResolver(doc, cache, doc_dir)
-            w = PdfWriter(src, title=doc.get("meta", {}).get("title", ""))
-            for i, (page, rp) in enumerate(zip(sel, resolved)):
-                p.step(f"Building the PDF, {which(i)}")
-                w.add_page(page, rp)
-                p.advance(W_COMPOSE)
-            p.step("Finishing the PDF (fonts)")
-            buf = io.BytesIO()
-            w.finish(embed_fonts)
-            described = [(pg.get("name") or f"Page {i + 1}", pg["alt"].strip()) for i, pg in enumerate(sel) if (pg.get("alt") or "").strip()]
-            if described:   # the figure in words (the Page panel's Description), as the PDF's Subject
-                subject = described[0][1] if n == 1 else "\n".join(f"{name}: {alt}" for name, alt in described)
-                w.pdf.docinfo[pikepdf.Name.Subject] = pikepdf.String(subject)
-            w.pdf.save(buf, compress_streams=True, recompress_flate=False, deterministic_id=True,
-                       object_stream_mode=pikepdf.ObjectStreamMode.generate)
-            w.close_sources()
-            warnings.extend(w.warnings + src.notes)
-            notes.extend(w.notes)
-            pdf_bytes = buf.getvalue()
-            p.advance(W_FINISH)
+            if one_pdf:
+                pdf_bytes = compose(list(range(n)), lambda i: f"Building the PDF, {which(i)}", "Finishing the PDF (fonts)", "PDF")
+            else:
+                pdf_bytes = compose(list(range(n)), lambda i: f"Preparing {which(i)} for {for_what}",
+                                    f"Preparing fonts for {for_what}", for_what)
         return pdf_bytes
 
     # Every file is written under a name of its own first and only takes its real name once the
@@ -144,7 +176,21 @@ def export_document(doc: dict, base: str, formats=("pdf",), pages: list[int] | N
 
     try:
         for fmt in fmts:
-            if fmt == "pdf":
+            if fmt == "pdf" and separate:
+                # A PDF for each page, each with only its own fonts, named as the PNGs and SVGs are
+                for i, page in enumerate(sel):
+                    data = compose([i], lambda _i, i=i: f"Building PDF {i + 1} of {n}", f"Finishing PDF {i + 1} of {n} (fonts)", "PDF")
+                    if cmyk:
+                        from .postscript import pdf_to_cmyk
+                        p.step(f"Converting PDF {i + 1} of {n} to CMYK")
+                        data = pdf_to_cmyk(data, cmyk_profile)
+                        p.advance(W_CMYK)
+                    p.step(f"Writing PDF {i + 1} of {n}")
+                    with open(staging(page_filename(base, page, i, n, "pdf")), "wb") as fh:
+                        fh.write(data)
+                if cmyk:
+                    warnings.append("CMYK PDF: Ghostscript rewrote the files to convert colours")
+            elif fmt == "pdf":
                 path = f"{base}.pdf"
                 data = compose_pdf()
                 if cmyk:
@@ -205,6 +251,9 @@ def export_document(doc: dict, base: str, formats=("pdf",), pages: list[int] | N
             if os.path.exists(tmp):
                 os.remove(tmp)
         raise
+    if embedded:   # (a note, not a warning: mosaic doing its job), saying what it was for
+        from .pdffix import embedded_note
+        notes.insert(0, embedded_note(embedded, None if "pdf" in fmts else for_what))
     # Files bigger than the pages' journals take
     from .preflight import size_limits
     big, roomy = size_limits(doc, pages, files)

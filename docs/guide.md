@@ -1313,6 +1313,8 @@ blind" (or "color blind"), or a name such as "deuter".
   embedding missing fonts (on).
 - **Resolution** for PNG, TIFF and JPEG: 300, 600 or 1200 dpi, or any other.
 - **Pages:** this page, the selected pages, or all pages. **Background:** transparent or white.
+- **PDF pages** (with PDF ticked and more than one page chosen): **One PDF with every page**, or
+  **A separate PDF for each page**, named as the PNGs are (`main_figures_v4_01_Fig_1.pdf`).
 - **The page's journal:** for a page with a journal's size, the window says which files the
   journal takes, in what colour and how big, and flags the settings it doesn't take as you
   choose them: a format (PLOS Genetics takes only TIFF and EPS), too low or high a resolution
@@ -1321,9 +1323,15 @@ blind" (or "color blind"), or a name such as "deuter".
   set them. Once written, files bigger than the journal takes are flagged in the note.
 
 Click **Export…** and choose a name and folder (it offers the document's own name, `main_figures_v4` for
-`main_figures_v4.mff`); one file is written per format. A PDF holds all the
-chosen pages; the other formats write one file per page.
+`main_figures_v4.mff`, with the first ticked format's extension); one file is written per format.
+Whatever extension the name ends in is dropped and each format's own added. A PDF holds all the
+chosen pages, unless PDF pages says a separate PDF for each; the other formats write one file per
+page, the name followed by the page's number and name (`main_figures_v4_01_Fig_1.png`). A single
+page is just the name (`main_figures_v4.png`).
 Your choices are remembered for next time.
+
+What the window and the note say name only the formats being written: PNG, TIFF, JPEG and EPS
+are drawn from a PDF made in memory, which isn't mentioned unless you export a PDF too.
 
 **While it exports** (a 6-page figure as PDF, PNG and SVG takes about 25 seconds), the window's
 settings are greyed out and a bar at the top fills as it goes, saying what it's on ("Drawing PNG

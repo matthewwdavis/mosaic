@@ -567,15 +567,25 @@ const app = {
     const stem = named ? stripDocExt(named.split(/[\\/]/).pop()) : (store.doc.meta?.title || "").replace(/[^\w.-]+/g, "_");
     return stem || "figure";   // (a file's own name as it is; only a title is made safe for one)
   },
-  async chooseExportBase() {
+  // Where Export writes: the path chosen without its extension, the files' own added to it. The save
+  // panel offers the name with the first format's extension (a PNG export was offered name.pdf). Any
+  // extension the name ends in goes, not only the formats': README.md came back once from the panel
+  // (a file clicked in its list fills in its name) and every PNG was named README.md_01_….png
+  async chooseExportBase(formats = ["pdf"]) {
     const title = this.exportStem();
+    const ext = { pdf: "pdf", svg: "svg", png: "png", tiff: "tif", jpeg: "jpg", eps: "eps", pptx: "pptx" }[formats[0]] || "pdf";
     if (this.info.native) {
-      const p = await rpc("save_dialog", `${title}.pdf`, dirOf(store.path));
-      return p ? p.replace(/\.(pdf|svg|png|tiff?|jpe?g|eps)$/i, "") : null;
+      const p = await rpc("save_dialog", `${title}.${ext}`, dirOf(store.path));
+      return p ? this.exportBaseOf(p) : null;
     }
     const dir = dirOf(store.path) || "~/Desktop";
     const p = await panels.pathDialog("Export to (path without extension)", `${dir}/${title}`);
-    return p ? p.replace(/\.(pdf|svg|png|tiff?|jpe?g|eps)$/i, "") : null;
+    return p ? this.exportBaseOf(p) : null;
+  },
+  // A chosen path without the extension its name ends in (letters only, up to four: fig.pdf, README.md;
+  // not Fig.S1 or fig_v1.2), which the export's own replace
+  exportBaseOf(path) {
+    return path.replace(/([^\\/])\.[A-Za-z]{1,4}$/, "$1");
   },
 
   async chooseReportBase() {

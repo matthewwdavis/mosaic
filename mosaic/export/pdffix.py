@@ -145,15 +145,24 @@ def _cff_font(face, ps_name: str, glyphs: dict[str, int]) -> tuple[bytes, dict[s
     return data, widths
 
 
-def embed_missing_fonts(pdf: pikepdf.Pdf, roots: list) -> tuple[list[str], list[str]]:
+def embedded_note(done: dict[str, int], for_what: str | None = None) -> str:
+    """The note on the fonts placed PDFs lacked that mosaic supplied ({base font: times}): embedded in
+    the PDF exported, or (for_what, say "PNG" when no PDF is exported) used to draw those files."""
+    fonts = ", ".join(f"{k}" + (f" (x{v})" if v > 1 else "") for k, v in sorted(done.items()))
+    if for_what:
+        return f"used fonts the placed PDFs lacked to draw the {for_what}: {fonts}"
+    return f"embedded fonts the placed PDFs lacked: {fonts}"
+
+
+def embed_missing_fonts(pdf: pikepdf.Pdf, roots: list) -> tuple[list[str], dict[str, int]]:
     """Embed every unembedded simple font used by the given form XObjects (in place). Returns
-    warnings (a font that couldn't be embedded, or only a stand-in) and notes (what was embedded,
-    which is mosaic doing its job, not a problem)."""
+    warnings (a font that couldn't be embedded, or only a stand-in) and what was embedded ({base
+    font: times}; embedded_note words it: mosaic doing its job, not a problem)."""
     used: dict = {}
     seen: set = set()
     for form in roots:
         collect_codes(form, form.get("/Resources"), used, seen)
-    warnings, notes = [], []
+    warnings = []
     done: dict[str, int] = {}
     for entry in used.values():
         font = entry["font"]
@@ -200,7 +209,4 @@ def embed_missing_fonts(pdf: pikepdf.Pdf, roots: list) -> tuple[list[str], list[
         font.Widths = Array(width_list)
         font.FontDescriptor = pdf.make_indirect(desc)
         done[base] = done.get(base, 0) + 1
-    if done:
-        notes.append("embedded fonts the placed PDFs lacked: " +
-                     ", ".join(f"{k}" + (f" (x{v})" if v > 1 else "") for k, v in sorted(done.items())))
-    return warnings, notes
+    return warnings, done

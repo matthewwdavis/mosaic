@@ -1539,6 +1539,11 @@ export const panels = {
       ...(chosen.length > 1 ? [["selected", `The ${chosen.length} selected pages`]] : []), ["all", `All ${store.doc.pages.length} pages`]], () => {});
     const bg = selectField("Background", saved.transparent === false ? "white" : "transparent",
       [["transparent", "Transparent"], ["white", "White"]], () => {});
+    // Several pages as PDF: one PDF with every page, or a PDF for each page (named as the PNGs are).
+    // Shown while PDF is ticked and more than one page is chosen
+    const pdfPages = selectField("PDF pages", saved.separate_pdfs ? "each" : "one",
+      [["one", "One PDF with every page"], ["each", "A separate PDF for each page"]], () => {});
+    const pdfPagesBox = h("div", { class: "pdf-pages" }, pdfPages);   // (a plain box, which hiding hides)
     const advanced = h("details", { class: "advanced" }, h("summary", {}, "More options (CMYK, EPS, fonts)"),
       check("jpeg", "JPEG"), check("eps", "EPS", "transparency gets flattened"),
       h("label", { class: "check-line", for: "ex-cmyk" }, h("input", { type: "checkbox", id: "ex-cmyk", checked: !!saved.cmyk }),
@@ -1554,7 +1559,7 @@ export const panels = {
         check("pdf", "PDF", "vector; placed PDFs go in unchanged"), check("svg", "SVG", "vector; placed SVGs go in unchanged"),
         check("png", "PNG"), check("tiff", "TIFF", "LZW-compressed"),
         check("pptx", "PowerPoint", "editable; what PowerPoint can't draw exactly goes in as pictures")),
-      dpiSel, custom, pages, bg, advanced);
+      dpiSel, custom, pages, pdfPagesBox, bg, advanced);
     const body = h("div", {}, settingsBox, journal, results);
     const dlg = this.dialog("Export", body, [go]);
     const settings = () => {
@@ -1565,8 +1570,16 @@ export const panels = {
         dpi, transparent: bg.querySelector("select").value === "transparent",
         cmyk: dlg.querySelector("#ex-cmyk").checked, embed_fonts: dlg.querySelector("#ex-fonts").checked,
         pages: pagesChosen(pages.querySelector("select").value, chosen),
+        separate_pdfs: pdfPages.querySelector("select").value === "each",
       };
     };
+    // The PDF pages choice only where it changes something: PDF ticked, several pages
+    const showPdfPages = () => {
+      const s = settings(), several = s.pages ? s.pages.length > 1 : store.doc.pages.length > 1;
+      pdfPagesBox.hidden = !(s.formats.includes("pdf") && several);
+    };
+    dlg.addEventListener("change", showPdfPages);
+    showPdfPages();
     let asked = 0;
     const review = async () => {
       const mine = ++asked;
@@ -1584,7 +1597,7 @@ export const panels = {
     const write = async () => {
       const opts = settings(), chosen = opts.formats, dpi = opts.dpi;
       if (!chosen.length) { results.textContent = "Choose at least one format."; return; }
-      const base = await this.app.chooseExportBase();
+      const base = await this.app.chooseExportBase(chosen);
       if (!base) return;
       results.replaceChildren();
       const doc = store.doc, path = store.path;   // (as it is now: editing meanwhile doesn't change the export)
@@ -1594,7 +1607,8 @@ export const panels = {
         : this.doneNote(text, [], warn ? [text] : []));
       if (err) return said(`Export failed: ${err.message}`, true);
       if (res.cancelled) return said("Export stopped: the files it had written were removed");
-      this.app.savePrefs({ export: { formats: chosen, dpi, transparent: opts.transparent, cmyk: opts.cmyk, embed_fonts: opts.embed_fonts } });
+      await this.app.savePrefs({ export: { formats: chosen, dpi, transparent: opts.transparent, cmyk: opts.cmyk, embed_fonts: opts.embed_fonts,
+        separate_pdfs: opts.separate_pdfs } });
       if (open) dlg.close();
       this.doneNote(`Exported ${fileNames(res.files)}`, res.files, res.warnings, res.notes);
     };
