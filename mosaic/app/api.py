@@ -1378,6 +1378,136 @@ class Api:
         from . import figurediff
         return figurediff.compare(self.sides.side(token, a), self.sides.side(token, b))
 
+    # Combine (figurecombine.py): another draft, or a copy, brought into the figure .................
+
+    def _combine_copy(self, ident: str, copy_path: str, path: str | None) -> str:
+        """File ▸ Combine with a Copy…: the copy's id, or why it can't be combined (ValueError)."""
+        copy_path = os.path.abspath(os.path.expanduser(copy_path or ""))
+        name = os.path.basename(copy_path)
+        if not os.path.isfile(copy_path):
+            raise ValueError(f"{name} isn't there any more (moved or deleted?).")
+        if path and figurehistory.same(copy_path, path):
+            raise ValueError("That's this figure itself: choose a copy of it (one made with Save As or Open as Copy).")
+        other = figurehistory.id_at(copy_path)
+        store = self._history_service().store
+        if other == ident:
+            raise ValueError(f"{name} carries this figure's own history: it was copied outside mosaic and hasn't been "
+                             "saved in mosaic since. Open it and save it once, so its changes are in its own history.")
+        if not other or store.record(other) is None:
+            raise ValueError(f"{name} has no history: it was saved while History was off. Open it, save it with "
+                             "History on, and combine it then.")
+        latest = store.latest(other)
+        kept = json.loads(self._history_service().files(other, latest["id"])["document.json"]) if latest else None
+        if kept is None or json.loads(figurehistory.file_files(copy_path)["document.json"]) != kept:
+            raise ValueError(f"{name} has changes its history doesn't have yet (saved while History was off, or in "
+                             "an older mosaic): open it and save it, then combine it.")
+        return other
+
+    def history_combine_start(self, spec: dict, current: dict | None = None, path: str | None = None) -> dict:
+        """Combine…: the three states held (base: the checkpoint both came from; mine: the figure
+        as it is (current); theirs: another draft's checkpoint, {"doc", "theirs", "version"}, or a
+        copy's newest, {"doc", "other": its id} or {"doc", "copy": its file}), and what combining
+        them brings: {"token", "conflicts", "summary", "base", "theirs" (entries, theirs with its
+        "name"), "sides": as history_sides_open}. The panel's beforeChange has kept the figure."""
+        from . import figurecombine
+        from .._labapp.history import HistoryError
+        svc = self._history_service()
+        if not svc.enabled():
+            raise HistoryError(figurecombine.HISTORY_OFF)
+        ident = spec.get("doc") or figurehistory.doc_id(current)
+        if not ident:
+            raise ValueError("Save the figure first: its history starts when it's saved.")
+        path = os.path.abspath(os.path.expanduser(path)) if path else None
+        other = spec.get("other")
+        if spec.get("copy"):
+            other = self._combine_copy(ident, spec["copy"], path)
+        sides = svc.combine_sides(ident, theirs=spec.get("theirs"), other=other, version=spec.get("version"),
+                                  only=["document.json"])
+        if sides["base"] is None:
+            raise figurecombine.CombineError(figurecombine.NO_PAST)
+
+        def read(side):
+            d = json.loads(side["files"]["document.json"])
+            if "mosaic" not in d and "figassemble" in d:
+                d["mosaic"] = d.pop("figassemble")
+            return d
+        base, theirs = read(sides["base"]), read(sides["theirs"])
+        # (this figure as it is in the editor: what its save would keep)
+        mine = json.loads(figurehistory.checkpoint_files(current, path or "")["document.json"]) if current else read(sides["mine"])
+        got = figurecombine.merge(base, mine, theirs)
+        rec = svc.store.record(sides["theirs"]["doc"]) or {}
+        if other:
+            name = os.path.basename(spec.get("copy") or rec.get("path") or "") or rec.get("name") or "the copy"
+        else:
+            name = next((v["name"] for v in svc.store.versions(ident) if v["id"] == spec.get("version")), None) or "the other draft"
+        origins = {"base": (sides["base"]["doc"], sides["base"]["id"]), "theirs": (sides["theirs"]["doc"], sides["theirs"]["id"]),
+                   "mine": None if current else (ident, sides["mine"]["id"])}
+        token = self.sides.open({"base": base, "mine": mine, "theirs": theirs}, origins=origins,
+                                combine={"doc": ident, "other": other, "theirs": sides["theirs"]["id"],
+                                         "mine": figurehistory.checkpoint_files(current, path or "")["document.json"] if current else None})
+        if not current:   # (this figure's pictures, from its checkpoint)
+            figurehistory.checkpoint_doc(svc.store, ident, sides["mine"]["id"])
+        entry = lambda s: {k: s.get(k) for k in ("id", "t", "note", "kind", "doc")}   # noqa: E731
+        held = {n: {"title": (d.get("meta") or {}).get("title") or "",
+                    "pages": [{"id": p.get("id"), "name": p.get("name") or "", "width": p.get("width"), "height": p.get("height")}
+                              for p in d.get("pages") or []]}
+                for n, d in (("base", base), ("mine", mine), ("theirs", theirs))}
+        return {"token": token, "conflicts": got["conflicts"], "summary": got["summary"],
+                "base": entry(sides["base"]), "theirs": {**entry(sides["theirs"]), "name": name, "copy": bool(other)},
+                "sides": held}
+
+    def history_combine_finish(self, token: str, choices: dict | None, current: dict | None, path: str | None) -> dict:
+        """The combined figure, each conflict settled as chosen ({key: "mine" | "theirs"}; this
+        figure's by default), for the editor to load ({"doc"}): the other side's pictures put in
+        the cache, linked pictures held as after a restore, this figure's id and AutoSave kept.
+        Nothing is kept in History yet: the editor loads it, then history_combined."""
+        from . import figurecombine
+        s = self.sides.get(token)
+        info = s.get("combine")
+        if not info:
+            raise ValueError("That combine was closed. Open it again.")
+        path = os.path.abspath(os.path.expanduser(path)) if path else None
+        if current is not None and info.get("mine") is not None \
+                and figurehistory.checkpoint_files(current, path or "")["document.json"] != info["mine"]:
+            raise ValueError("The figure changed while Combine was open. Open Combine again.")
+        sides = s["sides"]
+        got = figurecombine.merge(sides["base"], sides["mine"], sides["theirs"], choices or {})
+        doc = got["doc"]
+        # (the pictures that come from the other side, or from the checkpoint both came from)
+        svc = self._history_service()
+        for where in ("theirs", "base"):
+            wanted = {aid for aid, w in got["pictures"].items() if w == where}
+            origin = (s.get("origins") or {}).get(where)
+            if wanted and origin:
+                pages = [i for i, p in enumerate(sides[where].get("pages") or [])
+                         if wanted & model.used_assets({**sides[where], "pages": [p]})]
+                figurehistory.checkpoint_doc(svc.store, origin[0], origin[1], pages=pages)
+        meta = doc.setdefault("meta", {})
+        for k in ("document_id", "autosave", "created"):
+            v = ((current or {}).get("meta") or {}).get(k)
+            if v is None:
+                meta.pop(k, None)
+            else:
+                meta[k] = v
+        figurehistory.set_id(doc, info["doc"])
+        figurehistory.hold_pictures(doc, path)
+        problems = model.validate(doc)
+        if problems:
+            raise ValueError("The combined figure isn't right (" + "; ".join(problems[:3]) + "), so nothing was changed.")
+        return {"doc": doc}
+
+    def history_combined(self, token: str, doc: dict, path: str) -> dict:
+        """The combined figure, as the editor now has it (before it saves it: that save then keeps
+        no second checkpoint), kept in History as a combine of the two (undone with Undo Combine).
+        History off: refused, in its words. The checkpoint's entry."""
+        s = self.sides.get(token)
+        info = s.get("combine") or {}
+        path = os.path.abspath(os.path.expanduser(path))
+        e = self._history_service().combined(info["doc"], figurehistory.checkpoint_files(doc, path), theirs=info["theirs"],
+                                             other=info.get("other"), path=path, name=os.path.basename(path))
+        self.sides.close(token)
+        return e
+
     def history_offer(self, seen: bool = False) -> dict:
         """The one-time offer to turn History on, for someone with copies mosaic kept before it
         and History never set: {"offer", "copies"}. seen: it was made, so it isn't again."""
