@@ -22,6 +22,7 @@ import { capPicture, dashPicture, fillPicture, headPicture, joinPicture, linePic
 import { ZOOM_SHAPES, zoomShape } from "./zoom.js";
 import { hiddenOf, liftedFrom } from "./liftedtext.js";
 import { cropToSize, drawnShapePicture, resetCrop } from "./crop.js";
+import { previousAdjustments } from "./reloadreset.js";
 import { STAR_LABELS, across, bracketStroke, followPValues, keepBar, labelRoom, pLabels, pStyle, plainOf, retext, setLabelKey, setPlainLabel,
   setQuickP, upgradeItems } from "./brackets.js";
 import {
@@ -740,7 +741,19 @@ export const inspector = {
       isGroup ? this.looksField() : null,
       lockAspect ? h("p", { class: "hint" }, isGroup ? `Width and height scale everything in the group together, keeping its proportions; ${this.looksWords()}`
         : it.zoom?.circle ? "Width and height stay equal, so the circle stays round." : "Width and height keep the picture's proportions.") : null,
+      this.reloadRow(it),
       this.rotationRow(it));
+  },
+  // A picture reset to 100% when its file came back at another size (reloadreset.js): a way to put
+  // its crop and scale back, until it's resized or cropped by hand or its file changes again
+  reloadRow(it) {
+    if (!previousAdjustments(it)) return null;
+    const name = "Restore previous adjustments";
+    const desc = "Its file came back at another size, so it was set to 100% of the new file, uncropped. This puts back its "
+      + "crop and scale from before, on the new file: the same crop fractions and scale, from its top-left corner.";
+    return h("div", { class: "button-row reload-restore" },
+      h("button", { type: "button", class: "btn small", "aria-label": name, title: desc, "data-tip-name": name, "data-tip-desc": desc,
+        onclick: () => this.app.restoreAdjustments(it.id) }, name));
   },
   // What a page's journal asks for besides its size (panel labels, text, lines, pictures, files),
   // folded under one line so the size fields stay in view; once opened it stays open

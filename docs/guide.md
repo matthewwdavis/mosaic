@@ -304,9 +304,12 @@ to the other app. If you paste straight away, the app waits a few seconds for it
 apps get nothing from a mosaic copy; mosaic windows still paste it.
 
 - **Linked and stored:** a placed file stays **linked**, so when the file changes (you re-run your
-  R code and it saves under the same name), the picture updates within a couple of seconds. It
-  keeps its place and its scale, so a plot saved larger gets larger on the page, from its top-left
-  corner. Undo (⌘Z) puts back the version before, which then stays until the file is saved again.
+  R code and it saves under the same name), the picture updates within a couple of seconds. Saved
+  at the same size, it keeps its crop and scale. Saved at **another size**, it starts again as if
+  you'd just placed the new file: at 100%, uncropped and unstretched, with no crop shape, from the
+  same top-left corner, and it keeps its rotation, name, group, layer, border and the rest (see
+  [A file back at another size](#a-file-back-at-another-size)). Undo (⌘Z) puts back the version
+  before, which then stays until the file is saved again.
   That undo asks first, naming the pictures it would roll back, so a run of ⌘Z can't undo an
   update by mistake: **Roll back** rolls them back, **Cancel** keeps the update.
   A copy is also stored in the document, so it opens complete anywhere. Hold **Option (Alt)**
@@ -380,13 +383,28 @@ the frame shrinks to it.
   rather than pictures; Check goes by the kind. **Automatic**, the default, is mosaic's guess from
   the picture's pixels, and says what it guessed (a labelled photo saved as JPEG can pass for a
   plain one).
-- **Replace…** swaps in another file, keeping the position and scale. Shift-drop a file onto a
-  picture does the same.
+- **Replace…** swaps in another file, keeping the position. A file of the same size keeps the
+  scale (uncropped); one of another size goes in at 100%, as a re-saved file does (below). Shift-drop
+  a file onto a picture does the same.
 - **Show file** reveals the linked file in Finder or Explorer.
 - **Unlink** stops following the file and keeps the stored copy.
 
 Its position, size (proportions kept), rotation and flips are at the top of the properties panel;
 the Arrange tab has its **Transparency**.
+
+### A file back at another size
+
+When a picture's file comes back at a different size (saved again by R, **Refresh All Pictures**,
+or **Replace…**), the picture is set to 100% of the new file, uncropped, with no crop shape, so
+Check finds it at true size. Its top-left corner, rotation, flips, name, group, layer, border and
+everything else stay. A file back at the same size changes nothing but the picture.
+
+If it had been cropped or scaled, **Restore previous adjustments** shows under its size at the top
+of the properties panel. It puts back what the picture had, on the new file: the crop as the same
+share of each side (10% off the left stays 10% off the left), the same scale across and down, and
+its crop shape, from the same top-left corner. That's one step ⌘Z undoes. The offer is saved with
+the figure, so it's still there after closing and opening it; it goes once you resize or crop the
+picture yourself (moving or turning it doesn't count), or when its file changes again.
 For screen readers, give each picture a **Description** in the Object section.
 
 ### Dangerous mode: editing a plot's own text
@@ -1428,8 +1446,9 @@ under one name. As with exporting, the window then closes and a note names the f
   right-click the page) reads every linked picture on every page again from its files now,
   without waiting for the check. It takes an update you undid before, and copies of a plot saved
   beside its file since you placed it (a PDF or SVG that wasn't there yet), so each export can use
-  its own copy. Pictures keep their place and scale, the status bar says what changed and which
-  files weren't found, and ⌘Z undoes it in one step.
+  its own copy. Pictures keep their place (and their crop and scale, unless the file changed size:
+  [A file back at another size](#a-file-back-at-another-size)), the status bar says what changed
+  and which files weren't found, and ⌘Z undoes it in one step.
 - **Recovery:** unsaved work is copied 10 seconds after you stop changing things, at once when
   you switch to another app or window, at least once a minute while you keep working, and as a
   window closes without saving. If mosaic closes unexpectedly, it offers the work back next time:
@@ -1757,7 +1776,9 @@ mosaic update                             # look for an update (--install instal
 ### Figures that rebuild themselves
 
 `mosaic build` is `mosaic export` with one step first: every linked plot is read again from its
-file, as **Refresh All Pictures** (⌘⇧R) does in the app, each keeping its place and scale. Run it
+file, as **Refresh All Pictures** (⌘⇧R) does in the app, each keeping its place (one whose file
+changed size goes to 100% of it, with its old crop and scale kept for **Restore previous
+adjustments** in the app). Run it
 at the end of the script that makes the plots and the finished figure follows the data, without
 opening mosaic:
 

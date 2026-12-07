@@ -71,6 +71,8 @@ Chrome. Besides a plot's SVG and PDF it takes PowerPoint's files from `tests/dat
 deck and a copy of it, and what PowerPoint put on the clipboard for a copied slide (`.slides`) and
 shapes (`.gvml`). `tools/ui_selftest.py ... --only slides` runs just the PowerPoint part, and
 `--only links` just linked files updating (a test figure re-saved while placed), `--only
+reloadreset` a picture reset to 100% when its file comes back at another size (Restore previous
+adjustments, undo, saving and opening, Refresh All, Replace…), `--only
 updates` the update screens (with the updater saying what each case needs), `--only
 selection` selecting several objects and Select Same, `--only windows` New and Open with
 several windows (opening a window stood in for) and a mosaic document dropped on the page, `--only
