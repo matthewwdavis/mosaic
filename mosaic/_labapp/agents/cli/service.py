@@ -9,7 +9,7 @@ Actions (payload keys in brackets; every answer is a dict, {"error": "plain word
     detect     [refresh] look for the programs again (Settings' "Look again")
     settings   [agent, level, confirm, custom {name, command}, paths {id: path}] changes; the top
                level needs confirm=true the first time ({"needsConfirm": true, "words"} until then)
-    send       [conversation, text, context {app, path, folder, selection}] a message; starts a new
+    send       [conversation, text, context {app, path, folder, selection, selectionHeading}] a message; starts a new
                conversation when none is given, the agent changed, or the folder isn't the same
     progress   [conversation, after] the events after that number, the state, questions waiting
     answer     [conversation, ask, allow] Allow or Deny a question
@@ -177,7 +177,8 @@ class ChatService:
         if sel.strip():
             if len(sel) > SELECTION_MAX:
                 sel = sel[:SELECTION_MAX] + "…"
-            bits.append(f"The selected text there:\n<<<\n{sel}\n>>>")
+            heading = " ".join(str(context.get("selectionHeading") or "").split())[:80].rstrip(": ") or "The selected text there"
+            bits.append(f"{heading}:\n<<<\n{sel}\n>>>")
         said = "\n".join(bits)
         if said == (conv.said_context or "") or not said:
             return ""

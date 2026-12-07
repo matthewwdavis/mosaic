@@ -49,6 +49,26 @@ export function filterEntries(entries, typed, label = (e) => String(e.label ?? e
   return entries.filter((e) => e && e !== "-" && label(e).toLowerCase().includes(t));
 }
 
+// The fonts a font box offers: those on this computer, then the others the app names (its default
+// font, the font now, every font its document uses), once each whatever their case (a font keeps
+// this computer's spelling of its name), in alphabetical order. 7 Dec 2026 (mosaic, on Windows and
+// Linux): listing only the installed fonts left out the default font and a document's fonts made on
+// another computer, so the font now was ticked nowhere and couldn't be chosen back
+export function fontChoices(installed, others = []) {
+  const names = new Map();
+  for (const f of [...(installed || []), ...(others || [])]) {
+    const name = typeof f === "string" ? f.trim() : "";
+    if (name && !names.has(name.toLowerCase())) names.set(name.toLowerCase(), name);
+  }
+  return [...names.values()].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+}
+// Two font names the same whatever their case (a font box's same(), so the font now is ticked)
+export const sameFont = (a, b) => (typeof a === "string" && typeof b === "string" ? a.trim().toLowerCase() === b.trim().toLowerCase() : a === b);
+
+// Where the list goes: the open dialog the box is in (a modal dialog is drawn over everything else
+// in the page, so a list beside it in the page would be hidden under it), else the page's body
+export const listHost = (el, doc) => el?.closest?.("dialog[open]") || doc.body;
+
 const pct = (z) => `${Math.round(z * 100)}%`;
 let boxes = 0;
 
@@ -247,7 +267,7 @@ export function makeZoomBox(doc = document, { zoom, get = zoom, set, min, max, e
     list.setAttribute("role", "listbox");
     list.setAttribute("aria-label", label);
     const now = fill(typed);
-    doc.body.append(list);
+    listHost(el, doc).append(list);
     place();
     // (the line ticked in view, in a long list)
     const tick = now >= 0 && list.querySelector('[aria-selected="true"]');

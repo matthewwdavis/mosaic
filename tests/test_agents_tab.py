@@ -168,6 +168,36 @@ def test_on_a_message_gets_its_reply_in_the_figures_folder(on):
 
 
 @posix_only
+def test_the_selected_objects_reach_the_agent_under_their_own_heading(on):
+    api = on["api"]
+    got = api.agentchat("send", {"text": "what is selected", "context": {
+        "app": "mosaic", "path": os.path.join(on["work"], "fig.mff"), "folder": on["work"],
+        "selectionHeading": "The selected objects", "selection": "On page 1: Plot a; Label b"}})
+    assert "error" not in got, got
+    wait(api, got["conversation"])
+    said = [json.loads(x) for x in open(on["tmp"] / "runs.jsonl")][-1]["stdin"]
+    assert "The selected objects:\n<<<\nOn page 1: Plot a; Label b\n>>>" in said
+    assert "selected text" not in said
+
+
+def test_an_unsaved_figure_is_asked_to_be_saved_first(on):
+    # (no file, so no folder: the agent would otherwise work in the home folder; nothing is run)
+    api = on["api"]
+    for ctx in ({}, {"app": "mosaic", "path": "", "folder": "", "selection": ""}):
+        got = api.agentchat("send", {"text": "hello", "context": ctx})
+        assert got.get("error", "").startswith("Save the figure first") and "conversation" not in got
+    got = api.agentchat("send", {"text": "hello"})
+    assert got["error"].startswith("Save the figure first")
+    assert not os.path.exists(on["tmp"] / "runs.jsonl")
+
+
+def test_the_page_says_save_first_and_names_the_selected_objects():
+    text = open(os.path.join(ROOT, "mosaic", "ui", "js", "agents.js"), encoding="utf-8").read()
+    assert "blocked: agentBlocked" in text and 'return store.path ? "" : SAVE_FIRST;' in text
+    assert 'selectionHeading: "The selected objects"' in text
+
+
+@posix_only
 def test_turning_it_off_stops_what_runs(on, monkeypatch):
     monkeypatch.setenv("FAKE_AGENT_MODE", "slow")
     api = on["api"]

@@ -625,7 +625,13 @@ class Api(agentchat.AgentChatApi):
     # The AI agents tab (labapp's agentchat.py and web/agentchat.js; Preferences ▸ AI agents) -----------
 
     def agentchat(self, action: str, payload: dict | None = None) -> dict:
-        """The tab's one call (agentchat.AgentChatApi), noting which window each conversation is for."""
+        """The tab's one call (agentchat.AgentChatApi), noting which window each conversation is for.
+        A message for a figure never saved (no file, so no folder) is refused while the switch is on:
+        the agent would otherwise work in the home folder (the tab keeps Send off until it's saved)."""
+        if action == "send" and self._agentchat_gate.on():
+            ctx = (payload or {}).get("context") if isinstance((payload or {}).get("context"), dict) else {}
+            if not (ctx.get("path") or ctx.get("folder")):
+                return {"error": "Save the figure first: the agent works in the figure's folder, and an unsaved figure has none yet."}
         got = super().agentchat(action, payload)
         cid = got.get("conversation") if isinstance(got, dict) else None
         win = self._caller_win()

@@ -21,13 +21,21 @@ const dirOf = (p) => { const i = Math.max(String(p || "").lastIndexOf("/"), Stri
 const baseName = (p) => String(p || "").split(/[\\/]/).pop();
 
 // What the agent is told the person has open: mosaic, the figure's file and folder (the folder it
-// works in) and the objects selected, by the names the Objects list gives them
+// works in) and the objects selected, by the names the Objects list gives them, under the heading
+// "The selected objects" (the backbone's own is "The selected text there")
 export function agentContext() {
   const path = store.path || "";
   const sel = store.doc ? store.selected() : [];
   const names = sel.map((it) => itemLabel(it, store.doc)).filter(Boolean);
-  return { app: "mosaic", path, folder: dirOf(path),
-    selection: names.length ? `Objects selected on page ${store.pageIndex + 1}: ${names.join("; ")}` : "" };
+  return { app: "mosaic", path, folder: dirOf(path), selectionHeading: "The selected objects",
+    selection: names.length ? `On page ${store.pageIndex + 1}: ${names.join("; ")}` : "" };
+}
+
+// A figure never saved has no folder for the agent to work in (it would be the home folder): the
+// tab says so and Send stays off until the figure is saved
+export const SAVE_FIRST = "Save the figure first (File ▸ Save): the agent works in the figure's folder, and an unsaved figure has none yet.";
+export function agentBlocked() {
+  return store.path ? "" : SAVE_FIRST;
 }
 
 // Preferences ▸ AI agents, while the switch is on: each agent program, found where (and its
@@ -104,6 +112,7 @@ export const agents = {
     this.chat = mountAgentChat(this.pane, {
       call: (action, payload) => this.call(action, payload),
       context: agentContext,
+      blocked: agentBlocked,
       confirm: (title, text) => panels.confirm(title, text, "Let It Work on Its Own"),
       openUrl: (url) => rpc("open_url", url),
       openSettings: () => panels.preferencesDialog("agents"),

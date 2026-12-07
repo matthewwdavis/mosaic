@@ -5899,21 +5899,45 @@ async function agentsChecks(app, params) {
   "AI agents on: Properties and AI agents tabs over the properties panel (Properties showing), with the ribbon's button and View ▸ AI Agents",
     `${tabs.map((t) => `${t.textContent}:${t.getAttribute("aria-selected")}`)} root ${inspector.root?.id} body ${document.getElementById("ipane-properties")?.innerHTML.slice(0, 120)} `
     + `agents hidden ${document.getElementById("ipane-agents")?.hidden} button ${!!document.querySelector(".quick [data-cmd=toggleAgents]")}`);
-  // A figure saved in a folder of its own: the agent works there
+  // A figure never saved: no folder for the agent (it would be the home folder), so the tab asks
+  // for the figure to be saved first and Send is off
   const doc0 = store.doc;
-  const pathA = await rpc("selftest_scratch", "agents-a.mff", "");
-  const a = await app.saveTo(pathA);
-  store.markSaved(a.path);
+  store.setDoc(await rpc("new_document"));
+  await settle();
+  window.FA.agentsTab().chat.update();
   app.run("toggleAgents");
   const chat = window.FA.agentsTab().chat;
   await until(() => chat.state().settings, 4000);
   const pane = document.getElementById("ipane-agents");
   const panel = pane.querySelector(".labapp-agentchat");
+  const saveFirst = pane.querySelector(".agentchat-blocked"), sendButton = pane.querySelector(".agentchat-send");
   check(!pane.hidden && document.getElementById("ipane-properties").hidden && app.menuChecks().toggleAgents === true
     && document.activeElement === pane.querySelector(".agentchat-input") && chat.state().settings.agent === "custom"
     && panel.scrollWidth <= panel.clientWidth + 1,
   "the AI agents tab shows the chat (the message box ready), ticked in the View menu, with nothing cut off at the panel's width",
     `${pane.hidden} ${chat.state().settings?.agent} ${panel.scrollWidth}/${panel.clientWidth}`);
+  const typed = pane.querySelector(".agentchat-input");
+  typed.value = "hello unsaved";
+  typed.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  await settle();
+  check(!store.path && saveFirst && !saveFirst.hidden && /^Save the figure first/.test(saveFirst.textContent) && sendButton.disabled
+    && !chat.conversation() && !/HELLO/.test(chat.text()) && typed.value === "hello unsaved",
+  "an unsaved figure: the tab asks for it to be saved first, Send is off and Return sends nothing (the message stays)",
+    `${saveFirst?.hidden} ${saveFirst?.textContent} ${sendButton.disabled} ${chat.conversation()} ${typed.value}`);
+  if (params.get("agentsShow") === "unsaved") return;   // (left showing, for a screenshot)
+  typed.value = "";
+  // Saved in a folder of its own: Send on, and the agent works there
+  const pathA = await rpc("selftest_scratch", "agents-a.mff", "");
+  const a = await app.saveTo(pathA);
+  store.markSaved(a.path);
+  await settle();
+  check(saveFirst.hidden && !sendButton.disabled && pane.querySelector(".agentchat-where")?.textContent.startsWith("In "),
+    "saved, Send comes on at once and the line under the box says the figure's folder",
+    `${saveFirst.hidden} ${sendButton.disabled} ${pane.querySelector(".agentchat-where")?.textContent}`);
+  // The selection goes to the agent as "The selected objects"
+  const ctx = (await import("./agents.js")).agentContext();
+  check(ctx.selectionHeading === "The selected objects" && ctx.path === a.path,
+    "what the agent is told: the figure's file, and the selection under “The selected objects”", JSON.stringify(ctx));
   // A plain key typed there stays there (Delete, a tool's letter): the page's objects are left alone
   const before = store.items().length;
   pane.querySelector(".agentchat-input").dispatchEvent(new KeyboardEvent("keydown", { key: "r", bubbles: true, cancelable: true }));
