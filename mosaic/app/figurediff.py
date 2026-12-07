@@ -19,6 +19,9 @@ import math
 # How an object changed, in the order they're listed (the words the Compare window uses are the app's)
 KINDS = ("moved", "resized", "turned", "picture", "text", "restyled", "order", "renamed")
 GEOMETRY = {"frame", "points", "rot", "flip_h", "flip_v", "crop", "scale"}
+# (not how an object looks: what it is, its words, its file, and what the editor keeps for itself,
+# such as the crop and scale a picture had before its file changed size, to put back on request)
+SKIP = GEOMETRY | {"text", "asset", "page_index", "name", "id", "measured", "before_reload"}
 EPS = 1e-6
 
 
@@ -87,6 +90,12 @@ def _picture_of(item: dict, assets: dict):
     return (sorted((k, v.get("sha256")) for k, v in (a.get("variants") or {}).items()), item.get("page_index"))
 
 
+def _named_by_file(item: dict, assets: dict | None) -> bool:
+    """A picture called what its file is called (or nothing): the name the app gives it."""
+    name = item.get("name") or ""
+    return not name or name == (((assets or {}).get(item.get("asset")) or {}).get("name") or "")
+
+
 def _geometry(a: dict, b: dict) -> list[str]:
     out = []
     fa, fb = a.get("frame"), b.get("frame")
@@ -129,12 +138,12 @@ def changes(a: dict, b: dict, assets_a: dict | None = None, assets_b: dict | Non
         out.add("text")
     if not _same(_text_look(a.get("text")), _text_look(b.get("text"))):
         out.add("restyled")
-    skip = GEOMETRY | {"text", "asset", "page_index", "name", "id", "measured"}
-    keys = (set(a) | set(b)) - skip
+    keys = (set(a) | set(b)) - SKIP
     if any(not _same(a.get(k), b.get(k)) for k in keys):
         out.add("restyled")
-    if (a.get("name") or "") != (b.get("name") or ""):
-        out.add("renamed")
+    if (a.get("name") or "") != (b.get("name") or "") and not (
+            "picture" in out and _named_by_file(a, assets_a) and _named_by_file(b, assets_b)):
+        out.add("renamed")   # (Replace picture names it after its new file: that's the picture changing)
     if where_a and where_b and (where_a.get("parent") != where_b.get("parent") or where_a.get("pos") != where_b.get("pos")):
         out.add("order")
     return [k for k in KINDS if k in out]
@@ -149,7 +158,8 @@ def compare(a: dict, b: dict) -> dict:
     {"pages": [{"id", "name", "a": index or None, "b": index or None, "status": "same" | "added" |
                 "removed" | "moved" | "changed", "changes": [page settings that changed]}],
      "objects": [{"id", "type", "name", "page": page id (b's, else a's), "a_page", "b_page" (indexes
-                  or None), "status": "added" | "removed" | "changed", "changes": [KINDS]}],
+                  or None), "a_parent", "b_parent" (the group it's in, or None), "status": "added" |
+                  "removed" | "changed", "changes": [KINDS]}],
      "settings": [the figure's own settings that changed]}
     A position in its container counts as "order" only when the objects before it changed too
     (one taken out doesn't mark everything after it)."""
@@ -182,7 +192,8 @@ def compare(a: dict, b: dict) -> dict:
         wa = ia.get(iid)
         it = wb["item"]
         row = {"id": iid, "type": it.get("type"), "name": it.get("name") or "", "page": wb["page"],
-               "a_page": wa["page_index"] if wa else None, "b_page": wb["page_index"]}
+               "a_page": wa["page_index"] if wa else None, "b_page": wb["page_index"],
+               "a_parent": wa["parent"] if wa else None, "b_parent": wb["parent"]}
         if wa is None:
             objects.append({**row, "status": "added", "changes": []})
             continue
@@ -197,7 +208,8 @@ def compare(a: dict, b: dict) -> dict:
         if iid not in ib:
             it = wa["item"]
             objects.append({"id": iid, "type": it.get("type"), "name": it.get("name") or "", "page": wa["page"],
-                            "a_page": wa["page_index"], "b_page": None, "status": "removed", "changes": []})
+                            "a_page": wa["page_index"], "b_page": None, "a_parent": wa["parent"], "b_parent": None,
+                            "status": "removed", "changes": []})
     settings = sorted(k for k in set(a) | set(b) - {"pages", "assets", "meta"}
                       if k not in ("pages", "assets", "meta") and not _same(a.get(k), b.get(k)))
     if (a.get("meta") or {}).get("title") != (b.get("meta") or {}).get("title"):
@@ -255,6 +267,31 @@ def _order_moved(a: dict, b: dict, ia: dict, ib: dict) -> set:
         both_b = [x for x in ids_b if x in set(ids_a)]
         out |= _moved(both_a, both_b)
     return out
+
+
+def looks(doc: dict, ids) -> dict:
+    """Enough of each object to name it as the editor's Objects list does (util.js itemLabel):
+    {"items": {id: the object without its children, its points cut to three and its words to 200
+    characters}, "assets": {picture file id: {"name"}}}."""
+    found = index(doc)
+    items, assets = {}, {}
+    for iid in ids or []:
+        w = found.get(iid)
+        if not w:
+            continue
+        it = own(w["item"])
+        slim = {k: v for k, v in it.items() if k not in ("points", "text")}
+        if isinstance(it.get("points"), list):
+            slim["points"] = it["points"][:3]
+        if isinstance(it.get("text"), dict):
+            slim["text"] = {"paragraphs": [{"runs": [{"t": _text_of(it["text"])[:200]}]}]}
+        if w["item"].get("type") == "group":
+            slim["items"] = [{} for _ in (w["item"].get("items") or [])]
+        items[iid] = slim
+        aid = it.get("asset")
+        if aid and aid not in assets:
+            assets[aid] = {"name": (((doc.get("assets") or {}).get(aid)) or {}).get("name") or ""}
+    return {"items": items, "assets": assets}
 
 
 def fingerprint(value) -> str:
