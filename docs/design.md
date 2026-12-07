@@ -410,6 +410,22 @@ pre-export check says so.
     `history` answers `backup_available` / `available` accordingly). Restore from Backup lists
     `mosaic-*` repositories of the account, restores, and keeps the figure with its id
     (`history_backup_open`).
+    *Combine (2026-12-07):* `mosaic/app/figurecombine.py` merges three ways by id (base: the
+    engine's `ancestor`; mine: the editor's figure; theirs: the other draft's checkpoint or a
+    copy's newest): objects (a group's own keys apart from its objects; dicts key by key, a
+    frame number by number), their container (page or group) and order (this figure's unless
+    it kept the base's), pages, pictures, styles, swatches, symbols, settings and the title.
+    Conflicts (changed differently in both, changed/deleted) are listed with a key and settled
+    per key, this figure's by default; a page deleted on one side and changed on the other is one
+    conflict, its objects going with it. No common checkpoint: refused, never guessed. The API
+    (`history_combine_start` / `_finish` / `history_combined`) holds the three states as a
+    figuresides session (previews: `sides/<token>/<side>/<page>`, cropped to the object's box in
+    combine.js); the result is put in the editor as one undo step, kept with
+    `HistoryService.combined` from the editor's own figure before its save (so that save keeps no
+    second checkpoint), then saved; Undo Combine is the panel's and the status bar's
+    (`restoreShown` is the combine's id). File ▸ Combine with a Copy… refuses the figure itself,
+    a copy without its own history (History off, or a Finder copy not yet saved in mosaic) and a
+    copy whose file differs from its newest checkpoint.
   - *Progress bars (2026-11-13, Matthew's choices):* an export of his 6-page figure took ~25 s
     (PDF 13 s, PNG 600 dpi 11 s, 1200 dpi 19 s) with only "Exporting…" at the window's foot.
     `mosaic/progress.py`: a job plans weighted steps (run.py's W_* rough seconds at 600 dpi, images
