@@ -4114,9 +4114,11 @@ async function keepingChecks(app, out) {
 
 // History (labapp's history.js; Settings ▸ History, File ▸ History…, File ▸ Save Checkpoint…): off,
 // it keeps nothing and its panel says so; Settings turns it on; saves keep checkpoints and Save
-// Checkpoint names one; in the panel, Restore puts an earlier one back (and saves it), a new
-// alternate version starts from another, the version switches back, and Open as Copy writes a
-// checkpoint out as a figure of its own. Browse Versions is History's while it's on. Off again at the end
+// Checkpoint names one; in the panel, each checkpoint has a picture of its page 1, Restore puts an
+// earlier one back (and saves it; the status bar offers Undo Restore), a new draft starts from
+// another (the status bar says which draft is open), the draft switches back, and Open as Copy
+// writes a checkpoint out as a figure of its own. Browse Versions is History's while it's on. Off
+// again at the end
 async function historyChecks(app, out) {
   const run = Date.now().toString(36), path = `${out}/selftest-history-${run}.mff`;
   const askText = panels.askText, pathDialog = panels.pathDialog, native = app.info.native;
@@ -4184,6 +4186,10 @@ async function historyChecks(app, out) {
     const titles = rows().map((r) => r.querySelector(".labapp-history-title").textContent);
     check(titles.join() === "Saved,First draft" && /History of selftest-history-/.test(dlg.querySelector("h2")?.textContent),
       "File ▸ History… lists the figure's checkpoints, newest first, the named one by its note", titles.join());
+    await until(() => rows().every((r) => r.querySelector(".labapp-history-thumb img")?.complete), 15000);
+    const thumbs = rows().map((r) => r.querySelector(".labapp-history-thumb img"));
+    check(thumbs.every((img) => img && /^data:image\/png/.test(img.src) && img.naturalWidth > 0 && img.naturalWidth <= 96),
+      "each checkpoint in the panel has a small picture of its page 1", thumbs.map((img) => img?.naturalWidth).join());
     rows()[1].click();
     dlg.querySelector("[data-act=restore]").click();
     await until(() => store.items().length === 1 && !store.dirty && rows().length >= 3, 8000);
@@ -4193,8 +4199,22 @@ async function historyChecks(app, out) {
       && got.entries.some((e) => e.id === twoId) && store.history.at(-1)?.label.startsWith("Put back the checkpoint"),
     "Restore puts the checkpoint back in the editor as one undo step and saves it; what was there stays in History",
     `${store.items().length} ${store.dirty} ${JSON.stringify(got.entries.map((e) => [e.kind, e.note]))}`);
+    check(got.entries[0]?.kind === "restore",
+      "the save that follows a restore keeps no second checkpoint above it", JSON.stringify(got.entries.slice(0, 2).map((e) => e.kind)));
+    const undoBar = [...(panels.historySlot?.querySelectorAll("button") || [])].find((b) => b.textContent === "Undo Restore");
+    check(undoBar && /First draft/.test(panels.historySlot.textContent),
+      "after a restore the status bar offers Undo Restore (the panel may be closed)", panels.historySlot?.textContent);
+    // (Undo Restore from the status bar: both boxes back, the notice gone; then the restore again)
+    undoBar?.click();
+    await until(() => store.items().length === 2 && !store.dirty && !panels.historySlot.textContent, 8000);
+    check(store.items().length === 2 && await fileItems() === 2 && !panels.historySlot.textContent,
+      "Undo Restore in the status bar puts back what the restore replaced, in one click", `${store.items().length} ${panels.historySlot.textContent}`);
+    await until(() => rows().some((r) => r.dataset.id === namedId));
+    rows().find((r) => r.dataset.id === namedId)?.click();
+    dlg.querySelector("[data-act=restore]").click();
+    await until(() => store.items().length === 1 && !store.dirty, 8000);
 
-    // A new alternate version from the checkpoint with both boxes, then back to the first version
+    // A new draft from the checkpoint with both boxes, then back to the first draft
     await until(() => rows().some((r) => r.dataset.id === twoId));
     rows().find((r) => r.dataset.id === twoId)?.click();
     answers.push("Two boxes");
@@ -4204,8 +4224,11 @@ async function historyChecks(app, out) {
     got = await list();
     const alt = got.current;
     check(alt !== "v1" && got.versions.find((v) => v.id === alt)?.name === "Two boxes" && store.items().length === 2 && await fileItems() === 2,
-      "a new alternate version starts from the chosen checkpoint, which is put in the editor and saved",
+      "a new draft starts from the chosen checkpoint, which is put in the editor and saved",
       `${alt} ${JSON.stringify(got.versions.map((v) => v.name))} ${store.items().length}`);
+    await app.renderDraft();
+    check(!panels.draftBadge.hidden && panels.draftBadge.textContent === "Draft: Two boxes",
+      "the status bar says which draft is open when it isn't the figure's first", `${panels.draftBadge.hidden} ${panels.draftBadge.textContent}`);
     const pick = dlg.querySelector(".labapp-history-version");
     pick.value = "v1";
     pick.dispatchEvent(new Event("change", { bubbles: true }));
@@ -4213,8 +4236,10 @@ async function historyChecks(app, out) {
     dlg.querySelector("[data-act=switch]")?.click();
     await until(() => store.items().length === 1 && !store.dirty, 8000);
     got = await list();
-    check(got.current === "v1" && store.items().length === 1 && await fileItems() === 1,
-      "switching back to the first version puts its newest checkpoint in the editor and saves it", `${got.current} ${store.items().length}`);
+    await app.renderDraft();
+    check(got.current === "v1" && store.items().length === 1 && await fileItems() === 1 && panels.draftBadge.hidden,
+      "switching back to the first draft puts its newest checkpoint in the editor and saves it (the status bar says no draft)",
+      `${got.current} ${store.items().length} ${panels.draftBadge.hidden}`);
 
     // Open as Copy: the checkpoint as a figure of its own, its history carried
     await until(() => rows().some((r) => r.dataset.id === namedId));
@@ -4264,6 +4289,17 @@ async function historyChecks(app, out) {
     // Off again: Save Checkpoint offers to turn it on (here: on), Browse Versions comes back when off
     await app.historyCall("set_settings", { changes: { enabled: false } });
     const offMenu = fileMenu().includes("Browse Versions…");
+    // (off, a figure with a history: its panel still looks back, restores and opens a copy, but keeps nothing new)
+    const back = await rpc("open_document", path);
+    store.setDoc(back.doc, back.path);
+    await app.run("history");
+    dlg = top();
+    await until(() => rows().length >= 1 && dlg.querySelector(".labapp-history-off"));
+    check(dlg.querySelector("[data-act=restore]") && dlg.querySelector("[data-act=copy]") && dlg.querySelector(".labapp-history-off [data-act=settings]")
+      && !dlg.querySelector("[data-act=name]") && !dlg.querySelector("[data-act=newversion]"),
+    "History off: the panel of a figure with a history still looks back, restores and opens a copy (Settings ▸ History… to turn it on)",
+    [...dlg.querySelectorAll("button[data-act]")].map((b) => b.dataset.act).join());
+    closeAll();
     answers.push(null);   // (the note: cancelled)
     await app.run("saveCheckpoint");
     check(offMenu && app.historyOn(), "History off: Browse Versions is back, and Save Checkpoint offers to turn History on", `${offMenu}`);
