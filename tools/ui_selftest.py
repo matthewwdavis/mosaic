@@ -66,7 +66,12 @@ def run_selftest(files: list[str], chrome: str, shot: str, out: str, budget: int
     else:
         os.environ["MOSAIC_FAKE_CLIPBOARD"] = fake_before
     lines = [m.group(1) for m in re.finditer(r'CONSOLE[^\n]*?"(SELFTEST[^"]*)"', proc.stderr)]
-    errors = [m.group(0) for m in re.finditer(r'CONSOLE[^\n]*?"(?!SELFTEST)[^"\n]*(Error|error)[^\n]*', proc.stderr)]
+    # (after the DONE line, Chrome spends what's left of its virtual time and quits for its
+    # screenshot, cutting off any request the page still has out: on Windows that surfaces as
+    # "Failed to fetch". Only those, only after DONE, aren't the editor's errors)
+    done_at = proc.stderr.find('"SELFTEST DONE')
+    errors = [m.group(0) for m in re.finditer(r'CONSOLE[^\n]*?"(?!SELFTEST)[^"\n]*(Error|error)[^\n]*', proc.stderr)
+              if not (done_at >= 0 and m.start() > done_at and "Failed to fetch" in m.group(0))]
     done = any(line.startswith("SELFTEST DONE") for line in lines)
     return {"lines": lines, "errors": errors, "done": done,
             "failed": (not done) or any(" FAIL " in f" {line} " for line in lines) or bool(errors)}
