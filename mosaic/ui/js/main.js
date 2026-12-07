@@ -51,7 +51,7 @@ import {
 // Settings each window keeps for itself, though saved for the next window to start with: the
 // view switches and the interface's state (tabs, folded sections, panel widths). The rest are
 // the app's, the same in every window
-const WINDOW_PREFS = ["show_rulers", "show_grid", "show_guides", "snap", "show_page_edge", "dim_off_page", "ribbon_tab", "inspector_tabs",
+const WINDOW_PREFS = ["show_rulers", "show_grid", "show_guides", "snap", "show_page_edge", "dim_off_page", "fit_on_resize", "ribbon_tab", "inspector_tabs",
   "inspector_closed", "panel_widths"];
 
 const app = {
@@ -115,7 +115,7 @@ const app = {
         { title: "Select Same", items: SAME.map(([what, name]) => c(name.replace(/\b(?!and\b|of\b)\w/g, (ch) => ch.toUpperCase()), sameCommand(what))) }, "-",
         c("Copy Style", "copyStyle"), c("Paste Style", "pasteStyle")] },
       { title: "View", items: [c("Zoom In", "zoomIn"), c("Zoom Out", "zoomOut"), c("True Size", "zoom100"),
-        c("Fit Page in Window", "zoomFit"), c("Centre Page", "centrePage"), "-",
+        c("Fit Page in Window", "zoomFit"), tick("Fit on Window Resize", "toggleFitOnResize"), c("Centre Page", "centrePage"), "-",
         tick("Rulers", "toggleRulers"), tick("Grid", "toggleGrid"), tick("Guides", "toggleGuides"), tick("Snap", "toggleSnap"),
         tick("Arrow Keys Follow the Zoom", "toggleNudgeZoom"), tick("Scale Text and Lines with Groups", "toggleScaleTextLines"),
         tick("Dangerous Mode", "toggleDangerous"), "-",
@@ -136,7 +136,7 @@ const app = {
   menuChecks() {
     const vision = canvas.colourVision || "normal";
     return { toggleRulers: !!this.prefs.show_rulers, toggleGrid: !!this.prefs.show_grid, toggleGuides: !!this.prefs.show_guides,
-      toggleSnap: !!this.prefs.snap, toggleNudgeZoom: !!this.prefs.nudge_zoom, toggleDangerous: !!this.dangerous,
+      toggleSnap: !!this.prefs.snap, toggleNudgeZoom: !!this.prefs.nudge_zoom, toggleFitOnResize: this.prefs.fit_on_resize !== false, toggleDangerous: !!this.dangerous,
       toggleScaleTextLines: !!this.prefs.scale_text_lines,
       togglePageEdge: this.prefs.show_page_edge !== false, toggleDimOffPage: this.prefs.dim_off_page !== false,
       togglePreview: !!canvas.preview, toggleAutoSave: !!store.doc?.meta?.autosave,
@@ -2930,6 +2930,10 @@ app.commands = {
   zoomOut: cmd("Zoom out", () => canvas.setZoom(canvas.zoom / 1.25), `${M}−`, (e) => mod(e) && (e.key === "-" || e.key === "_"), "Zoom out"),
   zoomFit: cmd("Fit page in window", () => canvas.fit(), `${M}0`,
     (e) => mod(e) && !e.shiftKey && (e.key === "0" || e.code === "Digit0"), "Fit"),
+  toggleFitOnResize: cmd("Fit on window resize: at Fit, the page fits the window again when it's resized, zoomed or made full screen "
+    + "(a zoom of your own is kept, the page staying in the middle)", () => app.togglePref("fit_on_resize",
+    "The page fits the window again when it's resized, while the zoom is Fit",
+    "The page keeps its zoom when the window is resized"), null, null, "Fit on resize"),
   centrePage: cmd("Centre page", () => { canvas.centre(); announce("Page centred"); }, `${M}${S}0`,
     (e) => mod(e) && e.shiftKey && !e.altKey && (e.key === "0" || e.key === ")" || e.code === "Digit0"), "Centre"),
   zoom100: cmd("True size (100%)", () => canvas.setZoom(1), `${M}1`, (e) => mod(e) && e.key === "1", "100%"),

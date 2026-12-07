@@ -58,6 +58,8 @@ const ICONS = {
   export: "M12 3v12M7 8l5-5 5 5M5 15v5h14v-5", check: "M4 12l5 5L20 6",
   zoomin: "M10 4a6 6 0 110 12 6 6 0 010-12zM15 15l5 5M10 7v6M7 10h6",
   zoomout: "M10 4a6 6 0 110 12 6 6 0 010-12zM15 15l5 5M7 10h6", fit: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
+  // (a window with the page fitted inside it, arrows out of its corner: fit again as it grows)
+  fitResize: "M3 4h13M3 4v15h18v-8M7 9h7v6H7zM16 8l5-5M17 3h4v4",
   centre: "M8 8h8v8H8zM12 2.5v3.5M12 18v3.5M2.5 12H6M18 12h3.5",
   bucket: "M19 11L11 3L3 11a2 2 0 000 2.8l5.2 5.2a2 2 0 002.8 0zM6 3l4 4M3 13h15M21.5 19.5a1.5 1.5 0 01-3 0c0-1.2 1.5-2 1.5-3.5 0 1.5 1.5 2.3 1.5 3.5z",
   gear: "M12 9a3 3 0 110 6 3 3 0 010-6zM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1",
@@ -676,7 +678,9 @@ export const panels = {
       ]],
       ["view", "View", [
         group("Zoom", t("zoomOut", "zoomout"), this.zoomBox(),
-          t("zoomIn", "zoomin"), t("zoomFit", "fit"), t("zoom100", "actual"), t("centrePage", "centre")),
+          t("zoomIn", "zoomin"), t("zoomFit", "fit"),
+          this.toggleButton("toggleFitOnResize", "fitResize", "fit_on_resize", ". Off: the page keeps its zoom and place"),
+          t("zoom100", "actual"), t("centrePage", "centre")),
         group("Show", this.toggleButton("toggleRulers", "ruler", "show_rulers"),
           this.toggleButton("toggleGrid", "grid", "show_grid", ". Things snap to it while it shows"),
           this.toggleButton("toggleGuides", "guides", "show_guides", ". Drag a new one out of a ruler")),
@@ -1860,6 +1864,8 @@ export const panels = {
           + "(Scale text and lines, in the Arrange tab)"),
         chk("show_page_edge", "Draw the page's edge over objects, to see where the export cuts them off"),
         chk("dim_off_page", `Dim what's off the page, which the export leaves out (Preview, ${keys("togglePreview")}, hides it)`),
+        chk("fit_on_resize", "Fit on window resize: at Fit, the page fits the window again when the window is resized, "
+          + "zoomed or made full screen (a zoom of your own is kept, the page staying in the middle)"),
         numField("Grid spacing", grid.spacing || 72 / 2.54, p.units || "cm",
           (v) => this.app.savePrefs({ grid: { ...(this.app.prefs.grid || {}), spacing: Math.max(v, 0.5) } }), { min: 0 }),
         numField("Divide each grid square into", grid.subdivisions || 10, "parts",
