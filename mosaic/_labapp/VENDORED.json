@@ -1,7 +1,7 @@
 {
  "note": "A copy of labapp. Don't edit it here: change labapp and run its tools/vendor.py.",
  "version": "0.1.0",
- "commit": "262938e",
+ "commit": "dea3844",
  "branch": "main",
  "files": {
   "__init__.py": "31a5f079dced0670595cd1e2d977994f631cca696ddcd2e3eca56fa2aaf8b09a",
@@ -35,7 +35,7 @@
   "platform.py": "0161ddc66e40e950b8ceb5fd458ccdbf6e21aa6e05df0b8cf8e31175ed915c53",
   "release.py": "31bdd96cb7e29b49d6af008ac3bc18b4f34fca4f51ae42fd49c2e97c0938e8ab",
   "server.py": "6f62e8bc1925f223b1ea19baea5006309fb61237a4b208c263bcadbd68a98d53",
-  "spelling.py": "207b0ec1405d20d6322def799d40e473830e4171392ccb51be5443d3c4791eb0",
+  "spelling.py": "a85f661569079fa18d5ef1f83649c9e6154b6ab60aa34a0bc208e0a1ef2987ed",
   "themes.py": "6e0cdc802862ad86b379b639a339b0991fdf338132a3d75205700792d33dd177",
   "updates.py": "946076e74b6e7e1e0d1c9cdea20f77d4533b978e3fe0669e216cecc3305e1d64",
   "winruntime.py": "ba786de490bf30eef0e0f8499fd20a4ff9c48bdb3eb3fdaca536f6b8859918a9",
