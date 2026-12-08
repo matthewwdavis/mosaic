@@ -978,16 +978,23 @@ class Api(agentchat.AgentChatApi):
         return out
 
     def _keep_outside(self, doc: dict, path: str) -> None:
-        """History on: the file as something else left it kept as a named checkpoint of the figure."""
+        """History on: the file as something else left it kept as a named checkpoint of the figure;
+        where History can't take it (not a figure file any more, say, or no id), an earlier version in
+        File > Browse Versions instead, so it is never simply saved over."""
         ident = figurehistory.doc_id(doc)
-        if not ident:
-            return
         try:
+            if not ident:
+                raise ValueError("the figure has no History id")
             self._history_service().checkpoint(ident, figurehistory.file_files(path),
                                                "Its file as changed outside mosaic, before mosaic saved over it",
                                                path=path, name=os.path.basename(path))
-        except Exception as exc:   # noqa: BLE001 (not a figure file any more, say: the save goes ahead)
+            return
+        except Exception as exc:   # noqa: BLE001 (the save goes ahead, the file kept the other way)
             self._history_note("keeping a file changed outside mosaic", exc)
+        try:
+            kept.keep_version(path, False, os.path.basename(path))
+        except OSError as exc:
+            print(f"Couldn't keep the version of {path} changed outside mosaic: {exc}", file=sys.stderr, flush=True)
 
     def rename_document(self, path: str, name: str) -> dict:
         """Rename a saved document's file where it is (the title bar's name, File > Rename): the

@@ -19,6 +19,12 @@ Inside the repository, each document's refs are its own:
 
     refs/docs/<doc>/v/<version>       the newest checkpoint of each alternate version
     refs/docs/<doc>/trash/<version>-<t>  a deleted alternate version (kept 30 days, then pruned)
+    refs/docs/<doc>/meta              the record's part that travels with the history (names of
+                                      checkpoints and drafts, deleted drafts, the document it was
+                                      copied from: `PORTABLE`), a commit with one file, record.json;
+                                      rewritten whenever that part changes, so an export, a backup
+                                      or a rebuilt record (`repair`) keeps the names. The record file
+                                      stays what's read; this is its copy in the repository.
 
 Each checkpoint has its own **checkpoint ID** (`20261201-101500-123`, the time it was made), which
 never changes: thinning rewrites the line of commits behind it, so git's commit IDs do change, and
@@ -150,6 +156,17 @@ def json_bytes(data, indent: int | None = 1) -> bytes:
     return (json.dumps(data, ensure_ascii=False, indent=indent) + "\n").encode("utf-8")
 
 
+# The record's keys that travel with a document's history (export, backup, `repair`); the rest
+# (where its file is on this computer, a backup's state) belong to this computer only.
+PORTABLE = ("id", "app", "created", "name", "parent", "current", "versions", "labels", "trash",
+            "next_version", "started_from_here")
+
+
+def portable(rec: dict) -> dict:
+    """The part of a document's record that travels with its history (`PORTABLE`)."""
+    return {k: rec[k] for k in PORTABLE if k in rec}
+
+
 def new_document_id() -> str:
     return uuid.uuid4().hex
 
@@ -178,6 +195,8 @@ class Store:
         self._busy = 0                              # checkpoints being added out of line (add_older)
         self.unreadable: set[str] = set()          # documents whose record couldn't be read (documents())
         self.repaired: set[str] = set()            # documents whose record was rebuilt (`repair`), to be logged
+        self.names_lost: set[str] = set()          # …of those, ones whose names couldn't be found again
+        self._metas: dict[str, tuple] = {}          # doc -> (meta commit id, record.json bytes) last seen
 
     # Opening, locking ------------------------------------------------------------------------
 
@@ -268,10 +287,12 @@ class Store:
 
     def repair(self, doc: str, now: float | None = None) -> dict | None:
         """A document's record that can't be read rebuilt from its history, so it can be checkpointed
-        again: its drafts (Main, then "Draft 2"…), deleted drafts and where it was saved last are
-        found again; names given to checkpoints and drafts are lost (the app's log says so). The
-        unreadable file is kept beside it (<id>.json.broken-<t>). The new record, or None when
-        there's nothing to rebuild (no history, or the record is fine)."""
+        again: its drafts, deleted drafts, checkpoint and draft names and the document it was copied
+        from come back from the record's copy in the repository (`stored_record`); a store from
+        before that copy was kept (or one lost) gives its drafts as Main, then "Draft 2"… and loses
+        the names (`names_lost`; the app's log says so). Where its file was saved last comes back
+        with its next save. The unreadable file is kept beside it (<id>.json.broken-<t>). The new
+        record, or None when there's nothing to rebuild (no history, or the record is fine)."""
         now = time.time() if now is None else now
         with self._locked():
             if not self._broken(doc):
@@ -281,19 +302,12 @@ class Store:
             heads = {k[2:]: v for k, v in refs.items() if k.startswith("v/") and safe_version(k[2:])}
             if not heads:
                 return None
-            newest = max((self.repo.object_store[v] for v in heads.values()), key=lambda c: c.commit_time)
-            m = self._meta(newest)
-            rec = self._new_record(doc, m.get("name"), None, now)
-            rec["versions"] = {vid: {"name": MAIN_NAME if vid == MAIN else f"Draft {vid[1:]}", "created": now, "from": None}
-                               for vid in sorted(heads, key=lambda v: int(v[1:]))}
-            rec["current"] = MAIN if MAIN in heads else sorted(heads, key=lambda v: int(v[1:]))[0]
-            for k in refs:
-                if k.startswith("trash/"):
-                    ref = k[len("trash/"):]
-                    vid, _, when = ref.rpartition("-")
-                    rec["trash"].append({"version": vid, "deleted": float(when) if when.isdigit() else now, "ref": ref,
-                                         "name": f"Deleted draft {vid[1:]}", "created": None, "from": None})
-            rec["next_version"] = max([int(v[1:]) for v in heads] + [int(e["version"][1:]) for e in rec["trash"] if safe_version(e["version"])]) + 1
+            try:
+                kept = clean_portable(self.stored_record(doc) or {}, doc)
+            except Exception:   # noqa: BLE001 (its copy unreadable too: rebuilt from the refs alone)
+                kept = {}
+            trash = {k[len("trash/"):]: v for k, v in refs.items() if k.startswith("trash/")}
+            rec = self._record_from(doc, heads, trash, kept, now)
             rec["repaired"] = now
             path = self._record_path(doc)
             try:
@@ -303,12 +317,120 @@ class Store:
             self._save_record(rec)
             self.unreadable.discard(doc)
             self.repaired.add(doc)
+            if not kept:
+                self.names_lost.add(doc)
             self._index.pop(doc, None)
             return rec
 
+    def _record_from(self, doc: str, heads: dict, trash: dict, kept: dict, now: float) -> dict:
+        """A record for a document's refs (heads {version: commit}, trash {ref: commit}) from a
+        portable record (`clean_portable`; {} when there's none: drafts are Main, "Draft 2"…)."""
+        newest = max((self.repo.object_store[v] for v in heads.values()), key=lambda c: c.commit_time)
+        rec = self._new_record(doc, kept.get("name") or self._meta(newest).get("name"), None, now)
+        for k in ("app", "created", "parent", "labels", "started_from_here"):
+            if k in kept:
+                rec[k] = kept[k]
+        order = sorted(heads, key=lambda v: int(v[1:]))
+        known = kept.get("versions", {})
+        rec["versions"] = {vid: dict(known[vid]) if vid in known else
+                           {"name": MAIN_NAME if vid == MAIN else f"Draft {vid[1:]}", "created": now, "from": None}
+                           for vid in order}
+        rec["current"] = kept["current"] if kept.get("current") in heads else (MAIN if MAIN in heads else order[0])
+        known_trash = {e["ref"]: e for e in kept.get("trash", [])}
+        for ref in trash:
+            vid, _, when = ref.rpartition("-")
+            rec["trash"].append(dict(known_trash[ref]) if ref in known_trash else
+                                {"version": vid, "deleted": float(when) if when.isdigit() else now, "ref": ref,
+                                 "name": f"Deleted draft {vid[1:]}", "created": None, "from": None})
+        rec["next_version"] = max([int(v[1:]) for v in heads] + [int(e["version"][1:]) for e in rec["trash"] if safe_version(e["version"])]
+                                  + [int(kept.get("next_version", 2)) - 1]) + 1
+        return rec
+
     def _save_record(self, rec: dict) -> None:
+        """The record written (on disk before it replaces the last), then, when its portable part
+        changed, its copy in the repository (`_write_meta`; only while the store is held: every
+        change is). That copy failing never fails what's being done: upkeep makes it again."""
         os.makedirs(os.path.join(self.root, "documents"), exist_ok=True)
-        _kept.write_json(self._record_path(rec["id"]), rec, indent=1, fsync=True)   # (on disk before it replaces the last)
+        _kept.write_json(self._record_path(rec["id"]), rec, indent=1, fsync=True)
+        if self._depth > 0:
+            try:
+                self._write_meta(rec)
+            except Exception:   # noqa: BLE001 (a full disk, say: the record is what's read; `upgrade` catches up)
+                self._metas.pop(rec["id"], None)
+
+    @staticmethod
+    def _mref(doc: str) -> bytes:
+        return f"refs/docs/{doc}/meta".encode()
+
+    def _meta_bytes(self, sha: bytes) -> bytes:
+        """record.json of a meta commit."""
+        tree = self.repo.object_store[self.repo.object_store[sha].tree]
+        _, blob = tree[b"record.json"]
+        return self.repo.object_store[blob].data
+
+    def _write_meta(self, rec: dict, now: float | None = None) -> bool:
+        """The record's portable part kept in the repository (refs/docs/<id>/meta: a commit of its
+        own, no parents, one file), if it changed. Only while the store is held. Whether it was
+        written."""
+        from dulwich.objects import Commit
+        doc = rec["id"]
+        data = json_bytes(portable(rec))
+        ref = self._mref(doc)
+        try:
+            old = self.repo.refs[ref]
+        except KeyError:
+            old = None
+        seen = self._metas.get(doc)
+        if seen and seen[0] == old and seen[1] == data:
+            return False
+        if old is not None and not seen:
+            try:
+                if self._meta_bytes(old) == data:
+                    self._metas[doc] = (old, data)
+                    return False
+            except Exception:   # noqa: BLE001 (unreadable: made again)
+                pass
+        t = int(time.time() if now is None else now)
+        c = Commit()
+        c.tree = self._tree({"record.json": data})
+        c.parents = []
+        who = f"{self.author} <{self.app}@history>".encode("utf-8")
+        c.author = c.committer = who
+        c.author_time = c.commit_time = t
+        c.author_timezone = c.commit_timezone = int(time.localtime(t).tm_gmtoff or 0)
+        c.encoding = b"UTF-8"
+        c.message = b"Document record\n"
+        self._add(c)
+        ok = self._ref("set_if_equals", ref, old, c.id) if old else self._ref("add_if_new", ref, c.id)
+        if ok:
+            self._metas[doc] = (c.id, data)
+        return ok
+
+    def stored_record(self, doc: str) -> dict | None:
+        """The record's portable part as the repository keeps it (refs/docs/<id>/meta), or None (a
+        store from before it was kept, or a document it hasn't been written for yet)."""
+        try:
+            sha = self.repo.refs[self._mref(doc)]
+        except KeyError:
+            return None
+        got = json.loads(self._meta_bytes(sha).decode("utf-8"))
+        return got if isinstance(got, dict) else None
+
+    def upgrade(self) -> int:
+        """A store from before records were kept in the repository brought up to date, silently:
+        each document's portable record written into it where it's missing or out of date (an
+        earlier version of the app changed the record since). Adds a ref and three small objects
+        per document; changes no checkpoint, ref or record. How many were written."""
+        done = 0
+        for d in self.documents():
+            with self._locked():
+                try:
+                    rec = self.record(d["id"], wait=0.5)
+                except HistoryError:
+                    continue
+                if rec and rec.get("id") == d["id"] and self._write_meta(rec):
+                    done += 1
+        return done
 
     def _new_record(self, doc: str, name: str | None, path: str | None, now: float) -> dict:
         return {"id": doc, "app": self.app, "created": now, "name": name, "path": path,
@@ -560,9 +682,10 @@ class Store:
         return f"refs/docs/{doc}/v/{version}".encode()
 
     def _refs(self, doc: str) -> dict[bytes, bytes]:
-        """The document's refs (versions and trash): {name: commit id}."""
+        """The document's refs (versions and trash; not its record's copy, meta): {name: commit id}."""
         prefix = f"refs/docs/{doc}/".encode()
-        return {k: v for k, v in self.repo.refs.as_dict().items() if k.startswith(prefix)} if self.record(doc) else {}
+        meta = self._mref(doc)
+        return {k: v for k, v in self.repo.refs.as_dict().items() if k.startswith(prefix) and k != meta} if self.record(doc) else {}
 
     def _head(self, doc: str, version: str) -> bytes | None:
         try:
@@ -670,8 +793,11 @@ class Store:
             if cid in self._cids(doc):
                 raise HistoryError(f"There is already a checkpoint {cid}.")
             parents = [head] if head else []
-            for other in extra_parents or []:
-                parents.append(self._commit_of(doc, other).id)
+            others = []
+            for other in extra_parents or []:   # (a checkpoint id, or {"doc", "id"}: another document's)
+                odoc, oid = (other.get("doc") or doc, other["id"]) if isinstance(other, dict) else (doc, other)
+                parents.append(self._commit_of(odoc, oid).id)
+                others.append((odoc, oid))
             meta = {"id": cid, "t": t, "kind": kind, "version": version}
             if words is not None:
                 meta["words"] = words
@@ -679,8 +805,11 @@ class Store:
                 meta["name"] = name or os.path.basename(path)
             if note:
                 meta["note"] = note
-            if extra_parents:
-                meta["combined"] = list(extra_parents)
+            if others:
+                meta["combined"] = [oid for _, oid in others]
+                docs = sorted({odoc for odoc, _ in others if odoc != doc})
+                if docs:
+                    meta["combined_doc"] = docs[0]
             meta.update(info or {})
             title = note or {"save": "Saved", "editing": "While editing", "restore": "Restored",
                              "combine": "Combined", "import": "Saved"}.get(kind, kind.capitalize())
@@ -819,7 +948,12 @@ class Store:
                 "note": label if label is not None else meta.get("note"), "named": label is not None,
                 "words": meta.get("words"), "name": meta.get("name"),
                 "version": meta.get("version") or version, "restored_from": meta.get("restored_from"),
-                "replaced": meta.get("replaced"), "combined": meta.get("combined")}
+                "replaced": meta.get("replaced"), "combined": meta.get("combined"),
+                "combined_doc": meta.get("combined_doc")}
+
+    def entry(self, doc: str, cid: str) -> dict:
+        """One checkpoint's entry (see `entries`), whichever draft it's on."""
+        return self._entry(self._meta(self._commit_of(doc, cid)), self.record(doc) or {})
 
     def entries(self, doc: str, version: str | None = None) -> list[dict]:
         """A version's checkpoints (the current one's by default), newest first, back through the
@@ -907,9 +1041,13 @@ class Store:
                 rec["labels"].pop(cid, None)
             self._save_record(rec)
 
-    def restore(self, doc: str, cid: str, version: str | None = None, t: float | None = None) -> dict:
+    def restore(self, doc: str, cid: str, version: str | None = None, t: float | None = None,
+                normalise=None) -> dict:
         """Bring a checkpoint back as the newest one ("Restored from …"): nothing after it is lost,
-        so a restore can itself be undone by restoring the checkpoint before it."""
+        so a restore can itself be undone by restoring the checkpoint before it. normalise(files):
+        the files as the app will save them once it has opened them (a checkpoint imported from
+        before History, say, that the app writes a little differently), so the save after the
+        restore is the same content and no second checkpoint is made."""
         with self._locked():
             old = self._commit_of(doc, cid)
             m = self._meta(old)
@@ -920,6 +1058,8 @@ class Store:
             note = f"Restored from {when}" + (f" (“{label}”)" if label else "")
             files = self.files(doc, cid)
             content = {n: self.repo.object_store[b].data for n, b in files.items()}
+            if normalise is not None:
+                content = normalise(content) or content
             head = self._head(doc, version or rec.get("current") or MAIN)
             info = {"restored_from": cid}
             if head:   # (the document as it was before: never thinned, so the restore can be undone)
@@ -928,13 +1068,14 @@ class Store:
                                    words=m.get("words"), name=m.get("name"), skip_same=False,
                                    info=info)
 
-    def undo_restore(self, doc: str, cid: str, t: float | None = None) -> dict:
-        """Undo Restore: the document as it was just before the restore `cid` (its "replaced"
-        checkpoint) brought back the same way, as a new checkpoint; nothing is lost either way."""
+    def undo_restore(self, doc: str, cid: str, t: float | None = None, normalise=None) -> dict:
+        """Undo Restore (or Undo Combine): the document as it was just before the restore or
+        combine `cid` (its "replaced" checkpoint) brought back the same way, as a new checkpoint;
+        nothing is lost either way."""
         m = self._meta(self._commit_of(doc, cid))
-        if m.get("kind") != "restore" or not m.get("replaced"):
-            raise HistoryError("There's nothing to undo there: that checkpoint isn't a restore.")
-        return self.restore(doc, m["replaced"], version=m.get("version"), t=t)
+        if m.get("kind") not in ("restore", "combine") or not m.get("replaced"):
+            raise HistoryError("There's nothing to undo there: that checkpoint isn't a restore or a combine.")
+        return self.restore(doc, m["replaced"], version=m.get("version"), t=t, normalise=normalise)
 
     # Thinning, deleting -------------------------------------------------------------------------
 
@@ -949,6 +1090,8 @@ class Store:
             if v.get("from"):
                 keep.add(v["from"])
         keep.update(rec.get("started_from_here", []))
+        if (rec.get("parent") or {}).get("checkpoint"):   # (a copy: where it started, its base when combined back)
+            keep.add(rec["parent"]["checkpoint"])
         commits = self._all_commits(self._refs(doc).values())
         for sha, c in commits.items():
             m = self._meta(c)
@@ -1049,6 +1192,15 @@ class Store:
                 return vid
         raise HistoryError("That draft isn't there any more.")
 
+    def _free_version(self, doc: str, rec: dict) -> str:
+        """The next draft id nothing uses: not in the record, its trash, nor the refs (a join
+        stopped before its record was written leaves a draft's ref)."""
+        used = set(rec["versions"]) | {e.get("version") for e in rec.get("trash", [])}
+        n = max(int(rec.get("next_version", 2)), 2)
+        while f"v{n}" in used or self._head(doc, f"v{n}"):
+            n += 1
+        return f"v{n}"
+
     def new_version(self, doc: str, name: str, from_cid: str | None = None, switch: bool = True,
                     now: float | None = None) -> str:
         """An alternate version, starting from a checkpoint (the current version's newest by
@@ -1068,9 +1220,7 @@ class Store:
                 from_cid = self._meta(self.repo.object_store[head])["id"]
             else:
                 start = self._commit_of(doc, from_cid).id
-            vid = f"v{rec.get('next_version', 2)}"
-            while vid in rec["versions"]:
-                vid = f"v{int(vid[1:]) + 1}"
+            vid = self._free_version(doc, rec)
             if not self._ref("add_if_new", self._vref(doc, vid), start):
                 raise HistoryError("The history changed meanwhile; try again.")
             rec["next_version"] = int(vid[1:]) + 1
@@ -1136,7 +1286,7 @@ class Store:
                 raise HistoryError("That draft is gone for good.")
             tref = f"refs/docs/{doc}/trash/{ref}".encode()
             head = self.repo.refs[tref]
-            vid = f"v{rec.get('next_version', 2)}"
+            vid = self._free_version(doc, rec)
             rec["next_version"] = int(vid[1:]) + 1
             name, n = got["name"], 1
             while any(v["name"] == name for v in rec["versions"].values()):
@@ -1169,14 +1319,15 @@ class Store:
             rec = self._new_record(new_doc, name or (os.path.basename(path) if path else None),
                                    os.path.abspath(path) if path else None, now)
             rec["parent"] = {"doc": parent, "checkpoint": at}
-            if carry and start:
-                self._ref("add_if_new", self._vref(new_doc, MAIN), start)
-                carried = {self._meta(c)["id"] for c in self._all_commits([start]).values()}
-                rec["labels"] = {cid: note for cid, note in prec.get("labels", {}).items() if cid in carried}
+            if at:   # (kept in the original, carried or not: what a copy is combined back against)
                 prec.setdefault("started_from_here", [])
                 if at not in prec["started_from_here"]:
                     prec["started_from_here"].append(at)
                 self._save_record(prec)
+            if carry and start:
+                self._ref("add_if_new", self._vref(new_doc, MAIN), start)
+                carried = {self._meta(c)["id"] for c in self._all_commits([start]).values()}
+                rec["labels"] = {cid: note for cid, note in prec.get("labels", {}).items() if cid in carried}
             self._save_record(rec)
             return new_doc
 
@@ -1220,25 +1371,198 @@ class Store:
         with self._locked():
             for ref in self._refs(doc):
                 self._ref("remove_if_equals", ref, None)
+            self._ref("remove_if_equals", self._mref(doc), None)
+            for ref in [k for k in self.repo.refs.as_dict() if k.startswith(f"refs/pushed/{doc}/".encode())]:
+                self._ref("remove_if_equals", ref, None)   # (what its backup holds, kept for the lease)
             try:
                 os.remove(self._record_path(doc))
             except OSError:
                 pass
             self._index.pop(doc, None)
+            self._metas.pop(doc, None)
+
+    # Joining a history from elsewhere (an export, a backup) -------------------------------------
+
+    def join(self, doc: str, refs: dict, incoming: dict | None, *, label: str = "imported",
+             now: float | None = None, synced: dict | None = None) -> dict:
+        """A document's history from elsewhere taken in; its objects must be in the store already.
+        refs: its refs as the store names them under refs/docs/<doc>/ ({"v/v1": commit id,
+        "trash/v3-<t>": …}); incoming: its portable record (checked first). A document this store
+        hasn't seen is taken as it is. One it has is joined, never duplicated and nothing lost: a
+        draft whose newest checkpoint this one has changes nothing; one that has this one's newest
+        and more moves ahead (by checkpoint ids; or, synced {draft: commit}, one this draft still
+        is since it was last sent or brought in: its newest may have been thinned there since); one
+        that went its own way comes in as a draft of its own
+        ("<name> (imported)"); a draft this one doesn't have comes in; names this one hasn't given
+        come in (this one's win). Done again (stopped half way, or the same file opened twice), it
+        changes nothing more. {"doc", "status": "new" | "joined" | "unchanged", "added": [draft
+        ids], "moved": [draft ids], "reload": whether the current draft moved ahead}."""
+        now = time.time() if now is None else now
+        kept = clean_portable(incoming or {}, doc)
+        heads = {k[2:]: bytes(v) for k, v in refs.items() if k.startswith("v/") and safe_version(k[2:])}
+        trash = {k[6:]: bytes(v) for k, v in refs.items() if k.startswith("trash/") and _TRASH_RE.fullmatch(k[6:])}
+        store = self.repo.object_store
+        for sha in list(heads.values()) + list(trash.values()):
+            if sha not in store or store[sha].type_name != b"commit":
+                raise HistoryError("That history is incomplete, so it wasn't taken in.")
+        if not heads:
+            raise HistoryError("That history has no checkpoints.")
+        with self._locked():
+            try:
+                rec = self.record(doc)
+            except HistoryError:
+                if not self.repair(doc, now):
+                    raise
+                rec = self.record(doc)
+            if rec is None:   # (new here: as it was, its record last, so stopped half way it's done again)
+                for vid, sha in heads.items():
+                    self._ref("set_if_equals", self._vref(doc, vid), None, sha)
+                for ref, sha in trash.items():
+                    self._ref("set_if_equals", f"refs/docs/{doc}/trash/{ref}".encode(), None, sha)
+                rec = self._record_from(doc, heads, trash, kept, now)
+                self._save_record(rec)
+                self._index.pop(doc, None)
+                return {"doc": doc, "status": "new", "added": sorted(heads), "moved": [], "reload": False}
+            added, moved, changed = [], [], False
+            have = {vid: self._head(doc, vid) for vid in rec["versions"]}
+            have_ids = {vid: set(self._ids_from(store[h])) for vid, h in have.items() if h}
+            stray = {}   # (a draft's ref a join stopped half way left, its record not written)
+            prefix = f"refs/docs/{doc}/v/".encode()
+            for k, v in self.repo.refs.as_dict().items():
+                if k.startswith(prefix) and k[len(prefix):].decode() not in rec["versions"]:
+                    stray[k[len(prefix):].decode()] = v
+            gone_ids = []
+            for e in rec.get("trash", []):
+                try:
+                    gone_ids.append(set(self._ids_from(store[self.repo.refs[f"refs/docs/{doc}/trash/{e['ref']}".encode()]])))
+                except KeyError:
+                    pass
+            names = {v["name"].casefold() for v in rec["versions"].values()}
+
+            def free_name(base: str, own: bool) -> str:
+                """Its own name when it's free (own), else "<name> (imported)", "(imported 2)"…"""
+                got, n = (base if own else f"{base} ({label})"), 1
+                while got.casefold() in names:
+                    n += 1
+                    got = f"{base} ({label})" if own and n == 2 else f"{base} ({label} {n})"
+                names.add(got.casefold())
+                return got
+
+            for vid in sorted(heads, key=lambda v: int(v[1:])):
+                sha = heads[vid]
+                inc = self._ids_from(store[sha])
+                ids, tip = set(inc), self._meta(store[sha])["id"]
+                mine = have.get(vid)
+                # (by checkpoint ids, the newest of each side: one side's newest among the other's
+                # checkpoints means it's behind, whatever either side has thinned since)
+                if mine is not None or vid in rec["versions"]:
+                    if mine == sha or (mine is not None and tip in have_ids[vid]):
+                        continue   # (nothing new)
+                    if mine is None or self._meta(store[mine])["id"] in ids or (synced or {}).get(vid) == mine:   # (it moves ahead)
+                        self._ref("set_if_equals", self._vref(doc, vid), mine, sha)
+                        moved.append(vid)
+                        changed = True
+                        continue
+                if any(tip in x for x in have_ids.values()) or any(tip in x for x in gone_ids):
+                    continue   # (another draft here has it, or it was deleted here)
+                theirs = kept.get("versions", {}).get(vid, {})
+                same = next((k for k, v in stray.items() if v == sha), None)
+                new = same or (vid if vid not in rec["versions"] and not self._head(doc, vid)
+                               and vid not in {e.get("version") for e in rec.get("trash", [])} else self._free_version(doc, rec))
+                base = theirs.get("name") or (rec["versions"].get(vid) or {}).get("name") or f"Draft {vid[1:]}"
+                name = free_name(base, own=vid not in rec["versions"])
+                common = [c for c in ids if any(c in x for x in have_ids.values())]
+                start = max(common, key=lambda c: self._meta(inc[c])["t"]) if common else theirs.get("from")
+                if not same:
+                    self._ref("set_if_equals", self._vref(doc, new), None, sha)
+                rec["versions"][new] = {"name": name, "created": now, "from": start}
+                rec["next_version"] = max(int(rec.get("next_version", 2)), int(new[1:]) + 1)
+                have_ids[new] = ids
+                added.append(new)
+                changed = True
+            known = {e["ref"] for e in rec.get("trash", [])}
+            for ref, sha in trash.items():
+                if ref in known:
+                    continue
+                e = next((dict(x) for x in kept.get("trash", []) if x["ref"] == ref), None) or {
+                    "version": ref.rpartition("-")[0], "deleted": now, "ref": ref,
+                    "name": f"Deleted draft {ref.rpartition('-')[0][1:]}", "created": None, "from": None}
+                self._ref("set_if_equals", f"refs/docs/{doc}/trash/{ref}".encode(), None, sha)
+                rec.setdefault("trash", []).append(e)
+                changed = True
+            for cid, note in kept.get("labels", {}).items():
+                if cid not in rec["labels"]:
+                    rec["labels"][cid] = note
+                    changed = True
+            for cid in kept.get("started_from_here", []):
+                if cid not in rec.setdefault("started_from_here", []):
+                    rec["started_from_here"].append(cid)
+                    changed = True
+            if not rec.get("parent") and kept.get("parent"):
+                rec["parent"] = kept["parent"]
+                changed = True
+            if changed:
+                self._save_record(rec)
+            self._index.pop(doc, None)
+            return {"doc": doc, "status": "joined" if changed else "unchanged", "added": added, "moved": moved,
+                    "reload": rec.get("current") in moved}   # (the open draft moved ahead: the app opens its newest)
 
     # Combining ----------------------------------------------------------------------------------
 
-    def common_ancestor(self, doc: str, a: str, b: str) -> str | None:
-        """The newest checkpoint both a and b came from (by checkpoint id, so thinning doesn't lose
-        it), for combining them three ways; None if they share none."""
-        ca, cb = self._commit_of(doc, a), self._commit_of(doc, b)
-        mine = {self._meta(c)["id"] for c in self._all_commits([ca.id]).values()}
-        theirs = sorted(self._all_commits([cb.id]).values(), key=lambda c: (c.commit_time, self._meta(c)["t"]), reverse=True)
-        for c in theirs:
-            cid = self._meta(c)["id"]
-            if cid in mine and cid in self._cids(doc):
-                return cid
+    def _ids_from(self, commit) -> dict[str, object]:
+        """Checkpoint id -> commit, for every checkpoint this one came from (itself too)."""
+        return {self._meta(c)["id"]: c for c in self._all_commits([commit.id]).values()}
+
+    def ancestor(self, doc: str, a: str, other: str | None = None, b: str | None = None) -> dict | None:
+        """The checkpoint to combine a (of `doc`) and b (of `other`, `doc` by default) against, three
+        ways: the newest both came from, by checkpoint id (so thinning doesn't lose it). Two drafts
+        share their past; so do a copy and its original (Open as Copy, Save As, a Finder duplicate)
+        when the copy carried it; a copy that started empty is combined against the checkpoint it
+        was copied from (its record's "parent", kept in the original for this). {"doc": where to
+        read it, "id"}, or None when they share nothing."""
+        other = other or doc
+        ca, cb = self._commit_of(doc, a), self._commit_of(other, b)
+        mine, theirs = self._ids_from(ca), self._ids_from(cb)
+        for cid, c in sorted(theirs.items(), key=lambda kv: (kv[1].commit_time, self._meta(kv[1])["t"]), reverse=True):
+            if cid in mine and mine[cid].tree == c.tree:   # (ids are a document's own: two saved in the same
+                return {"doc": doc if cid in self._cids(doc) else other, "id": cid}   # millisecond aren't one)
+        if other != doc:
+            for copy, orig, orig_ids in ((doc, other, theirs), (other, doc, mine)):
+                par = (self.record(copy) or {}).get("parent") or {}
+                if par.get("doc") == orig and par.get("checkpoint") in orig_ids:
+                    return {"doc": orig, "id": par["checkpoint"]}
         return None
+
+    def common_ancestor(self, doc: str, a: str, b: str, other: str | None = None) -> str | None:
+        """`ancestor`'s checkpoint id (b of `other` when given), or None."""
+        got = self.ancestor(doc, a, other, b)
+        return got["id"] if got else None
+
+    def combine(self, doc: str, files: dict, theirs: str, *, other: str | None = None, note: str | None = None,
+                t: float | None = None, words: int | None = None, name: str | None = None,
+                path: str | None = None, version: str | None = None) -> dict:
+        """The result of combining (the app merged the content, three ways against `ancestor`) kept
+        as a checkpoint on the current draft: it came from both the draft's newest and `theirs` (a
+        checkpoint of `other`, another document, when given; else of this one, another draft's),
+        so a later combine of the same two starts from here. Undone like a restore (undo_restore):
+        the document as it was before is kept for that. note: what's shown ("Combined with …" by
+        default). Its entry."""
+        with self._locked():
+            rec = self._need(doc)
+            version = version or rec.get("current") or MAIN
+            src = {"doc": other, "id": theirs} if other and other != doc else theirs
+            if other and other != doc:
+                orec = self.record(other) or {}
+                what = f"“{orec['name']}”" if orec.get("name") else "a copy"
+            else:
+                what = next((f"the draft “{v['name']}”" for vid, v in rec["versions"].items()
+                             if vid != version and (h := self._head(doc, vid)) and self._meta(self.repo.object_store[h])["id"] == theirs),
+                            "an earlier checkpoint")
+            head = self._head(doc, version)
+            info = {"replaced": self._meta(self.repo.object_store[head])["id"]} if head else {}
+            return self.checkpoint(doc, files, kind="combine", note=note or f"Combined with {what}", t=t, words=words,
+                                   name=name, path=path, version=version, extra_parents=[src], info=info,
+                                   skip_same=False)
 
     # Room ----------------------------------------------------------------------------------------
 
@@ -1530,6 +1854,62 @@ def find_git() -> str | None:
         except (OSError, ValueError, Exception):   # noqa: BLE001 (any trouble: not this one)
             continue
     return _GIT["path"]
+
+
+_TRASH_RE = re.compile(r"v\d{1,6}-\d{1,12}")
+
+
+def _num(v):
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def clean_portable(p: dict, doc: str) -> dict:
+    """A portable record (`portable`) read from a repository, an export or a backup, kept only
+    where it's well formed (what came from elsewhere is never trusted): ValueError when it's
+    another document's."""
+    if not isinstance(p, dict):
+        raise ValueError("not a record")
+    if p.get("id") not in (None, doc):
+        raise ValueError("another document's record")
+    out: dict = {}
+    if isinstance(p.get("name"), str):
+        out["name"] = p["name"][:500]
+    if isinstance(p.get("app"), str):
+        out["app"] = p["app"][:64]
+    if _num(p.get("created")) is not None:
+        out["created"] = _num(p["created"])
+    par = p.get("parent")
+    if isinstance(par, dict) and isinstance(par.get("doc"), str) and _ID_RE.fullmatch(par["doc"]):
+        cp = par.get("checkpoint")
+        out["parent"] = {"doc": par["doc"], "checkpoint": cp if isinstance(cp, str) and _CID_RE.fullmatch(cp) else None}
+    vs = p.get("versions")
+    if isinstance(vs, dict):
+        out["versions"] = {}
+        for vid, v in vs.items():
+            if safe_version(vid) and isinstance(v, dict) and isinstance(v.get("name"), str) and v["name"].strip():
+                fr = v.get("from")
+                out["versions"][vid] = {"name": v["name"][:200], "created": _num(v.get("created")),
+                                        "from": fr if isinstance(fr, str) and _CID_RE.fullmatch(fr) else None}
+    if safe_version(p.get("current") or ""):
+        out["current"] = p["current"]
+    if isinstance(p.get("labels"), dict):
+        out["labels"] = {k: v[:500] for k, v in p["labels"].items()
+                         if isinstance(k, str) and _CID_RE.fullmatch(k) and isinstance(v, str) and v.strip()}
+    if isinstance(p.get("trash"), list):
+        out["trash"] = []
+        for e in p["trash"]:
+            if (isinstance(e, dict) and isinstance(e.get("ref"), str) and _TRASH_RE.fullmatch(e["ref"])
+                    and safe_version(e.get("version") or "") and isinstance(e.get("name"), str)):
+                fr = e.get("from")
+                out["trash"].append({"version": e["version"], "deleted": _num(e.get("deleted")) or 0.0, "ref": e["ref"],
+                                     "name": e["name"][:200], "created": _num(e.get("created")),
+                                     "from": fr if isinstance(fr, str) and _CID_RE.fullmatch(fr) else None})
+    nv = p.get("next_version")
+    if isinstance(nv, int) and not isinstance(nv, bool) and 2 <= nv <= 999999:
+        out["next_version"] = nv
+    if isinstance(p.get("started_from_here"), list):
+        out["started_from_here"] = [c for c in p["started_from_here"] if isinstance(c, str) and _CID_RE.fullmatch(c)]
+    return out
 
 
 def safe_version(name: str) -> bool:

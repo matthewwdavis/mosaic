@@ -120,10 +120,11 @@ if me.startswith("gemini"):
     if "--version" in args:
         print("0.50.0")
         sys.exit(0)
-    log(arg("--prompt"))
+    prompt = arg("--prompt") if "--prompt" in args else sys.stdin.read()   # (stdin when it isn't a terminal)
+    log(prompt)
     session = arg("--resume") or "gem-1"
     out({"type": "init", "timestamp": "t", "session_id": session, "model": "auto"})
-    out({"type": "message", "role": "user", "content": arg("--prompt")})
+    out({"type": "message", "role": "user", "content": prompt})
     out({"type": "message", "role": "assistant", "content": "Gemini ", "delta": True})
     out({"type": "tool_use", "tool_name": "read_file", "tool_id": "g1", "parameters": {"file_path": os.path.join(os.getcwd(), "a.md")}})
     out({"type": "tool_result", "tool_id": "g1", "status": "success", "output": "…"})

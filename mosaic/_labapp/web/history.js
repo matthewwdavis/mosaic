@@ -15,6 +15,10 @@
 //                          restore or a switch of draft
 //   openCopy(entry)        write that checkpoint out as a new document (the app asks where)
 //   compare(entry)         optional: compare that checkpoint with the document as it is
+//   combine(entry)         optional: combine another draft's checkpoint (entry.version: its draft)
+//                          into the open one: the app asks HistoryService.combine_sides for the
+//                          three sides, merges, opens the result and keeps it with
+//                          HistoryService.combined; then panel.combined(result) offers Undo Combine
 //   thumbnail(entry)       optional: a small picture of that checkpoint → Promise<url|null> (asked
 //                          for rows as they scroll into view, once per checkpoint)
 //   openSettings()         optional: open Settings ▸ History (the line shown while History is off)
@@ -22,6 +26,9 @@
 //   ask(title, prompt, value, placeholder)  a line of text → Promise<string|null>
 //   message(title, text)   tell the person something → Promise
 //   close()                close the panel's dialog
+//
+// Backups (HistoryService's backup_target): the panel's foot says when the document was last backed
+// up, or why not, with Back Up Now; Settings offers them only when the app can (backup_available).
 //
 // While History is off (and the document has a history), the panel can look, Restore, Undo
 // Restore and Open as Copy; naming, deleting and changing drafts wait for History to be on (the
@@ -136,7 +143,7 @@ export function historyPanel(doc = document, o) {
     const pic = o.thumbnail ? `<span class="labapp-history-thumb" aria-hidden="true"></span>` : "";
     let rows = "";
     for (const g of byDay(entries)) {
-      rows += `<div class="labapp-history-day" role="presentation">${esc(g.day)}</div>`;
+      rows += `<div class="labapp-history-day labapp-pane-sticky" role="presentation">${esc(g.day)}</div>`;
       for (const e of g.entries) {
         const sel = e.id === state.selected;
         rows += `<div class="labapp-history-row${e.named ? " named" : ""}${e.kind === "editing" ? " editing" : ""}${sel ? " selected" : ""}" role="option" aria-selected="${sel}" data-id="${esc(e.id)}" tabindex="${sel ? 0 : -1}">`
@@ -152,7 +159,7 @@ export function historyPanel(doc = document, o) {
     el.innerHTML = (d.importing?.running ? `<p class="labapp-history-busy">Bringing in earlier versions… ${esc(d.importing.step || "")}</p>` : "")
       + (!on ? `<p class="labapp-history-note labapp-history-off">History is off: you can look back, restore and open a copy, but nothing new is kept. `
         + `<button type="button" data-act="${o.openSettings ? "settings" : "on"}">${o.openSettings ? "Settings ▸ History…" : "Turn On…"}</button></p>` : "")
-      + (r ? `<p class="labapp-history-notice" role="status">${esc(restoredText(r))} <button type="button" data-act="undorestore">Undo Restore</button></p>` : "")
+      + (r ? `<p class="labapp-history-notice" role="status">${esc(restoredText(r))} <button type="button" data-act="undorestore">${r.kind === "combine" ? "Undo Combine" : "Undo Restore"}</button></p>` : "")
       + `<div class="labapp-history-bar">`
       + `<label>Draft <select class="labapp-history-version" aria-label="Draft">${vopts}</select></label>`
       + (viewingOther && on ? `<button type="button" data-act="switch">Switch to This Draft</button>` : "")
@@ -165,12 +172,16 @@ export function historyPanel(doc = document, o) {
       + `<button type="button" data-act="restore"${viewingOther ? " disabled" : ""} title="Make the selected checkpoint the document as it is (what's there now stays in History)">Restore</button>`
       + `<button type="button" data-act="copy" title="Open the selected checkpoint as a new document">Open as Copy…</button>`
       + (o.compare ? `<button type="button" data-act="compare" title="Compare the selected checkpoint with the document as it is">Compare…</button>` : "")
+      + (o.combine && on && viewingOther ? `<button type="button" data-act="combine" title="Bring this draft's changes since the two parted into the draft that's open">Combine…</button>` : "")
       + (on ? `<button type="button" data-act="name">Name…</button><button type="button" data-act="delete">Delete…</button>` : "")
       + `<span class="labapp-history-filters">`
       + `<label><input type="checkbox" data-filter="editing"${state.editing ? " checked" : ""}> While editing</label>`
       + `<label><input type="checkbox" data-filter="namedOnly"${state.namedOnly ? " checked" : ""}> Named only</label></span>`
       + `</div>`
       + `<div class="labapp-history-list${o.thumbnail ? " with-thumbs" : ""}" role="listbox" aria-label="Checkpoints" tabindex="-1">${rows}</div>`
+      + (d.backup && d.backup.on && d.backup.available
+        ? `<p class="labapp-history-backup labapp-history-note">${esc(backupText(d.backup))}`
+          + (on ? ` <button type="button" data-act="backup"${d.backup.running ? " disabled" : ""}>Back Up Now</button>` : "") + `</p>` : "")
       + `<p class="labapp-history-room labapp-history-note"></p>`;
     wire();
     if (seen) for (const row of el.querySelectorAll(".labapp-history-row")) seen.observe(row);
@@ -250,8 +261,14 @@ export function historyPanel(doc = document, o) {
       return refresh();
     }
     state.restored = null;   // (Undo Restore is offered until the next thing done in the panel)
+    if (what === "backup") {
+      await run(() => o.call("backup_now", { doc: o.docId }));
+      setTimeout(() => { if (el.isConnected) refresh(); }, 3000);
+      return refresh();
+    }
     if (what === "copy" && e) return run(() => o.openCopy(e));
     if (what === "compare" && e) return run(() => o.compare(e));
+    if (what === "combine" && e) return run(() => o.combine({ ...e, doc: o.docId, version: state.version }));
     if (what === "name" && e) {
       const v = await o.ask(e.named ? "Rename the Checkpoint" : "Name the Checkpoint", `A name for the checkpoint from ${when} (named ones are kept until you delete them; empty: no name)`, e.named ? e.note : "", "Submitted to the journal");
       if (v === null) return;
@@ -310,18 +327,41 @@ export function historyPanel(doc = document, o) {
     return null;
   }
 
+  // The app combined (o.combine): show the open draft, its result selected, with Undo Combine
+  async function combined(entry) {
+    state.version = null;
+    state.selected = entry?.id || null;
+    state.restored = entry || null;
+    await refresh();
+  }
+
   refresh();
-  return { el, refresh };
+  return { el, refresh, combined };
 }
 
-// What's said after a restore (beside its Undo Restore)
+// A document's backup, in a line (handle("list").backup): when it was last made, or why not
+export function backupText(b, now = Date.now() / 1000) {
+  if (!b) return "";
+  if (b.running) return "Backing up to GitHub…";
+  const at = (t) => `${dayLabel(t, now).replace(/^(Today|Yesterday)$/, (w) => w.toLowerCase())} at ${clock(t)}`;
+  if (b.last_error) {
+    return `Not backed up: ${b.last_error}`.replace(/\.?$/, ".")
+      + (b.next_try && !b.refused ? ` Trying again ${at(b.next_try)}.` : "")
+      + (b.last_ok ? ` Last backed up ${at(b.last_ok)}.` : "");
+  }
+  if (b.last_ok) return `Backed up to GitHub ${at(b.last_ok)}.` + (b.lfs_bytes ? ` Its large files there: ${bytes(b.lfs_bytes)}.` : "");
+  return b.when === "manual" ? "Not backed up yet: Back Up Now sends it." : "Not backed up yet.";
+}
+
+// What's said after a restore or a combine (beside its Undo Restore / Undo Combine)
 export function restoredText(entry) {
-  return entry?.note ? `${entry.note}.` : "Restored.";
+  return entry?.note ? `${entry.note}.` : entry?.kind === "combine" ? "Combined." : "Restored.";
 }
 
-// A restore as a notice for historyNotice (an app that closes the panel after a restore shows it)
+// A restore or a combine as a notice for historyNotice (an app that closes the panel after one shows it)
 export function restoreNotice(entry, docId) {
-  return { kind: "restored", text: restoredText(entry), doc: docId, id: entry.id, action: "undo_restore" };
+  const combine = entry?.kind === "combine";
+  return { kind: combine ? "combined" : "restored", text: restoredText(entry), doc: docId, id: entry.id, action: "undo_restore" };
 }
 
 // A quiet notice in the app's status bar or along its window's foot: the size notice
@@ -333,7 +373,7 @@ export function historyNotice(doc = document, notice, o = {}) {
   const el = doc.createElement("div");
   el.className = "labapp-history-notice labapp-history-toast";
   el.setAttribute("role", "status");
-  const label = notice.action === "settings" ? "Settings ▸ History…" : notice.action === "undo_restore" ? "Undo Restore" : "";
+  const label = notice.action === "settings" ? "Settings ▸ History…" : notice.action === "undo_restore" ? (notice.kind === "combined" ? "Undo Combine" : "Undo Restore") : "";
   el.innerHTML = `<span>${esc(notice.text)}</span>`
     + (label ? ` <button type="button" data-act="go">${esc(label)}</button>` : "")
     + ` <button type="button" data-act="close" aria-label="Close" title="Close">×</button>`;
@@ -385,6 +425,8 @@ export function historySettings(doc = document, o) {
       + `<label><input type="checkbox" data-key="thin_imported"${r.thin_imported ? " checked" : ""}> Thin out versions brought in from before History too</label>`
       + `<label>A document copied outside ${esc(o.appName || "the app")}: ${pick("duplicates", r.duplicates, [["own", "its own history, starting with the original's"], ["share", "shares the original's history"], ["empty", "its own history, starting empty"], ["ask", "ask me"]])}</label>`
       + `<label>Tell me when all history passes ${num("warn_gb", r.warn_gb)} GB (0: never)</label>`
+      + (got.backup_available ? `<label><input type="checkbox" data-key="backup"${r.backup ? " checked" : ""}> Back up each document to GitHub (each its own private repository)</label>`
+        + `<label>Back up: ${pick("backup_when", r.backup_when, [["named", "after each named checkpoint"], ["daily", "once a day"], ["manual", "only when I ask"]])}</label>` : "")
       + `</fieldset>`
       + `<p class="labapp-history-room labapp-history-note"></p>`
       + `<p><button type="button" data-act="cleanup"${off && !got.exists ? " disabled" : ""}>Clean Up Now</button></p>`;

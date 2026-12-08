@@ -10,7 +10,11 @@
   background: var(--history-bg, var(--page, var(--panel, #fff))); }
 .labapp-history-day { position: sticky; top: 0; padding: 4px 10px; font-size: .85em; font-weight: 600;
   color: var(--history-ink-2, var(--ink-2, var(--muted, #6b6b75)));
-  background: var(--history-day-bg, var(--chrome-2, var(--panel, #f4f4f6))); }
+  background: var(--history-day-bg, var(--chrome-2, var(--panel, #f4f4f6)));
+  /* (history.js makes each a labapp-pane-sticky: with labapp's panes.css and glass on, all but solid
+     over the rows scrolling under it, 96% of the app's day colour, and blurred; with Glass Off, or
+     no panes.css, as above) */
+  --pane-sticky: color-mix(in srgb, var(--history-day-bg, var(--pane-solid, var(--chrome-2, var(--panel, #f4f4f6)))) 96%, transparent); }
 .labapp-history-row { display: grid; grid-template-columns: 4em minmax(8em, auto) 1fr; gap: 8px; align-items: baseline;
   padding: 4px 10px; cursor: default; outline: none; }
 .labapp-history-row:hover { background: var(--history-hover, var(--hover, rgba(0, 0, 0, .05))); }

@@ -320,3 +320,20 @@ def test_only_a_files_date_changing_is_no_change(home, tmp_path):
     os.utime(path, (time.time() - 3600, time.time() - 3600))   # (a backup or a sync touching it)
     assert api.document_changed(path)["changed"] is False
     assert "outside" not in api.save_document(_doc("Mine"), path)
+
+
+def test_with_history_on_a_file_history_cant_take_is_kept_in_browse_versions(home, tmp_path):
+    """The file changed outside is no figure any more (an agent wrote something else there): History
+    can't checkpoint it, so it is kept as an earlier version instead of being saved over unkept."""
+    api = Api()
+    api.history("set_settings", {"changes": {"enabled": True}})
+    path = str(tmp_path / "fig.mff")
+    doc = _doc("Mine")
+    doc.setdefault("meta", {})["document_id"] = api.save_document(doc, path)["document_id"]
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("not a figure any more")
+    os.utime(path, ns=(time.time_ns(), time.time_ns() + 5_000_000))
+    assert api.save_document(doc, path)["outside"] is True
+    folder = os.path.join(kept.versions_root(), kept.file_key(path))
+    copies = [os.path.join(folder, f) for f in os.listdir(folder)] if os.path.isdir(folder) else []
+    assert any(open(c, encoding="utf-8", errors="replace").read() == "not a figure any more" for c in copies)
