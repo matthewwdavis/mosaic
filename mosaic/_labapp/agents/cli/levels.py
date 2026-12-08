@@ -8,11 +8,15 @@ agent program, in its own flags.
 
 Where a program can't put its question to the app (Codex and Gemini CLI run without a person to
 ask when started in the background), the level falls to the nearest safer thing that program can
-do, and `note` says so in the panel: nothing is ever allowed that the level doesn't allow, apart
-from Codex at "edit", which runs commands itself, but only inside the folder's sandbox with no
-internet (see NOTES; the owner may prefer "look" there).
+do, and `note` says so in the panel: nothing is ever allowed that the level doesn't allow.
 
-    plan(provider_id, level) -> {"args": [...], "asks": bool, "note": "...", "effective": level}
+A provider may also declare a level it can't honour at all (UNAVAILABLE): Codex can't ask before
+commands, so "edit" isn't offered for it. The panel greys that stop and the slider skips it; here,
+`usable()` turns such a level into the nearest safer one the provider has, and `plan()` always does
+that first, so a send at a level the provider can't honour runs at the safer one, never as asked.
+
+    plan(provider_id, level) -> {"args": [...], "asks": bool, "note": "...", "effective": level, "level": level}
+    usable(provider_id, level) -> the level itself, or the nearest safer one the provider has
 
 Verified on this computer (Claude Code 2.1.337, 7 Dec 2026): the claude flags below, and that with
 --permission-prompt-tool stdio a change is asked as a control_request (can_use_tool) answered on
@@ -48,14 +52,12 @@ CLAUDE = {
              "note": ""},
 }
 
-# Codex (codex exec): its sandbox; exec mode never stops to ask, so asking levels fall back
+# Codex (codex exec): its sandbox; exec mode never stops to ask, so asking levels fall back, and
+# "edit" (ask before commands) isn't offered at all (UNAVAILABLE)
 CODEX = {
     "look": {"args": ["--sandbox", "read-only"], "asks": False, "note": ""},
     "ask": {"args": ["--sandbox", "read-only"], "asks": False, "effective": "look",
             "note": "Codex can't stop to ask you inside the app, so at this level it only looks: it changes nothing and runs nothing that writes."},
-    "edit": {"args": ["--sandbox", "workspace-write"], "asks": False,
-             "note": "Codex can't stop to ask you inside the app: at this level it edits files and runs commands by itself, "
-                     "but only inside this folder and without the internet (its sandbox)."},
     "auto": {"args": ["--sandbox", "danger-full-access"], "asks": False, "note": ""},
 }
 
@@ -77,20 +79,48 @@ CUSTOM_NOTE = ("The app can't limit what a custom command does: the level is pas
 
 TABLE = {"claude": CLAUDE, "codex": CODEX, "gemini": GEMINI}
 
+# Levels a provider can't honour, with the reason the panel gives (greyed stop, its hover and focus
+# words, read to screen readers). Each provider's table has no entry for these
+UNAVAILABLE = {"codex": {"edit": "Codex can't ask before commands"}}
+
 
 def valid(level: str | None) -> str:
     return level if level in LEVELS else DEFAULT
 
 
-def plan(provider: str, level: str | None) -> dict:
-    """What a level means for a provider: its flags, whether the app will be asked, a note for the panel."""
+def unavailable(provider: str | None) -> dict[str, str]:
+    """{level: why not} for the levels this provider can't honour (none for most)."""
+    return dict(UNAVAILABLE.get(provider or "", {}))
+
+
+def usable(provider: str | None, level: str | None) -> str:
+    """The level, or, when the provider can't honour it, the nearest safer level it can (never a
+    less safe one: "look" is always there)."""
     level = valid(level)
+    off = UNAVAILABLE.get(provider or "", {})
+    i = LEVELS.index(level)
+    while LEVELS[i] in off and i > 0:
+        i -= 1
+    return LEVELS[i]
+
+
+def plan(provider: str, level: str | None) -> dict:
+    """What a level means for a provider: its flags, whether the app will be asked, a note for the panel.
+    A level the provider can't honour is planned as the nearest safer one (usable())."""
+    level = usable(provider, level)
     if provider not in TABLE:
         return {"args": [], "asks": False, "note": CUSTOM_NOTE, "effective": level, "level": level}
     p = TABLE[provider][level]
     return {"args": list(p["args"]), "asks": p["asks"], "note": p.get("note", ""), "effective": p.get("effective", level), "level": level}
 
 
-def describe() -> list[dict]:
-    """The levels for the panel's slider, in order."""
-    return [{"id": lv, **WORDS[lv], "confirm": lv == CONFIRM} for lv in LEVELS]
+def dropped_words(reason: str, level: str) -> str:
+    """What the panel says when the level was moved down for an agent that can't honour it."""
+    return f"{reason}, so it's set to “{WORDS[level]['name']}”."
+
+
+def describe(provider: str | None = None) -> list[dict]:
+    """The levels for the panel's slider, in order; for a provider, those it can't honour carry
+    "unavailable": the reason."""
+    off = UNAVAILABLE.get(provider or "", {})
+    return [{"id": lv, **WORDS[lv], "confirm": lv == CONFIRM, **({"unavailable": off[lv]} if lv in off else {})} for lv in LEVELS]
