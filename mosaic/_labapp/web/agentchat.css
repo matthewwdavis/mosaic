@@ -67,6 +67,26 @@
   left: calc(12px + var(--agentchat-tick, 0) * (100% - 24px)); transform: translateX(-50%); }
 .agentchat-ticks span:first-child { left: 0; transform: none; }
 .agentchat-ticks span:last-child { left: auto; right: 0; transform: none; }
+/* A stop the agent can't honour (agentchat.js: .agentchat-tick-off, data-off = why): its name greyed,
+   a hollow ring on the bar where its stop would be (the slider skips it), and why in a callout under
+   it while the level box is hovered or the slider has the focus. The same words are read with the
+   slider (.agentchat-level-off, its aria-describedby), which is otherwise hidden */
+.agentchat-ticks span.agentchat-tick-off { color: color-mix(in srgb, var(--agentchat-ink-2, var(--ink-2, var(--muted, #5c5c66))) 50%, transparent);
+  text-decoration: line-through; cursor: help; }
+.agentchat-ticks span.agentchat-tick-off::before { content: ""; position: absolute; left: 50%; top: -18px; width: 8px; height: 8px;
+  margin-left: -4px; border-radius: 50%; border: 1.5px solid currentColor; background: var(--agentchat-panel, var(--chrome-2, var(--panel, #f2f2f4))); }
+.agentchat-ticks span.agentchat-tick-off::after { content: attr(data-off); display: none; position: absolute; z-index: 3; top: 100%; left: 50%;
+  transform: translateX(-70%); width: max-content; margin-top: 3px; padding: 3px 7px; border-radius: 5px; white-space: nowrap; text-decoration: none;
+  font-size: 1.1em; color: var(--agentchat-ink, var(--ink, var(--text, #1d1d22)));
+  /* (solid, whatever the app's see-through colours: what's under it never shows through) */
+  background: var(--agentchat-callout-bg, light-dark(#fff, #2c2c31));
+  border: 1px solid var(--agentchat-line, var(--line-color, var(--line, rgba(0, 0, 0, .22)))); box-shadow: 0 2px 6px rgba(0, 0, 0, .18); }
+.agentchat-level { position: relative; }
+.agentchat-level:hover .agentchat-tick-off::after, .agentchat-level:focus-within .agentchat-tick-off::after { display: block; }
+.agentchat-level-off { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0);
+  white-space: nowrap; border: 0; }
+.agentchat-level-dropped { margin-top: 4px; font-size: .88em; padding: 4px 6px; border-radius: 4px;
+  background: var(--agentchat-note-bg, rgba(214, 150, 0, .14)); }
 .agentchat-level-desc { margin-top: 4px; font-size: .9em; }
 .agentchat-level-note { margin-top: 4px; font-size: .88em; padding: 4px 6px; border-radius: 4px;
   background: var(--agentchat-note-bg, rgba(214, 150, 0, .14)); }

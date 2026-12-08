@@ -116,11 +116,13 @@ class ChatService:
         found = self.detect()
         p = self.prefs()
         agent = self._chosen(found)
-        level = p["agentChatLevel"]
+        # (a level this agent can't honour is shown, and sent, as the nearest safer one it can)
+        level = levels.usable(agent, p["agentChatLevel"])
         plan = levels.plan(agent, level) if agent else {"note": "", "effective": level, "asks": False}
+        dropped = self._dropped(agent, p["agentChatLevel"], found)
         return {"on": True, "app": self.app, "agents": [found[k] for k in providers.ORDER], "agent": agent, "level": level,
-                "levels": levels.describe(), "confirmed": bool(p["agentChatConfirmed"]), "confirmWords": levels.CONFIRM_WORDS,
-                "note": plan["note"], "effective": plan["effective"], "asks": plan["asks"],
+                "levels": levels.describe(agent), "confirmed": bool(p["agentChatConfirmed"]), "confirmWords": levels.CONFIRM_WORDS,
+                "note": plan["note"], "effective": plan["effective"], "asks": plan["asks"], **({"dropped": dropped} if dropped else {}),
                 "custom": self._custom(), "customContract": providers.Custom.__doc__.split("\n\n", 1)[1].strip(),
                 "paths": p["agentChatPaths"]}
 
@@ -158,7 +160,22 @@ class ChatService:
             self._set(out)
         if refresh:
             self.detect(refresh=True)
+        # (the agent chosen now can't honour the level: the nearest safer one it can is kept instead,
+        # and the panel says so once)
+        found = self.detect()
+        agent, was = self._chosen(found), self.prefs()["agentChatLevel"]
+        dropped = self._dropped(agent, was, found)
+        if dropped:
+            self._set({"agentChatLevel": levels.usable(agent, was)})
+            return {**self.state(), "dropped": dropped}
         return self.state()
+
+    def _dropped(self, agent: str, level: str, found: dict) -> str:
+        """Why the level is moved down for this agent ("" when it can honour it)."""
+        if not agent or levels.usable(agent, level) == levels.valid(level):
+            return ""
+        why = levels.unavailable(agent).get(levels.valid(level)) or f"{found.get(agent, {}).get('name', agent)} can't work at that level"
+        return levels.dropped_words(why, levels.usable(agent, level))
 
     # Conversations -----------------------------------------------------------------------------------
 
@@ -233,7 +250,8 @@ class ChatService:
             conv.add({"kind": "start", "agent": agent, "agentName": prov.name, "cwd": folder, "level": plan["level"]})
             if os.path.normcase(os.path.normpath(folder)) == os.path.normcase(os.path.normpath(self.home)):
                 conv.add({"kind": "note", "words": HOME_NOTE})   # (the document's own folder, but said)
-        level = self.prefs()["agentChatLevel"]
+        # (never at a level the agent can't honour: the nearest safer one it can, as the panel shows)
+        level = levels.usable(conv.provider.id, self.prefs()["agentChatLevel"])
         try:
             conv.send(text, level, self.preface(conv, context))
         except Busy as exc:
