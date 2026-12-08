@@ -43,7 +43,28 @@ class Handler(_shared.Handler):
         if rest.startswith("asset/"):
             self._asset(rest[6:], query)
             return True
+        if rest.startswith("sides/"):
+            self._side_page(rest[6:], query)
+            return True
         return False
+
+    def _side_page(self, rest: str, query: dict) -> None:
+        """sides/<session>/<side>/<page index>?w=<px>: a page of one of the states of a figure the
+        editor holds to compare or combine (figuresides.py), drawn about that wide."""
+        parts = rest.split("/")
+        try:
+            token, side, index = parts[0], parts[1], int(parts[2])
+            px = int(query.get("w", ["480"])[0])
+        except (IndexError, ValueError):
+            return self._send(400, b"bad page", "text/plain")
+        try:
+            out = self.server.api.history_side_png(token, side, index, px)
+        except KeyError:
+            return self._send(404, b"closed", "text/plain")
+        if not out:
+            return self._send(404, b"no page", "text/plain")
+        with open(out, "rb") as fh:
+            self._send(200, fh.read(), "image/png", cache=True)
 
     def _asset(self, name: str, query: dict) -> None:
         cache = get_cache()
