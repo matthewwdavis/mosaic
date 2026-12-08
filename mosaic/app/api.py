@@ -2224,6 +2224,13 @@ class Api:
             raise PermissionError("only for the editor self-test")
         names = ("MOSAIC_GITHUB_API", "MOSAIC_GITHUB_WEB", "MOSAIC_BACKUP_CLIENT_ID", "MOSAIC_KEYSTORE")
         stand_in = getattr(self, "_selftest_github", None)
+        if spec is not None and spec.get("wait_sign_in"):
+            # (the sign-in under way, until GitHub, stood in for, has taken the code: in real time,
+            # which the headless self-test's clock isn't)
+            end = time.time() + 20
+            while time.time() < end and self.backups.handle("status", {}).get("state") == "waiting":
+                time.sleep(0.05)
+            return self.backups.handle("status", {})
         if spec is None:
             if stand_in is not None:
                 gh, saved = stand_in

@@ -4371,6 +4371,8 @@ async function historyTransferChecks(app, out) {
     acct()?.textContent);
     // Sign In to GitHub…: a code to type on GitHub (the stand-in takes it), then signed in, and backups offered
     acct().querySelector("button[data-act=signin]").click();
+    await until(() => acct()?.querySelector("button[data-act=cancel]"));
+    await rpc("selftest_github", { wait_sign_in: true });   // (GitHub takes the code, in real time)
     await until(() => /selftest-user/.test(acct()?.textContent || "") && dlg.querySelector(".labapp-history-settings [data-key=backup]"), 20000);
     check(dlg.querySelector(".labapp-history-settings [data-key=backup]") && dlg.querySelector(".labapp-history-settings [data-key=backup_when]")
       && /Signed in to GitHub as selftest-user/.test(acct()?.textContent || "")
