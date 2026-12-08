@@ -72,6 +72,23 @@ def keys(got):
 
 # The merge, rule by rule ------------------------------------------------------------------------------
 
+def test_what_the_other_side_deleted_lets_go_of_line_ends_labels_and_fills_as_deleting_by_hand_does():
+    b = base_doc()
+    line = {"id": "ln", "type": "line", "points": [[0, 0], [10, 10]], "start_link": {"item": "a", "site": "m1"},
+            "end_link": {"item": "b", "site": "m3"}}
+    label = {"id": "lb", "type": "shape", "geom": "rect", "textbox": True, "frame": [0, 0, 5, 5], "attach": {"to": "a"}}
+    fill = {"id": "fl", "type": "shape", "geom": "region", "region": {"items": ["a"]}, "fill": "#cccccc"}
+    keep = {"id": "fk", "type": "shape", "geom": "region", "region": {"items": ["a", "b"]}, "fill": "#cccccc"}
+    b["pages"][0]["items"] += [line, label, fill, keep]
+    m, t = copy.deepcopy(b), copy.deepcopy(b)
+    t["pages"][0]["items"] = [it for it in t["pages"][0]["items"] if it["id"] != "a"]   # (deleted there)
+    got = merge(b, m, t)
+    assert item(got["doc"], "a") is None and item(got["doc"], "fl") is None   # (a fill with none of its lines left goes)
+    assert "start_link" not in item(got["doc"], "ln") and item(got["doc"], "ln")["end_link"]["item"] == "b"
+    assert "attach" not in item(got["doc"], "lb") and item(got["doc"], "fk") is not None
+    assert not got["conflicts"]
+
+
 def test_both_sides_the_base_or_only_this_one_changed_is_this_figure_unchanged():
     b = base_doc()
     assert merge(b, copy.deepcopy(b), copy.deepcopy(b))["doc"] == b

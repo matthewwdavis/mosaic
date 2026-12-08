@@ -497,6 +497,50 @@ class _Merge:
                 doc[k] = copy.deepcopy(v)
 
 
+def let_go(doc: dict) -> None:
+    """What deleting by hand leaves, for objects the combine took away: a line's end linked to an
+    object no longer there is let go where it is, a label attached to a panel no longer there is
+    detached, and an area fill none of whose lines and shapes are left goes too (as the editor's
+    Delete and its links' follow-up do: main.js deleteSelection, canvas.js)."""
+    def walk(items):
+        for it in items or []:
+            if isinstance(it, dict):
+                yield it
+                if it.get("type") == "group":
+                    yield from walk(it.get("items"))
+
+    def prune(items, ids):
+        kept = []
+        for it in items or []:
+            if not isinstance(it, dict):
+                kept.append(it)
+                continue
+            if it.get("geom") == "region" and (it.get("region") or {}).get("items") \
+                    and not any(i in ids for i in it["region"]["items"]):
+                continue
+            if it.get("type") == "group":
+                it["items"] = prune(it.get("items"), ids)
+            kept.append(it)
+        return kept
+
+    pages = [p for p in doc.get("pages") or [] if isinstance(p, dict)]
+    while True:
+        ids = {it.get("id") for p in pages for it in walk(p.get("items"))}
+        before = len(ids)
+        for p in pages:
+            p["items"] = prune(p.get("items"), ids)
+        ids = {it.get("id") for p in pages for it in walk(p.get("items"))}
+        if len(ids) == before:
+            break
+    for p in pages:
+        for it in walk(p.get("items")):
+            for k in ("start_link", "end_link"):
+                if isinstance(it.get(k), dict) and it[k].get("item") not in ids:
+                    del it[k]
+            if isinstance(it.get("attach"), dict) and it["attach"].get("to") not in ids:
+                del it["attach"]
+
+
 def merge(base: dict | None, mine: dict, theirs: dict, choices: dict | None = None) -> dict:
     """The other side's changes since `base` brought into `mine` (see the module's notes):
     {"doc", "conflicts", "summary", "pictures"}."""
@@ -507,6 +551,7 @@ def merge(base: dict | None, mine: dict, theirs: dict, choices: dict | None = No
     mg.objects()
     doc = {k: copy.deepcopy(v) for k, v in mine.items() if k not in ("pages", "assets")}
     doc["pages"] = mg.build()
+    let_go(doc)
     mg.settings(doc)
     mg.lists(doc)
     assets, origin = mg.assets(doc)
