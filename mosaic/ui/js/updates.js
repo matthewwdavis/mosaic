@@ -323,8 +323,7 @@ export const updates = {
       if (!st || st.state === "waiting") continue;
       done = true;
       if (st.state === "done") {
-        state.textContent = why === "backup" ? `Signed in as ${st.login || "you"}. Settings ▸ History can turn backups on now.`
-          : `Signed in as ${st.login || "you"}. mosaic looks for updates now.`;
+        state.textContent = `Signed in as ${st.login || "you"}. mosaic looks for updates now.`;
         announce(state.textContent);
         open.hidden = true;
         dlg.querySelector("button[value=close]").textContent = "Close";
