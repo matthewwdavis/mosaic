@@ -29,6 +29,7 @@ import { historyNotice, restoreNotice } from "../../labapp/history.js";   // (Hi
 import { installTips } from "../../labapp/tips.js";   // (a button's callout, shared with prose: labapp's web/tips.js)
 import { isSearchKey } from "../../labapp/cmdsearch.js";   // (command search's ⌘⇧P, shared with prose)
 import { updates } from "./updates.js";
+import { spelling } from "./spelling.js";   // (spelling while typing and Check Spelling, shared with prose: labapp's web/spelling.js)
 import { rulers } from "./rulers.js";
 import { splitters } from "./splitters.js";
 import { findItem, store } from "./store.js";
@@ -122,7 +123,8 @@ const app = {
         c("Cut", "cut"), c("Copy", "copy"), c("Paste", "paste"), c("Paste as Picture", "pastePicture"),
         c("Duplicate", "duplicate"), c("Transform Again", "transformAgain"), c("Delete", "delete"), c("Select All", "selectAll"),
         { title: "Select Same", items: SAME.map(([what, name]) => c(name.replace(/\b(?!and\b|of\b)\w/g, (ch) => ch.toUpperCase()), sameCommand(what))) }, "-",
-        c("Copy Style", "copyStyle"), c("Paste Style", "pasteStyle"), c("Pick Colour from Page", "eyedropper")] },
+        c("Copy Style", "copyStyle"), c("Paste Style", "pasteStyle"), c("Pick Colour from Page", "eyedropper"), "-",
+        c("Check Spelling…", "checkSpelling"), tick("Check Spelling While Typing", "toggleSpelling")] },
       { title: "View", items: [c("Zoom In", "zoomIn"), c("Zoom Out", "zoomOut"), c("True Size", "zoom100"),
         c("Fit Page in Window", "zoomFit"), tick("Fit on Window Resize", "toggleFitOnResize"), c("Centre Page", "centrePage"), "-",
         tick("Rulers", "toggleRulers"), tick("Grid", "toggleGrid"), tick("Guides", "toggleGuides"), tick("Snap", "toggleSnap"),
@@ -146,7 +148,7 @@ const app = {
     const vision = canvas.colourVision || "normal";
     return { toggleRulers: !!this.prefs.show_rulers, toggleGrid: !!this.prefs.show_grid, toggleGuides: !!this.prefs.show_guides,
       toggleSnap: !!this.prefs.snap, toggleNudgeZoom: !!this.prefs.nudge_zoom, toggleFitOnResize: this.prefs.fit_on_resize !== false, toggleDangerous: !!this.dangerous,
-      toggleScaleTextLines: !!this.prefs.scale_text_lines,
+      toggleScaleTextLines: !!this.prefs.scale_text_lines, toggleSpelling: this.prefs.spelling !== false,
       togglePageEdge: this.prefs.show_page_edge !== false, toggleDimOffPage: this.prefs.dim_off_page !== false,
       togglePreview: !!canvas.preview, toggleAutoSave: !!store.doc?.meta?.autosave,
       ...Object.fromEntries(GLASS_LEVELS.map(([k]) => [`glass_${k}`, glassLevel(this.prefs.glass) === k])),
@@ -3201,6 +3203,12 @@ app.commands = {
   detachLabel: cmd("Detach label: let the selected label stay put when its panel moves", () => app.detachLabel(), null, null, "Detach label"),
   copyStyle: cmd("Copy style", () => app.copyStyle(), `${M}${S}C`, key("c", { shift: true }), "Copy style"),
   pasteStyle: cmd("Paste style", () => app.pasteStyle(), `${M}${S}V`, key("v", { shift: true }), "Paste style"),
+  // Spelling (spelling.js): ⌥⌘L as Word's on a Mac; F7 as Word's and LibreOffice's on Windows and Linux
+  checkSpelling: cmd("Check spelling: every text in the figure, one misspelled word at a time", () => spelling.checkSpelling(),
+    isMac ? `${M}${A}L` : "F7", (e) => (isMac ? e.metaKey && e.altKey && !e.shiftKey && !e.ctrlKey && (e.code === "KeyL" || e.key.toLowerCase() === "l")
+      : plain(e) && !e.shiftKey && e.key === "F7"), "Spelling"),
+  toggleSpelling: cmd("Check spelling while typing: misspelled words underlined in red as you type in a text box", () => spelling.toggle(),
+    null, null, "As you type"),
   formatPainter: cmd("Format painter: click it, then click an object to give it the selected object's style "
     + "(double-click it to keep painting)", () => app.formatPainter(), null, null, "Painter"),
   transformAgain: cmd("Transform again: repeat the last move, resize or turn", () => app.transformAgain(), `${M}${S}D`,
@@ -3371,7 +3379,7 @@ document.addEventListener("keydown", (e) => {
   // Drawing with the pen or editing points: Enter, Escape and Delete are theirs (pen.js)
   if (!inField && canvas.penKey(e)) { e.preventDefault(); return; }
   // In text fields only the document-level commands are ours; everything else stays native
-  const always = ["save", "saveAs", "open", "new", "export"];
+  const always = ["save", "saveAs", "open", "new", "export", "checkSpelling"];
   for (const [name, c] of Object.entries(app.commands)) {
     if (!c.match || !c.match(e)) continue;
     if (inField && !always.includes(name)) return;
@@ -3676,6 +3684,7 @@ async function start() {
   canvas.onPreview = (on) => app.togglePreview(on);   // (the Stop button on its note)
   rulers.onMenu = (axis, index, x, y) => app.guideMenu(axis, index, x, y);
   panels.init(app);
+  spelling.install(app, (...a) => panels.dialog(...a));   // (underlines while typing, their menu, Check Spelling: spelling.js)
   // A button's name, shortcut and what it does when the pointer rests on it for ¾ second (Preferences ▸ Interface)
   app.tips = installTips(document, { enabled: () => app.prefs?.button_tips !== false });
   updates.init(app, panels);   // the status bar's note when a new version is ready

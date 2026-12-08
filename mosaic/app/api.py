@@ -26,6 +26,7 @@ from ..resolve import Resolver, shape_outline
 from ..updates import parse_version
 from . import clipboard, figurehistory, kept, powerpoint
 from .._labapp.history import new_document_id
+from .._labapp.spelling import SpellingApi
 
 DECK_EXTENSIONS = (".pptx", ".pptm", ".potx")
 DECKS_KEPT = 4   # decks kept imported for the slide picker (the slides chosen then come from them)
@@ -82,6 +83,9 @@ PREFS_DEFAULTS = {
     # History (figurehistory.py, Settings ▸ History): its settings, as the shared History has them
     # (None: never set, so History is off), and whether the one-time offer to turn it on was made
     "history": None, "history_offered": False,
+    # Spelling (_labapp/spelling.py, ui/js/spelling.js): misspelled words underlined while a text box
+    # is typed in (Edit > Check Spelling While Typing), in this English
+    "spelling": True, "spelling_language": "en-US",
 }
 PREFS_VERSION = 2
 
@@ -170,7 +174,7 @@ def _unlock(fh) -> None:
         pass
 
 
-class Api:
+class Api(SpellingApi):
     def __init__(self):
         self._first_run = not os.path.exists(_prefs_path())   # (before anything saves a setting)
         # The app's windows, by number (pywebview's Window objects; none in browser mode), and
@@ -623,6 +627,16 @@ class Api:
         from ..export.run import page_colour_at
         with self._thumb_lock:
             return page_colour_at(doc, int(page_index), float(point[0]), float(point[1]), fonts=get_font_index())
+
+    # Spelling (_labapp/spelling.py: spellcheck(action, payload) is its one method). Learned words
+    # are the suite's shared file, which prose reads too, and taught to the Mac's own dictionary; a
+    # test copy (MOSAIC_HOME) keeps its own and never teaches the Mac
+    def _spelling_options(self) -> dict:
+        home = os.environ.get("MOSAIC_HOME")
+        if not home:
+            return {}
+        return {"teach_system": False, "learned": os.path.join(home, "spelling", "learned-words.txt"),
+                **({"system": False} if os.environ.get("MOSAIC_SPELLING") == "words" else {})}
 
     def _remember(self, path: str) -> None:
         prefs = self.prefs_get()

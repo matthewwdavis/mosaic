@@ -106,7 +106,10 @@ in the app's window it also watches a real export's own progress), `--only
 pictures` the Style tab's picture menus, `--only textribbon` the Home tab's Text section
 (several boxes at once, the highlighted words while typing, typing in shapes, switching to Home
 and back), and
-`--only journallabels` panel labels following a page's journal, `--only journalchecks` the
+`--only spelling` spelling (underlines while typing that leave the text alone, the right-click
+menu, Learn shared through the learned-words file, the switch, Check Spelling through every text,
+Settings ▸ Spelling, exports the same with underlines showing; `tests/test_spelling.py` has the
+engine side's glue), `--only journallabels` panel labels following a page's journal, `--only journalchecks` the
 journal's line widths, resolution by picture kind and Export window flags, and `--only zoombox`
 the zoom percentage to type into and its ▾ list (labapp's zoombox.js), `--only resizefit` the page
 fitting the view again as its size changes (and the switch), `--only textcombo` the text size and
