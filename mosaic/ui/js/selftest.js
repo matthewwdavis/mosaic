@@ -18,6 +18,7 @@ import { objectTab, selectionTab } from "./ribbonfollow.js";
 import { SIZE_LIST, parseSize } from "./textribbon.js";
 import { fontChoices } from "./textformat.js";
 import { tipOf } from "../../labapp/tips.js";
+import { compareViews } from "./compare.js";
 
 const MMPT = 72 / 25.4;
 const gRectFor = (id, x, y, w, hh) => ({ id, type: "shape", geom: "rect", frame: [x, y, w, hh], rot: 0, flip_h: false, flip_v: false,
@@ -4316,6 +4317,404 @@ async function historyChecks(app, out) {
   }
 }
 
+// History beyond this computer: File ▸ Export with History… writes a copy of the figure's file that
+// carries its History, and opening that copy (here, on the computer that has it) takes nothing in
+// twice; Settings ▸ History offers backups to GitHub only while mosaic is signed in (the updater's
+// sign-in stood in for), says which account, and the panel then has the backup line and Back Up
+// Now; File ▸ Restore from Backup… asks which backup. Off again at the end
+async function historyTransferChecks(app, out) {
+  const run = Date.now().toString(36), path = `${out}/selftest-transfer-${run}.mff`, dest = `${out}/selftest-transfer-${run} with history.mff`;
+  const pathDialog = panels.pathDialog, native = app.info.native, tell = panels.tell, picker = panels.backupPicker;
+  const top = () => [...document.querySelectorAll("dialog[open]")].pop();
+  const closeAll = () => { for (const d of document.querySelectorAll("dialog[open]")) d.close(); };
+  const told = [];
+  const base = { kind: "installed", mode: "off", channel: "stable", access: "public", configured: true, error: null, busy: null,
+    failed: null, update: null, staged: null, previous: null, updated: null, installing: false, checked: Date.now() / 1000 };
+  try {
+    await app.historyCall("set_settings", { changes: { enabled: true, backup: false } });
+    for (let i = 0; i < 300 && (await app.historyCall("import")).running; i++) await wait(100);
+    panels.tell = (title, text) => { told.push(text); };
+    store.setDoc(await rpc("new_document"));
+    store.update("Box", (doc) => doc.pages[0].items.push(gRectFor("tr1", 10, 10, 30, 20)));
+    app.info.native = false;
+    const asked = [path, dest];   // (Save first, as the figure was never saved; then where the copy goes)
+    panels.pathDialog = async () => asked.shift() || null;
+    await app.exportWithHistory();
+    const exported = await rpc("open_document", dest).catch(() => null);
+    check(/selftest-transfer-[a-z0-9]+\.mff$/.test(store.path || "") && !store.dirty && exported?.history === true
+      && exported.doc.meta?.document_id === store.doc.meta?.document_id,
+      "Export with History saves the figure, then writes a copy of its file that carries its History (and its id)",
+      `${store.path} ${exported?.history}`);
+    // (opened on the computer that has its History: nothing new comes in, nothing is said)
+    told.length = 0;
+    const took = await app.historyFromFile(dest);
+    check(took?.status === "unchanged" && !told.length, "opening it where its History is already kept takes nothing in twice",
+      `${JSON.stringify(took)} ${told.join(" | ")}`);
+    // Settings ▸ History: no GitHub app for backups in this copy yet: said so, no sign-in offered,
+    // even signed in for updates
+    await rpc("selftest_update", { ...base, signed_in: "selftest-user", backup_set_up: false });
+    await app.run("preferences");
+    let dlg = top();
+    await until(() => /isn't set up/.test(dlg?.querySelector(".history-backup-account")?.textContent || ""));
+    check(!dlg.querySelector(".labapp-history-settings [data-key=backup]") && !dlg.querySelector(".history-backup-account button")
+      && /isn't set up/.test(dlg.querySelector(".history-backup-account")?.textContent || ""),
+    "backups not set up in this copy: Settings ▸ History says so, offers no backups and no sign-in (signed in for updates or not)",
+    dlg?.querySelector(".history-backup-account")?.textContent);
+    closeAll();
+    base.backup_set_up = true;   // (from here: a copy with a GitHub app for backups, stood in for)
+    // Set up: no sign-in, no backups offered; signed in (stood in for), they are
+    await rpc("selftest_update", { ...base, signed_in: null });
+    await app.run("preferences");
+    dlg = top();
+    await until(() => dlg?.querySelector(".history-backup-account button"));
+    check(!dlg.querySelector(".labapp-history-settings [data-key=backup]")
+      && /Sign In to GitHub/.test(dlg.querySelector(".history-backup-account")?.textContent || ""),
+    "not signed in to GitHub: Settings ▸ History offers no backups, only a line on signing in",
+    dlg?.querySelector(".history-backup-account")?.textContent);
+    closeAll();
+    await rpc("selftest_update", { ...base, signed_in: "selftest-user" });
+    await app.run("preferences");
+    dlg = top();
+    await until(() => dlg?.querySelector(".labapp-history-settings [data-key=backup]") && /selftest-user/.test(dlg.querySelector(".history-backup-account")?.textContent || ""));
+    check(dlg.querySelector(".labapp-history-settings [data-key=backup]") && dlg.querySelector(".labapp-history-settings [data-key=backup_when]")
+      && /selftest-user/.test(dlg.querySelector(".history-backup-account")?.textContent || ""),
+    "signed in: Settings ▸ History has backups (on or off, and when) and says which GitHub account",
+    dlg?.querySelector(".history-backup-account")?.textContent);
+    closeAll();
+    await app.historyCall("set_settings", { changes: { backup: true, backup_when: "manual" } });
+    await app.run("history");
+    dlg = top();
+    await until(() => dlg?.querySelector(".labapp-history-backup"));
+    check(/Not backed up yet/.test(dlg?.querySelector(".labapp-history-backup")?.textContent || "")
+      && [...dlg.querySelectorAll(".labapp-history-backup button")].some((b) => b.textContent === "Back Up Now"),
+    "with backups on, File ▸ History… says how the figure's backup stands, with Back Up Now", dlg?.querySelector(".labapp-history-backup")?.textContent);
+    closeAll();
+    // File ▸ Restore from Backup…: which backup (cancelled here)
+    let offered = null;
+    panels.backupPicker = async (list) => { offered = list; return null; };
+    await rpc("selftest_update", { ...base, signed_in: null });
+    await app.run("restoreFromBackup");
+    check(Array.isArray(offered) && offered.length === 0 && app.commands.restoreFromBackup && app.menuSpec().find((m) => m.title === "File").items
+      .some((it) => it.title === "Restore from Backup…"),
+    "File ▸ Restore from Backup… asks which backup (not signed in: none listed, an address can be typed)", JSON.stringify(offered));
+  } finally {
+    panels.pathDialog = pathDialog;
+    panels.tell = tell;
+    panels.backupPicker = picker;
+    app.info.native = native;
+    closeAll();
+    await rpc("selftest_update", null).catch(() => {});
+    await app.historyCall("set_settings", { changes: { enabled: false, backup: false } }).catch(() => {});
+    store.setDoc(await rpc("new_document"));
+  }
+}
+
+// History's Combine (combine.js, figurecombine.py): two drafts of a figure, each with a change of
+// its own and one change made differently in both; File ▸ History… on the other draft offers
+// Combine…, whose window says what comes in and lists the one changed in both with a picture of it
+// on each side; "Use the other's" chosen, Combine brings it all into the editor as one undo step
+// and saves it (no second checkpoint); the panel and the status bar offer Undo Combine, which puts
+// the figure back and isn't offered again. File ▸ Combine with a Copy… refuses the figure itself.
+async function combineChecks(app, out) {
+  const run = Date.now().toString(36), path = `${out}/selftest-combine-${run}.mff`;
+  const pathDialog = panels.pathDialog, native = app.info.native, confirm = panels.confirm;
+  const top = () => [...document.querySelectorAll("dialog[open]")].pop();
+  const closeAll = () => { for (const d of document.querySelectorAll("dialog[open]")) d.close(); };
+  const get = (id) => store.doc.pages[0].items.find((i) => i.id === id);
+  const fileMenu = () => app.menuSpec().find((m) => m.title === "File").items.map((it) => it.title || it);
+  try {
+    await app.historyCall("set_settings", { changes: { enabled: true } });
+    for (let i = 0; i < 300 && (await app.historyCall("import")).running; i++) await wait(100);
+    const copyEntry = () => app.menuSpec().find((m) => m.title === "File").items.find((it) => it.action === "combineCopy");
+    check(copyEntry()?.title === "Combine with a Copy…" && copyEntry().enabled !== false && app.commands.combineCopy
+      && !/needs History/.test(app.commands.combineCopy.label),
+      "History on: File ▸ Combine with a Copy… is there, and in command search", fileMenu().join());
+    store.setDoc(await rpc("new_document"));
+    store.update("Boxes", (doc) => doc.pages[0].items.push(gRectFor("cbA", 10, 10, 30, 20), gRectFor("cbB", 60, 10, 30, 20),
+      gRectFor("cbC", 110, 10, 30, 20)));
+    store.markSaved((await app.saveTo(path)).path);
+    const ident = store.doc.meta?.document_id;
+    const list = async (version) => app.historyCall("list", { doc: ident, version });
+    const first = (await list()).entries[0]?.id;
+    // The other draft: A moved, C made green
+    const other = await app.historyCall("new_version", { doc: ident, name: "Other", from: first, switch: true });
+    store.update("There", (doc) => { doc.pages[0].items[0].frame[0] = 200; doc.pages[0].items[2].stroke.color = "#00aa00"; });
+    await app.save();
+    // Back in the first draft: B moved down, C made blue
+    await app.historyLoad(await app.historyCall("switch_version", { doc: ident, version: "v1" }));
+    store.update("Here", (doc) => { doc.pages[0].items[1].frame[1] = 80; doc.pages[0].items[2].stroke.color = "#0000ff"; });
+    await app.save();
+    const before = (await list()).entries.length;
+
+    // File ▸ History…, the other draft: Combine…
+    await app.run("history");
+    let dlg = top();
+    await until(() => dlg?.querySelector(".labapp-history-version"));
+    const pick = dlg.querySelector(".labapp-history-version");
+    pick.value = other;
+    pick.dispatchEvent(new Event("change", { bubbles: true }));
+    await until(() => dlg.querySelector("[data-act=combine]"), 5000);
+    check(dlg.querySelector("[data-act=combine]"), "File ▸ History… on another draft offers Combine…",
+      [...dlg.querySelectorAll("button[data-act]")].map((b) => b.dataset.act).join());
+    dlg.querySelector("[data-act=combine]")?.click();
+    await until(() => document.querySelector("dialog.combine-dialog[open]"), 8000);
+    const win = document.querySelector("dialog.combine-dialog[open]");
+    const rows = [...(win?.querySelectorAll(".combine-row") || [])];
+    check(win && /What comes in: 1 object changed/.test(win.querySelector(".combine-summary")?.textContent)
+      && /the draft “Other”/.test(win.textContent) && rows.length === 1 && rows[0].dataset.key === "object:cbC"
+      && /Changed in both/.test(rows[0].textContent) && rows[0].querySelector("input[value=mine]")?.checked,
+    "the Combine window says what comes in and lists the one changed in both, this figure's chosen to start",
+    `${win?.querySelector(".combine-summary")?.textContent} ${rows.map((r) => r.dataset.key).join()}`);
+    // (each side's picture: the page drawn by the engine, cropped round the object; the first waits for the font index)
+    await until(() => rows[0]?.querySelectorAll(".combine-preview img").length === 2
+      && [...rows[0].querySelectorAll(".combine-preview img")].every((img) => img.complete && img.naturalWidth > 0), 60000);
+    const imgs = [...(rows[0]?.querySelectorAll(".combine-preview img") || [])];
+    check(imgs.length === 2 && imgs.every((img) => img.naturalWidth > 0 && /\/sides\//.test(img.src))
+      && rows[0].querySelectorAll(".combine-outline").length === 2,
+    "each side of it has a picture of it, cropped from its page, the object outlined", imgs.map((i) => `${i.src} ${i.naturalWidth}`).join());
+    rows[0]?.querySelector("input[value=theirs]")?.click();
+    [...win.querySelectorAll(".dialog-actions button")].find((b) => b.textContent === "Combine")?.click();
+    // (up to 60 s: on a busy machine the save after it waits behind the previews' drawing)
+    await until(() => get("cbC")?.stroke.color === "#00aa00" && !store.dirty && panels.historySlot?.textContent, 60000);
+    let got = await list();
+    check(get("cbA")?.frame[0] === 200 && get("cbB")?.frame[1] === 80 && get("cbC")?.stroke.color === "#00aa00" && !store.dirty
+      && store.history.at(-1)?.label === "Combine with the draft “Other”",
+    "Combine brings the other draft's changes in, with the one chosen, as one undo step, and saves",
+    `${get("cbA")?.frame} ${get("cbB")?.frame} ${get("cbC")?.stroke.color} ${store.dirty} ${store.history.at(-1)?.label}`);
+    check(got.entries[0]?.kind === "combine" && got.entries.length === before + 1 && /Other/.test(got.entries[0]?.note || ""),
+      "it's kept as a combine, and the save after it keeps no second checkpoint", JSON.stringify(got.entries.slice(0, 3).map((e) => [e.kind, e.note])));
+    await until(() => dlg.querySelector("[data-act=undorestore]"), 5000);
+    const panelUndo = dlg.querySelector("[data-act=undorestore]");
+    const barUndo = [...(panels.historySlot?.querySelectorAll("button") || [])].find((b) => b.textContent === "Undo Combine");
+    check(panelUndo?.textContent === "Undo Combine" && barUndo && /Combined with the draft “Other”/.test(panels.historySlot.textContent),
+      "the panel and the status bar then offer Undo Combine", `${panelUndo?.textContent} | ${panels.historySlot?.textContent}`);
+    // Undo Combine from the status bar: the figure as it was, and not offered again
+    barUndo?.click();
+    await until(() => get("cbC")?.stroke.color === "#0000ff" && !store.dirty && !panels.historySlot.textContent, 10000);
+    await until(() => !dlg.querySelector("[data-act=undorestore]"), 5000);
+    check(get("cbA")?.frame[0] === 10 && get("cbB")?.frame[1] === 80 && get("cbC")?.stroke.color === "#0000ff" && !store.dirty
+      && !panels.historySlot.textContent && !dlg.querySelector("[data-act=undorestore]"),
+    "Undo Combine puts the figure back as it was, and isn't offered again",
+    `${get("cbA")?.frame} ${get("cbC")?.stroke.color} ${panels.historySlot.textContent} ${!!dlg.querySelector("[data-act=undorestore]")}`);
+    closeAll();
+    // Combine with a Copy… refuses the figure itself, in words
+    app.info.native = false;
+    panels.pathDialog = async () => store.path;
+    panels.lastMessage = "";
+    await app.run("combineCopy");
+    await until(() => panels.lastMessage, 5000);
+    check(/this figure itself/.test(panels.lastMessage || ""), "Combine with a Copy… says when the file chosen is the figure itself", panels.lastMessage);
+    // History off: greyed in the File menu, command search says why; run, it says why and opens Settings ▸ History
+    closeAll();
+    await app.historyCall("set_settings", { changes: { enabled: false } });
+    await until(() => !app.historyOn());
+    let asked = null;
+    panels.confirm = async (title, text) => { asked = text; return true; };
+    await app.run("combineCopy");
+    await until(() => top()?.querySelector(".history-settings"), 5000);
+    check(copyEntry()?.enabled === false && /needs History, which is off/.test(app.commands.combineCopy.label)
+      && /History is off/.test(asked || "") && top()?.querySelector(".history-settings"),
+    "History off: Combine with a Copy… is greyed in the File menu, says why in command search, and run says why and opens Settings ▸ History",
+      `${copyEntry()?.enabled} ${asked}`);
+  } finally {
+    panels.confirm = confirm;
+    panels.pathDialog = pathDialog;
+    app.info.native = native;
+    closeAll();
+    await app.historyCall("set_settings", { changes: { enabled: false } }).catch(() => {});
+    store.setDoc(await rpc("new_document"));
+  }
+}
+
+// History's Compare (compare.js): from the History panel, a checkpoint beside the figure as it is
+// (unsaved changes too): its list says what changed in words, page by page; the pages are drawn
+// only as they come into view, at the engine's set widths; added, removed and changed objects
+// are outlined where they are; a line in the list picks its object out on both sides (↓ the next);
+// the zoom sizes both sides alike with no CSS scale; scrolling one side scrolls the other (unless
+// unticked); the sides can be changed and swapped; closing lets the engine drop them. With History
+// off it still looks; a figure never saved has nothing to compare
+async function compareChecks(app, out) {
+  const run = Date.now().toString(36), path = `${out}/selftest-compare-${run}.mff`;
+  const top = () => [...document.querySelectorAll("dialog[open]")].pop();
+  const closeAll = () => { for (const d of document.querySelectorAll("dialog[open]")) d.close(); };
+  const text = (id, x, t) => ({ id, type: "shape", geom: "rect", textbox: true, frame: [x, 20, 60, 14], rot: 0, flip_h: false, flip_v: false,
+    stroke: null, fill: null, text: { paragraphs: [{ align: "l", runs: [{ t, font: "Helvetica", size: 8, bold: false, italic: false, color: "#000000" }] }],
+      insets: [0, 0, 0, 0], wrap: false, anchor: "t", autofit: "none" } });
+  const confirming = app.autoConfirm;
+  try {
+    // A figure never saved: nothing to compare yet
+    app.autoConfirm = true;
+    store.setDoc(await rpc("new_document"));
+    panels.lastMessage = "";
+    await app.run("compareCheckpoint");
+    check(!top() && /hasn't been saved yet/.test(panels.lastMessage || ""), "Compare with a Checkpoint on a figure never saved says its history starts when it's saved",
+      panels.lastMessage);
+
+    await app.historyCall("set_settings", { changes: { enabled: true } });
+    for (let i = 0; i < 300 && (await app.historyCall("import")).running; i++) await wait(100);
+    // Checkpoint 1: boxes cmpA and cmpB, text "one"; checkpoint 2: cmpA moved, cmpB gone, cmpC added, the
+    // text "two"; then, unsaved, three more pages
+    store.setDoc(await rpc("new_document"));
+    store.update("Compare parts", (doc) => doc.pages[0].items.push(gRectFor("cmpA", 20, 60, 60, 40), gRectFor("cmpB", 120, 60, 60, 40), text("cmpT", 20, "one")));
+    store.markSaved((await app.saveTo(path)).path);
+    const ident = store.doc.meta?.document_id;
+    store.update("Compare edits", (doc) => {
+      const items = doc.pages[0].items;
+      items.find((it) => it.id === "cmpA").frame[0] += 40;
+      items.splice(items.findIndex((it) => it.id === "cmpB"), 1);
+      items.push(gRectFor("cmpC", 60, 160, 50, 30));
+      items.find((it) => it.id === "cmpT").text.paragraphs[0].runs[0].t = "two";
+    });
+    await app.save();
+    for (let i = 0; i < 3; i++) app.addPage();   // (pages 2 to 4: the last far out of view)
+    await settle();
+    const listed = await app.historyCall("list", { doc: ident });
+    check(listed.entries.length === 2 && store.dirty, "two checkpoints made, and unsaved work after them", JSON.stringify(listed.entries.map((e) => e.kind)));
+    const [second, first] = listed.entries;
+
+    // From the History panel: the older checkpoint beside the figure as it is now
+    await app.run("history");
+    let hist = top();
+    const rows = () => [...(hist?.querySelectorAll(".labapp-history-row") || [])];
+    await until(() => rows().length === 2);
+    rows().find((r) => r.dataset.id === first.id)?.click();
+    hist.querySelector("[data-act=compare]")?.click();
+    await until(() => compareViews.last && top()?.classList.contains("compare-dialog"), 8000);
+    let view = compareViews.last;
+    await view?.ready;
+    const dlg = top();
+    const lines = () => [...dlg.querySelectorAll(".compare-line")].map((l) => l.textContent);
+    check(dlg?.classList.contains("compare-dialog") && view.pickers.left.value === `${listed.current}|${first.id}` && view.pickers.right.value === "now",
+      "History's Compare… opens the Compare window: the chosen checkpoint on the left, the figure as it is now on the right",
+      `${view?.pickers.left.value} ${view?.pickers.right.value}`);
+    const said = lines().join(" | ");
+    check(lines().includes("Rectangle — moved") && lines().includes("Rectangle — removed") && lines().includes("Rectangle — added")
+      && lines().includes("Text box “two” — text changed") && lines().some((l) => /^Page 2 — Page added$/.test(l))
+      && lines()[0] === "Page 1",
+    "the list says what changed in words, page by page (moved, removed, added, text changed, a page added)", said);
+
+    // Pages drawn only as they come into view, at the engine's set widths; marks over them
+    const slots = (side) => [...view.sheets[side].querySelectorAll(".compare-slot")];
+    const img = (side, i) => slots(side)[i]?.querySelector("img");
+    // (and, should the fit have asked for a larger drawing meanwhile, until that one is in)
+    const drawnAt = (side) => img(side, 0)?.complete && img(side, 0).naturalWidth > 0
+      && img(side, 0).naturalWidth === Number(new URL(img(side, 0).src).searchParams.get("w"));
+    await until(() => drawnAt("left") && drawnAt("right"), 60000);
+    const w0 = new URL(img("right", 0)?.src || "http://x/").searchParams.get("w");
+    check(img("left", 0)?.naturalWidth > 0 && [240, 480, 960, 1920].includes(Number(w0)) && Number(w0) === img("right", 0).naturalWidth
+      && /\/sides\/[0-9a-f]+\/right\/0\?w=/.test(img("right", 0).src),
+    "each side's page is drawn by the engine, at one of its set widths", `${img("left", 0)?.naturalWidth} ${img("right", 0)?.src}`);
+    check(slots("left")[1]?.classList.contains("empty") && /page added/.test(slots("left")[1]?.textContent),
+      "a page only on one side is shown beside an empty slot", slots("left")[1]?.outerHTML.slice(0, 120));
+    await until(() => view.sheets.right.querySelector(".compare-mark[data-id=cmpC]") && view.sheets.left.querySelector(".compare-mark[data-id=cmpB]"), 20000);
+    const markOf = (side, id) => view.sheets[side].querySelector(`.compare-mark[data-id="${id}"]`);
+    const kk = view.state.zoom * (4 / 3);
+    const mA = markOf("right", "cmpA");
+    check(markOf("right", "cmpC")?.classList.contains("kind-added") && markOf("left", "cmpB")?.classList.contains("kind-removed")
+      && !markOf("right", "cmpB") && !markOf("left", "cmpC") && markOf("left", "cmpA")?.classList.contains("kind-changed") && mA?.classList.contains("kind-changed")
+      && near(parseFloat(mA.style.left), 59.5 * kk, 2) && near(parseFloat(mA.style.width), 61 * kk, 2)
+      && markOf("right", "cmpA").textContent === "moved" && markOf("left", "cmpB").textContent === "removed",
+    "what was added is outlined on the right, what was removed on the left, what changed on both, where each is, with a word",
+    `${mA?.style.left} ${mA?.style.width} at ${kk}: ${[...dlg.querySelectorAll(".compare-mark")].map((m) => `${m.dataset.id}:${m.className}`).join(" ")}`);
+    const widths = new Set([...dlg.querySelectorAll(".compare-mark")].map((m) => getComputedStyle(m).borderTopWidth));
+    check(widths.size === 1, "every outline is the same line weight", [...widths].join());
+    await wait(300);
+    check(img("right", 3) && !img("right", 3).getAttribute("src") && slots("right")[3].offsetTop > view.panes.right.clientHeight + 300,
+      "a page out of view isn't drawn until it comes into view", `${img("right", 3)?.getAttribute("src")} ${slots("right")[3]?.offsetTop}`);
+
+    // A line in the list picks its object out on both sides; ↓ the next one
+    const lineFor = (id) => dlg.querySelector(`.compare-line[data-id="${id}"]`);
+    lineFor("cmpA").click();
+    await wait(100);
+    check(markOf("left", "cmpA").classList.contains("selected") && markOf("right", "cmpA").classList.contains("selected")
+      && !markOf("right", "cmpC").classList.contains("selected") && lineFor("cmpA").getAttribute("aria-selected") === "true"
+      && getComputedStyle(markOf("right", "cmpA")).borderTopWidth === [...widths][0],
+    "clicking a line picks its object out on both sides (filled in, the same line weight)", lineFor("cmpA").className);
+    view.list.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    await wait(100);
+    const next = dlg.querySelector(".compare-line.selected");
+    check(next && next !== lineFor("cmpA") && next.dataset.id && view.state.selected === next.dataset.id,
+      "↓ in the list goes to the next difference", next?.textContent);
+
+    // Zoom: both sides alike, by size (no CSS scale anywhere in the window); scrolling together
+    view.setZoom(2);
+    await settle();
+    const pw = store.doc.pages[0].width * (4 / 3) * 2;
+    check(near(parseFloat(img("left", 0).style.width), pw, 1.5) && near(parseFloat(img("right", 0).style.width), pw, 1.5)
+      && view.zoomBox.field.value === "200%" && [...dlg.querySelectorAll("*")].every((el) => getComputedStyle(el).transform === "none"),
+    "the zoom sizes both sides' pages alike, by their width (no CSS scale)", `${img("left", 0).style.width} ${pw} ${view.zoomBox.field.value}`);
+    await until(() => Number(new URL(img("right", 0).src).searchParams.get("w")) >= Math.min(1920, pw), 3000);
+    check(Number(new URL(img("right", 0).src).searchParams.get("w")) >= Math.min(1920, Math.round(pw)),
+      "zoomed in, a page in view is asked for again at a larger set width", img("right", 0).src);
+    view.panes.left.scrollTop = 300;
+    view.panes.left.scrollLeft = 40;
+    view.panes.left.dispatchEvent(new Event("scroll"));
+    await until(() => near(view.panes.right.scrollTop, view.panes.left.scrollTop, 1.5), 2000);
+    check(near(view.panes.right.scrollTop, view.panes.left.scrollTop, 1.5) && near(view.panes.right.scrollLeft, view.panes.left.scrollLeft, 1.5),
+      "scrolling one side scrolls the other with it", `${view.panes.left.scrollTop} ${view.panes.right.scrollTop}`);
+    const together = dlg.querySelectorAll(".compare-switch input")[1];
+    together.checked = false;
+    together.dispatchEvent(new Event("change"));
+    view.panes.left.scrollTop = 0;
+    view.panes.left.dispatchEvent(new Event("scroll"));
+    await wait(150);
+    check(view.panes.right.scrollTop > 100, "Scroll together unticked: each side scrolls on its own", `${view.panes.right.scrollTop}`);
+    view.panes.right.scrollTop = view.panes.right.scrollHeight;
+    view.panes.right.dispatchEvent(new Event("scroll"));   // (headless Chrome draws no frames to send it)
+    await until(() => img("right", 3)?.getAttribute("src"), 5000);
+    check(img("right", 3)?.getAttribute("src"), "a page scrolled into view is drawn then", `${img("right", 3)?.getAttribute("src")}`);
+
+    // The sides changed: both checkpoints (no page 2 now), then swapped
+    const token1 = view.state.token;
+    view.pickers.right.value = `${listed.current}|${second.id}`;
+    view.pickers.right.dispatchEvent(new Event("change"));
+    await view.ready;
+    check(!lines().some((l) => /Page added/.test(l)) && lines().includes("Rectangle — added") && view.state.token !== token1,
+      "choosing another checkpoint for a side compares that one", lines().join(" | "));
+    const closed1 = await rpc("history_side_diff", token1, "left", "right").then(() => "open", () => "closed");
+    check(closed1 === "closed", "the comparison it replaced is let go", closed1);
+    dlg.querySelector(".compare-swap").click();
+    await view.ready;
+    check(view.pickers.left.value === `${listed.current}|${second.id}` && view.pickers.right.value === `${listed.current}|${first.id}`
+      && lines().includes("Rectangle — added") && lines().includes("Rectangle — removed") && lines().includes("Text box “one” — text changed"),
+    "Swap Sides swaps them, and what was added is now what was removed", lines().join(" | "));
+    const token2 = view.state.token;
+    dlg.querySelector(".dialog-actions button[value=close]").click();   // (Close)
+    await wait(100);
+    const closed2 = await rpc("history_side_diff", token2, "left", "right").then(() => "open", () => "closed");
+    check(closed2 === "closed" && top() === hist, "closing the Compare window lets the engine drop both sides (History stays open)", `${closed2} ${top() === hist}`);
+    closeAll();
+
+    // History off: still looks (Compare with a Checkpoint: the newest, the figure having unsaved work)
+    await app.historyCall("set_settings", { changes: { enabled: false } });
+    await app.run("compareCheckpoint");
+    view = compareViews.last;
+    await until(() => top()?.classList.contains("compare-dialog"), 8000);
+    await view.ready;
+    check(top()?.classList.contains("compare-dialog") && view.pickers.left.value === `${listed.current}|${second.id}` && view.pickers.right.value === "now"
+      && [...top().querySelectorAll(".compare-line")].some((l) => /Page added/.test(l.textContent)),
+    "with History off, Compare with a Checkpoint still compares the newest with the figure as it is",
+    `${view.pickers.left.value} ${[...(top()?.querySelectorAll(".compare-line") || [])].map((l) => l.textContent).join(" | ")}`);
+    check(app.commands.compareCheckpoint && !app.commands.compareCheckpoint.hidden, "Compare with a Checkpoint is in command search", "");
+    // In the File menu with its shortcut (⌥⌘C, Ctrl+Alt+C), which opens it
+    const cmpEntry = app.menuSpec().find((m) => m.title === "File").items.find((it) => it.action === "compareCheckpoint");
+    closeAll();
+    const mac = /Mac/.test(navigator.platform);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: mac ? "ç" : "c", code: "KeyC", altKey: true, metaKey: mac, ctrlKey: !mac,
+      bubbles: true, cancelable: true }));
+    await until(() => top()?.classList.contains("compare-dialog"), 8000);
+    check(cmpEntry?.title === "Compare with a Checkpoint…" && cmpEntry.keys === app.commands.compareCheckpoint.keys && /C$/.test(cmpEntry.keys || "")
+      && top()?.classList.contains("compare-dialog"),
+    "File ▸ Compare with a Checkpoint… is in the File menu with its shortcut, which opens it", `${cmpEntry?.keys}`);
+    await compareViews.last?.ready;
+  } finally {
+    app.autoConfirm = confirming;
+    closeAll();
+    await app.historyCall("set_settings", { changes: { enabled: false } }).catch(() => {});
+    store.setDoc(await rpc("new_document"));
+  }
+}
+
 // A long job shows its progress: the Export window's settings greyed out and a bar at the top,
 // filling, with what it's on and (after a while) about how long is left; Keep working closes the
 // window and the bar carries on over the page; Stop stops it and says its files were removed. One
@@ -6119,6 +6518,9 @@ export async function run(app, params) {
     if (params.get("only") === "rename") { await renameChecks(app, out); throw ONLY; }
     if (params.get("only") === "keeping") { await keepingChecks(app, out); throw ONLY; }
     if (params.get("only") === "history") { await historyChecks(app, out); throw ONLY; }
+    if (params.get("only") === "transfer") { await historyTransferChecks(app, out); throw ONLY; }
+    if (params.get("only") === "combine") { await combineChecks(app, out); throw ONLY; }
+    if (params.get("only") === "compare") { await compareChecks(app, out); throw ONLY; }
     if (params.get("only") === "pagedrag") { await pageDragChecks(app); throw ONLY; }
     if (params.get("only") === "pageselect") { await pageSelectChecks(app); throw ONLY; }
     if (params.get("only") === "clickthrough") { await clickThroughChecks(app); throw ONLY; }
@@ -7430,6 +7832,9 @@ export async function run(app, params) {
     if (out) await renameChecks(app, out);
     if (out) await keepingChecks(app, out);
     if (out) await historyChecks(app, out);
+    if (out) await historyTransferChecks(app, out);
+    if (out) await combineChecks(app, out);
+    if (out) await compareChecks(app, out);
     await pageDragChecks(app);
     await pageSelectChecks(app);
     await clickThroughChecks(app);

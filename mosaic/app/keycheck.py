@@ -29,7 +29,7 @@ SPECIAL = {"return": ("\r", 36, 0), "tab": ("\t", 48, 0), "escape": ("\x1b", 53,
 
 # The editor's commands that open a dialog: recorded, not run
 STUBBED = ["new", "open", "save", "saveAs", "insertPicture", "replacePicture", "export", "preflight",
-           "preferences", "saveCheckpoint"]
+           "preferences", "saveCheckpoint", "compareCheckpoint"]
 
 SETUP_JS = """(() => {
   const app = window.FA.app;
@@ -249,6 +249,7 @@ STEPS = [
     ("cmd+shift+h", {"ran": ["history"], "check": lambda b, s: s["dialog"], "what": "⌘⇧H opens History"}),
     ("escape", {"check": lambda b, s: not s["dialog"], "what": "Escape closes it"}),
     ("cmd+alt+s", {"ran": ["saveCheckpoint"]}),
+    ("cmd+alt+c", {"ran": ["compareCheckpoint"]}),   # (File > Compare with a Checkpoint…: Option makes it "ç")
     ("cmd+shift+n", {"ran": ["addPage"], "check": lambda b, s: s["pages"] == b["pages"] + 1}),
     ("cmd+z", {"ran": ["undo"], "check": lambda b, s: s["pages"] == b["pages"] - 1}),
     ("cmd+/", {"ran": ["commandSearch"], "check": lambda b, s: s["dialog"], "what": "⌘/ opens command search"}),
