@@ -31,6 +31,7 @@
 //
 // Backups (HistoryService's backup_target): the panel's foot says when the document was last backed
 // up, or why not, with Back Up Now; Settings offers them only when the app can (backup_available).
+// Settings ▸ History's GitHub sign-in line is historyAccount (below), the same in every app.
 //
 // While History is off (and the document has a history), the panel can look, Restore, Undo
 // Restore and Open as Copy; naming, deleting and changing drafts wait for History to be on (the
@@ -472,5 +473,86 @@ export function historySettings(doc = document, o) {
   }
 
   refresh();
+  return { el, refresh };
+}
+
+// Settings ▸ History's GitHub sign-in (labapp/historybackup.py Backups.handle, through the app's API):
+// one line saying where backups go, or why they can't yet, with its buttons. The app gives:
+//   call(action, payload)  its API's history_backup(action, payload) → Backups.handle (Python):
+//                          "status", "check", "sign_in", "sign_in_cancel", "sign_out"
+//   openUrl(url)           open a web address in the browser (GitHub's code page, the install page)
+//   confirm(title, text, button)  a yes/no question → Promise<boolean>
+//   message(title, text)   tell the person something → Promise
+//   changed(st)            optional: signed in or out (the app refreshes historySettings, its menus)
+//   showNotSetUp           optional: say so when this copy has no GitHub app (default: nothing shown)
+//   noBrowser              optional: never open the browser (the self-test, which stands in for GitHub)
+// Returns {el, refresh(check)}. The words come from Python (githubaccount.status: "text"); none are git's.
+
+// The line for an account's state: {text, acts: [[act, label, title]], code} (acts in the order shown)
+export function accountRow(st, o = {}) {
+  if (!st) return { text: "", acts: [] };
+  const s = st.state, acts = [];
+  if (s === "not_set_up") return { text: o.showNotSetUp ? st.text : "", acts };
+  if (s === "waiting") {
+    acts.push(["open", "Open GitHub", "Open GitHub's page to type the code"], ["cancel", "Cancel", "Stop signing in"]);
+    return { text: st.text, acts, code: st.signin && st.signin.user_code };
+  }
+  if (s === "signed_out") {
+    acts.push(["signin", "Sign In to GitHub…", "Sign in with a code typed on GitHub, once on this computer"]);
+    return { text: st.text, acts };
+  }
+  if ((s === "not_installed" || s === "missing_permission") && st.install_url) {
+    acts.push(["install", s === "not_installed" ? "Install on GitHub…" : "Review on GitHub…", "Open GitHub's page for the app on your account"]);
+  }
+  if (s !== "signed_in") acts.push(["check", "Check Again", "Ask GitHub again whether backing up can go ahead"]);
+  acts.push(["signout", "Sign Out of GitHub", "Forget the GitHub sign-in on this computer (the backups there stay)"]);
+  return { text: st.text, acts };
+}
+
+export function historyAccount(doc = document, o) {
+  const el = doc.createElement("div");
+  el.className = "labapp-history-account";
+  let timer = null, was = null, st = null;
+
+  const draw = () => {
+    const row = accountRow(st, o);
+    if (!row.text) { el.innerHTML = ""; return; }
+    const text = row.code ? esc(row.text).replace(esc(row.code), `<b class="labapp-history-code">${esc(row.code)}</b>`) : esc(row.text);
+    el.innerHTML = `<p class="labapp-history-note">${text}`
+      + row.acts.map(([act, label, tip]) => ` <button type="button" data-act="${act}" title="${esc(tip)}">${esc(label)}</button>`).join("")
+      + `</p>`;
+    for (const b of el.querySelectorAll("[data-act]")) b.onclick = () => act(b.dataset.act);
+  };
+
+  async function ask(action, payload = {}) {
+    try { st = await o.call(action, payload); } catch (e) {
+      if (o.message) await o.message("Back Up to GitHub", e?.message || String(e));
+      try { st = await o.call("status", {}); } catch { /* (left as it was) */ }
+    }
+    draw();
+    clearTimeout(timer);
+    if (st && st.state === "waiting") timer = setTimeout(() => { if (el.isConnected !== false) ask("status"); }, 1000);
+    const signed = !!(st && st.signed_in), before = was;
+    was = st && st.state === "waiting" ? "waiting" : signed;
+    if (before !== null && (before === "waiting" ? signed : before !== signed) && o.changed) o.changed(st);
+    if (before === "waiting" && signed) await ask("check");   // (just signed in: is the app installed, allowed?)
+  }
+
+  const browse = (url) => { if (url && !o.noBrowser && o.openUrl) o.openUrl(url); };
+  async function act(what) {
+    if (what === "signin") { await ask("sign_in"); browse(st && st.signin && st.signin.uri); }
+    else if (what === "open") browse(st && st.signin && st.signin.uri);
+    else if (what === "cancel") await ask("sign_in_cancel");
+    else if (what === "install") browse(st && st.install_url);
+    else if (what === "check") await ask("check", { force: true });
+    else if (what === "signout") {
+      if (o.confirm && !(await o.confirm("Sign Out of GitHub", `${st?.app || "The app"} stops backing up to GitHub on this computer. The private backups already there stay on GitHub.`, "Sign Out"))) return;
+      await ask("sign_out");
+    }
+  }
+
+  // refresh(true): ask GitHub too (when Settings opens); else only what's known here
+  const refresh = (check = false) => ask(check ? "check" : "status", check ? { force: false } : {});
+  refresh(true);
   return { el, refresh };
 }

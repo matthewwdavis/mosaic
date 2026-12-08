@@ -44,3 +44,6 @@
 .labapp-history-notice > span { flex: 1 1 auto; }
 .labapp-history-toast { margin: 0; font-size: .92em; }
 .labapp-history-toast [data-act=close] { border: 0; background: none; font: inherit; cursor: pointer; padding: 0 4px; }
+/* Settings ▸ History's GitHub sign-in line (historyAccount) */
+.labapp-history-account p { margin: 6px 0; }
+.labapp-history-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .08em; user-select: all; }

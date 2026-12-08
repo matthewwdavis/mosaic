@@ -666,9 +666,10 @@ const app = {
       if (!ok) return null;
       await this.historyCall("set_settings", { changes: { enabled: true } });
     }
-    const account = await rpc("history_backup_account").catch(() => ({}));
+    // (mosaic's GitHub sign-in for backups: Settings ▸ History's line)
+    const account = await rpc("history_backup", "status", {}).catch(() => ({}));
     let list = [];
-    if (account.login) {
+    if (account.signed_in) {
       announce("Looking for backups on GitHub…");
       list = await rpc("history_backups").catch((err) => { panels.tell("Restore from Backup", plainError(err)); return null; });
       if (list === null) return null;
@@ -681,7 +682,7 @@ const app = {
       got = await rpc("history_restore_backup", url);
     } catch (err) {
       panels.reportDialog("Couldn't bring in the backup", [plainError(err)
-        + (account.login ? "" : " (A private backup needs mosaic to be signed in to GitHub: Settings ▸ History.)")]);
+        + (account.signed_in ? "" : " (A private backup needs mosaic to be signed in to GitHub: Settings ▸ History.)")]);
       return null;
     }
     if (!got.latest) return panels.tell("Restore from Backup", "Its History came in, but it holds no checkpoint to open.");

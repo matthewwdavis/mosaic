@@ -1,8 +1,9 @@
 """History in mosaic, what goes beyond this computer and back: restoring a figure brought in from
 before History (the `normalise` hook), Export with History and opening one, and backups to GitHub
-(historybackup.py, against labapp's stand-in GitHub). Every test in a settings folder of its own."""
+(labapp's githubaccount.py and historybackup.py, against its stand-in GitHub). Every test in a settings folder of its own."""
 import json
 import os
+import re
 import time
 import zipfile
 
@@ -192,23 +193,28 @@ def test_a_kept_copy_of_an_export_leaves_its_history_out(on, docs, tmp_path):
         assert "history.bundle" not in z.namelist() and "document.json" in z.namelist()
 
 
-# Backups to GitHub (against labapp's stand-in GitHub) -------------------------------------------------
+# Backups to GitHub (labapp's githubaccount.py + historybackup.py, against its stand-in GitHub) -----
 
 @pytest.fixture
 def github(tmp_path, monkeypatch):
     from mosaic._labapp.fakegithub import FakeGitHubSync
-    gh = FakeGitHubSync(str(tmp_path / "github"), users={"tok-alice": "alice"}).start()
-    monkeypatch.setenv("MOSAIC_UPDATE_API", gh.api)
-    monkeypatch.setenv("MOSAIC_UPDATE_WEB", gh.web)
-    monkeypatch.setenv("MOSAIC_BACKUP_CLIENT_ID", "Iv-stand-in")   # (a backup app, as data/backup.json will hold)
+    gh = FakeGitHubSync(str(tmp_path / "github"), signin_login="alice", interval=0.02, pending=1).start()
+    monkeypatch.setenv("MOSAIC_GITHUB_API", gh.api)
+    monkeypatch.setenv("MOSAIC_GITHUB_WEB", gh.web)
+    monkeypatch.setenv("MOSAIC_BACKUP_CLIENT_ID", gh.client_id)   # (a GitHub app to sign in with)
+    monkeypatch.setenv("MOSAIC_KEYSTORE", "file")
+    gh.install("alice")
     yield gh
     gh.stop()
 
 
-def signed_in(api, monkeypatch, token="tok-alice", login="alice"):
-    from mosaic.app.historybackup import Backups
-    monkeypatch.setattr(Backups, "token", lambda self, refresh=False: token)
-    monkeypatch.setattr(Backups, "login", lambda self: login)
+def signed_in(api):
+    """Signed in through Settings ▸ History's Sign In to GitHub… (the stand-in's code flow)."""
+    st = api.history_backup("sign_in", {})
+    assert st["state"] == "waiting" and st["signin"]["user_code"]
+    assert wait(lambda: api.history_backup("status", {})["state"] != "waiting")
+    st = api.history_backup("check", {"force": True})
+    assert st["state"] == "signed_in" and st["login"] == "alice", st
     return api
 
 
@@ -219,61 +225,69 @@ def backed_up_figure(api, docs, title="Fig 1"):
     return path, ident
 
 
-def test_until_a_backup_app_is_set_up_nothing_is_offered_or_sent_even_signed_in(on, docs, github, monkeypatch):
-    """No client ID in data/backup.json: signed in for updates or not, backups stay inert."""
-    from mosaic.app import historybackup
-
-    class Updater:   # (signed in to GitHub for updates)
-        fake = None
-
-        def _token(self, refresh=False):
-            return "tok-alice"
-
-        def status(self):
-            return {"signed_in": "alice", "configured": True}
+def test_until_a_backup_app_is_set_up_nothing_is_offered_or_sent(on, docs, github, tmp_path, monkeypatch):
+    """No GitHub app in githubapp.json (nor MOSAIC_BACKUP_CLIENT_ID): no sign-in, backups stay inert."""
+    from mosaic._labapp import githubaccount
+    (tmp_path / "githubapp.json").write_text('{"client_id": ""}')
+    monkeypatch.setattr(githubaccount, "CONFIG", str(tmp_path / "githubapp.json"))
     monkeypatch.delenv("MOSAIC_BACKUP_CLIENT_ID")
-    monkeypatch.setattr(historybackup, "DATA", str(docs / "no-backup.json"))
-    on._backups = historybackup.Backups(lambda: Updater(), on.prefs_get, on.prefs_set)
     path, ident = backed_up_figure(on, docs)
-    assert not on.backups.set_up() and on.backups.token() is None and not on.backups.signed_in()
+    assert not on.backups.ready()
     assert on.history("settings")["backup_available"] is False
     assert on.history("list", {"doc": ident})["backup"]["available"] is False
-    acct = on.history_backup_account()
-    assert acct["set_up"] is False and acct["login"] is None and "isn't set up" in acct["not_set_up"]
-    assert on.backups.target(ident) is None and on.history_backups() == []
-    assert on._history_service().back_up(ident, wait=True) is None
+    st = on.history_backup("status", {})
+    assert st["state"] == "not_set_up" and not st["signed_in"]
+    assert "a private backup on GitHub isn't set up in this copy of mosaic yet" in st["text"]
+    with pytest.raises(ValueError):
+        on.history_backup("sign_in", {})
+    assert on.backups.target(ident) is None
+    with pytest.raises(ValueError, match="isn't set up"):
+        on.history_backups()
+    with pytest.raises(Exception, match="Sign in to GitHub first"):   # (Back Up Now: said, nothing sent)
+        on._history_service().back_up(ident, wait=True)
     assert github.repos() == []
-    # (the file's client ID turns it on)
-    (docs / "backup.json").write_text('{"client_id": "Iv-test"}')
-    monkeypatch.setattr(historybackup, "DATA", str(docs / "backup.json"))
-    assert on.backups.set_up() and on.backups.signed_in() and on.history_backup_account()["login"] == "alice"
+    # (a client ID turns it on: then a sign-in of its own, not the updates' one)
+    monkeypatch.setenv("MOSAIC_BACKUP_CLIENT_ID", github.client_id)
+    assert on.history_backup("status", {})["state"] == "signed_out"
+    signed_in(on)
+    assert on.backups.ready() and on.history("settings")["backup_available"] is True
 
 
-def test_with_no_github_sign_in_backups_arent_offered_and_nothing_is_sent(on, docs, github, monkeypatch):
-    from mosaic.app.historybackup import Backups
-    monkeypatch.setattr(Backups, "token", lambda self, refresh=False: None)
-    monkeypatch.setattr(Backups, "login", lambda self: None)
+def test_with_no_github_sign_in_backups_arent_offered_and_nothing_is_sent(on, docs, github):
     path, ident = backed_up_figure(on, docs)
+    st = on.history_backup("status", {})
+    assert st["state"] == "signed_out" and "Sign in to GitHub" in st["text"]
     assert on.history("settings")["backup_available"] is False
     assert on.history("list", {"doc": ident})["backup"]["available"] is False
     assert on.backups.target(ident) is None
-    assert on._history_service().back_up(ident, wait=True) is None
+    with pytest.raises(Exception, match="Sign in to GitHub first"):   # (Back Up Now: said, nothing sent)
+        on._history_service().back_up(ident, wait=True)
     assert github.repos() == []
 
 
-def test_a_backup_goes_to_an_empty_private_repository_of_its_own(on, docs, github, monkeypatch):
-    api = signed_in(on, monkeypatch)
+def test_the_backup_sign_in_is_kept_apart_from_the_updates_one(on, github, tmp_path):
+    signed_in(on)
+    on._backups = None   # (mosaic started again: the sign-in is still there)
+    assert on.history_backup("status", {})["login"] == "alice"
+    assert on.updater.status().get("signed_in") in (None, False, "")   # (updates: not signed in by it)
+    st = on.history_backup("sign_out", {})
+    assert st["state"] == "signed_out" and not on.backups.ready()
+
+
+def test_a_backup_goes_to_an_empty_private_backup_of_its_own(on, docs, github):
+    api = signed_in(on)
     path, ident = backed_up_figure(api, docs)
     assert api.history("settings")["backup_available"] is True
     got = api._history_service().back_up(ident, wait=True)
     assert got and not got.get("error") and got["sent"] >= 2
     name = f"mosaic-fig-1-{ident[:8]}"
     assert github.repos() == [("alice", name)] and github.meta("alice", name)["private"] is True
+    assert "backed up by mosaic" in github.meta("alice", name)["description"]
     assert github.head("alice", name) is not None                                # the Main draft's line
     assert api.backups.place(ident)["name"] == name
     b = api.history("list", {"doc": ident})["backup"]
     assert b["available"] and b["last_ok"] and not b.get("last_error")
-    # The same again: nothing new sent; a new checkpoint: sent to the same repository
+    # The same again: nothing new sent; a new checkpoint: sent to the same backup
     assert api._history_service().back_up(ident, wait=True)["unchanged"]
     d = figure("Fig 1", boxes=2)
     figurehistory.set_id(d, ident)
@@ -282,8 +296,25 @@ def test_a_backup_goes_to_an_empty_private_repository_of_its_own(on, docs, githu
     assert github.repos() == [("alice", name)]
 
 
-def test_a_repository_deleted_on_github_is_made_again_and_filled(on, docs, github, monkeypatch):
-    api = signed_in(on, monkeypatch)
+def test_a_backup_saved_before_still_goes_to_the_same_place(on, docs, github):
+    """Settings' "history_backups" from before the shared sign-in ({owner, name, main}, no id)."""
+    api = signed_in(on)
+    path, ident = backed_up_figure(api, docs)
+    api._history_service().back_up(ident, wait=True)
+    name = f"mosaic-fig-1-{ident[:8]}"
+    prefs = api.prefs_get()
+    prefs["history_backups"] = {ident: {"owner": "alice", "name": name, "main": True}}
+    api.prefs_set(prefs)
+    d = figure("Fig 1", boxes=2)
+    figurehistory.set_id(d, ident)
+    api.save_document(d, path)
+    got = api._history_service().back_up(ident, wait=True)
+    assert got and not got.get("error") and not got.get("unchanged"), got
+    assert github.repos() == [("alice", name)] and api.backups.place(ident)["name"] == name
+
+
+def test_a_backup_deleted_on_github_is_made_again_and_filled(on, docs, github):
+    api = signed_in(on)
     path, ident = backed_up_figure(api, docs)
     api._history_service().back_up(ident, wait=True)
     name = api.backups.place(ident)["name"]
@@ -295,54 +326,48 @@ def test_a_repository_deleted_on_github_is_made_again_and_filled(on, docs, githu
     assert got and not got.get("error") and github.exists("alice", name) and github.head("alice", name)
 
 
-def test_a_renamed_repository_is_followed(on, monkeypatch):
-    from mosaic.app import historybackup
-    api = signed_in(on, monkeypatch)
-    api.backups._remember("abc12345", {"owner": "alice", "name": "mosaic-old-abc12345", "main": True})
-    seen = []
-
-    def fake(method, url, token, body=None, timeout=30):
-        seen.append((method, url))
-        return 200, url.replace("mosaic-old", "mosaic-new"), {"name": "mosaic-new-abc12345", "owner": {"login": "alice"},
-                                                              "default_branch": "main"}
-    monkeypatch.setattr(historybackup, "request", fake)
-    got = api.backups.target("abc12345")
-    assert got["url"].endswith("/alice/mosaic-new-abc12345.git") and got["token"] == "tok-alice"
-    assert api.backups.place("abc12345")["name"] == "mosaic-new-abc12345"
-
-
-def test_backup_failures_are_said_plainly_and_quietly(on, docs, github, monkeypatch):
-    from mosaic.app import historybackup
-    api = signed_in(on, monkeypatch, token="tok-unknown")                     # (GitHub doesn't take the sign-in)
+def test_a_backup_renamed_on_github_is_followed(on, docs, github):
+    api = signed_in(on)
     path, ident = backed_up_figure(api, docs)
+    api._history_service().back_up(ident, wait=True)
+    name = api.backups.place(ident)["name"]
+    github.rename("alice", name, "my-figure-history")                       # (renamed on GitHub)
+    d = figure("Fig 1", boxes=3)
+    figurehistory.set_id(d, ident)
+    api.save_document(d, path)
     got = api._history_service().back_up(ident, wait=True)
-    assert "sign in again" in got["error"]
-    assert "sign in again" in api.history("list", {"doc": ident})["backup"]["last_error"]
-    signed_in(on, monkeypatch)
+    assert got and not got.get("error"), got
+    assert api.backups.place(ident)["name"] == "my-figure-history"
+    assert github.repos() == [("alice", "my-figure-history")]
+
+
+def test_backup_failures_are_said_plainly_and_quietly(on, docs, github):
+    api = signed_in(on)
+    path, ident = backed_up_figure(api, docs)
     github.offline = True                                                       # (no connection)
     got = api._history_service().back_up(ident, wait=True)
-    assert "No connection" in got["error"]
+    assert got and got.get("error")
+    assert api.history("list", {"doc": ident})["backup"]["last_error"]
     github.offline = False
-
-    def refused(method, url, token, body=None, timeout=30):                      # (the app may not make repositories)
-        if method == "POST":
-            return 403, url, {"message": "Resource not accessible by integration"}
-        return 404, url, {"message": "Not Found"}
-    monkeypatch.setattr(historybackup, "request", refused)
-    api.backups.forget(ident)
+    # (the app installed without leave to make new backups: said, in GitHub's own names, nothing made)
+    github.install("alice", permissions={"contents": "write", "metadata": "read"})
+    st = api.history_backup("check", {"force": True})
+    assert st["state"] == "missing_permission" and "isn't allowed to make new private backups" in st["text"]
     got = api._history_service().back_up(ident, wait=True)
-    assert "isn't allowed to make the figure's backup on GitHub" in got["error"]
+    assert "make new private backups" in got["error"]
     assert github.repos() == []
+    for text in (st["text"], got["error"]):
+        assert not re.search(r"repositor|\bgit\b|\bpush", re.sub(r"“[^”]*”", "", text), re.I), text
 
 
 def test_restore_from_backup_on_another_computer_goes_on_with_that_history(on, docs, github, tmp_path, monkeypatch):
-    api = signed_in(on, monkeypatch)
+    api = signed_in(on)
     path, ident = backed_up_figure(api, docs)
     api._history_service().back_up(ident, wait=True)
     api._history.close()
-    b = signed_in(other_computer(tmp_path, monkeypatch), monkeypatch)
+    b = signed_in(other_computer(tmp_path, monkeypatch))
     listed = b.history_backups()
-    assert [x["name"] for x in listed] == [f"mosaic-fig-1-{ident[:8]}"]
+    assert [x["name"] for x in listed] == [f"mosaic-fig-1-{ident[:8]}"] and listed[0]["updated"]
     got = b.history_restore_backup(listed[0]["url"])
     assert got["doc"] == ident and got["status"] == "new" and got["latest"]
     there = str(tmp_path / "there" / "Fig 1.mff")

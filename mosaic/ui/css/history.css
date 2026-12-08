@@ -19,9 +19,6 @@
 .statusbar .history-slot .labapp-history-notice button[data-act=close] { border: none; background: none; }
 .statusbar .draft-badge { white-space: nowrap; }
 
-/* Settings ▸ History: the GitHub account backups go to (or how to sign in) */
-.history-backup-account { margin-top: 0.5rem; }
-.history-backup-account .btn { margin-left: 0.3rem; }
 /* File ▸ Restore from Backup…: the backups found, or an address */
 .backup-pick { display: block; width: 100%; margin: 0.4rem 0; }
 .backup-url { width: 100%; margin-top: 0.25rem; }

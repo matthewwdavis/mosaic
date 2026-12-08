@@ -42,7 +42,7 @@ OFF_REFUSED = ("name", "delete", "new_version", "switch_version", "rename_versio
 
 class HistoryService:
     def __init__(self, root: str, app: str, prefs_get, prefs_set, author=None, log=None, importer=None,
-                 notify=None, backup_target=None, normalise=None):
+                 notify=None, backup_target=None, normalise=None, backup_ready=None):
         """root: the store's folder (in the app's settings folder; tests: a scratch one). prefs_get():
         the app's preferences' "history" dict (or None); prefs_set(d): keep it. author(): the name
         checkpoints are made by (or None). log(text): a line in the app's log (no names, no text).
@@ -52,7 +52,10 @@ class HistoryService:
         handle("notices") instead). backup_target(doc): where a document is backed up, {"url",
         "token", "username" (optional)}, or None (not set up for it: nothing is sent); None for
         an app that doesn't back up (Settings then doesn't offer it); "lfs_url" only when the
-        large-file storage isn't GitHub's usual <repo>.git/info/lfs. normalise(files): a
+        large-file storage isn't GitHub's usual <repo>.git/info/lfs. backup_ready(): whether the app
+        can back up just now (signed in to GitHub: historybackup.Backups.ready; asks nothing of the
+        network) — while it can't, Settings and the panel don't offer backups and none is due;
+        None: whenever there's a backup_target. normalise(files): a
         checkpoint's files as the app would save them after opening them ({name: bytes} in and
         out; mosaic: an imported figure's document.json without what its save rewrites), used when
         a restore keeps its checkpoint, so the save that follows makes no second one."""
@@ -60,6 +63,7 @@ class HistoryService:
         self._prefs_get, self._prefs_set = prefs_get, prefs_set
         self._author, self._log, self._importer, self._notify = author, log, importer, notify
         self._backup_target = backup_target
+        self._backup_ready = backup_ready
         self._normalise = normalise
         self._notices: list[dict] = []
         self._store: Store | None = None
@@ -427,15 +431,24 @@ class HistoryService:
         r = self.rules()
         st = _sync.backup_state(self.store, doc) if self.exists() else {}
         st.pop("url", None)
-        return {"on": r["backup"], "when": r["backup_when"], "available": self._backup_target is not None,
+        return {"on": r["backup"], "when": r["backup_when"], "available": self.can_back_up(),
                 "running": doc in _sync._running, **st}
+
+    def can_back_up(self) -> bool:
+        """The app backs up (a backup_target) and can just now (backup_ready: signed in)."""
+        if self._backup_target is None:
+            return False
+        try:
+            return bool(self._backup_ready()) if self._backup_ready is not None else True
+        except Exception:   # noqa: BLE001 (no credential store to ask: not signed in)
+            return False
 
     def backup_due(self, doc: str, rules: dict | None = None, named: bool = False, now: float | None = None) -> bool:
         """Whether a backup is due now by the person's settings: after a named checkpoint ("named"),
         once a day ("daily"), never by itself ("manual"); one that failed is tried again after
         RETRY_AFTER whatever the setting but manual."""
         r = rules or self.rules()
-        if not (r["enabled"] and r["backup"]) or self._backup_target is None or r["backup_when"] == "manual":
+        if not (r["enabled"] and r["backup"]) or not self.can_back_up() or r["backup_when"] == "manual":
             return False
         now = time.time() if now is None else now
         st = _sync.backup_state(self.store, doc)
@@ -453,6 +466,8 @@ class HistoryService:
             raise HistoryError("Backups are off. Turn them on in Settings ▸ History.")
         if self._backup_target is None:
             raise HistoryError("This app can't back up yet.")
+        if not self.can_back_up():
+            raise HistoryError("Sign in to GitHub first (Settings ▸ History) to back up.")
         if wait:
             return self._backup(doc)
         threading.Thread(target=self._backup, args=(doc,), name="history-backup", daemon=True).start()
@@ -532,7 +547,7 @@ class HistoryService:
         s = self.store if action not in ("settings", "set_settings", "import") else None
         if action == "settings":
             return {"rules": self.rules(), "defaults": dict(_h.DEFAULTS), "exists": self.exists(),
-                    "backup_available": self._backup_target is not None}
+                    "backup_available": self.can_back_up()}
         if action == "set_settings":
             return self.set_rules(p.get("changes") or {})
         if action == "import":

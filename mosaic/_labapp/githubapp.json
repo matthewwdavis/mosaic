@@ -1,0 +1,6 @@
+{
+ "note": "The suite's one GitHub App (prose, mosaic, archive), for History's backups: githubaccount.py. client_id: the App's Client ID (Iv23..., not a secret: public on purpose); slug: the last part of the App's address on GitHub (github.com/apps/<slug>), for the install link; name: what GitHub shows. Empty client_id: no app here can sign in, and backing up says it isn't set up. Steps: labapp docs/history-backup-github-app.md (private).",
+ "client_id": "",
+ "slug": "",
+ "name": ""
+}
