@@ -81,6 +81,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .tool.tool-more { min-width: 0; padding: 0.25rem 0.12rem; color: var(--muted); font-size: 0.75rem;
   border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .tool[aria-pressed="true"] { background: var(--pressed); border-color: var(--sel); }
+/* Bold, italic... on for some of the text: half pressed */
+.tool[aria-pressed="mixed"], .btn.toggle[aria-pressed="mixed"] { background: linear-gradient(135deg, var(--pressed) 50%, transparent 50%);
+  border-color: var(--sel); border-style: dashed; }
 .tool.primary { background: var(--accent); color: var(--accent-text); padding: 0.25rem 0.8rem; }
 .tool.primary:hover { filter: brightness(1.08); }
 .icon { width: 1.35rem; height: 1.35rem; fill: none; stroke: currentColor; stroke-width: 1.7;

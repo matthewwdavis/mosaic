@@ -1047,6 +1047,29 @@ pre-export check says so.
   the picture's frame size is `shown`, uncropped, with no crop shape; `store.update`/`endLive`
   drop it once that's no longer so (a hand resize or crop; moves and turns don't count), and a
   new version of the file replaces it. Reset and restore are one undo step each.
+- **Character formatting is one model, the runs (2026-12-07, Matthew's report: bold undid
+  itself while typing, then came back on clicking away; colour too):** a text is paragraphs of
+  runs, and that is all the editor, the ribbon, the panel, the undo history and every export
+  know. The editor (a contenteditable `div`, `richtext.js`) only shows runs: `fillEditor` writes a
+  span per run (inline CSS plus `data-run`), and `readEditor` reads the runs back, each from its
+  nearest `data-run` corrected by what the browser actually draws there (computed weight, style,
+  underline, raised/lowered, size, first font, colour), so what's shown is always what's saved.
+  Formatting never goes through `execCommand`: the cause of the report was that the browser's
+  bold/italic/underline took the span's CSS off but left `data-run` saying bold, and the old
+  reader trusted `data-run` (shown plain, committed bold; WebKit also switched a part-bold
+  selection off where the model switched it on). Now ⌘B/⌘I/⌘U, ⌘⇧=/⌘=, the Home tab and the
+  properties panel all change the runs (`textformat.formatText`) and refill the editor, two
+  undo steps ("Edit text" for typing so far, then the change itself); with no words selected the
+  change goes in a marker span the next typing fills. Switches follow word processors: on for all
+  unless all have it already; buttons show on, off or mixed (`aria-pressed="mixed"`). A run's
+  own `false` (a not-bold letter in a bold box or label) is kept and drawn. Copy, cut and paste
+  in the editor carry runs (`application/x-mosaic-text`, plain text and HTML for other apps);
+  anything from elsewhere is pasted as plain text in the look where it goes. Elements marked
+  `data-decor` in the editor (spelling underlines, say) are not read as text. The web view's own
+  undo takes back typing only back to the last refill: past that its one page-wide list would
+  reach other fields (it focused and changed the page's name field). Checked by the self-test
+  parts `textmodel` and `textformat` and the Mac smoke test's real key presses (`SMOKE text
+  formatting`).
 - **Repository:** `~/Projects/mosaic`, private GitHub repo `matthewwdavis/mosaic`;
   tests run on Windows and Linux via GitHub Actions (macOS is tested locally).
   Called FigAssemble, a working name, until 2026-11-03, when Matthew named it mosaic.

@@ -5,13 +5,14 @@ import { rpc } from "./api.js";
 // (a font field: type a name, or ▾ for every font; labapp's zoom box as a combo box)
 import { makeComboBox, sameFont } from "../../labapp/zoombox.js";
 import {
-  SUBSCRIPT, SUPERSCRIPT, angleOf, canvas, detachMoved, findDeep, lineAngle, pageGuides, resizable, scaleTogether, shiftItem, sizeFactor,
+  angleOf, canvas, detachMoved, findDeep, lineAngle, pageGuides, resizable, scaleTogether, shiftItem, sizeFactor,
   withRegionLines,
 } from "./canvas.js";
 import { icon } from "./panels.js";
 import { contextMenu } from "./contextmenu.js";
 import { store } from "./store.js";
-import { fontChoices } from "./textformat.js";
+import { MIXED as MIXED_LOOK, common, fontChoices, lookOf, switchState } from "./textformat.js";
+import { textRibbon } from "./textribbon.js";
 import { linked, swatchById } from "./swatches.js";
 import { applyToLabel, applyToParagraph, differs, labelDiffers } from "./textstyles.js";
 import { UNIT_CHOICES, anchorFor, convert, convertLength, keepBar as keepScaleBar, measuredText, niceLength, pxPerPt, scaleText, setLabelSide } from "./scalebar.js";
@@ -121,6 +122,18 @@ export const inspector = {
     });
     document.addEventListener("fa-areas", () => this.schedule());   // (an area fill's area lost or found again)
     document.addEventListener("fa-labelgap", () => this.schedule());   // (where a scale bar's letters are, from the engine)
+    // While typing in the object shown, its Text section follows the words highlighted (or the
+    // caret's look): drawn again when that look changes
+    let queued = false;
+    document.addEventListener("selectionchange", () => {
+      if (queued || !canvas.editing || !this.textLook) return;
+      queued = true;
+      requestAnimationFrame(() => {
+        queued = false;
+        const t = canvas.editing && store.selection.includes(canvas.editing.id) ? textRibbon.target() : null;
+        if (t && JSON.stringify(lookOf(textRibbon.look(t).runs)) !== this.textLook) this.schedule();
+      });
+    });
   },
   schedule() {
     if (this._raf) return;
@@ -137,6 +150,7 @@ export const inspector = {
       return this.refreshValues();
     }
     const sel = store.selected();
+    this.textLook = null;   // (set again by a Text section)
     let parts;
     if (sel.length === 0) parts = this.pageSections();
     else if (sel.length === 1) parts = this.tabbed(kindKey(sel[0]), kindName(sel[0]), this.itemTabs(sel[0]), this.sizeStrip(sel[0]));
@@ -1430,10 +1444,14 @@ export const inspector = {
   },
   textSection(it) {
     const body = it.text || { paragraphs: [{ runs: [] }] };
-    const first = body.paragraphs[0]?.runs?.[0] || {};
-    // (while typing in it, through the text being typed, so the change isn't lost when typing ends)
-    const target = () => (canvas.editing?.id === it.id ? { typing: true, id: it.id, whole: true } : { ids: [...store.selection] });
-    const setRuns = (label, fn) => canvas.changeText(label, { run: fn }, target());
+    // What it works on: while typing in it, the words highlighted (or, with only the caret, what's
+    // typed next), as the Home tab's Text section; otherwise all the text of the objects selected.
+    // Its fields and buttons show that text's look, "Mixed" where it differs (textRibbon.look)
+    const target = () => (canvas.editing?.id === it.id ? textRibbon.target() : { ids: [...store.selection] });
+    const runs = () => { const t = target(); return t ? textRibbon.look(t).runs : []; };
+    const look = lookOf(runs()), now = runs();
+    const mixed = (k) => look[k] === MIXED_LOOK;
+    const setRuns = (label, fn) => textRibbon.change(label, { run: fn }, target());
     const align = body.paragraphs[0]?.align || "l";
     // Its text style: the one its paragraphs use, whether this text has been changed from it
     const styles = store.doc.text_styles || [];
@@ -1452,42 +1470,52 @@ export const inspector = {
     }
     styleKids.push(h("div", { class: "button-row" }, button("Make a new text style from this text", () => this.app.newTextStyle(),
       "New style from this text…")));
+    const swatch = common(now.map((r) => r.swatch || null));
+    // Bold, italic, underline: the Home tab's switches (textRibbon.toggle, which says what it did)
+    const switchButton = (label, key, content) => {
+      const state = switchState(now, (r) => r[key]);
+      const b = button(label, () => textRibbon.toggle(key, target()), content, `toggle ${key}`);
+      b.setAttribute("aria-pressed", state === "mixed" ? "mixed" : state ? "true" : "false");
+      b.addEventListener("mousedown", (e) => e.preventDefault());   // (the words typed in stay highlighted)
+      return b;
+    };
+    this.textLook = JSON.stringify(look);
     return section("Text", [
       ...styleKids,
       button("Edit text", () => canvas.startEdit(it.id), "Edit text…"),
-      textField("Font", first.font || "Helvetica", (v) => setRuns("Font", (r) => { r.font = v; }),
-        { choices: () => fontChoices(this.app.fonts, store.doc, first.font) }),
-      row(numField("Size", first.size || 6, "pt", (v) => setRuns("Text size", (r) => { r.size = Math.max(v, 0.5); }), { min: 0.5, step: 0.5 }),
-        colorField("Text colour", first.color || "#000000", (v, sw) => setRuns("Text colour", (r) => { linked(r, sw).color = v; }), first.swatch)),
+      textField("Font", mixed("font") ? null : look.font ?? "Helvetica", (v) => textRibbon.setFont(v, target()),
+        { choices: () => fontChoices(this.app.fonts, store.doc, mixed("font") ? null : look.font), mixed: mixed("font") }),
+      row(numField("Size", mixed("size") ? 6 : look.size ?? 6, "pt", (v) => textRibbon.setSize(Math.max(v, 0.5), target()),
+        { min: 0.5, step: 0.5, mixed: mixed("size") }),
+      colorField("Text colour", mixed("color") ? "#000000" : look.color ?? "#000000", (v, sw) => textRibbon.setColour(v, sw, target()),
+        swatch || null, { mixed: mixed("color") })),
       h("div", { class: "button-row" },
-        toggle("Bold", !!first.bold, (on) => setRuns("Bold", (r) => { r.bold = on; }), "B", "bold"),
-        toggle("Italic", !!first.italic, (on) => setRuns("Italic", (r) => { r.italic = on; }), "I", "italic"),
-        toggle("Underline", !!first.underline, (on) => setRuns("Underline", (r) => { r.underline = on; }), "U", "underline"),
-        this.scriptButton("Superscript", "superscript", SUPERSCRIPT, first, setRuns, "x²"),
-        this.scriptButton("Subscript", "subscript", SUBSCRIPT, first, setRuns, "x₂")),
+        switchButton("Bold", "bold", "B"),
+        switchButton("Italic", "italic", "I"),
+        switchButton("Underline", "underline", "U"),
+        this.scriptButton("Superscript", 1, now, target, "x²"),
+        this.scriptButton("Subscript", -1, now, target, "x₂")),
       this.symbolsField(),
       radioField("Align", align, [["l", "Left"], ["ctr", "Centre"], ["r", "Right"]],
         (v) => canvas.changeText("Align text", { para: (p) => { p.align = v; } }, target())),
       radioField("Vertical position", body.anchor || "t", [["t", "Top"], ["ctr", "Middle"], ["b", "Bottom"]],
-        (v) => canvas.changeText("Text position", { body: (x) => { x.anchor = v; } }, target())),
+        (v) => canvas.changeText("Text position", { body: (x) => { x.anchor = v; } }, canvas.editing?.id === it.id ? { typing: true, id: it.id, whole: true } : { ids: [...store.selection] })),
       checkField("Wrap text in the box", body.wrap !== false, (on) => this.edit("Wrap", (o) => { o.text.wrap = on; })),
       checkField("Resize the box to fit the text", body.autofit === "shape", (on) => this.edit("Autofit", (o) => { o.text.autofit = on ? "shape" : "none"; })),
       // Kerning: on for text made since mosaic kerned; text from before keeps its spacing until turned on
       checkField("Kerning (letter pairs such as Ty and AV set closer, as the font says)",
         body.paragraphs.some((p) => (p.runs || []).some((r) => r.kern)),
-        (on) => setRuns(on ? "Kerning on" : "Kerning off", (r) => { if (on) r.kern = true; else delete r.kern; })),
+        (on) => canvas.changeText(on ? "Kerning on" : "Kerning off", { run: (r) => { if (on) r.kern = true; else delete r.kern; } },
+          canvas.editing?.id === it.id ? { typing: true, id: it.id, whole: true } : { ids: [...store.selection] })),
     ]);
   },
 
-  // Raised or lowered text: while typing, the selected words (the button keeps the focus in the
-  // text, and ⌘⇧= / ⌘= do the same); otherwise the whole box
-  scriptButton(label, command, base, first, setRuns, content) {
-    const b = button(label + (command === "superscript" ? ` (${this.app.mod}Shift+=)` : ` (${this.app.mod}=)`), () => {
-      if (canvas.editing) { document.execCommand(command); return; }
-      const on = (first.baseline || 0) !== base;
-      setRuns(label, (r) => { if (on) r.baseline = base; else delete r.baseline; });
-    }, content, "script");
-    b.setAttribute("aria-pressed", (first.baseline || 0) === base ? "true" : "false");
+  // Raised (dir > 0) or lowered text: the Home tab's switch (textRibbon.script), on what the
+  // section works on; ⌘⇧= and ⌘= while typing
+  scriptButton(label, dir, runs, target, content) {
+    const state = switchState(runs, (r) => (dir > 0 ? (r.baseline || 0) > 0 : (r.baseline || 0) < 0));
+    const b = button(label + (dir > 0 ? ` (${this.app.mod}Shift+=)` : ` (${this.app.mod}=)`), () => textRibbon.script(dir, target()), content, "script");
+    b.setAttribute("aria-pressed", state === "mixed" ? "mixed" : state ? "true" : "false");
     b.addEventListener("mousedown", (e) => e.preventDefault());
     return b;
   },

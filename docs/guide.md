@@ -585,8 +585,13 @@ height you drag at, with the label above. Drag upright instead for one with its 
 - **Text (T):** click to type, or drag to make a box the text wraps in. Press **Escape** when
   done. Double-click any text, or select it and press Enter, to edit it again. In the editor, ⌘B,
   ⌘I and ⌘U make the selected words bold, italic or underlined, and ⌘⇧= and ⌘= superscript or
-  subscript; Shift+Return starts a new line. With text boxes selected rather
-  than typed in, ⌘B, ⌘I and ⌘U change all their text.
+  subscript; Shift+Return starts a new line. As in a word processor, ⌘B makes the selected words
+  bold unless they all are already (then it takes bold off them); with nothing selected it sets
+  what you type next. What you see while typing is exactly what the box keeps when you finish.
+  With text boxes selected rather than typed in, ⌘B, ⌘I and ⌘U change all their text.
+- **Copy and paste in text:** words copied from mosaic text keep their font, size, colour, bold
+  and so on when pasted into mosaic text. Text from other apps comes in as plain text, in the
+  look of where it goes.
 - **Typing in a shape:** double-click it (or select it and press Enter). What you type sits where
   it will be drawn: in the middle of the shape for a new shape's text, or at the top or bottom
   when its vertical position says so. Text taller than the shape spills out above and below.
@@ -601,7 +606,8 @@ height you drag at, with the label above. Drag upright instead for one with its 
     narrows its list to the fonts with what you've typed in their names. The properties panel's
     Font works the same way.
   - With text boxes selected, one or several, it changes all their text. It shows what they
-    share: a blank font or size means they differ.
+    share: a blank font or size means they differ, and bold, italic or underline half pressed
+    means some of the text has it and some doesn't.
   - While you type, it changes only the selected words, or with none selected what you type next.
     Alignment, line spacing and text styles go to the lines the selected words are in. Each change
     is an undo step of its own: ⌘Z straight after one takes it back, and you carry on typing.
@@ -621,7 +627,8 @@ height you drag at, with the label above. Drag upright instead for one with its 
 - **Symbols** (Text tab): µ, °, ±, ×, arrows, ⇌, ‰, primes, Å and the Greek letters, put in where
   the cursor is while you type, or at the end of the selected text box otherwise.
 - The properties panel's **Text** tab sets the font, size (in points), colour, bold, italic and
-  underline for the whole box (while you type in it too), and alignment, vertical position,
+  underline for the whole box, or while you type for the selected words, as the Home tab does
+  (a blank box or "Mixed" means they differ), and alignment, vertical position,
   wrapping, **Resize the box to fit the text** and **Kerning**.
 - **Kerning** sets letter pairs such as "To", "AV" and "Ty" closer, by as much as the font says
   (its own kerning table). New text is kerned, at every size; text made before mosaic kerned
