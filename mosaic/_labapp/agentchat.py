@@ -2,7 +2,7 @@
 nothing here imports agent code. The chat itself (labapp.agents.cli) is imported on the first call
 made while the switch is on, never before.
 
-The switch is the app's setting "agents" (False by default; archive's Settings ▸ AI agents uses the
+The switch is the app's setting "agents" (False by default; archive's Settings ▸ Agents uses the
 same one), shown in each app's Settings ▸ AI agents. Off: the page shows no tab and no menu items
 and never mounts the panel; the one Api method answers only {"on": false}; nothing runs.
 

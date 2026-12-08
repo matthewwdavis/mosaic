@@ -59,15 +59,14 @@ CODEX = {
     "auto": {"args": ["--sandbox", "danger-full-access"], "asks": False, "note": ""},
 }
 
-# Gemini CLI: its approval modes; run without a terminal, anything it would ask about is refused (its
-# policy still lets through the commands it counts as safe, ones that only look)
+# Gemini CLI: its approval modes; run with --prompt, anything it would ask about is refused
 GEMINI = {
     "look": {"args": ["--approval-mode", "default"], "asks": False,
              "note": ""},
     "ask": {"args": ["--approval-mode", "default"], "asks": False, "effective": "look",
             "note": "Gemini CLI can't stop to ask you inside the app, so at this level anything it would ask about is refused: it only looks."},
     "edit": {"args": ["--approval-mode", "auto_edit"], "asks": False,
-             "note": "Gemini CLI can't ask you before a command inside the app: it edits files, and runs only commands it counts as safe (ones that only look)."},
+             "note": "Gemini CLI can't ask you before a command inside the app, so it runs none: it edits files only."},
     "auto": {"args": ["--approval-mode", "yolo"], "asks": False,
              "note": "In a folder Gemini CLI doesn't trust (its own folder-trust setting), it falls back to refusing changes."},
 }

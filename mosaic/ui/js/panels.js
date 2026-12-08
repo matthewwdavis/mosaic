@@ -4,8 +4,6 @@ import { rpc } from "./api.js";
 import { ZOOM_MAX, ZOOM_MIN, canvas, visionMatrix } from "./canvas.js";
 import { makeZoomBox } from "../../labapp/zoombox.js";   // (the zoom percentage to type into, shared with prose: labapp's web/zoombox.js)
 import { historyPanel, historySettings } from "../../labapp/history.js";   // (History's panel and settings, shared with prose: labapp's web/history.js)
-import { combineWindow } from "./combine.js";   // (History's Combine window)
-import { openCompare } from "./compare.js";   // (History's Compare window)
 import { menuPaths, openCommandSearch } from "../../labapp/cmdsearch.js";   // (command search, shared with prose: labapp's web/cmdsearch.js)
 import { alignToField, button, colourVisionField, gapField, inspector, refreshGaps, journalGroups, journalOptions, numField, pagePreset, selectField, standardOptions,
   widestOf } from "./inspector.js";
@@ -1421,17 +1419,12 @@ export const panels = {
             ? "This figure's history starts the next time it's saved: a checkpoint is kept each time you save it."
             : "This figure hasn't been saved yet: its history starts when it's saved."));
     } else {
-      let panel = null;
-      panel = historyPanel(document, {
+      const panel = historyPanel(document, {
         appName: "mosaic", docId: ident, docName: name,
         call: (action, payload) => app.historyCall(action, payload),
         beforeChange: () => app.historyBeforeChange(),
         load: (entry) => app.historyLoad(entry),
         openCopy: (entry) => app.historyOpenCopy(entry),
-        // (another draft's changes brought into the one open: the Combine window, then Undo Combine in the panel)
-        combine: (entry) => app.historyCombine({ doc: ident, theirs: entry.id, version: entry.version }, panel),
-        // (the checkpoint beside the figure as it is now: compare.js)
-        compare: (entry) => openCompare(this, { left: { doc: ident, id: entry.id } }),
         // (page 1 of each checkpoint, small: drawn once on the engine's side and kept, figurehistory.thumbnail)
         thumbnail: (entry) => (ident ? rpc("history_thumbnail", ident, entry.id) : Promise.resolve(null)),
         openSettings: () => { dlg?.close(); return this.preferencesDialog("history"); },
@@ -1448,8 +1441,6 @@ export const panels = {
     dlg.addEventListener("close", () => app.renderDraft());   // (a draft switched to, or back)
     return dlg;
   },
-  // History's Combine window (combine.js): the choices made, or null when cancelled
-  combineDialog(got) { return combineWindow(this, got); },
   // Settings ▸ History: every knob (labapp's historySettings)
   historyFieldset() {
     const app = this.app;
@@ -1459,63 +1450,7 @@ export const panels = {
       confirm: (title, text) => this.confirm(title, text),
       message: (title, text) => this.tell(title, text),
     });
-    // Backups to GitHub: offered (above) only while this copy is set up for them and signed in to
-    // GitHub; this line says which account, how to sign in, or that backups aren't set up yet.
-    // Nothing else ever asks
-    const account = h("p", { class: "hint history-backup-account" });
-    const drawAccount = async () => {
-      const a = await rpc("history_backup_account").catch(() => null);
-      if (!a) return account.replaceChildren();
-      if (!a.set_up) return account.replaceChildren(a.not_set_up || "");   // (no GitHub app for backups yet: no sign-in offered)
-      if (a.login) {
-        account.replaceChildren(`Backups go to your GitHub account, ${a.login}: each figure its own private repository. `,
-          button("Sign out of GitHub: forget mosaic's GitHub sign-in on this computer (its updates use it too)", async () => {
-            await rpc("github_signout").catch(() => {});
-            await got.refresh();
-            drawAccount();
-          }, "Sign Out of GitHub"));
-      } else if (a.can_sign_in) {
-        account.replaceChildren("To back figures up to GitHub, each in its own private repository, sign in to GitHub. ",
-          button("Sign in to GitHub with a code, once on this computer, to back figures up", async () => {
-            await updates.signInDialog("backup");
-            await got.refresh();
-            drawAccount();
-          }, "Sign In to GitHub…"));
-      } else account.replaceChildren();
-    };
-    drawAccount();
-    return h("fieldset", { class: "history-settings" }, h("legend", {}, "History"), got.el, account);
-  },
-  // File ▸ Restore from Backup…: which figure's backup to bring in. backups: [{name, url, updated}]
-  // (the signed-in account's); or a backup's address typed. The address, or null (cancelled)
-  backupPicker(backups) {
-    return new Promise((resolve) => {
-      const when = (t) => (t ? new Date(t).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "");
-      const pick = h("select", { class: "backup-pick", "aria-label": "Backups on GitHub", size: Math.min(8, Math.max(2, backups.length)) },
-        ...backups.map((b, i) => h("option", { value: b.url, ...(i === 0 ? { selected: true } : {}) },
-          `${b.name}${b.updated ? ` (backed up ${when(b.updated)})` : ""}`)));
-      const typed = h("input", { type: "text", class: "backup-url", "aria-label": "A backup's address",
-        placeholder: "https://github.com/you/mosaic-figure-1a2b3c4d" });
-      const ok = h("button", { type: "button", class: "btn primary",
-        title: "Bring in the chosen backup's whole History, then choose where to keep the figure" }, "Bring In");
-      const dlg = this.dialog("Restore from Backup", h("div", {},
-        backups.length
-          ? h("p", {}, "The figures backed up to your GitHub account. Choose one: its whole History comes into this computer, "
-            + "and you choose where to keep the figure.")
-          : h("p", {}, "No figure backups were found in your GitHub account."),
-        backups.length ? pick : null,
-        h("label", { class: "hint" }, "Or a backup's address: ", typed)), [ok]);
-      let answered = false;
-      ok.addEventListener("click", () => {
-        const url = typed.value.trim() || (backups.length ? pick.value : "");
-        if (!url) return typed.focus();
-        answered = true;
-        resolve(url);
-        dlg.close();
-      });
-      pick.addEventListener("dblclick", () => ok.click());
-      dlg.addEventListener("close", () => { if (!answered) resolve(null); });
-    });
+    return h("fieldset", { class: "history-settings" }, h("legend", {}, "History"), got.el);
   },
   // A copy of a figure made outside mosaic (a Finder duplicate), saved for the first time while
   // Settings ▸ History says to ask: which history it keeps. "own", "share", "empty", or null (cancel)

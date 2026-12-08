@@ -24,38 +24,10 @@ from .providers import Command, Provider, Turn
 KEEP_EVENTS = 20000
 PAGE = 800
 STOP_WAIT = 2.0
-LINE_MAX = 4 * 1024 * 1024   # (one line of a program's output, at most: the rest of a longer one is dropped)
-TEXT_MAX = 64 * 1024         # (one line of a custom command's reply, at most, as said in the chat)
-# (Windows: a .cmd or .bat program is run by cmd.exe, which reads these in its command line itself)
-CMD_UNSAFE = set('"%!^&|<>\r\n')
 
 
 class Busy(Exception):
     """A message sent while the agent is still on the last one."""
-
-
-def lines(stream, limit: int = LINE_MAX):
-    """A program's output line by line, none longer than limit (what a longer one has past that is
-    dropped, so a program printing without end can't fill the memory)."""
-    while True:
-        line = stream.readline(limit)
-        if not line:
-            return
-        if len(line) >= limit and not line.endswith("\n"):
-            while True:   # (the rest of that line, skipped)
-                more = stream.readline(limit)
-                if not more or more.endswith("\n"):
-                    break
-            line += "\n"
-        yield line
-
-
-def batch_unsafe(argv: list[str], nt: bool | None = None) -> bool:
-    """Whether a Windows .cmd/.bat program's arguments hold what cmd.exe would act on (a message put
-    in its command line could then run commands of its own). nt: as on Windows (None: this system)."""
-    if not (os.name == "nt" if nt is None else nt) or not argv or not str(argv[0]).lower().endswith((".cmd", ".bat")):
-        return False
-    return any(set(str(a)) & CMD_UNSAFE for a in argv[1:])
 
 
 class Conversation:
@@ -149,14 +121,8 @@ class Conversation:
             {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | HIDDEN.get("creationflags", 0)}
         outcome = "done"
         err_lines: list[str] = []
-        if batch_unsafe(cmd.argv):
-            self.add({"kind": "error", "words": f"{self.provider.name} is a .cmd or .bat program, and Windows would read parts of this "
-                      "message as commands of its own if it were put in its command line. Take out quotes and the characters "
-                      "% ! ^ & | < >, or (a custom command) leave out {prompt} so the message goes to its input instead."})
-            self._finish("failed", turn)
-            return
         try:
-            proc = subprocess.Popen(cmd.argv, cwd=self.cwd or None, env=env,
+            self._proc = subprocess.Popen(cmd.argv, cwd=self.cwd or None, env=env,
                                           stdin=subprocess.PIPE if cmd.stdin is not None else subprocess.DEVNULL,
                                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
                                           errors="replace", bufsize=1, **extra)
@@ -164,14 +130,10 @@ class Conversation:
             self.add({"kind": "error", "words": f"{self.provider.name} couldn't be started ({exc.strerror or exc})."})
             self._finish("failed", turn)
             return
-        with self._lock:
-            self._proc = p = proc
-            stopped_early = self._stopping   # (Stop, or the app quitting, while it was being started)
-        if stopped_early:
-            threading.Thread(target=kill_tree, args=(p,), daemon=True).start()
+        p = self._proc
 
         def read_err():
-            for ln in lines(p.stderr, 64 * 1024):
+            for ln in p.stderr:
                 err_lines.append(ln.rstrip("\n"))
                 del err_lines[:-60]
         threading.Thread(target=read_err, daemon=True).start()
@@ -180,10 +142,8 @@ class Conversation:
             if not self._write(cmd.stdin, raw=True) or not cmd.keep_open:
                 self._close_stdin()
         try:
-            for line in lines(p.stdout):
+            for line in p.stdout:
                 if self.provider.id == "custom":
-                    if len(line) > TEXT_MAX:
-                        line = line[:TEXT_MAX] + "…\n"
                     evs = self.provider.parse(line, turn)
                 else:
                     line = line.strip()
@@ -216,13 +176,9 @@ class Conversation:
         elif kind == "reply":
             self._write(ev["line"])
         elif kind == "end":
-            with self._lock:
-                left = list(self.asks.values())
-                self.asks.clear()
-                if self.state == "asking":
-                    self.state = "running"
-            for a in left:   # (questions the program no longer waits for)
+            for a in list(self.asks.values()):   # (questions the program no longer waits for)
                 self.add({"kind": "answer", "id": a["id"], "allow": False, "words": "Not answered"})
+            self.asks.clear()
             self._close_stdin()
         elif kind == "ask":
             with self._lock:
@@ -261,22 +217,19 @@ class Conversation:
         return ok
 
     def stop(self, wait: bool = False) -> None:
+        p = self._proc
         with self._lock:
-            if self.state == "idle":
+            if self.state == "idle" or p is None:
                 return
-            p = self._proc
             self._stopping = True
             self.state = "stopping"
             self.asks.clear()
-        # (not started yet: _run stops it as soon as it is, as _stopping says)
-        killer = threading.Thread(target=kill_tree, args=(p,), daemon=True) if p is not None else None
-        if killer is not None:
-            killer.start()
+        killer = threading.Thread(target=kill_tree, args=(p,), daemon=True)
+        killer.start()
         if wait:
-            if killer is not None:
-                killer.join(STOP_WAIT * 3 + 1)
+            killer.join(STOP_WAIT * 3 + 1)
             if self._thread is not None:
-                self._thread.join(STOP_WAIT * 3 + 1 if killer is None else 2.0)
+                self._thread.join(2.0)
 
 
 def kill_tree(p: subprocess.Popen, wait: float = STOP_WAIT) -> None:
@@ -300,13 +253,11 @@ def kill_tree(p: subprocess.Popen, wait: float = STOP_WAIT) -> None:
             return
         try:
             p.wait(timeout=wait)
-            # (the group may outlive its leader: what's left is asked once more, then made to stop)
-            for last in (signal.SIGTERM, signal.SIGKILL):
-                try:
-                    os.killpg(p.pid, last)
-                except (OSError, ProcessLookupError):
-                    return
-                time.sleep(0.2)
+            # (the group may outlive its leader: one more SIGTERM for what's left, quietly)
+            try:
+                os.killpg(p.pid, signal.SIGTERM)
+            except (OSError, ProcessLookupError):
+                pass
             return
         except subprocess.TimeoutExpired:
             continue

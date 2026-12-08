@@ -108,11 +108,9 @@ const app = {
         { title: "Close", selector: "performClose:", keys: `${M}W` }, c("Save", "save"), c("Save As…", "saveAs"),
         c("Save Checkpoint…", "saveCheckpoint"), c("Rename…", "rename"), tick("AutoSave", "toggleAutoSave"),
         // (History replaces Browse Versions while it's on: labapp's history.js, Settings ▸ History)
-        c("History…", "history"), ...(this.historyOn() ? [c("Combine with a Copy…", "combineCopy")] : [c("Browse Versions…", "browseVersions")]),
-        c("Restore from Backup…", "restoreFromBackup"), "-",
+        c("History…", "history"), ...(this.historyOn() ? [] : [c("Browse Versions…", "browseVersions")]), "-",
         c("Refresh All Pictures", "refreshAll"), "-",
-        c("Export…", "export"), c("Export with History…", "exportWithHistory"), c("Check Before Export…", "preflight"),
-        c("Figure Report…", "figureReport")] },
+        c("Export…", "export"), c("Check Before Export…", "preflight"), c("Figure Report…", "figureReport")] },
       { title: "Edit", items: [c("Undo", "undo"), c("Redo", "redo"), "-",
         c("Cut", "cut"), c("Copy", "copy"), c("Paste", "paste"), c("Paste as Picture", "pastePicture"),
         c("Duplicate", "duplicate"), c("Transform Again", "transformAgain"), c("Delete", "delete"), c("Select All", "selectAll"),
@@ -271,7 +269,6 @@ const app = {
     if (res.report?.length) panels.reportDialog("Imported from PowerPoint", res.report);
     announce(`Opened ${res.doc.meta?.title || "document"}, ${res.doc.pages.length} pages`);
     if (res.newer) updates.newerDocument(res.newer);
-    if (res.history && res.path) this.historyFromFile(res.path);   // (exported with its history: taken in, not waited for)
     return true;
   },
   // Documents double-clicked in the Finder (or chosen with Open With, or dropped on the Dock
@@ -460,80 +457,10 @@ const app = {
     if (store.path) await this.save();
     announce(`${label}${store.path ? ", and saved" : ""}. Undo puts the figure back as it was`);
     // (an Undo Restore is a restore too, of what that restore replaced: not offered to be undone again)
-    // (Undo Combine is one too: this.restoreShown is the combine's id then, historyCombine)
     const undone = this.restoreShown && entry.replaced === this.restoreShown;
     this.restoreShown = entry.kind === "restore" && ident && !undone ? entry.id : null;
     this.historyStatusNotice(this.restoreShown ? restoreNotice(entry, ident) : null);
-    // (undone from the status bar with the History panel open: its Undo Combine / Undo Restore goes too)
-    if (undone && panels.historyView?.el?.isConnected) panels.historyView.combined?.(null);
     this.renderDraft();
-  },
-  // History's Combine (combine.js's window, figurecombine.py's merge): another draft's checkpoint
-  // ({doc, theirs, version}) or a copy ({doc, copy: its file}) brought into the figure. The figure
-  // as it is is kept first (beforeChange); the window shows what comes in and what changed on both
-  // sides, to choose; then the result goes in the editor as one undo step, is kept in History as a
-  // combine (before the save, so the save keeps no second checkpoint) and saved. The panel (when
-  // it's open) and the status bar then offer Undo Combine. The combine's entry, or null (cancelled)
-  async historyCombine(spec, panel = null) {
-    const ident = store.doc.meta?.document_id;
-    if (!ident || !store.path) throw new Error("Save the figure first: its history starts when it's saved.");
-    await this.historyBeforeChange();
-    let got;
-    try {
-      got = await rpc("history_combine_start", spec, store.doc, store.path);
-    } catch (err) {
-      throw new Error(plainError(err));
-    }
-    const choices = await panels.combineDialog(got);
-    if (!choices) { rpc("history_sides_close", got.token).catch(() => {}); return null; }
-    let res;
-    try {
-      res = await rpc("history_combine_finish", got.token, choices, store.doc, store.path);
-    } catch (err) {
-      rpc("history_sides_close", got.token).catch(() => {});
-      throw new Error(plainError(err));
-    }
-    upgradeDoc(res.doc);
-    const autosave = store.doc.meta?.autosave, page = store.pageIndex;
-    const label = got.theirs.copy ? `Combine with “${got.theirs.name}”` : `Combine with the draft “${got.theirs.name}”`;
-    store.update(label, (doc) => {
-      for (const k of Object.keys(doc)) delete doc[k];
-      Object.assign(doc, finishEdits(res.doc));
-      doc.meta = { ...(doc.meta || {}), document_id: ident };
-      if (autosave === undefined) delete doc.meta.autosave;
-      else doc.meta.autosave = autosave;
-    });
-    store.setPage(Math.min(page, store.doc.pages.length - 1));
-    let e;
-    try {
-      e = await rpc("history_combined", got.token, store.doc, store.path);
-    } catch (err) {   // (History turned off meanwhile, say: nothing combined)
-      store.undo();
-      throw new Error(plainError(err));
-    }
-    await this.save();
-    announce(`${label}, and saved. Undo Combine puts the figure back as it was`);
-    this.restoreShown = e.id;
-    this.historyStatusNotice(restoreNotice(e, ident));
-    await panel?.combined(e);
-    this.renderDraft();
-    return e;
-  },
-  // File ▸ Combine with a Copy…: a copy of this figure (Save As, Open as Copy, or a Finder copy
-  // saved since in mosaic) chosen, and its changes brought back in (historyCombine)
-  async historyCombineCopy() {
-    const ident = store.doc.meta?.document_id;
-    if (!ident || !store.path) return panels.tell("Combine with a Copy", "Save the figure first: its history starts when it's saved.");
-    const dir = dirOf(store.path);
-    const path = this.info.native ? (await rpc("open_dialog", "document"))?.[0]
-      : await panels.pathDialog("Combine with a copy: the copy's file", `${dir ? `${dir}/` : ""}`);
-    if (!path) return null;
-    try {
-      return await this.historyCombine({ doc: ident, copy: path });
-    } catch (err) {
-      await panels.tell("Combine with a Copy", err.message);
-      return null;
-    }
   },
   // A History notice in the status bar (one at a time; null: none): a restore's, with Undo
   // Restore, or the one-time notice that all history passed the size set in Settings ▸ History
@@ -610,103 +537,6 @@ const app = {
       panels.reportDialog("Couldn't save the checkpoint", [plainError(err)]);
     }
     return null;
-  },
-  // File ▸ Export with History…: the figure saved, then a copy of its file that carries its whole
-  // History (every draft and checkpoint name) written where the person says. Opening that copy
-  // on another computer brings its History in (historyFromFile)
-  async exportWithHistory() {
-    if (!store.path || store.dirty) {
-      await this.save();
-      if (!store.path || store.dirty) return null;
-    }
-    const suggested = `${stripDocExt(docName())} with history${docExtOf(store.path) || docExt()}`;
-    const dir = dirOf(store.path);
-    const dest = this.info.native ? await rpc("save_dialog", suggested, dir)
-      : await panels.pathDialog("Export with History: save the copy as", `${dir ? `${dir}/` : ""}${suggested}`);
-    if (!dest) return null;
-    announce("Exporting with History…");
-    try {
-      const got = await rpc("history_export", store.path, dest);
-      announce(`Exported ${got.path.split(/[\\/]/).pop()} with its History (${Math.max(1, Math.round(got.bytes / 1048576))} MB)`);
-      return got;
-    } catch (err) {
-      panels.reportDialog("Couldn't export with History", [plainError(err)]);
-      return null;
-    }
-  },
-  // File ▸ Restore from Backup…: a figure's History brought in from its backup on GitHub (the
-  // signed-in account's figures listed, or a backup's address typed), then the figure kept where
-  // the person says, with that History, and opened. History must be on (offered if it's off)
-  async restoreFromBackup() {
-    if (!this.historyOn()) {
-      const ok = await panels.confirm("Turn On History?", "Backups are brought in by History, which is off. Turn it on? "
-        + "Settings ▸ History has every option.", "Turn On History");
-      if (!ok) return null;
-      await this.historyCall("set_settings", { changes: { enabled: true } });
-    }
-    const account = await rpc("history_backup_account").catch(() => ({}));
-    let list = [];
-    if (account.login) {
-      announce("Looking for backups on GitHub…");
-      list = await rpc("history_backups").catch((err) => { panels.tell("Restore from Backup", plainError(err)); return null; });
-      if (list === null) return null;
-    }
-    const url = await panels.backupPicker(list);
-    if (!url) return null;
-    announce("Bringing in the backup…");
-    let got;
-    try {
-      got = await rpc("history_restore_backup", url);
-    } catch (err) {
-      panels.reportDialog("Couldn't bring in the backup", [plainError(err)
-        + (account.login ? "" : " (A private backup needs mosaic to be signed in to GitHub: Settings ▸ History.)")]);
-      return null;
-    }
-    if (!got.latest) return panels.tell("Restore from Backup", "Its History came in, but it holds no checkpoint to open.");
-    const suggested = `${stripDocExt(got.name || "Figure")}${docExt()}`;
-    const dir = dirOf(store.path);
-    const path = this.info.native ? await rpc("save_dialog", suggested, dir)
-      : await panels.pathDialog("Restore from Backup: keep the figure as", `${dir ? `${dir}/` : ""}${suggested}`);
-    if (!path) {
-      announce("Its History came in: open the figure's file, or Restore from Backup again to keep a copy of it");
-      return got;
-    }
-    try {
-      const res = await rpc("history_backup_open", got.doc, got.latest.id, path);
-      await this.open(res.path, { reuse: true });
-      announce(`Opened ${res.path.split(/[\\/]/).pop()}, with its History from the backup`);
-      return res;
-    } catch (err) {
-      panels.reportDialog("Couldn't keep the figure", [plainError(err)]);
-      return null;
-    }
-  },
-  // A figure exported with its History, just opened: its History taken in (once: opening it again
-  // changes nothing). With History off, an offer to turn it on first. Drafts that came in, and a
-  // newer checkpoint than the file's (put in the editor and saved, as a restore is), are said
-  async historyFromFile(path) {
-    const take = () => rpc("history_import_file", path).catch((err) => {
-      panels.reportDialog("Couldn't bring in the figure's History", [plainError(err)]);
-      return null;
-    });
-    let got = await take();
-    if (got?.status === "off") {
-      const ok = await panels.confirm("Bring In Its History?", `${path.split(/[\\/]/).pop()} carries its History (it was exported with it). `
-        + "History is off: turn it on to bring that History in? Settings ▸ History has every option.", "Turn On History");
-      if (!ok) return null;
-      await this.historyCall("set_settings", { changes: { enabled: true } });
-      got = await take();
-    }
-    if (!got || got.status === "off" || store.path !== path) return got;
-    const drafts = got.drafts?.length ? ` Its other ${got.drafts.length === 1 ? "draft" : "drafts"} came in as ${got.drafts.map((n) => `“${n}”`).join(", ")}.` : "";
-    if (got.latest && store.doc?.meta?.document_id === got.doc) {
-      await this.historyLoad(got.latest);
-      panels.tell("History", `Its History came in, with a newer checkpoint than the file had: that's open now, and saved.${drafts} File ▸ History… lists it all.`);
-    } else if (got.status !== "unchanged") {
-      panels.tell("History", `${got.status === "new" ? "Its History came in" : "Its History came in, joined with what this computer had"}: File ▸ History… lists it.${drafts}`);
-    }
-    this.renderDraft();
-    return got;
   },
   // Once, for someone with earlier versions mosaic kept and History never set: an offer to turn
   // it on (which brings them in). Not now keeps it off; Settings ▸ History switches it any time
@@ -3052,16 +2882,8 @@ app.commands = {
     () => panels.historyDialog(), `${M}${S}H`, key("h", { shift: true }), "History"),
   saveCheckpoint: cmd("Save checkpoint: keep the figure as it is now in its History, with a note", () => app.saveCheckpoint(),
     `${M}${A}S`, (e) => mod(e) && e.altKey && !e.shiftKey && (e.code === "KeyS" || e.key.toLowerCase() === "s"), "Checkpoint"),
-  combineCopy: { ...cmd("Combine with a copy: bring the changes made in a copy of this figure (Save As, Open as Copy) back into it",
-    () => app.historyCombineCopy(), null, null, "Combine with a Copy"), hidden: () => !app.historyOn() },   // (History's: only while it's on)
-  compareCheckpoint: cmd("Compare with a checkpoint: the figure as it is beside an earlier checkpoint (or two checkpoints), what changed marked",
-    () => import("./compare.js").then((m) => m.openCompare(panels)), null, null, "Compare"),   // (compare.js)
   rename: cmd("Rename the document's file", () => app.rename(), null, null, "Rename"),
   export: cmd("Export", () => panels.exportDialog(), `${M}E`, key("e"), "Export"),
-  restoreFromBackup: cmd("Restore from backup: bring a figure's History in from its backup on GitHub (a new computer, say)",
-    () => app.restoreFromBackup(), null, null, "Restore from Backup"),
-  exportWithHistory: cmd("Export with history: a copy of the figure's file that carries its whole History, to send or move to another computer",
-    () => app.exportWithHistory(), null, null, "Export with History"),
   preflight: cmd("Check before export", () => panels.preflightDialog(), `${M}${S}E`, key("e", { shift: true }), "Check"),
   insertPicture: cmd("Insert picture", () => app.insertPicture(), "I", (e) => plain(e) && !e.shiftKey && e.key.toLowerCase() === "i", "Picture"),
   undo: cmd("Undo", () => app.undo(), `${M}Z`, key("z"), "Undo"),

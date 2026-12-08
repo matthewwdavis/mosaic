@@ -54,14 +54,13 @@ def root() -> str:
     return os.path.join(config_dir(), "history")
 
 
-def make_service(prefs_get, prefs_set, notify=None, backup_target=None) -> HistoryService:
+def make_service(prefs_get, prefs_set, notify=None) -> HistoryService:
     """The app's History. prefs_get(): the preferences' "history" (or None: never set);
-    prefs_set(d): keep it. notify(notice): a quiet notice for the person (the size notice).
-    backup_target(doc): where a figure is backed up (historybackup.py), or None."""
+    prefs_set(d): keep it. notify(notice): a quiet notice for the person (the size notice)."""
     home = config_dir()
     return HistoryService(root(), "mosaic", prefs_get, prefs_set, author=None, log=diagnostics.note,
                           importer=lambda store, progress: historyimport.import_mosaic(store, home, progress),
-                          notify=notify, backup_target=backup_target, normalise=normalise)
+                          notify=notify)
 
 
 def doc_id(doc: dict | None) -> str | None:
@@ -108,38 +107,6 @@ def _document_bytes(doc: dict) -> bytes:
             if isinstance(var, dict):
                 var.pop("held", None)
     return json_bytes(doc, indent=1)
-
-
-def normalise(files: dict) -> dict:
-    """A checkpoint's files as mosaic's next save of them will make them (HistoryService's
-    `normalise`, used when a restore keeps its checkpoint): a figure brought in from before
-    History holds its document.json as its file had it, with what each save rewrites (its date,
-    the mosaic that saved it) and pictures nothing used. Without this, the save right after
-    restoring one would make a second checkpoint. Pure: files in, files out (the same ones when
-    there's nothing to change)."""
-    raw = files.get("document.json")
-    if raw is None:
-        return files
-    try:
-        doc = json.loads(raw)
-    except ValueError:
-        return files
-    if not isinstance(doc, dict):
-        return files
-    if "mosaic" not in doc and "figassemble" in doc:
-        doc["mosaic"] = doc.pop("figassemble")   # (saved while mosaic was called FigAssemble: load renames it)
-    from ..model import used_assets
-    keep = used_assets(doc)
-    doc["assets"] = {k: v for k, v in (doc.get("assets") or {}).items() if k in keep}
-    wanted = {f"assets/{var.get('sha256', '')}{KIND_EXT.get(kind, '.' + str(kind))}"
-              for a in doc["assets"].values() for kind, var in ((a or {}).get("variants") or {}).items()}
-    out = {"document.json": _document_bytes(doc)}
-    for name, data in files.items():
-        if name.startswith("assets/") and name in wanted:
-            out[name] = data
-        elif name != "document.json" and not name.startswith("assets/"):
-            out[name] = data
-    return files if out == files else out
 
 
 def _pictures(doc: dict, cache, zipped: zipfile.ZipFile | None = None) -> dict:
@@ -229,28 +196,6 @@ def hold_pictures(doc: dict, path: str | None) -> int:
                 var["held"] = [st.st_mtime, st.st_size]
                 n += 1
     return n
-
-
-def without_held(path: str, dest: str) -> None:
-    """A copy of the figure file at `path` at `dest` without its linked pictures' `held` marks
-    (they're this computer's: what its files were when a checkpoint was put back), for Export
-    with History. Every other member as it is."""
-    with zipfile.ZipFile(path) as z, zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as out:
-        for m in z.infolist():
-            if m.filename == docfile.DOC_NAME:
-                doc = json.loads(z.read(m))
-                for asset in (doc.get("assets") or {}).values():
-                    for var in ((asset or {}).get("variants") or {}).values():
-                        if isinstance(var, dict):
-                            var.pop("held", None)
-                out.writestr(m, json.dumps(doc, ensure_ascii=False, indent=1))
-            else:
-                with z.open(m) as src, out.open(m, "w") as dst:
-                    while True:
-                        chunk = src.read(1 << 20)
-                        if not chunk:
-                            break
-                        dst.write(chunk)
 
 
 def thumbs_root() -> str:

@@ -1,4 +1,4 @@
-"""The activity list (Settings ▸ AI agents ▸ Agent activity): what an agent read and what it changed, and
+"""The activity list (Settings ▸ Agents ▸ Agent activity): what an agent read and what it changed, and
 when. It records counts and field names, never content: "Claude Code read 25 papers (titles,
 authors, journal, year, abstracts)", "The assistant (Claude Opus 5.5) was sent 311 papers in 4
 batches", "Claude Code made a proposal: 5 folders, 48 papers".

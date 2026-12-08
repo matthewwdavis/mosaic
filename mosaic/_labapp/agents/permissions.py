@@ -2,7 +2,7 @@
 
 Settings (the app keeps them in its own settings file, with these defaults):
 
-    agents            False      the one switch, Settings ▸ AI agents ▸ "Use agent features"
+    agents            False      the one switch, Settings ▸ Agents ▸ "Use agent features"
     agentChanges      "propose"  what an agent may change: "off" (read only), "propose" (suggestions the
                                  person approves), "apply" (changes made at once, each one undoable)
     agentReads        "details"  what an agent may read: "details" (titles, authors, journal, year,
@@ -64,7 +64,7 @@ class Policy:
 
     def check_on(self) -> None:
         if not self.on:
-            raise Refused("Agent features are off. They can be turned on in the app's Settings ▸ AI agents.")
+            raise Refused("Agent features are off. They can be turned on in the app's Settings ▸ Agents.")
 
     def may_read(self, level: str) -> bool:
         return self.on and level_at_least(self.reads, level)
@@ -73,7 +73,7 @@ class Policy:
         self.check_on()
         if not self.may_read(level):
             words = {"notes": "notes and labels", "pdf": "the text of PDFs"}.get(level, level)
-            raise Refused(f"Reading {words} isn't allowed. The person can allow it in Settings ▸ AI agents ▸ What agents may read.")
+            raise Refused(f"Reading {words} isn't allowed. The person can allow it in Settings ▸ Agents ▸ What agents may read.")
 
     def asks(self, level: str) -> bool:
         """Reading at this level needs the person's yes each time (a shared library's notes and PDF text)."""
@@ -89,7 +89,7 @@ class Policy:
     def check_propose(self) -> None:
         self.check_on()
         if not self.can_propose():
-            raise Refused("Agents may only read here: suggesting changes is turned off in Settings ▸ AI agents ▸ What agents may change.")
+            raise Refused("Agents may only read here: suggesting changes is turned off in Settings ▸ Agents ▸ What agents may change.")
 
     def check_apply(self) -> None:
         self.check_on()

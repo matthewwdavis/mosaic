@@ -80,8 +80,6 @@ def _slim(src: str, dest: str) -> None:
             out.comment = _MARK + str(os.path.getsize(src)).encode()
             members = z.infolist()
             for m in members:   # the layout first, so the placed files are spoken for before they're stored
-                if m.filename == "history.bundle":
-                    continue   # (a figure exported with its history: History holds that, and it can be hundreds of MB)
                 if not (m.filename.startswith("assets/") and _ASSET_RE.fullmatch(m.filename[len("assets/"):])):
                     out.writestr(m.filename, z.read(m))
         with zipfile.ZipFile(src) as z:

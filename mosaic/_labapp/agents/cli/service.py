@@ -37,9 +37,6 @@ from .session import Busy, Conversation
 PREFS = {"agentChatAgent": "", "agentChatLevel": levels.DEFAULT, "agentChatConfirmed": False,
          "agentChatCustom": {"name": "", "command": ""}, "agentChatPaths": {}}
 SELECTION_MAX = 4000
-NO_FOLDER = "There's no folder for the agent to work in: open or save something first, then send the message again."
-ROOT_FOLDER = "The agent can't work in the top folder of a whole disk: save the document in a folder of its own first."
-HOME_NOTE = "It works in your home folder, so it can see all your files there."
 KEEP_CONVERSATIONS = 12
 
 
@@ -64,9 +61,6 @@ class ChatService:
         p = dict(self._get() or {})
         out = {k: p.get(k, v) for k, v in PREFS.items()}
         out["agentChatLevel"] = levels.valid(out["agentChatLevel"])
-        # (the top level only with the person's yes on record, however the setting came to say it)
-        if out["agentChatLevel"] == levels.CONFIRM and out.get("agentChatConfirmed") is not True:
-            out["agentChatLevel"] = levels.DEFAULT
         if not isinstance(out["agentChatCustom"], dict):
             out["agentChatCustom"] = dict(PREFS["agentChatCustom"])
         if not isinstance(out["agentChatPaths"], dict):
@@ -169,16 +163,9 @@ class ChatService:
         return c
 
     def _folder(self, context: dict) -> str:
-        """The folder the context names (the document's own when only its path is given). Never
-        silently another: none, one that isn't there, or a whole disk ("/", "C:\\") is refused."""
-        folder = context.get("folder") or (os.path.dirname(str(context["path"])) if context.get("path") else "")
+        folder = context.get("folder") or (os.path.dirname(context["path"]) if context.get("path") else "")
         folder = os.path.expanduser(str(folder or ""))
-        if not folder or not os.path.isabs(folder) or not os.path.isdir(folder):
-            raise ValueError(NO_FOLDER)
-        folder = os.path.normpath(folder)
-        if os.path.dirname(folder) == folder:
-            raise ValueError(ROOT_FOLDER)
-        return folder
+        return folder if folder and os.path.isdir(folder) else self.home
 
     def preface(self, conv: Conversation, context: dict) -> str:
         """What the person has open, said at the top of a message when it changed since the last."""
@@ -208,11 +195,8 @@ class ChatService:
         if not agent:
             return {"error": "No agent program was found on this computer: see Settings ▸ AI agents."}
         conv = self.conversations.get(payload.get("conversation") or "")
-        # (no folder in the context: the conversation's own; none at all: refused, never the home folder)
-        try:
-            folder = self._folder(context) if (context.get("folder") or context.get("path") or conv is None) else conv.cwd
-        except ValueError as exc:
-            return {"error": str(exc)}
+        # (no folder in the context: the conversation's own, else the home folder)
+        folder = self._folder(context) if (context.get("folder") or context.get("path") or conv is None) else conv.cwd
         if conv is None or conv.provider.id != agent or os.path.normcase(conv.cwd) != os.path.normcase(folder):
             if conv is not None and conv.running:
                 return {"error": f"{conv.provider.name} is still working: press Stop first, or wait."}
@@ -231,8 +215,6 @@ class ChatService:
             self._keep(conv)
             plan = levels.plan(agent, self.prefs()["agentChatLevel"])
             conv.add({"kind": "start", "agent": agent, "agentName": prov.name, "cwd": folder, "level": plan["level"]})
-            if os.path.normcase(os.path.normpath(folder)) == os.path.normcase(os.path.normpath(self.home)):
-                conv.add({"kind": "note", "words": HOME_NOTE})   # (the document's own folder, but said)
         level = self.prefs()["agentChatLevel"]
         try:
             conv.send(text, level, self.preface(conv, context))

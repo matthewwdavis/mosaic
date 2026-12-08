@@ -244,10 +244,7 @@ export function mountAgentChat(container, opts = {}) {
     levelDesc.textContent = lv.desc;
     note.textContent = st.note || "";
     note.hidden = !st.note;
-    if (!ticks.childNodes || !ticks.childNodes.length) {
-      const top = Math.max(1, st.levels.length - 1);
-      st.levels.forEach((l, i) => ticks.appendChild(h(doc, "span", { text: l.short || l.name, style: `--agentchat-tick: ${(i / top).toFixed(4)}` })));
-    }
+    if (!ticks.childNodes || !ticks.childNodes.length) for (const l of st.levels) ticks.appendChild(h(doc, "span", { text: l.short || l.name }));
   }
 
   // How far along the slider is, for agentchat.css to fill the bar up to the knob (0 to 1)
@@ -280,8 +277,7 @@ export function mountAgentChat(container, opts = {}) {
     drawLevel();
   }
 
-  // Where the next message's agent works: the open document's folder (none: no message goes; the
-  // app's blocked() says why)
+  // Where the next message's agent works: the open document's folder (the home folder when none)
   function drawWhere(ctx = safeContext()) {
     where.textContent = ctx.folder || ctx.path ? `In ${shortFolder(ctx.folder || dirname(ctx.path))}` : "";
   }
