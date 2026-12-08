@@ -159,6 +159,12 @@ const app = {
   // Cut, Copy, Paste, Undo, Redo, Select All or Delete from the Mac menu bar: true when a text
   // field has the focus (it does them itself, from AppKit), else the editor's command
   menuEdit(action) {
+    // Typing in a box: Undo and Redo take back a change from the ribbon first, as ⌘Z does there
+    // (canvas.undoTyping; the web view's own undo can't see it: 7 Dec 2026). Not twice for one
+    // press that the page's key handling took already
+    if ((action === "undo" || action === "redo") && canvas.editing) {
+      if (performance.now() - (canvas.editing.keyUndoAt ?? -1e9) < 400 || canvas.undoTyping(action === "redo")) return false;
+    }
     if (isField(document.activeElement)) return true;
     this.menu(action);
     return false;
@@ -3428,6 +3434,9 @@ async function start() {
     if (name) app.run(name);
     return !!name;
   };
+  // While typing: bold, italic, underline and raised or lowered text from their keys (and the
+  // browser's own Font menu), through the ribbon's commands, which change the runs (canvas.editorKey)
+  canvas.typingCommand = (name) => app.run(name);
   rulers.init(document.querySelector(".stage-wrap"));
   // Dragging a new guide out of a ruler shows the guides if they were hidden, and ends Preview
   rulers.onNeedGuides = () => {

@@ -99,7 +99,11 @@ and back), and
 journal's line widths, resolution by picture kind and Export window flags, and `--only zoombox`
 the zoom percentage to type into and its ▾ list (labapp's zoombox.js), `--only resizefit` the page
 fitting the view again as its size changes (and the switch), `--only textcombo` the text size and
-font boxes' ▾ lists (labapp's zoombox.js as a combo box), and `--only cmdsearch` command
+font boxes' ▾ lists (labapp's zoombox.js as a combo box), `--only textmodel` the text model's
+changes and the editor's conversion of runs to HTML and back (`tests/test_text_format.py` runs it,
+with the engine and exports' side), `--only textformat` every character setting × selection ×
+way in (Home tab, keys, panel) × way out of typing, with undo, copy and paste and save and open
+(what's shown while typing must be what's read and what's kept), and `--only cmdsearch` command
 search (⌘⇧P and ⌘/, labapp's cmdsearch.js). To run it in
 the app's own window (WebKit on a Mac):
 
@@ -119,7 +123,9 @@ the editor starts and that an edit switches on the close confirmation. On a Mac 
 every keyboard shortcut with real key events, through AppKit and pywebview as a key press goes
 (`mosaic/app/keycheck.py`), since the self-test's own key presses never leave the page;
 ⌘-clicks with real mouse events; and pastes text, a PDF, a copied file and a screenshot from the
-real clipboard (put back afterwards): `SMOKE keys: 101 of 101 passed`. A dialog open at the start
+real clipboard (put back afterwards): `SMOKE keys: 101 of 101 passed`; then bold, italic, underline, superscript and subscript from
+real key presses while typing, ended by Escape and by a click on the page, and ⌘Z/⌘⇧Z after them
+(the Edit menu's undo, as AppKit sends it): `SMOKE text formatting: 11 of 11 passed`. A dialog open at the start
 (such as the offer to recover unsaved work) is closed first, as Not now closes it. Then it hands the web view drags from PowerPoint (made up, since a
 hidden window can't be dragged onto) through the drag methods `mosaic/app/macdrag.py` wraps,
 and plays a slide drag to the `SlideWatch` that follows PowerPoint's real ones, with a scripted

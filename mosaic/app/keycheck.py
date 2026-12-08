@@ -331,6 +331,152 @@ def moved(before: dict, after: dict, dx: float) -> bool:
             and abs(after["frame"][0] - before["frame"][0] - dx) < 1e-6)
 
 
+# Formatting while typing, with real key presses (7 Dec 2026: bold taken off while typing came back
+# when typing ended). In the page: what the editor shows (from the browser's computed styles), the
+# runs it reads back, and the box's runs in the document, each as letters with their look
+TEXT_JS = """(() => {
+  const c = window.FA.canvas, s = window.FA.store;
+  const hex = (css) => { const m = /rgba?\\(\\s*([\\d.]+)[,\\s]+([\\d.]+)[,\\s]+([\\d.]+)/.exec(css || "");
+    return m ? "#" + m.slice(1, 4).map((v) => Math.round(+v).toString(16).padStart(2, "0")).join("") : css; };
+  const key = (l) => [l.bold ? "B" : "-", l.italic ? "I" : "-", l.underline ? "U" : "-", l.baseline > 0 ? "^" : l.baseline < 0 ? "v" : "-",
+    String(l.color || "#000000").toLowerCase(), +(+(l.size ?? 6)).toFixed(2)].join("");
+  const said = (chars) => chars.map(([ch, k]) => ch + "[" + k + "]").join("");
+  window.__tf = {
+    shown() {
+      const out = [], root = c.editor, k = c.editing?.k || c.k, w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let n = w.nextNode(); n; n = w.nextNode()) {
+        const t = n.textContent.replace(/\\u200b/g, "");
+        if (!t) continue;
+        const el = n.parentElement, cs = getComputedStyle(el);
+        let u = false, b = 0;
+        for (let e = el; e && e !== root.parentElement; e = e.parentElement) {
+          const x = getComputedStyle(e);
+          if (/underline/.test(x.textDecorationLine || "")) u = true;
+          if (!b && e !== root && x.verticalAlign !== "baseline") b = /super/.test(x.verticalAlign) || parseFloat(x.verticalAlign) > 0 ? 1 : -1;
+        }
+        const wt = cs.fontWeight === "bold" ? 700 : cs.fontWeight === "normal" ? 400 : +cs.fontWeight;
+        const l = { bold: wt >= 600, italic: /italic|oblique/.test(cs.fontStyle), underline: u, baseline: b, color: hex(cs.color),
+          size: parseFloat(cs.fontSize) / k / (b ? 2 / 3 : 1) };
+        for (const ch of t) out.push([ch, key(l)]);
+      }
+      return said(out);
+    },
+    runs(paragraphs) { return said(paragraphs.flatMap((p) => p.runs.flatMap((r) => [...r.t].filter((x) => x !== "\\n").map((ch) => [ch, key(r)])))); },
+    model() { return c.editing ? this.runs(c.editorModel()) : null; },
+    committed(id) { return this.runs(s.item(id).text.paragraphs); },
+    select(a, b) { c.setEditorRange({ start: [0, a], end: [0, b] }); return true; },
+    box(id, runs) {
+      c.commitEdit();
+      c.fit();
+      s.update("Text", (d) => d.pages[s.pageIndex].items.push({ id, type: "shape", geom: "rect", textbox: true, frame: [40, 40, 200, 30],
+        rot: 0, stroke: null, fill: null, text: { paragraphs: [{ align: "l", runs: runs.map(([t, more]) => ({ t, font: "Helvetica", size: 12, ...more })) }],
+        insets: [0, 0, 0, 0], wrap: false, anchor: "t", autofit: "shape" } }), { select: [id] });
+      c.startEdit(id);
+      return true;
+    },
+    // Where to click to end typing: the page's bottom right corner, in the web view
+    away() { const r = c.stage.getBoundingClientRect(), p = s.page(), [x, y] = c.toScreen(p.width - 6, p.height - 6); return [x + r.left, y + r.top]; },
+    state(id) { return JSON.stringify({ editing: !!c.editing, shown: c.editing ? this.shown() : null, model: this.model(),
+      committed: s.item(id) ? this.committed(id) : null, pages: s.doc.pages.map((p) => p.name), last: s.history.at(-1)?.label }); },
+  };
+  return true;
+})()"""
+
+
+def text_formatting(window, ns_window) -> dict:
+    """Bold, italic, underline, raised and lowered text with their real keys while typing, words typed
+    over a selection and after the caret's look is changed, and typing ended by Escape or a real
+    click: what the editor shows is what it reads back at every step, and what the document gets.
+    {"passed", "total", "failed": [...]}"""
+    window.evaluate_js(TEXT_JS)
+    js = lambda code: window.evaluate_js(code)   # noqa: E731
+    state = lambda: json.loads(js("window.__tf.state('tfKeys')"))   # noqa: E731
+    B, P = "B---#00000012", "----#00000012"
+
+    def wait(cond):
+        for _ in range(40):
+            time.sleep(0.05)
+            st = state()
+            if cond(st):
+                return st
+        return state()
+
+    steps = [
+        # (setup, keys, what, check on the state)
+        ("window.__tf.box('tfKeys', [['Hello ', { bold: true }], ['world', {}]]) && window.__tf.select(0, 11)", ["cmd+b"],
+         "⌘B over words part bold makes them all bold", lambda st: st["model"] == "".join(f"{c}[{B}]" for c in "Hello world")),
+        (None, ["cmd+b"], "⌘B again takes it off them all", lambda st: st["model"] == "".join(f"{c}[{P}]" for c in "Hello world")),
+        ("window.__tf.select(6, 11)", ["cmd+i"], "⌘I on a word", lambda st: st["model"].endswith("d[-I--#00000012]")),
+        ("window.__tf.select(0, 5)", ["x"], "a letter typed over highlighted words", lambda st: st["model"].startswith("x[")),
+        ("window.__tf.select(7, 7)", ["cmd+u", "y", "z"], "⌘U with only the caret, then typing",
+         lambda st: st["model"].endswith("y[-IU-#00000012]z[-IU-#00000012]")),
+        (None, ["cmd+shift+=", "2"], "⌘⇧= then typing: raised", lambda st: st["model"].endswith("2[-IU^#00000012]")),
+        (None, ["cmd+=", "3"], "⌘= then typing: lowered", lambda st: st["model"].endswith("3[-IUv#00000012]")),
+        ("window.__tf.select(0, 10)", ["backspace", "n", "e", "w"], "everything deleted and new words typed",
+         lambda st: st["model"].startswith("n[") and "w[" in st["model"]),
+        (None, ["escape"], "Escape ends typing, the document getting what was shown", lambda st: not st["editing"]),
+    ]
+    passed, failed, last_shown = 0, [], None
+    for setup, keys, what, check in steps:
+        if setup:
+            js(setup)
+        before = state()
+        for k in keys:
+            press(ns_window, k)
+            time.sleep(0.15)
+        st = wait(lambda st: (not st["editing"] or st["shown"] == st["model"]) and check(st))
+        if st["editing"]:
+            ok = st["shown"] == st["model"] and check(st)
+            last_shown = st["shown"]
+        else:
+            ok = check(st) and st["committed"] == (last_shown or before["shown"])
+        passed += ok
+        if not ok:
+            failed.append({"keys": "+".join(keys), "wanted": what, "state": st})
+    # The case reported: a bold box, all of it highlighted, ⌘B to take the bold off, then a real
+    # click on the page: not bold in the document either
+    js("window.__tf.box('tfKeys2', [['Bold text', { bold: true }]]) && window.__tf.select(0, 9)")
+    press(ns_window, "cmd+b")
+    st = wait(lambda st: True)
+    shown_off = json.loads(js("window.__tf.state('tfKeys2')"))
+    click(ns_window, json.loads(js("JSON.stringify(window.__tf.away())")))
+    for _ in range(40):
+        time.sleep(0.05)
+        end = json.loads(js("window.__tf.state('tfKeys2')"))
+        if not end["editing"]:
+            break
+    ok = (shown_off["shown"] == shown_off["model"] == "".join(f"{c}[{P}]" for c in "Bold text")
+          and not end["editing"] and end["committed"] == shown_off["shown"])
+    passed += ok
+    if not ok:
+        failed.append({"keys": "cmd+b, click", "wanted": "bold taken off a bold box while typing stays off after a click on the page",
+                       "state": [shown_off, end]})
+    # ⌘Z after typing that followed a change: the typing goes (the text's own undo), then the change
+    # (undoTyping); whatever it takes back, what's shown is what's read and what the document gets
+    js("window.__tf.box('tfKeys3', [['ab', {}]]) && window.__tf.select(0, 1)")
+    press(ns_window, "cmd+b")
+    time.sleep(0.2)
+    js("window.__tf.select(2, 2)")
+    trail = []
+    for k in ["c", "d", "cmd+z", "cmd+z", "cmd+z", "cmd+z", "cmd+shift+z", "cmd+shift+z"]:
+        press(ns_window, k)
+        time.sleep(0.2)
+        trail.append((k, json.loads(js("window.__tf.state('tfKeys3')"))))
+    press(ns_window, "escape")
+    time.sleep(0.3)
+    end = json.loads(js("window.__tf.state('tfKeys3')"))
+    shown = [st["shown"] for _, st in trail]
+    ok = (all(st["shown"] == st["model"] for _, st in trail) and not end["editing"] and end["committed"] == shown[-1]
+          and shown[2] == f"a[{B}]b[{P}]" and shown[3] == f"a[{P}]b[{P}]" and shown[5] == shown[3] and shown[6] == shown[2]
+          and end["pages"] == trail[0][1]["pages"] and all(st["last"] in ("Text", "Bold", "Edit text") for _, st in trail))
+    passed += ok
+    if not ok:
+        failed.append({"keys": "c, d, cmd+z ×4, cmd+shift+z ×2", "wanted": "⌘Z takes back the typing, then the bold before it, then nothing more (no other field's "
+                       "typing); ⌘⇧Z puts the bold back; shown = read = committed throughout",
+                       "state": [st for _, st in trail] + [end]})
+    return {"passed": passed, "total": len(steps) + 2, "failed": failed}
+
+
 def run(window, ns_window) -> dict:
     """Press every step's keys in the editor; returns {"passed", "total", "failed": [...]}."""
     window.evaluate_js(SETUP_JS)

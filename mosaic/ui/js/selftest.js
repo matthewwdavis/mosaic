@@ -8,15 +8,17 @@ import { panels } from "./panels.js";
 import { rulers } from "./rulers.js";
 import { store } from "./store.js";
 import { convertLength, niceLength, pageScale, parseLength } from "./scalebar.js";
-import { apply, fmt, frameMatrix, isMac, itemBBox, itemsBBox, lengthText, lineMidpoints, luminance, parseHex, shapeCatalog, toUnit } from "./util.js";
+import { apply, clone, fmt, frameMatrix, h, isMac, itemBBox, itemsBBox, lengthText, lineMidpoints, luminance, parseHex, shapeCatalog, toUnit } from "./util.js";
 import { restyle } from "./textstyles.js";
 import { sameCommand } from "./selectsame.js";
 import { glass, rgba } from "./glass.js";
 import { ringsOf, toLocal, toPageOf } from "./pen.js";
 import { cropMenu, cropToDrawnShape, cropToRatio, cropToSize, parseRatio, resetCrop } from "./crop.js";
 import { objectTab, selectionTab } from "./ribbonfollow.js";
-import { SIZE_LIST, parseSize } from "./textribbon.js";
-import { fontChoices } from "./textformat.js";
+import { SIZE_LIST, parseSize, textRibbon } from "./textribbon.js";
+import { MIXED, fontChoices, formatText, insertText, lookOf, paraLength, plainParagraphs, removeRange, scriptOn, sliceText, switchState,
+  switchedOn } from "./textformat.js";
+import { fillEditor, placeMarker, readEditor, toPoint, toPosition } from "./richtext.js";
 import { tipOf } from "../../labapp/tips.js";
 
 const MMPT = 72 / 25.4;
@@ -64,6 +66,7 @@ const log = (ok, name, detail = "") => {
   console.log(`SELFTEST ${ok ? "PASS" : "FAIL"} ${name}${detail ? ` — ${detail}` : ""}`);
 };
 const check = (cond, name, detail) => log(!!cond, name, cond ? "" : detail);
+const q = (s) => String(s).replace(/"/g, "'");   // (the Chrome runner's log cuts a detail at a double quote)
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (cond, ms = 2000) => { for (let t = 0; t < ms && !cond(); t += 20) await wait(20); return cond(); };
 const settle = async () => { await wait(60); await canvas.resolveNow(); await wait(60); };
@@ -3271,17 +3274,18 @@ async function textRibbonChecks(app) {
   btn("textRight").click();
   await settle();
   const aligned = canvas.editorModel().map((p) => p.align).join();
-  // The properties panel while typing: through the text being typed, so it stays when typing ends
+  // The properties panel while typing: through the text being typed, on the words highlighted as
+  // the Home tab is (7 Dec 2026: on all of it, whatever was highlighted), so it stays when typing ends
   inspector.render();
   [...document.querySelectorAll("#inspector button")].find((b) => b.getAttribute("aria-label") === "Italic")?.click();
   await settle();
   canvas.commitEdit();
   await settle();
   const ps = store.item("tD").text.paragraphs;
-  check(aligned === "l,r" && ps.map((p) => p.align).join() === "l,r" && ps.flatMap((p) => p.runs).every((r) => r.italic)
-    && ps[0].runs.map((r) => r.t).join("") === "Hello world!" && ps[0].runs[0].bold,
-  "alignment while typing goes to the line the words are in; the properties panel's Italic, all of it; all kept when typing ends",
-  JSON.stringify(ps.map((p) => [p.align, p.runs.map((r) => [r.t, r.size, r.bold, r.italic, r.color])])));
+  check(aligned === "l,r" && ps.map((p) => p.align).join() === "l,r" && ps[1].runs.map((r) => `${r.t}:${!!r.italic}`).join() === "Line:true, two:false"
+    && ps[0].runs.every((r) => !r.italic) && ps[0].runs.map((r) => r.t).join("") === "Hello world!" && ps[0].runs[0].bold,
+  "alignment while typing goes to the line the words are in; the properties panel's Italic, the words highlighted; all kept when typing ends",
+  JSON.stringify(ps.map((p) => [p.align, p.runs.map((r) => [r.t, r.size, r.bold, r.italic, r.color])])).replace(/"/g, "'"));
 
   // Typing in a shape: the Home tab and the whole section, as in a text box; a tab picked while
   // typing stays once typing ends, the shape still selected
@@ -6073,6 +6077,571 @@ async function visionChecks(app) {
     JSON.stringify(viewMenu?.items.map((it) => it.title || it)));
 }
 
+
+// The text model and its conversions on their own (textformat.js, richtext.js): runs changed over a
+// range, the switches' rule, a selection's look; copying, cutting and pasting runs; and a text put in
+// the editor and read back unchanged, figures from before included (every setting kept, settings
+// the editor doesn't show too), whatever HTML the browser adds read as it shows, positions and the
+// caret's marker. tests/test_text_format.py runs this part in headless Chrome
+async function textModelChecks() {
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const P = (...runs) => ({ align: "l", runs: runs.map(([t, more]) => ({ t, ...more })) });
+  // formatText over part of a paragraph, the rest untouched, neighbours of one look merged
+  const t1 = { paragraphs: [P(["Hello ", { bold: true }], ["world", {}])] };
+  formatText(t1, { start: [0, 3], end: [0, 8] }, { run: (r) => { r.bold = false; } });
+  check(same(t1.paragraphs[0].runs, [{ t: "Hel", bold: true }, { t: "lo wo", bold: false }, { t: "rld" }]),
+    "model: a change over part of the text cuts the runs there (not bold kept as bold: false)", q(JSON.stringify(t1.paragraphs[0].runs)));
+  // The switches: on unless all of it has it; a selection's look, mixed where it differs
+  const runs = [{ t: "a", bold: true }, { t: "b" }];
+  check(switchedOn(runs, "bold") && !switchedOn([{ t: "a", bold: true }], "bold") && switchedOn([], "bold")
+    && scriptOn([{ t: "x", baseline: 0.3 }, { t: "y" }], 0.3) && !scriptOn([{ t: "x", baseline: 0.3 }], 0.3)
+    && switchState(runs, (r) => r.bold) === "mixed" && switchState([{ bold: true }], (r) => r.bold) === true
+    && switchState([{}], (r) => r.bold) === false,
+  "model: a switch turns on unless all of it has it already; its button shows on, mixed or off");
+  const look = lookOf([{ t: "a", bold: true, color: "#D55E00", size: 7 }, { t: "b", color: "#d55e00", size: 8 }]);
+  check(look.bold === MIXED && look.color === "#d55e00" && look.size === MIXED && look.font === "Helvetica" && lookOf([]).bold === undefined,
+    "model: a selection's look: what all of it shares, mixed where it differs", q(JSON.stringify(look)));
+  // Copy, cut and paste: every range cut out and pasted back gives the text again
+  const doc3 = [P(["One ", { bold: true }], ["two", { color: "#0072b2" }]), P(["", { size: 9 }]), P(["Three", { italic: true, size: 8 }], [" four", {}])];
+  const plain = (ps) => ps.map((p) => p.runs.map((r) => r.t).join("")).join("\n");
+  const norm = (ps) => JSON.stringify(ps.map((p) => ({ ...p, runs: p.runs.filter((r, i, all) => r.t || all.every((x) => !x.t)) })));
+  let bad = [];
+  const spots = [];
+  doc3.forEach((p, i) => { for (let c = 0; c <= paraLength(p); c++) spots.push([i, c]); });
+  for (const a of spots) {
+    for (const b of spots) {
+      if (b[0] < a[0] || (b[0] === a[0] && b[1] < a[1])) continue;
+      const ps = clone(doc3), range = { start: a, end: b }, piece = sliceText(ps, range);
+      const at = removeRange(ps, range), end = insertText(ps, at, piece);
+      if (norm(ps) !== norm(doc3) || !same(end, b)) bad.push(`${a}-${b}: ${plain(ps)}`);
+    }
+  }
+  check(!bad.length, `model: all ${spots.length * (spots.length + 1) / 2} ranges of a three-line text cut out and pasted back give it again, the caret after them`,
+    q(bad.slice(0, 3).join(" | ")));
+  const pasted = [P(["ab", {}])];
+  const end2 = insertText(pasted, [0, 1], plainParagraphs("X\nY", { bold: true, t: "zz" }));
+  check(plain(pasted) === "aX\nYb" && same(end2, [1, 1]) && pasted[0].runs[1].bold && pasted[1].runs[0].bold && !pasted[1].runs[1].bold,
+    "model: plain text of two lines pasted in the middle of a line, in one look", q(JSON.stringify(pasted)));
+
+  // The editor: a text filled in and read back
+  const k = 1.7;
+  // (as the editor: its own size the first run's, canvas.positionEditor)
+  const root = h("div", { class: "text-editor", contenteditable: "true", style: { position: "fixed", left: "-2000px", top: "0", whiteSpace: "pre-wrap",
+    fontSize: `${6 * k}px` } });
+  document.body.append(root);
+  const sorted = (v) => JSON.stringify(v, (key, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort()) : x));
+  const roundTrip = (text) => {
+    fillEditor(root, text, k);
+    return readEditor(root, text, k).paragraphs;
+  };
+  const legacy = { paragraphs: [
+    { align: "ctr", line_spacing: { pct: 1.15 }, style: "tsAxis", space_after: 2,
+      runs: [{ t: "Old ", font: "Arial", size: 7, bold: false, italic: false, underline: false, color: "#000000", kern: true },
+        { t: "bold", font: "Arial", size: 7, bold: true, color: "#D55E00", swatch: "swRed", opacity: 0.8 },
+        { t: "2", font: "Arial", size: 7, baseline: 0.3 }, { t: "i", font: "Arial", size: 7, baseline: -0.25, italic: true }] },
+    { align: "r", runs: [{ t: "", size: 12, font: "Times New Roman" }] },
+    { runs: [{ t: "line\nbreak", font: "Font \"Quoted\" Name", size: 5.5, underline: true }, { t: " end", size: 6 }] },
+  ] };
+  const back = roundTrip(legacy);
+  const want = clone(legacy.paragraphs);
+  want[2].align = "l";
+  check(sorted(back) === sorted(want), "editor: a figure's text from before (every setting, those not shown too) is read back exactly as filled in",
+    q(`${JSON.stringify(back)} vs ${JSON.stringify(want)}`));
+  // What the browser adds as it types, read as it shows
+  fillEditor(root, { paragraphs: [P(["Bold", { bold: true, size: 6 }], ["Plain", { size: 6, color: "#0072b2" }])] }, k);
+  const line = root.firstChild, [boldSpan, plainSpan] = line.querySelectorAll("span[data-run]");
+  boldSpan.style.fontWeight = "";   // (execCommand's bold taken off: the span's look gone, its data-run still bold)
+  plainSpan.append(h("b", {}, "1"), h("i", {}, "2"), h("u", {}, "3"), h("sup", {}, "4"), h("font", { color: "#e69f00", face: "Courier" }, "5"),
+    h("span", { style: { fontSize: `${9 * k}px` } }, "6"), h("span", { "data-decor": "", style: { textDecoration: "underline wavy red" } }, "7"));
+  line.append(h("span", { style: { fontWeight: "700", color: "rgb(204, 121, 167)", fontFamily: "Georgia" } }, "8"));
+  const read = readEditor(root, { paragraphs: [P(["x", { size: 6 }])] }, k).paragraphs[0].runs;
+  const by = Object.fromEntries(read.flatMap((r) => [...r.t].map((c) => [c, r])));
+  const sum = (c) => { const r = by[c] || {}; return [r.bold ? "B" : "-", r.italic ? "I" : "-", r.underline ? "U" : "-", r.baseline > 0 ? "^" : "-",
+    String(r.color || "#000000").toLowerCase(), r.font || "Helvetica", r.size ?? 6].join(","); };
+  const got = ["o", "P", "1", "2", "3", "4", "5", "6", "7", "8"].map(sum);
+  // (raised by <sup>: drawn at 2/3 of 7.5 pt, the 5 pt it shows at)
+  const wanted = ["-,-,-,-,#000000,Helvetica,6", "-,-,-,-,#0072b2,Helvetica,6", "B,-,-,-,#0072b2,Helvetica,6", "-,I,-,-,#0072b2,Helvetica,6",
+    "-,-,U,-,#0072b2,Helvetica,6", "-,-,-,^,#0072b2,Helvetica,7.5", "-,-,-,-,#e69f00,Courier,6", "-,-,-,-,#0072b2,Helvetica,9",
+    "-,-,-,-,#0072b2,Helvetica,6", "B,-,-,-,#cc79a7,Georgia,6"];
+  check(got.join(" | ") === wanted.join(" | "),
+    "editor: what the browser adds (its bold taken off, b, i, u, sup, font, sizes, styled spans) is read as it shows; marks over words aren't text's look",
+    q(`${got.join(" | ")} want ${wanted.join(" | ")}`));
+  // Positions: every point in the text and back
+  fillEditor(root, legacy, k);
+  const info = readEditor(root, legacy, k);
+  bad = [];
+  info.paragraphs.forEach((p, i) => {
+    for (let c = 0; c <= paraLength(p); c++) {
+      const [node, off] = toPoint(info, [i, c]), pos = toPosition(info, root, node, off);
+      if (!same(pos, [i, c])) bad.push(`${i},${c} -> ${pos}`);
+    }
+  });
+  check(!bad.length, "editor: every position in a text found in the editor and back", bad.slice(0, 4).join(" | "));
+  // The caret's marker: put between runs, not inside one (an underline would carry on under it)
+  fillEditor(root, { paragraphs: [P(["Under", { underline: true, size: 6 }])] }, k);
+  const tn = root.querySelector("span").firstChild, r0 = document.createRange();
+  r0.setStart(tn, 2);
+  const marker = placeMarker(root, r0, { size: 6, underline: false }, k);
+  marker.firstChild.textContent += "x";
+  const runs2 = readEditor(root, { paragraphs: [P(["Under", { underline: true, size: 6 }])] }, k).paragraphs[0].runs;
+  check(marker.parentNode === root.firstChild && runs2.map((r) => `${r.t}:${!!r.underline}`).join() === "Un:true,x:false,der:true",
+    "editor: a look for what's typed next goes between the runs at the caret; typed there, it's only what's typed",
+    q(JSON.stringify(runs2)));
+  root.remove();
+}
+
+// Text formatting, every way it's done (7 Dec 2026: bold taken off while typing came back when
+// typing ended, and text colour the same: the browser's own commands changed the editor's HTML, not
+// the runs). For each character setting (bold, italic, underline, raised and lowered text, size,
+// font, colour), on a box that hasn't it, has it, or has it on one word; over all the text, a word,
+// words part with and part without it, or only the caret (then typing); from the Home tab, the
+// keys and the properties panel; typing ended by a click elsewhere, Escape, or the focus going
+// away first: what's shown while typing, what the document gets and what the engine draws must be
+// the same, letter by letter, and the buttons must show it (pressed, or "mixed" for some). Then
+// the same on boxes only selected, several at once, a bracket's bold label with one letter not
+// bold, undo, copying and pasting, the browser's own formatting, and the figure saved and reopened
+async function textFormatChecks(app, out) {
+  store.setDoc(await rpc("new_document"));
+  canvas.fit();
+  await settle();
+  store.update("Swatch", (doc) => { doc.swatches = [{ id: "swRed", name: "Vermilion", color: "#d55e00" }]; }, { select: [] });
+  const mod = isMac ? { metaKey: true } : { ctrlKey: true };
+  const group = document.querySelector("#rpanel-home .text-group"), btn = (cmd) => group.querySelector(`[data-cmd="${cmd}"]`);
+  const flush = async () => { await canvas.resolveNow(); };
+
+  // A character's look, as a key: font|size|B|I|U|colour|sup/sub
+  const hex = (css) => {
+    const m = /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/.exec(css || "");
+    return m ? `#${m.slice(1, 4).map((v) => Math.round(+v).toString(16).padStart(2, "0")).join("")}` : String(css || "").toLowerCase();
+  };
+  const keyOf = (l) => [String(l.font).toLowerCase(), +(+l.size).toFixed(2), l.bold ? "B" : "-", l.italic ? "I" : "-", l.underline ? "U" : "-",
+    String(l.color).toLowerCase(), l.baseline > 0 ? "sup" : l.baseline < 0 ? "sub" : "-"].join("|");
+  const lookOfRun = (r, dflt = {}) => ({ font: r.font ?? dflt.font ?? "Helvetica", size: r.size ?? dflt.size ?? 6, bold: !!(r.bold ?? dflt.bold),
+    italic: !!(r.italic ?? dflt.italic), underline: !!(r.underline ?? dflt.underline), color: String(r.color ?? dflt.color ?? "#000000").toLowerCase(),
+    baseline: r.baseline || 0 });
+  // Letters and their looks, from runs ([[t, settings]...]) or paragraphs of runs
+  const charsOf = (paragraphs, dflt) => paragraphs.flatMap((p) => (p.runs || []).flatMap((r) => [...(r.t || "")].filter((c) => c !== "\n")
+    .map((c) => ({ c, look: lookOfRun(r, dflt) }))));
+  const said = (chars) => {
+    const parts = [];
+    for (const { c, look } of chars) {
+      const k = keyOf(look);
+      if (parts.length && parts.at(-1).k === k) parts.at(-1).t += c;
+      else parts.push({ t: c, k });
+    }
+    return parts.map((p) => `${p.t}[${p.k}]`).join("");
+  };
+  // What the editor shows, worked out here from the browser's computed styles (not richtext.js)
+  const shown = () => {
+    const out = [], root = canvas.editor, k = canvas.editing?.k || canvas.k;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const t = n.textContent.replace(/​/g, "");
+      if (!t) continue;
+      const el = n.parentElement, cs = getComputedStyle(el);
+      let underline = false, base = 0;
+      for (let e = el; e && e !== root.parentElement; e = e.parentElement) {
+        const s = getComputedStyle(e);
+        if (/underline/.test(s.textDecorationLine || "")) underline = true;
+        if (!base && e !== root && s.verticalAlign !== "baseline") base = /super/.test(s.verticalAlign) || parseFloat(s.verticalAlign) > 0 ? 1 : -1;
+      }
+      const weight = cs.fontWeight === "bold" ? 700 : cs.fontWeight === "normal" ? 400 : Number(cs.fontWeight);
+      const look = { font: cs.fontFamily.split(",")[0].replace(/["']/g, "").trim(), size: parseFloat(cs.fontSize) / k / (base ? 2 / 3 : 1),
+        bold: weight >= 600, italic: /italic|oblique/.test(cs.fontStyle), underline, color: hex(cs.color), baseline: base };
+      for (const c of t.replace(/ /g, " ")) out.push({ c, look });
+    }
+    return out;
+  };
+  const committed = (id, dflt) => charsOf(store.item(id).text.paragraphs, dflt);
+  // What the engine drew (the page's SVG from it): letters but spaces, each with bold, italic,
+  // underline, colour and drawn size
+  const drawnKey = (l) => [l.bold ? "B" : "-", l.italic ? "I" : "-", l.underline ? "U" : "-", String(l.color).toLowerCase(),
+    +((l.size * (l.baseline ? 2 / 3 : 1)).toFixed(2))].join("|");
+  const drawn = (id) => {
+    const out = [];
+    for (const el of canvas.els.get(id)?.g.querySelectorAll("text") || []) {
+      const st = el.getAttribute("style") || "";
+      const k = [/font-weight:\s*bold/.test(st) ? "B" : "-", /font-style:\s*italic/.test(st) ? "I" : "-", /text-decoration:\s*underline/.test(st) ? "U" : "-",
+        (/fill:\s*(#[0-9a-fA-F]{6})/.exec(st)?.[1] || "").toLowerCase(), +(+(/font-size:\s*([\d.]+)px/.exec(st)?.[1] || 0)).toFixed(2)].join("|");
+      for (const c of el.textContent) if (c.trim()) out.push(`${c}${k}`);
+    }
+    return out.join(" ");
+  };
+  const expectDrawn = (chars) => chars.filter(({ c }) => c.trim()).map(({ c, look }) => `${c}${drawnKey(look)}`).join(" ");
+
+  let n = 0;
+  const box = (runs, y) => {
+    const id = `tf${++n}`;
+    store.update("Text", (doc) => doc.pages[store.pageIndex].items.push({ id, type: "shape", geom: "rect", textbox: true,
+      frame: [20 + (n % 4) * 120, 20 + (Math.floor(n / 4) % 20) * 26, 110, 20], rot: 0, flip_h: false, flip_v: false, stroke: null, fill: null,
+      text: { paragraphs: [{ align: "l", runs: runs.map(([t, more]) => ({ t, font: "Helvetica", size: 6, ...more })) }],
+        insets: [0, 0, 0, 0], wrap: false, anchor: "t", autofit: "shape" } }), { select: [id] });
+    return id;
+  };
+
+  // The settings to switch, and the box's look with each
+  const SWITCHES = {
+    bold: { cmd: "textBold", label: "Bold", key: { key: "b" }, on: { bold: true }, has: (l) => l.bold, set: (l, on) => { l.bold = on; } },
+    italic: { cmd: "textItalic", label: "Italic", key: { key: "i" }, on: { italic: true }, has: (l) => l.italic, set: (l, on) => { l.italic = on; } },
+    underline: { cmd: "textUnderline", label: "Underline", key: { key: "u" }, on: { underline: true }, has: (l) => l.underline,
+      set: (l, on) => { l.underline = on; } },
+    superscript: { cmd: "textSuperscript", label: "Superscript", key: { key: "+", shiftKey: true }, on: { baseline: 0.3 },
+      has: (l) => l.baseline > 0, set: (l, on) => { l.baseline = on ? 0.3 : 0; } },
+    subscript: { cmd: "textSubscript", label: "Subscript", key: { key: "=" }, on: { baseline: -0.25 }, has: (l) => l.baseline < 0,
+      set: (l, on) => { l.baseline = on ? -0.25 : 0; } },
+  };
+  const STARTS = { plain: (sw) => [["Hello world", {}]], on: (sw) => [["Hello world", sw.on]], half: (sw) => [["Hello ", sw.on], ["world", {}]] };
+  // Where the words are highlighted: [from, to) in "Hello world"; caret: at the end, then "!" typed
+  const SELECTIONS = { whole: [0, 11], word: [6, 11], mixed: [3, 8], caret: [11, 11], twice: [0, 11] };
+  const VIAS = ["ribbon", "keys", "panel"];
+  const ENDS = ["click", "escape", "focus"];
+  // A field in the properties panel's Text section, by its label
+  const textPanelField = (text) => {
+    inspector.render();
+    const body = document.querySelector('#inspector .section-body[aria-label="Text"]');
+    const l = [...(body?.querySelectorAll("label") || [])].find((x) => x.textContent === text);
+    return l ? document.getElementById(l.htmlFor) : null;
+  };
+  const panelButton = (label) => {
+    inspector.render();
+    return [...document.querySelectorAll("#inspector button")].find((b) => (b.getAttribute("aria-label") || "").startsWith(label));
+  };
+  const switchBy = async (sw, via) => {
+    if (via === "ribbon") btn(sw.cmd).click();
+    else if (via === "panel") panelButton(sw.label)?.click();
+    else if (canvas.editing) canvas.editor.dispatchEvent(new KeyboardEvent("keydown", { ...mod, ...sw.key, bubbles: true, cancelable: true }));
+    else if (sw.key.key.length === 1 && /[a-z]/.test(sw.key.key)) key(sw.key.key, mod);
+    else btn(sw.cmd).click();   // (raised and lowered text have keys only while typing)
+  };
+  const endTyping = async (how) => {
+    if (how === "escape") canvas.editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    else {
+      // the focus gone to the ribbon first (Tab, or a click on a field), then a click on the page
+      if (how === "focus") group.querySelector(".text-font").focus();
+      const at = screenOf(store.page().width - 4, store.page().height - 4);
+      pointer("pointerdown", at);
+      pointer("pointerup", at, { buttons: 0 });
+      if (how === "focus") group.querySelector(".text-font").blur();
+    }
+    await flush();
+  };
+  const select = (from, to) => canvas.setEditorRange({ start: [0, from], end: [0, to] });
+  const stateOf = (el) => el?.getAttribute("aria-pressed");
+  const want = (chars, from, to) => chars.slice(from, to);
+  // The switch's state over letters: true, "mixed" or false
+  const stateFor = (sw, chars) => {
+    const k = chars.filter(({ look }) => sw.has(look)).length;
+    return k && k === chars.length ? "true" : k ? "mixed" : "false";
+  };
+
+  // 1. While typing, every switch × start × selection, the ways of switching and of ending typing
+  // taken in turn
+  let i = 0, typingBad = 0, typingAll = 0;
+  for (const [name, sw] of Object.entries(SWITCHES)) {
+    for (const [start, runs] of Object.entries(STARTS)) {
+      for (const [how, [from, to]] of Object.entries(SELECTIONS)) {
+        const via = VIAS[i % 3], end = ENDS[Math.floor(i / 3) % 3];
+        i++;
+        const id = box(runs(sw), 0);
+        await flush();
+        canvas.startEdit(id);
+        select(from, to);
+        // What it should become
+        const exp = charsOf([{ runs: runs(sw).map(([t, more]) => ({ t, ...more })) }]);
+        const sel = how === "caret" ? [exp[from - 1]] : want(exp, from, to);
+        const on = !sel.every(({ look }) => sw.has(look));
+        const before = stateFor(sw, sel);
+        textRibbon.refresh();
+        const ribbonBefore = stateOf(btn(sw.cmd)), panelBefore = stateOf(panelButton(sw.label));
+        await switchBy(sw, via);
+        if (how === "twice") await switchBy(sw, via);
+        if (how === "caret") {
+          document.execCommand("insertText", false, "!");
+          const typed = { c: "!", look: { ...exp[from - 1].look } };
+          sw.set(typed.look, on);
+          exp.splice(from, 0, typed);
+        } else {
+          for (const ch of want(exp, from, to)) sw.set(ch.look, on);
+          // (twice: switched again, by the same rule: off if all of it has it now)
+          const again = !want(exp, from, to).every(({ look }) => sw.has(look));
+          if (how === "twice") for (const ch of want(exp, from, to)) sw.set(ch.look, again);
+        }
+        textRibbon.refresh();
+        const seen = said(shown()), ribbonAfter = stateOf(btn(sw.cmd));
+        const afterSel = how === "caret" ? [exp[from]] : want(exp, from, to);
+        await endTyping(end);
+        const got = said(committed(id)), wanted = said(exp), draw = drawn(id), drawWant = expectDrawn(exp);
+        const ok = !canvas.editing && seen === wanted && got === wanted && draw === drawWant && ribbonBefore === before
+          && panelBefore === before && ribbonAfter === stateFor(sw, afterSel);
+        typingAll++;
+        if (!ok) typingBad++;
+        if (!ok || typingBad === 0 && i === 1) {
+          check(ok, `typing: ${name}, ${start} box, ${how} (${via}, ended by ${end}): shown, committed and drawn alike, the buttons showing it`,
+            q(`want ${wanted} | shown ${seen} | committed ${got} | drawn ${draw} (want ${drawWant}) | buttons before ${ribbonBefore}/${panelBefore} (want ${before}), after ${ribbonAfter} (want ${stateFor(sw, afterSel)})`));
+        }
+      }
+    }
+  }
+  check(typingBad === 0, `typing: all ${typingAll} cases of switching bold, italic, underline, superscript and subscript agree (shown = committed = drawn)`,
+    `${typingBad} differ (each reported above)`);
+
+  // 2. Size, font and colour while typing: over all of it, a word, part of two words, or the caret
+  const VALUES = {
+    size: { value: 9, set: (l) => { l.size = 9; }, ribbon: async () => { const f = group.querySelector(".text-size"); f.focus(); f.value = "9";
+      f.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); },
+    panel: async () => { const f = textPanelField("Size"); f.value = "9"; f.dispatchEvent(new Event("change", { bubbles: true })); } },
+    font: { set: (l) => { l.font = "Courier"; }, ribbon: async () => { const f = group.querySelector(".text-font"); f.focus(); f.value = "Courier";
+      f.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); },
+    panel: async () => { const f = textPanelField("Font"); f.focus(); f.value = "Courier";
+      f.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); f.blur(); } },
+    colour: { set: (l) => { l.color = "#d55e00"; }, ribbon: async () => { btn("textColour").click();
+      [...document.querySelectorAll(".context-menu .menu-item")].find((b) => b.textContent.includes("Vermilion"))?.click(); },
+    panel: async () => { const f = document.getElementById(`${textPanelField("Text colour").id}-hex`); f.value = "#D55E00"; f.dispatchEvent(new Event("change", { bubbles: true })); } },
+  };
+  let valueBad = 0, valueAll = 0;
+  for (const [name, v] of Object.entries(VALUES)) {
+    for (const [how, [from, to]] of Object.entries(SELECTIONS)) {
+      if (how === "twice") continue;
+      for (const via of ["ribbon", "panel"]) {
+        const end = ENDS[i++ % 3];
+        const id = box([["Hello ", { bold: true }], ["world", { color: "#0072b2" }]], 0);
+        await flush();
+        canvas.startEdit(id);
+        select(from, to);
+        if (via === "panel") inspector.render();
+        await v[via]();
+        canvas.restoreSelection();
+        const exp = charsOf([{ runs: [{ t: "Hello ", bold: true }, { t: "world", color: "#0072b2" }] }]);
+        if (how === "caret") {
+          document.execCommand("insertText", false, "!");
+          const typed = { c: "!", look: { ...exp[from - 1].look } };
+          v.set(typed.look);
+          exp.splice(from, 0, typed);
+        } else for (const ch of want(exp, from, to)) v.set(ch.look);
+        const seen = said(shown());
+        await endTyping(end);
+        const got = said(committed(id)), wanted = said(exp), draw = drawn(id), drawWant = expectDrawn(exp);
+        const ok = !canvas.editing && seen === wanted && got === wanted && draw === drawWant;
+        valueAll++;
+        if (!ok) {
+          valueBad++;
+          check(false, `typing: ${name} over ${how} (${via}, ended by ${end}): shown, committed and drawn alike`,
+            q(`want ${wanted} | shown ${seen} | committed ${got} | drawn ${draw} (want ${drawWant})`));
+        }
+      }
+    }
+  }
+  check(valueBad === 0, `typing: all ${valueAll} cases of size, font and colour (Home tab and properties panel) agree`, `${valueBad} differ`);
+
+  // 3. Boxes only selected: the switches on all their text, from the Home tab, the keys and the panel
+  let selBad = 0, selAll = 0;
+  for (const [name, sw] of Object.entries(SWITCHES)) {
+    for (const [start, runs] of Object.entries(STARTS)) {
+      for (const via of VIAS) {
+        const id = box(runs(sw), 0);
+        await flush();
+        const exp = charsOf([{ runs: runs(sw).map(([t, more]) => ({ t, ...more })) }]);
+        textRibbon.refresh();
+        const before = stateOf(btn(sw.cmd)), panelBefore = stateOf(panelButton(sw.label)), wantBefore = stateFor(sw, exp);
+        const on = !exp.every(({ look }) => sw.has(look));
+        await switchBy(sw, via);
+        await flush();
+        for (const ch of exp) sw.set(ch.look, on);
+        textRibbon.refresh();
+        const got = said(committed(id)), wanted = said(exp), draw = drawn(id), drawWant = expectDrawn(exp);
+        const ok = got === wanted && draw === drawWant && before === wantBefore && panelBefore === wantBefore
+          && stateOf(btn(sw.cmd)) === stateFor(sw, exp);
+        selAll++;
+        if (!ok) {
+          selBad++;
+          check(false, `selected: ${name}, ${start} box (${via}): committed and drawn as switched, the buttons showing it`,
+            q(`want ${wanted} | committed ${got} | drawn ${draw} (want ${drawWant}) | buttons ${before}/${panelBefore} (want ${wantBefore}), after ${stateOf(btn(sw.cmd))}`));
+        }
+      }
+    }
+  }
+  check(selBad === 0, `selected (not typing): all ${selAll} cases of switching agree`, `${selBad} differ`);
+  // Two boxes, one bold: the button half pressed; Bold puts it on for both, again takes it off
+  const a = box([["Bold", { bold: true }]]), b = box([["Plain", {}]]);
+  store.select([a, b]);
+  textRibbon.refresh();
+  const twoMixed = stateOf(btn("textBold"));
+  btn("textBold").click();
+  const bothOn = [a, b].every((id) => committed(id).every(({ look }) => look.bold));
+  btn("textBold").click();
+  check(twoMixed === "mixed" && bothOn && [a, b].every((id) => committed(id).every(({ look }) => !look.bold)),
+    "two boxes, one bold: Bold shows mixed, puts it on for both, then takes it off", `${twoMixed}, ${bothOn}`);
+
+  // 4. While typing, the buttons follow the caret and the words highlighted, the panel too
+  const fol = box([["Hello ", { bold: true, italic: true }], ["world", { color: "#0072b2" }]]);
+  await flush();
+  canvas.startEdit(fol);
+  const states = [];
+  for (const [from, to] of [[2, 2], [8, 8], [3, 8], [0, 6]]) {
+    select(from, to);
+    textRibbon.refresh();
+    inspector.render();
+    states.push([stateOf(btn("textBold")), stateOf(panelButton("Bold")), group.querySelector(".colour-bar").classList.contains("mixed") ? "mixed" : "one"].join("/"));
+  }
+  await endTyping("escape");
+  check(states.join(" ") === "true/true/one false/false/one mixed/mixed/mixed true/true/one",
+    "while typing, Bold and the colour follow the caret and the words highlighted, in the Home tab and the properties panel", states.join(" "));
+
+  // 5. Undo while typing: ⌘Z right after Bold takes just that back, typing carries on; ⌘⇧Z puts
+  // it back; after typing ends one undo takes the bold off and the words stay
+  const un = box([["Hello world", {}]]);
+  await flush();
+  canvas.startEdit(un);
+  document.execCommand("insertText", false, "Hi there");
+  select(0, 2);
+  canvas.editor.dispatchEvent(new KeyboardEvent("keydown", { key: "b", ...mod, bubbles: true, cancelable: true }));
+  const boldNow = said(shown());
+  canvas.editor.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ...mod, bubbles: true, cancelable: true }));
+  const undone = said(shown()), stillTyping = !!canvas.editing;
+  canvas.editor.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ...mod, shiftKey: true, bubbles: true, cancelable: true }));
+  const redone = said(shown());
+  await endTyping("escape");
+  const afterEnd = said(committed(un));
+  await app.undo();
+  await flush();
+  const afterUndo = said(committed(un));
+  const B = "helvetica|6|B|-|-|#000000|-", P = "helvetica|6|-|-|-|#000000|-";
+  check(boldNow === `Hi[${B}] there[${P}]` && undone === `Hi there[${P}]` && stillTyping && redone === boldNow && afterEnd === boldNow
+    && afterUndo === undone, `${isMac ? "⌘Z" : "Ctrl+Z"} right after Bold while typing takes it back and typing carries on; redo puts it back; after typing ends, Undo takes the bold off and keeps the words`,
+  q([boldNow, undone, redone, afterEnd, afterUndo].join(" || ")));
+
+  // 6. Copying and pasting while typing: words copied in mosaic keep their look; another app's
+  // HTML comes in plain, in the look where it goes; cutting takes the words out
+  const src = box([["Hello ", {}], ["world", { bold: true, color: "#0072b2", size: 8 }]]), dst = box([["Text ", { italic: true }]]);
+  await flush();
+  canvas.startEdit(src);
+  select(6, 11);
+  const dt = new DataTransfer();
+  canvas.editor.dispatchEvent(new ClipboardEvent("copy", { clipboardData: dt, bubbles: true, cancelable: true }));
+  await endTyping("escape");
+  canvas.startEdit(dst);
+  select(5, 5);
+  canvas.editor.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+  const html = new DataTransfer();
+  html.setData("text/html", "<b style='color:red'>X</b>");
+  html.setData("text/plain", "X");
+  canvas.editor.dispatchEvent(new ClipboardEvent("paste", { clipboardData: html, bubbles: true, cancelable: true }));
+  const pasted = said(shown());
+  await endTyping("click");
+  const I = "helvetica|6|-|I|-|#000000|-", W = "helvetica|8|B|-|-|#0072b2|-";
+  check(pasted === `Text [${I}]worldX[${W}]` && said(committed(dst)) === pasted && dt.getData("text/plain") === "world",
+    "copied words paste with their look (bold, colour, size); another app's HTML comes in plain, as the letters before it",
+    q(`${pasted} | committed ${said(committed(dst))} | copied ${dt.getData("text/plain")}`));
+  canvas.startEdit(src);
+  select(0, 6);
+  canvas.editor.dispatchEvent(new ClipboardEvent("cut", { clipboardData: new DataTransfer(), bubbles: true, cancelable: true }));
+  await endTyping("escape");
+  check(said(committed(src)) === `world[${W}]`, "cutting takes the words out, the rest keeping its look", q(said(committed(src))));
+
+  // 7. The browser's own formatting (its Font menu on a right-click): through the runs too; and
+  // whatever HTML the browser makes as it types (a deleted selection's look carried on, its own
+  // bold), what's committed is what was shown
+  const own = box([["Hello world", { bold: true }]]);
+  await flush();
+  canvas.startEdit(own);
+  select(0, 5);
+  const menuBold = new InputEvent("beforeinput", { inputType: "formatBold", bubbles: true, cancelable: true });
+  canvas.editor.dispatchEvent(menuBold);
+  const viaMenu = said(shown());
+  select(6, 11);
+  document.execCommand("bold");   // (the browser's own, as before 7 Dec 2026: what it shows must be what's committed)
+  document.execCommand("styleWithCSS", false, true);
+  document.execCommand("foreColor", false, "#009e73");
+  const line = canvas.editor.querySelector("div");
+  line.append(h("span", { style: { color: "rgb(204, 121, 167)", fontWeight: "700", fontStyle: "italic", fontSize: `${8 * canvas.k}px` } }, "Z"));
+  line.append(h("font", { color: "#e69f00" }, "Q"));
+  line.append(h("u", {}, "U"));
+  const seenOwn = said(shown());
+  await endTyping("click");
+  check(menuBold.defaultPrevented && viaMenu === `Hello[${P}] world[${B}]` && said(committed(own)) === seenOwn && drawn(own) === expectDrawn(committed(own)),
+    "the browser's Font menu goes through the runs; whatever HTML the browser makes itself, what's committed and drawn is what was shown",
+    q(`${viaMenu} | shown ${seenOwn} | committed ${said(committed(own))} | drawn ${drawn(own)} (want ${expectDrawn(committed(own))})`));
+  // Zooming while letters the browser styled itself are in the text: they keep their size in points
+  const zoomed = box([["Size", {}]]);
+  await flush();
+  canvas.startEdit(zoomed);
+  canvas.editor.querySelector("div").append(h("span", { style: { fontSize: `${10 * canvas.k}px` } }, "Ten"));
+  const z0 = canvas.zoom;
+  canvas.setZoom(z0 * 1.5);
+  const zoomSeen = said(shown());
+  canvas.setZoom(z0);
+  await endTyping("escape");
+  check(zoomSeen === `Size[${P}]Ten[helvetica|10|-|-|-|#000000|-]` && said(committed(zoomed)) === zoomSeen,
+    "zooming while typing keeps every letter's size in points, the browser's own too", q(`${zoomSeen} | ${said(committed(zoomed))}`));
+
+  // 8. With only the caret, in an empty new box: Bold, then typing, is bold; underline taken off
+  // inside underlined words applies to what's typed there, not to what's either side
+  store.update("Shape", (doc) => { doc.pages[store.pageIndex].items.push({ ...gRectFor("tfNew", 300, 500, 60, 20), textbox: true, stroke: null }); },
+    { select: ["tfNew"] });
+  await flush();
+  canvas.startEdit("tfNew", true);
+  btn("textBold").click();
+  document.execCommand("insertText", false, "Bold");
+  await endTyping("click");
+  const und = box([["Underlined", { underline: true }]]);
+  await flush();
+  canvas.startEdit(und);
+  select(5, 5);
+  canvas.editor.dispatchEvent(new KeyboardEvent("keydown", { key: "u", ...mod, bubbles: true, cancelable: true }));
+  document.execCommand("insertText", false, "x");
+  const undSeen = said(shown());
+  await endTyping("escape");
+  const U = "helvetica|6|-|-|U|#000000|-";
+  check(committed("tfNew").map(({ c }) => c).join("") === "Bold" && committed("tfNew").every(({ look }) => look.bold)
+    && undSeen === `Under[${U}]x[${P}]lined[${U}]` && said(committed(und)) === undSeen,
+  "with only the caret: Bold in a new box is bold typing; underline off inside underlined words is off for what's typed only",
+  q(`${said(committed("tfNew"))} | ${undSeen} | ${said(committed(und))}`));
+
+  // 9. A bracket's label in bold, one letter not: the letter keeps "not bold" (a run's own setting
+  // over the whole label's), committed, drawn and saved
+  store.update("Bracket", (doc) => doc.pages[store.pageIndex].items.push({ id: "tfBr", type: "bracket", frame: [300, 560, 60, 14], rot: 0, dir: "up",
+    label: "***", bold: true, size: 8, stroke: { color: "#000000", width: 0.5, dash: "solid", cap: "flat", join: "miter", opacity: 1 } }), { select: ["tfBr"] });
+  await flush();
+  canvas.startEdit("tfBr");
+  select(1, 2);
+  canvas.editor.dispatchEvent(new KeyboardEvent("keydown", { key: "b", ...mod, bubbles: true, cancelable: true }));
+  const brSeen = shown().map(({ look }) => (look.bold ? "B" : "-")).join("");
+  await endTyping("click");
+  const brRuns = store.item("tfBr").text?.paragraphs?.[0]?.runs || [];
+  const brDrawn = [...canvas.els.get("tfBr").g.querySelectorAll("text")].map((t) => /font-weight:\s*bold/.test(t.getAttribute("style")) ? "B".repeat(t.textContent.length) : "-".repeat(t.textContent.length)).join("");
+  check(brSeen === "B-B" && brRuns.map((r) => `${r.t}:${r.bold ?? "label"}`).join() === "*:label,*:false,*:label" && brDrawn === "B-B",
+    "a bracket's bold label with one star made not bold: shown, kept (bold: false over the label's bold) and drawn so",
+    q(`${brSeen} | ${JSON.stringify(brRuns)} | ${brDrawn}`));
+
+  // 10. A figure from before: typing in a box and ending without a change changes nothing (no
+  // undo step, the runs exactly as they were)
+  const oldRuns = [["Old ", { bold: false, italic: false, color: "#000000", kern: true }], ["style", { bold: true, swatch: "swRed", color: "#d55e00" }],
+    ["²", { baseline: 0.3, size: 7 }]];
+  const old = box(oldRuns);
+  await flush();
+  const oldText = JSON.stringify(store.item(old).text), steps = store.history.length;
+  canvas.startEdit(old);
+  select(2, 2);
+  await endTyping("escape");
+  check(JSON.stringify(store.item(old).text) === oldText && store.history.length === steps,
+    "typing in an older box and ending without a change leaves its runs exactly as they were", JSON.stringify(store.item(old).text).slice(0, 300));
+
+  // 11. Saved and opened again: every box's runs the same, drawn the same
+  const texts = (doc) => JSON.stringify(doc.pages[0].items.filter((it) => it.text).map((it) => [it.id, it.text, it.bold]));
+  const drawnAll = () => store.items().filter((it) => it.text).map((it) => `${it.id}:${drawn(it.id)}`).join("\n");
+  const before = texts(store.doc), drawnBefore = drawnAll();
+  const path = out ? (await rpc("save_document", store.doc, `${out}/selftest-textformat.mff`).catch(() => null))?.path : null;
+  const reopened = path ? (await rpc("open_document", path)).doc : null;
+  if (reopened) {
+    store.setDoc(reopened);
+    canvas.fit();
+    await flush();
+  }
+  check(reopened && texts(reopened) === before && drawnAll() === drawnBefore,
+    "saved and opened again: every box's runs and how they're drawn are the same", reopened ? "" : "couldn't save");
+  store.select([]);
+}
+
 export async function run(app, params) {
   let keepAids = false;
   const given = (params.get("files") || "").split(",").filter(Boolean);
@@ -6122,6 +6691,8 @@ export async function run(app, params) {
     if (params.get("only") === "pagedrag") { await pageDragChecks(app); throw ONLY; }
     if (params.get("only") === "pageselect") { await pageSelectChecks(app); throw ONLY; }
     if (params.get("only") === "clickthrough") { await clickThroughChecks(app); throw ONLY; }
+    if (params.get("only") === "textformat") { await textFormatChecks(app, out); throw ONLY; }
+    if (params.get("only") === "textmodel") { await textModelChecks(); throw ONLY; }
     if (params.get("only") === "textribbon") { await textRibbonChecks(app); throw ONLY; }
     if (params.get("only") === "journallabels") { await journalLabelChecks(app); throw ONLY; }
     if (params.get("only") === "journalchecks") { await journalCheckChecks(app); throw ONLY; }
@@ -7434,6 +8005,8 @@ export async function run(app, params) {
     await pageSelectChecks(app);
     await clickThroughChecks(app);
     await textRibbonChecks(app);
+    await textModelChecks();
+    await textFormatChecks(app, out);
     await journalLabelChecks(app);
     await journalCheckChecks(app);
     await dangerousModeChecks(app);

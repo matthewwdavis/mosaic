@@ -288,6 +288,10 @@ def run_app(document: str | None = None, browser: bool = False, port: int = 0) -
                 keys = keycheck.run(window, BrowserView.instances[window.uid].window)
                 print(f"SMOKE keys: {keys['passed']} of {keys['total']} passed"
                       + (f"; failed: {json.dumps(keys['failed'])}" if keys["failed"] else ""), flush=True)
+                # Formatting while typing, with real keys (keycheck.text_formatting)
+                fmt = keycheck.text_formatting(window, BrowserView.instances[window.uid].window)
+                print(f"SMOKE text formatting: {fmt['passed']} of {fmt['total']} passed"
+                      + (f"; failed: {json.dumps(fmt['failed'], ensure_ascii=False)}" if fmt["failed"] else ""), flush=True)
                 # Slides and shapes dragged out of PowerPoint (with the repository's test files)
                 data = os.path.join(os.path.dirname(__file__), "..", "..", "tests", "data", "powerpoint")
                 if os.path.isdir(data):
