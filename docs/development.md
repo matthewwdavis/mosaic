@@ -90,7 +90,7 @@ Checkpoint, and in File ▸ History…: thumbnails, restore and Undo Restore fro
 new draft (named in the status bar), switching back, Open as Copy; a copy made outside mosaic
 saved first by Save Checkpoint; the panel while History is off; `tests/test_history.py` has the engine side's glue), `--only
 transfer` History beyond this computer (Export with History and opening it again; Settings ▸ History's backups offered only
-while signed in to GitHub, the updater's sign-in stood in for; the panel's backup line; Restore from Backup's question;
+while signed in to GitHub, and its Sign In to GitHub…, against labapp's stand-in GitHub (`selftest_github`); the panel's backup line; Restore from Backup's question;
 `tests/test_history_transfer.py` has backups and restores against labapp's stand-in GitHub, `fakegithub.FakeGitHubSync`), `--only
 combine` History's Combine (two drafts, the Combine window with a picture of the one changed in
 both on each side, Combine, Undo Combine in the panel and the status bar, Combine with a Copy…

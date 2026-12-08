@@ -403,16 +403,20 @@ pre-export check says so.
     as mosaic's next save makes it (`figurehistory.normalise`). Export with History saves first
     and exports a copy without `held` marks; opening a file that carries `history.bundle` takes it
     in after the figure is open (`history_import_file`), offering to turn History on; kept copies
-    leave the bundle out (`kept._slim`). Backups (`historybackup.py`) use mosaic's updates
-    sign-in: one private repository per figure, `mosaic-<name>-<id[:8]>`, made empty, the mapping
-    in settings (`history_backups`), renamed ones followed, deleted ones made again, the default
-    branch set to Main once; Settings and the panel offer backups only while signed in (api
-    `history` answers `backup_available` / `available` accordingly). Restore from Backup lists
-    `mosaic-*` repositories of the account, restores, and keeps the figure with its id
-    (`history_backup_open`). All of it is inert until a GitHub app allowed to make and write
-    repositories is set up (labapp/docs/history-backup-github-app.md) and its client ID is in
-    `mosaic/data/backup.json`: `Backups.set_up()`; the sign-in then has to become that app's own
-    (today it borrows the updates' read-only one).
+    leave the bundle out (`kept._slim`). Backups use labapp's shared
+    GitHub sign-in and backups (`_labapp/githubaccount.py`, `_labapp/historybackup.py`; api
+    `backups`): a sign-in of their own ("mosaic GitHub sign-in (backups)", apart from updates'),
+    through the suite's GitHub App; one private repository per figure,
+    `mosaic-<name[:60]>-<id[:8]>`, made empty, the mapping in settings (`history_backups`; entries
+    from before, `{owner, name, main}`, are found by name and checked by the "backed up by mosaic"
+    mark), renamed ones followed, deleted ones made again. `HistoryService(backup_ready=…)` offers
+    backups in Settings and the panel only while set up and signed in. Settings ▸ History's line is
+    labapp's `historyAccount` (api `history_backup(action, payload)` → `Backups.handle`), with the
+    not-set-up line shown. Restore from Backup lists the account's `mosaic-*` backups, restores
+    (`Backups.source` → `restore_backup`, then `Backups.restored`), and keeps the figure with its id
+    (`history_backup_open`). All of it is inert until the App's client ID is in labapp's
+    `githubapp.json` (or `MOSAIC_BACKUP_CLIENT_ID`); the self-test stands in for GitHub with
+    `selftest_github` (labapp's `fakegithub`, only with MOSAIC_FAKE_CLIPBOARD).
     *Combine (2026-12-07):* `mosaic/app/figurecombine.py` merges three ways by id (base: the
     engine's `ancestor`; mine: the editor's figure; theirs: the other draft's checkpoint or a
     copy's newest): objects (a group's own keys apart from its objects; dicts key by key, a
