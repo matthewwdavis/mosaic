@@ -12,7 +12,8 @@ import { alignToField, button, colourVisionField, gapField, inspector, refreshGa
 import { findItem, store } from "./store.js";
 import { PALETTES, colourHolders } from "./swatches.js";
 import { copiesOf } from "./symbols.js";
-import { describeLook, differs as looksDiffer, styledObjects } from "./objectstyles.js";
+import { ASPECT_GROUPS, aspectColour, aspectSummary, aspectValue, aspectWords, aspectsOf, describeLook, differs as looksDiffer, isTicked,
+  setsAll, styledObjects } from "./objectstyles.js";
 import { describeFormat, differs, labelDiffers, paragraphs, labelItems } from "./textstyles.js";
 import { contextMenu } from "./contextmenu.js";
 import { GLASS_LEVELS, glassLevel } from "./glass.js";
@@ -190,6 +191,60 @@ function verticalNeighbour(items, i, down) {
   const row = rows.filter(({ q }) => Math.abs(q.top - top) < 2);
   row.sort((a, b) => Math.abs(a.q.left + a.q.width / 2 - cx) - Math.abs(b.q.left + b.q.width / 2 - cx));
   return items[row[0].k];
+}
+
+// Object styles' pictures (objectstyles.js). A small icon for each group of aspects: line, fill,
+// outline, arrowheads
+function groupIcon(key) {
+  const svg = s("svg", { class: "os-icon", width: 14, height: 14, viewBox: "0 0 14 14", "aria-hidden": "true" });
+  const add = (tag, attrs) => svg.append(s(tag, attrs));
+  if (key === "stroke") add("line", { x1: 2, y1: 12, x2: 12, y2: 2, stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round" });
+  else if (key === "fill") add("rect", { x: 2.5, y: 2.5, width: 9, height: 9, rx: 1.5, fill: "currentColor" });
+  else if (key === "outline") {
+    add("rect", { x: 1.5, y: 1.5, width: 11, height: 11, rx: 2.5, fill: "none", stroke: "currentColor", "stroke-width": 1.2 });
+    add("rect", { x: 4.5, y: 4.5, width: 5, height: 5, rx: 0.8, fill: "currentColor" });
+  } else {
+    add("line", { x1: 1.5, y1: 7, x2: 8.5, y2: 7, stroke: "currentColor", "stroke-width": 1.6 });
+    add("path", { d: "M7.5 3.2 L12.8 7 L7.5 10.8 Z", fill: "currentColor" });
+  }
+  return svg;
+}
+// What a style looks like, in what it sets (what it leaves to each object faint, in the text colour)
+function styleSample(st) {
+  const on = (k) => isTicked(st, k), faint = "currentColor";
+  const svg = s("svg", { class: "style-sample", width: 30, height: 18, viewBox: "0 0 30 18", "aria-hidden": "true" });
+  const sk = st.stroke, line = { fill: "none" };
+  if (sk || !on("line_color")) {
+    Object.assign(line, { stroke: on("line_color") ? sk.color || "#000000" : faint, "stroke-opacity": on("line_color") ? 1 : 0.45,
+      "stroke-width": on("line_width") && sk ? Math.min(Math.max(sk.width ?? 1, 0.5), 4) : 1.2 });
+    if (on("line_dash") && sk?.dash && sk.dash !== "solid") line["stroke-dasharray"] = "3 2";
+  } else line.stroke = "none";
+  if ("fill" in st) {
+    const f = st.fill, colour = f?.gradient ? f.gradient.stops?.[0]?.color : f?.color;
+    svg.append(s("rect", { x: 3, y: 3, width: 24, height: 12, rx: 1, ...line,
+      fill: on("fill_color") ? (f ? colour || "#cccccc" : "none") : faint, "fill-opacity": on("fill_color") ? f?.opacity ?? 1 : 0.15 }));
+  } else {
+    const head = on("arrowheads") && st.arrow_end;
+    svg.append(s("line", { x1: 3, y1: 9, x2: head ? 22 : 27, y2: 9, ...line }));
+    if (head) svg.append(s("path", { d: "M21 5 L28 9 L21 13 Z", fill: line.stroke === "none" ? faint : line.stroke, "fill-opacity": line["stroke-opacity"] ?? 1 }));
+  }
+  return svg;
+}
+// What a style sets, at a glance: a small label for each group it sets anything of ("Line" when all
+// of it, "Line: width, dashes" when part), its callout naming what it leaves to each object
+function aspectPills(st) {
+  const sum = aspectSummary(st), all = setsAll(st);
+  const left = aspectsOf(st).filter((a) => !isTicked(st, a.key));
+  const leftWords = ASPECT_GROUPS.map((g) => {
+    const mine = left.filter((a) => a.group === g);
+    if (!mine.length) return null;
+    const whole = mine.length === aspectsOf(st).filter((a) => a.group === g).length;
+    return g.key === "arrows" ? "arrowheads" : whole ? g.name.toLowerCase() : `${g.name.toLowerCase()} ${mine.map((a) => a.short).join(", ")}`;
+  }).filter(Boolean);
+  return h("span", { class: "os-pills", "data-tip-name": all ? "Sets everything it has" : `Sets ${aspectWords(st)}`,
+    "data-tip-desc": all ? `${aspectWords(st)}`.replace(/^./, (c) => c.toUpperCase()) : `Leaves to each object: ${leftWords.join("; ")}` },
+  ...sum.map(({ group, all: whole, shorts }) => h("span", { class: `os-pill${whole ? "" : " partial"}` }, groupIcon(group.key),
+    whole || group.key === "arrows" ? group.name : `${group.name}: ${shorts.join(", ")}`)));
 }
 
 export const panels = {
@@ -2312,23 +2367,86 @@ export const panels = {
         const name = h("input", { type: "text", value: st.name, "aria-label": `${st.name}: name` });
         name.addEventListener("change", () => { if (name.value.trim()) this.app.renameObjectStyle(st.id, name.value.trim()); });
         const using = objects.filter((it) => it.object_style === st.id), changed = using.filter((it) => looksDiffer(it, st)).length;
-        const line = st.stroke ? { stroke: st.stroke.color || "#000000", "stroke-width": Math.min(Math.max(st.stroke.width ?? 1, 0.5), 4) } : { stroke: "none" };
-        const sample = s("svg", { class: "style-sample", width: 30, height: 18, viewBox: "0 0 30 18", "aria-hidden": "true" },
-          "fill" in st ? s("rect", { x: 3, y: 3, width: 24, height: 12, fill: st.fill?.color || (st.fill ? "#cccccc" : "none"), ...line })
-            : s("line", { x1: 3, y1: 9, x2: 27, y2: 9, ...line }));
-        return h("li", { class: "swatch-row" }, sample, name,
-          h("span", { class: "hint" }, `${describeLook(st)}; ${using.length} object${using.length === 1 ? "" : "s"}`
-            + (changed ? `, ${changed} changed` : "")),
+        const look = describeLook(st);
+        return h("li", { class: "swatch-row os-row" }, styleSample(st),
+          h("div", { class: "os-row-main" }, name,
+            h("div", { class: "os-row-sub" }, aspectPills(st),
+              h("span", { class: "hint" }, `${look ? `${look}; ` : ""}${using.length} object${using.length === 1 ? "" : "s"}`
+                + (changed ? `, ${changed} changed` : "")))),
+          button(`Edit ${st.name}: its name and what it sets`, async () => { await this.app.editObjectStyle(st.id); render(); }, "Edit…"),
           button(`Delete ${st.name} (objects keep their look)`, () => { this.app.deleteObjectStyle(st.id); render(); }, "Delete"));
       });
       body.replaceChildren(
         all.length ? h("ul", { class: "swatch-list" }, ...rows)
           : h("p", {}, "No object styles yet. Select a line or shape, then New style from this object on its Style tab."),
-        h("p", { class: "hint" }, "Objects using a style follow it. To change a style, give one object the look you want and click "
-          + "Update the style to match on its Style tab; objects you've changed by hand keep those changes."));
+        h("p", { class: "hint" }, "Objects using a style follow it, in what it sets (Edit… ticks what that is; the rest stays as "
+          + "each object has it). To change a style, give one object the look you want and click Update the style to match on "
+          + "its Style tab; objects you've changed by hand keep those changes."));
     };
     render();
     this.dialog("Object styles", body);
+  },
+  // A style's name and what it sets (its aspects), as tick boxes by group with each one's value:
+  // when it's made (all ticked) and in Edit. Resolves {name, aspects: [keys]}, or null if cancelled
+  objectStyleDialog({ title, name = "", look, aspects = null, edit = false }) {
+    return new Promise((resolve) => {
+      const nameId = `os-name-${Date.now()}`;
+      const input = h("input", { type: "text", id: nameId, value: name, placeholder: "For example: Thin grey line, Highlight box",
+        style: { width: "100%" } });
+      const ok = h("button", { type: "button", class: "btn primary" }, "OK");
+      const have = aspectsOf(look), boxes = new Map();
+      const swatchName = (id) => (store.doc.swatches || []).find((x) => x.id === id)?.name || null;
+      const none = h("p", { class: "hint os-none", role: "status" });
+      const sync = () => {
+        for (const g of groups) {
+          const on = g.keys.filter((k) => boxes.get(k).checked).length;
+          g.box.checked = on === g.keys.length;
+          g.box.indeterminate = on > 0 && on < g.keys.length;
+        }
+        const any = [...boxes.values()].some((b) => b.checked);
+        ok.disabled = !any;
+        none.textContent = any ? "" : "Tick at least one thing for the style to set.";
+      };
+      const groups = ASPECT_GROUPS.map((g) => {
+        const mine = have.filter((a) => a.group === g);
+        if (!mine.length) return null;
+        const gid = `${nameId}-${g.key}`;
+        const box = h("input", { type: "checkbox", id: gid });
+        box.addEventListener("change", () => { for (const a of mine) boxes.get(a.key).checked = box.checked; sync(); });
+        const lines = mine.map((a) => {
+          const id = `${nameId}-${a.key}`, colour = aspectColour(look, a.key);
+          const cb = h("input", { type: "checkbox", id, "data-aspect": a.key, checked: aspects ? aspects.includes(a.key) : true });
+          cb.addEventListener("change", sync);
+          boxes.set(a.key, cb);
+          const label = mine.length === 1 ? a.name : `${g.name} ${a.name.charAt(0).toLowerCase()}${a.name.slice(1)}`;
+          return h("label", { class: "check-line os-aspect", for: id }, cb, h("span", { class: "visually-hidden" }, label),
+            h("span", { "aria-hidden": "true" }, a.name),
+            h("span", { class: "os-value" }, colour ? h("span", { class: "chip", style: { background: colour }, "aria-hidden": "true" }) : null,
+              aspectValue(look, a.key, swatchName)));
+        });
+        const fs = h("fieldset", { class: "os-aspects" },
+          h("legend", {}, h("label", { class: "check-line", for: gid }, box, groupIcon(g.key), h("span", {}, g.name))), ...lines);
+        return { fs, box, keys: mine.map((a) => a.key) };
+      }).filter(Boolean);
+      const body = h("div", { class: "os-dialog" }, h("label", { for: nameId }, "Style name"), input,
+        h("p", { class: "hint" }, "What the style sets: applying it changes only what's ticked; everything else stays as each "
+          + "object has it." + (edit ? " Objects using the style take what you tick now; what you untick stays as they have it." : "")),
+        ...groups.map((g) => g.fs), none);
+      const dlg = this.dialog(title, body, [ok]);
+      dlg.classList.add("os-aspects-dialog");
+      sync();
+      let answered = false;
+      ok.addEventListener("click", () => {
+        if (!input.value.trim() || ok.disabled) { input.focus(); return; }
+        answered = true;
+        resolve({ name: input.value.trim(), aspects: [...boxes].filter(([, b]) => b.checked).map(([k]) => k) });
+        dlg.close();
+      });
+      input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); ok.click(); } });
+      dlg.addEventListener("close", () => { if (!answered) resolve(null); });
+      input.focus();
+      if (edit) input.select();
+    });
   },
   // A question with a typed answer (null if cancelled)
   promptDialog(title, labelText, value = "", placeholder = "") {

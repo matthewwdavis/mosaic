@@ -1095,16 +1095,39 @@ the line (colour, width, dashes, ends, corners), the fill, the outline and the a
 - **New style from this object…** (the **Object style** section at the top of a line's or
   shape's **Style** tab) names the selected object's look and links the selected objects to it.
   A line's style has no fill; a closed shape's has no arrowheads.
-- **Object style** in the same section gives another object a style.
-- Objects using a style follow it. To change a style, give one object the look you want and
-  click **Update the style to match**: every object using the style changes too, except for what
-  you've changed by hand in an object (its colour, say, or its line width), which it keeps.
-- When an object differs from its style, the section says so; **Clear changes** puts it back.
-- **Object styles** (Home tab) lists them, with what each looks like and how many objects use it:
-  rename one, or delete it (the objects keep their look). Copy style and Paste style carry the
-  link to an object style along, and colours in a style can be [swatches](#swatches).
+- **What the style sets:** the same window has a tick box for each part of the look, with the
+  object's value beside it, all ticked at first. Untick what each object should keep for itself:
+  untick the line colour, say, and the style gives every arrow its width, dashes and arrowheads
+  but leaves each its own colour. The tick box beside a group's name (Line, Fill, Outline,
+  Arrowheads) ticks or unticks the whole group.
+  - **Line:** colour (or no line), transparency, width, dashes (with their spacing), ends,
+    corners.
+  - **Fill:** colour or gradient (or no fill), transparency.
+  - **Outline:** colour and transparency (or no outline), width, sides and gaps.
+  - **Arrowheads:** both ends together.
+- **Object style** in the same section gives another object a style: what the style sets changes,
+  and nothing else. It's one step to undo.
+- Objects using a style follow it, in what it sets. To change a style, give one object the look
+  you want and click **Update the style to match**: every object using the style changes too,
+  except for what you've changed by hand in an object (its colour, say, or its line width), which
+  it keeps. What the style doesn't set stays as each object has it.
+- When an object differs from its style in what the style sets, the section says so; **Clear
+  changes** puts that back. A style that sets only part of the look says which part.
+- **Edit style…** (in the section, or **Edit…** in the Object styles list) renames a style and
+  changes its tick boxes. Objects using it take what you tick now; what you untick stays as they
+  have it.
+- **Object styles** (Home tab) lists them, with what each looks like, labels for what each sets
+  ("Line" for all of it, "Line: width, dashes" for part of it; rest the pointer on them for what it
+  leaves to each object) and how many objects use it: edit one, or delete it (the objects keep
+  their look). Copy style and Paste style carry the link to an object style along (with the
+  copied object's whole look), and colours in a style can be [swatches](#swatches).
+- Styles from figures made before tick boxes set everything, as they did.
 
 <img src="images/objectstyles.png" alt="An arrow made thicker by hand: its Style tab says it differs from the Callout arrow style" width="264">
+
+<img src="images/styleaspects.png" alt="The New object style window: tick boxes for the line, outline and arrowheads, with the line colour unticked" width="420">
+
+<img src="images/styleslist.png" alt="The Object styles list: three styles, each with labels of what it sets, such as Line: width, dashes, ends" width="420">
 
 ## Swatches
 

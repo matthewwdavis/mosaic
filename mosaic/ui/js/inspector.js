@@ -20,7 +20,7 @@ import { UNIT_CHOICES, anchorFor, convert, convertLength, keepBar as keepScaleBa
 import { DEFAULT_GAP } from "./gridlayout.js";
 import { measureGaps } from "./gaps.js";
 import { copiesOf, scaleOf, symbolOf } from "./symbols.js";
-import { differs as looksDiffer, takes } from "./objectstyles.js";
+import { aspectWords, differs as looksDiffer, setsAll, takes } from "./objectstyles.js";
 import { CORNER_NAMES, asLabel, pageLabels, restyleLabels } from "./labels.js";
 import { capPicture, dashPicture, fillPicture, headPicture, joinPicture, linePicture, outlinePicture, pathPicture, reachPicture,
   routePicture, shapePicture, stylePicture, zoomShapePicture } from "./pictures.js";
@@ -479,6 +479,7 @@ export const inspector = {
     const styles = store.doc.object_styles || [], st = styles.find((x) => x.id === it.object_style);
     const kids = [pictureField("Object style", st ? st.id : "", [{ value: "", label: "None", picture: () => stylePicture(it, null) },
       ...styles.map((x) => ({ value: x.id, label: x.name, picture: () => stylePicture(it, x) }))], (v) => this.app.useObjectStyle(v))];
+    if (st && !setsAll(st)) kids.push(h("p", { class: "hint os-sets" }, `${st.name} sets only the ${aspectWords(st)}; the rest is this object's own.`));
     if (st && looksDiffer(it, st)) {
       kids.push(h("p", { class: "hint" }, `This object differs from ${st.name}.`), h("div", { class: "button-row" },
         button(`Put this object back to ${st.name}`, () => this.app.clearObjectChanges(), "Clear changes"),
@@ -486,7 +487,8 @@ export const inspector = {
           () => this.app.redefineObjectStyle(st.id, store.item(it.id)), "Update the style to match")));
     }
     kids.push(h("div", { class: "button-row" }, button("Make a new object style from this object's look", () => this.app.newObjectStyle(),
-      "New style from this object…")));
+      "New style from this object…"), st ? button(`Edit ${st.name}: its name and what it sets`, () => this.app.editObjectStyle(st.id),
+      "Edit style…") : null));
     return section("Object style", kids);
   },
   // An equation (equations.py): its maths, size, font and colour, drawn again when one changes

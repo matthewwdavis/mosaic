@@ -40,7 +40,8 @@ import { dropLost, hiddenOf, liftedFrom, lostAfterUpdate, putBack } from "./lift
 import { followPValues, pStyle, stackLevels, upgradeDoc } from "./brackets.js";
 import { colourHolders, swatchById } from "./swatches.js";
 import { PARA_FORMAT, RUN_FORMAT, applyTextStyle, applyToParagraph, formatOf, restyle, labelItems, setFormat } from "./textstyles.js";
-import { KEYS as LOOK, applyObjectStyle, formatOf as lookOf, restyle as restyleObjects } from "./objectstyles.js";
+import { applyAspects, applyObjectStyle, formatOf as lookOf, restyle as restyleObjects, setAspects, styledObjects, takeLook,
+  tickedAspects } from "./objectstyles.js";
 import { installDialogDrag } from "./dragdialog.js";
 import { GLASS_LEVELS, glass, glassLevel } from "./glass.js";
 import { canMove, containerAt, moveItems } from "./layers.js";
@@ -1408,13 +1409,16 @@ const app = {
     await this.savePrefs({ swatch_library: (this.prefs.swatch_library || []).filter((p) => p.name !== name) });
   },
   // Object styles (objectstyles.js): named looks for lines and shapes; objects using one follow
-  // it, except where changed
+  // it, except where changed, in the aspects it sets (ticked when it's made: all at first), the
+  // rest staying their own
   async newObjectStyle() {
     const it = store.selected().find((x) => x.type === "line" || x.type === "shape");
     if (!it) return announce("Select a line or shape to make a style from");
-    const name = await panels.promptDialog("New object style", "Style name", "", "For example: Thin grey line, Highlight box");
-    if (!name) return;
-    const style = { id: uid("os"), name, ...lookOf(it) };
+    const look = lookOf(it);
+    const got = await panels.objectStyleDialog({ title: "New object style", look });
+    if (!got) return;
+    const { name } = got;
+    const style = setAspects({ id: uid("os"), name, ...look }, got.aspects);
     store.update("New object style", (doc) => {
       doc.object_styles = [...(doc.object_styles || []), style];
       for (const id of store.selection) {
@@ -1435,16 +1439,37 @@ const app = {
       }
     });
   },
-  // The style takes this object's look; objects using it follow, keeping their own changes
+  // The style takes this object's look, in what it sets; objects using it follow, keeping their
+  // own changes
   redefineObjectStyle(id, item) {
     store.update("Update object style", (doc) => {
       const st = (doc.object_styles || []).find((x) => x.id === id);
       if (!st) return;
-      const old = clone(st), f = lookOf(item);
-      for (const k of LOOK) if (k in f) st[k] = f[k];
+      const old = clone(st);
+      takeLook(st, item);
       restyleObjects(doc, old, st);
     });
     announce("Updated the style, and the objects using it");
+  },
+  // A style's name and what it sets, changed in one step: objects using it take the aspects ticked
+  // now that weren't; those unticked stay as the objects have them
+  async editObjectStyle(id) {
+    const st = (store.doc.object_styles || []).find((x) => x.id === id);
+    if (!st) return;
+    const got = await panels.objectStyleDialog({ title: "Edit object style", name: st.name, look: st,
+      aspects: tickedAspects(st).map((a) => a.key), edit: true });
+    if (got) this.setObjectStyleAspects(id, got.aspects, got.name);
+  },
+  setObjectStyleAspects(id, aspects, name = null) {
+    store.update("Edit object style", (doc) => {
+      const style = (doc.object_styles || []).find((x) => x.id === id);
+      if (!style) return;
+      if (name) style.name = name;
+      const before = new Set(tickedAspects(style).map((a) => a.key));
+      setAspects(style, aspects);
+      const added = tickedAspects(style).map((a) => a.key).filter((k) => !before.has(k));
+      if (added.length) for (const it of styledObjects(doc)) if (it.object_style === id) applyAspects(it, style, added);
+    });
   },
   clearObjectChanges() {
     store.update("Clear changes", (doc) => {
