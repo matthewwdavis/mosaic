@@ -47,6 +47,7 @@ import zipfile
 import zlib
 
 from . import history as _h
+from . import kept as _kept
 from .history import HistoryError
 
 BUNDLE_MEMBER = "history.bundle"
@@ -88,32 +89,58 @@ def _release(store) -> None:
 
 
 def _scratch(store):
-    """A scratch repository beside the store for objects on their way in."""
+    """A scratch repository beside the store for objects on their way in (a short name: Windows'
+    260-character paths)."""
     from dulwich.repo import Repo
-    path = os.path.join(store.root, "incoming", uuid.uuid4().hex)
+    path = os.path.join(store.root, "incoming", uuid.uuid4().hex[:12])
     os.makedirs(os.path.dirname(path), exist_ok=True)
     return Repo.init_bare(path, mkdir=True), path
 
 
+def _move(src: str, dst: str) -> None:
+    """A file moved (Windows: tried again while a scanner or indexer has it open)."""
+    _kept.replace(src, dst)
+
+
+def _rmtree(path: str) -> None:
+    """A scratch folder removed, read-only files too (git's objects are; Windows won't delete
+    them otherwise). What can't go now goes at upkeep (`sweep_incoming`)."""
+    def again(func, p, _exc):
+        try:
+            for q in (os.path.dirname(p), p):   # (Windows: the file read-only; POSIX: its folder)
+                if os.path.exists(q):
+                    os.chmod(q, 0o700)
+            func(p)
+        except OSError:
+            pass
+    import sys
+    shutil.rmtree(path, **({"onexc": again} if sys.version_info >= (3, 12) else {"onerror": again}))
+
+
 def _take_in(store, scratch) -> int:
     """The scratch repository's objects moved into the store (under its lock): each pack's .pack
-    first, its index last (a pack counts once its index is there); loose ones one by one."""
+    first, its index last (a pack counts once its index is there); loose ones one by one. The
+    scratch repository's packs are closed first (Windows won't move a file that's open or
+    mapped); it reads nothing more after this."""
     src = scratch.object_store
+    src.close()
     dst = store.repo.object_store
     moved = 0
     os.makedirs(dst.pack_dir, exist_ok=True)
     for n in sorted(os.listdir(src.pack_dir)):
         if n.endswith(".pack") and os.path.exists(os.path.join(src.pack_dir, n[:-5] + ".idx")):
             base = n[:-5]
+            if os.path.exists(os.path.join(dst.pack_dir, base + ".pack")):
+                continue   # (the same pack is there already, perhaps open: never moved over)
             exts = [e for e in (".pack", ".rev", ".idx") if os.path.exists(os.path.join(src.pack_dir, base + e))]
             for e in exts:
-                os.replace(os.path.join(src.pack_dir, base + e), os.path.join(dst.pack_dir, base + e))
+                _move(os.path.join(src.pack_dir, base + e), os.path.join(dst.pack_dir, base + e))
             moved += 1
     for sha in list(src._iter_loose_objects()):
         target = dst._get_shafile_path(sha)
         if not os.path.exists(target):
             os.makedirs(os.path.dirname(target), exist_ok=True)
-            os.replace(src._get_shafile_path(sha), target)
+            _move(src._get_shafile_path(sha), target)
             moved += 1
     dst._update_pack_cache()
     return moved
@@ -139,7 +166,7 @@ def sweep_incoming(store, now: float | None = None) -> int:
         p = os.path.join(folder, n)
         try:
             if now - os.path.getmtime(p) > INCOMING_AGE:
-                shutil.rmtree(p, ignore_errors=True)
+                _rmtree(p)
                 gone += 1
         except OSError:
             pass
@@ -248,7 +275,7 @@ def read_bundle(store, fh, label: str = "imported", now: float | None = None) ->
         raise bad() from exc
     finally:
         scratch.close()
-        shutil.rmtree(path, ignore_errors=True)
+        _rmtree(path)
 
 
 def _join_from(store, scratch, doc: str, refs: dict[bytes, bytes], label: str, now, synced=None) -> dict:
@@ -291,7 +318,7 @@ def export_document(store, doc: str, document_path: str, dest: str) -> dict:
                     got = write_bundle(store, doc, b)
             fh.flush()
             os.fsync(fh.fileno())
-        os.replace(tmp, dest)
+        _move(tmp, dest)
     except BaseException:
         try:
             os.remove(tmp)
@@ -737,9 +764,10 @@ _GIT_VERSION: dict = {}
 
 
 def _git_for_push(url: str) -> str | None:
-    """git, when it can be used safely: POSIX (the token goes over a private pipe), 2.32 or later
+    """git, when it can be used safely: POSIX with posix_spawn (the token goes over a private pipe
+    as fd 3), 2.32 or later
     (GIT_CONFIG_GLOBAL: none of the person's own git settings, credential stores included)."""
-    if os.name != "posix":
+    if os.name != "posix" or not hasattr(os, "posix_spawn") or not hasattr(os, "POSIX_SPAWN_DUP2"):
         return None
     git = _h.find_git()
     if not git:
@@ -761,41 +789,102 @@ def _scrub(text: str, token: str | None) -> str:
     return re.sub(r"(://)[^/@\s]*@", r"\1", text)
 
 
+# The credential helper git runs for the backup's host, under its /bin/sh (dash on Linux, so
+# POSIX sh only: fd 3, never above 9). It answers "get" with what's waiting on fd 3: a pipe this
+# process wrote the name and token into and closed before git started.
+CREDENTIAL_HELPER = '!f() { test "$1" = get && cat <&3; }; f'
+
+
+def _spawn(cmd: list[str], env: dict, payload: bytes | None, timeout: float) -> tuple[int, bytes, bytes]:
+    """cmd run with stdin empty, stdout and stderr read, and (payload) a pipe holding payload as its
+    fd 3, wherever the pipe is in this process: posix_spawn's dup2 sets that up in the child only
+    (safe beside other threads; nothing else of this process's is handed on: Python's files are
+    not inheritable). (returncode, stdout, stderr); TimeoutExpired after `timeout` (git killed)."""
+    import fcntl
+    import selectors
+    import signal
+    import subprocess
+
+    def high(fd: int) -> int:   # (above 9: never one of the child's 0-3 before they're set up)
+        n = fcntl.fcntl(fd, fcntl.F_DUPFD_CLOEXEC, 10)
+        os.close(fd)
+        return n
+    out_r, out_w = os.pipe()
+    err_r, err_w = os.pipe()
+    out_w, err_w = high(out_w), high(err_w)
+    acts = [(os.POSIX_SPAWN_OPEN, 0, os.devnull, os.O_RDONLY, 0),
+            (os.POSIX_SPAWN_DUP2, out_w, 1), (os.POSIX_SPAWN_DUP2, err_w, 2)]
+    tok = None
+    try:
+        if payload is not None:
+            tok_r, tok_w = os.pipe()
+            try:
+                os.write(tok_w, payload)
+            finally:
+                os.close(tok_w)
+            tok = high(tok_r)
+            acts.append((os.POSIX_SPAWN_DUP2, tok, 3))
+        pid = os.posix_spawn(cmd[0], cmd, env, file_actions=acts)
+    except BaseException:
+        for fd in (out_r, err_r):
+            os.close(fd)
+        raise
+    finally:
+        for fd in (out_w, err_w, tok):
+            if fd is not None:
+                os.close(fd)
+    bufs = {out_r: bytearray(), err_r: bytearray()}
+    sel = selectors.DefaultSelector()
+    for fd in bufs:
+        sel.register(fd, selectors.EVENT_READ)
+    deadline = time.monotonic() + timeout
+    try:
+        while sel.get_map():
+            left = deadline - time.monotonic()
+            if left <= 0:
+                os.kill(pid, signal.SIGKILL)
+                os.waitpid(pid, 0)
+                raise subprocess.TimeoutExpired(cmd[:1], timeout)
+            for key, _ in sel.select(min(left, 1.0)):
+                chunk = os.read(key.fd, 65536)
+                if chunk:
+                    bufs[key.fd] += chunk
+                else:
+                    sel.unregister(key.fd)
+        _, status = os.waitpid(pid, 0)
+    finally:
+        sel.close()
+        for fd in bufs:
+            os.close(fd)
+    return os.waitstatus_to_exitcode(status), bytes(bufs[out_r]), bytes(bufs[err_r])
+
+
 def _git_push(store, git: str, url: str, token: str | None, username: str | None,
               changes: dict[bytes, tuple[bytes, bytes]], timeout: float | None) -> None:
     """git push of the changed refs ({name: (as seen there, new)}), each with --force-with-lease
-    on what was seen (the same lease as dulwich's). The token reaches git only through a
-    credential helper reading a pipe this process wrote and closed (never in argv, the URL, the
-    environment, a file, nor git's or the person's config: GIT_CONFIG_GLOBAL / NOSYSTEM keep their
-    credential stores out), scoped to the repository's host."""
-    import subprocess
+    on what was seen (the same lease as dulwich's). The token reaches git only through
+    CREDENTIAL_HELPER reading fd 3 (`_spawn`), scoped to the repository's host: never in argv, the
+    URL, the environment, a file, nor git's or the person's config (GIT_CONFIG_GLOBAL / NOSYSTEM
+    keep their credential stores out)."""
     env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "SSH_ASKPASS", "GCM_"))}
     env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT="0", LC_ALL="C",
                GCM_INTERACTIVE="never")
     args = [git, "-c", "safe.directory=*", "-c", "credential.helper=", "-c", "core.askPass=",
             "-c", "pack.windowMemory=256m", "-c", "pack.threads=1", "-c", "core.bigFileThreshold=" + _h.COMPACT_BIG,
             "-c", "http.followRedirects=false", "-c", "push.useForceIfIncludes=false"]
-    r_fd = w_fd = None
+    payload = None
     if token and url.startswith(("http://", "https://")):
-        r_fd, w_fd = os.pipe()
-        os.write(w_fd, f"username={username or 'x-access-token'}\npassword={token}\n".encode())
-        os.close(w_fd)
-        w_fd = None
+        payload = f"username={username or 'x-access-token'}\npassword={token}\n".encode()
         host = re.match(r"^(https?://[^/]+)", url_key(url)).group(1)
-        args += ["-c", f"credential.{host}.helper=!f() {{ test \"$1\" = get && cat <&{r_fd}; }}; f"]
+        args += ["-c", f"credential.{host}.helper={CREDENTIAL_HELPER}"]
     cmd = args + ["--git-dir", store.repo.path, "push", "--porcelain", "--no-verify", url_key(url)]
     for name, (old, new) in sorted(changes.items()):
         cmd.append(f"--force-with-lease={name.decode()}:{'' if old == ZERO else old.decode()}")
         cmd.append(f":{name.decode()}" if new == ZERO else f"{new.decode()}:{name.decode()}")
-    try:
-        r = subprocess.run(cmd, capture_output=True, timeout=timeout or _h.COMPACT_TIMEOUT, env=env,
-                           stdin=subprocess.DEVNULL, pass_fds=(r_fd,) if r_fd is not None else ())
-    finally:
-        if r_fd is not None:
-            os.close(r_fd)
-    out = r.stdout.decode("utf-8", "replace")
-    if r.returncode != 0 or any(line.startswith("!") for line in out.splitlines()):
-        why = _scrub((r.stderr.decode("utf-8", "replace") + out).strip(), token)[-300:]
+    rc, raw_out, raw_err = _spawn(cmd, env, payload, timeout or _h.COMPACT_TIMEOUT)
+    out = raw_out.decode("utf-8", "replace")
+    if rc != 0 or any(line.startswith("!") for line in out.splitlines()):
+        why = _scrub((raw_err.decode("utf-8", "replace") + out).strip(), token)[-300:]
         if "stale info" in why:   # (the lease: it changed there after it was looked at)
             raise HistoryError("The backup on GitHub changed while sending; it's tried again later.")
         raise HistoryError("The backup couldn't be sent: " + why)
@@ -996,7 +1085,7 @@ def restore_backup(store, url: str, token: str | None = None, *, username: str |
         return joined
     finally:
         scratch.close()
-        shutil.rmtree(spath, ignore_errors=True)
+        _rmtree(spath)
 
 
 _running: set = set()
