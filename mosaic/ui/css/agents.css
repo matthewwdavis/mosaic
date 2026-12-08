@@ -51,5 +51,6 @@
 .agent-activity li { padding: 0.1rem 0; }
 
 /* Over the glass the tabs stand on the panel's own see-through colour; the chosen one all but
-   solid, as the properties panel's head is (glass.css) */
-:root[data-glass]:not([data-glass="off"]) .pane-tab[aria-selected="true"] { background: var(--glass-sticky); }
+   solid, as the properties panel's head is (labapp panes.css's --pane-sticky: glass.css's own
+   --glass-sticky went when the panes moved to labapp) */
+:root[data-glass]:not([data-glass="off"]) .pane-tab[aria-selected="true"] { background: var(--pane-sticky); }
