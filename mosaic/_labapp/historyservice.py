@@ -16,7 +16,11 @@ An app makes one `HistoryService` and:
 
 Thinning (the person's rules) runs after each checkpoint and the store's upkeep at most once a day,
 both off the caller's thread; so does a backup when one is due (`backup_target`, historysync.py). Nothing is written while History is off: not even the store's folder.
-The app calls `resume_import()` at its start, so an import the app stopped during goes on.
+The app calls `resume_import()` at its start, so an import the app stopped during goes on, and
+`close()` as it quits: background work stops where it safely can (compacting's git is stopped, a
+backup between its steps, the import between copies; a transfer waiting on the network is left to
+its process), is waited for a few seconds at most, then the store is closed, or left open (and the
+log says so) while anything still reads it: never closed under a reader.
 
 The person's settings live in the app's own preferences, under "history" (`prefs_get`/`prefs_set`).
 Importing the app's earlier kept copies (historyimport.py) starts when History is first switched on
@@ -24,20 +28,37 @@ Importing the app's earlier kept copies (historyimport.py) starts when History i
 """
 from __future__ import annotations
 
+import functools
 import os
 import threading
 import time
 
 from . import history as _h
 from . import historysync as _sync
-from .history import HistoryError, Store
+from .history import HistoryError, Stopped, Store
 from . import kept as _kept
 from .kept import same_path as _same
 
 UPKEEP_EVERY = 24 * 3600     # s between the store's upkeep (prune, pack)
+CLOSE_WAIT = 5.0             # s close() waits for background work at the most (an app quitting)
 # What the panel can't do while History is off (it can look, Restore, Undo Restore, Open as Copy)
 OFF_REFUSED = ("name", "delete", "new_version", "switch_version", "rename_version", "delete_version",
                "undelete_version", "backup_now")
+
+
+def _call(fn):
+    """A call that uses the store: counted while it runs, so close() waits for it."""
+    @functools.wraps(fn)
+    def run(self, *a, **k):
+        with self._idle:
+            self._calls += 1
+        try:
+            return fn(self, *a, **k)
+        finally:
+            with self._idle:
+                self._calls -= 1
+                self._idle.notify_all()
+    return run
 
 
 class HistoryService:
@@ -71,6 +92,10 @@ class HistoryService:
         self._last: dict[str, float] = {}       # doc -> when its last checkpoint was made (this run)
         self._upkept: float | None = None        # when the store's upkeep last ran (upkeep.json, any run)
         self.importing: dict = {"running": False, "done": False, "report": None, "error": None, "step": ""}
+        self._idle = threading.Condition()       # guards the three below; told when work ends
+        self._threads: set[threading.Thread] = set()   # background work running (upkeep, backups, the import)
+        self._calls = 0                          # calls using the store just now (`_call`)
+        self._closing = False                    # close() under way: no background work starts
 
     # Settings, the store ------------------------------------------------------------------------
 
@@ -118,14 +143,68 @@ class HistoryService:
             except Exception:   # noqa: BLE001
                 pass
 
-    def close(self) -> None:
-        with self._guard:
-            if self._store is not None:
-                self._store.close()
-                self._store = None
+    def close(self, timeout: float = CLOSE_WAIT) -> bool:
+        """Done with History (the app quitting): no new background work starts; what's running is
+        told to stop where it safely can (`Store.stopping`: compacting's git stopped, a backup or a
+        restore between its steps, the import between copies; never anything half written) and
+        waited for, with the calls using the store just now, `timeout` seconds at the most; then
+        the store is closed. Anything still going after that (a transfer waiting on the network)
+        is left to finish or end with the app, and the store stays open under it (closing it then
+        would pull its files from under a reader): the log says so and False comes back. True when
+        it's closed. Afterwards the service can be used again (it opens the store when asked)."""
+        deadline = time.monotonic() + max(0.0, timeout)
+        with self._idle:
+            self._closing = True
+            store = self._store
+        if store is not None:
+            store.stopping.set()
+        with self._idle:
+            while self._threads or self._calls:
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    break
+                self._idle.wait(left)
+            busy = sorted(t.name for t in self._threads) + ["a call"] * self._calls
+            if not busy:   # (closed holding _idle: nothing starts meanwhile)
+                with self._guard:
+                    if self._store is None or self._store.close(wait=max(0.5, deadline - time.monotonic())):
+                        self._store = None
+                        self._closing = False
+                        return True
+                busy = ["a read of the store"]
+        self.note(f"closing: {', '.join(busy)} still going after {timeout:g} s; the store is left open")
+        return False
+
+    def _start(self, target, args: tuple, name: str) -> bool:
+        """Background work started (False, and nothing started, while closing)."""
+        def run():
+            try:
+                target(*args)
+            finally:
+                with self._idle:
+                    self._threads.discard(threading.current_thread())
+                    self._idle.notify_all()
+        with self._idle:
+            if self._closing:
+                return False
+            t = threading.Thread(target=run, name=name, daemon=True)
+            self._threads.add(t)
+        try:
+            t.start()
+        except BaseException:
+            with self._idle:
+                self._threads.discard(t)
+                self._idle.notify_all()
+            raise
+        return True
+
+    def _go_on(self) -> None:
+        if self._closing:
+            raise Stopped()
 
     # Saving and editing ---------------------------------------------------------------------------
 
+    @_call
     def prepare_save(self, doc: str | None, path: str, files_fn=None, id_at=None, choice: str | None = None) -> dict:
         """Which id the file about to be written at `path` should carry: {"doc", "changed", "ask",
         "status"}. With History off, the one it has (None for a document without one: an app need
@@ -145,6 +224,7 @@ class HistoryService:
             self.note(f"a copy of a document saved: {'asking' if got['ask'] else (choice or self.rules()['duplicates'])}")
         return got
 
+    @_call
     def saved(self, doc: str, path: str | None, files: dict, words: int | None = None, name: str | None = None) -> dict | None:
         """The document was just written: a checkpoint of it, if History and checkpoints on save
         are on. Its entry, or None."""
@@ -156,6 +236,7 @@ class HistoryService:
         self._made(doc, e)
         return e
 
+    @_call
     def editing_due(self, doc: str | None, now: float | None = None) -> bool:
         """Whether unsaved editing has gone on long enough for a checkpoint (settings' every_minutes)."""
         if not doc or not self.enabled():
@@ -169,6 +250,7 @@ class HistoryService:
                 self._last[doc] = last
         return _h.editing_due(last, now, self.rules())
 
+    @_call
     def editing(self, doc: str, files: dict, words: int | None = None, name: str | None = None,
                 path: str | None = None) -> dict | None:
         """A checkpoint of unsaved work (call when editing_due says so)."""
@@ -178,6 +260,7 @@ class HistoryService:
         self._made(doc, e)
         return e
 
+    @_call
     def checkpoint(self, doc: str, files: dict, note: str | None, path: str | None = None,
                    words: int | None = None, name: str | None = None, kind: str = "named") -> dict:
         """Save Checkpoint (with a note: kept until deleted). History must be on: the app offers to
@@ -189,6 +272,7 @@ class HistoryService:
         self._made(doc, e)
         return e
 
+    @_call
     def keep_current(self, doc: str | None, files: dict, words: int | None = None, name: str | None = None,
                      path: str | None = None) -> dict | None:
         """The document as it is in the editor (unsaved work too), kept before the panel changes what's
@@ -209,8 +293,10 @@ class HistoryService:
         if not self.enabled():   # (History off: a restore keeps its checkpoint, but no upkeep runs)
             return
         rules = self.rules()
-        threading.Thread(target=self._upkeep, args=(doc, rules, bool(e.get("named"))), name="history-upkeep",
-                         daemon=True).start()
+        if not self._start(self._upkeep, (doc, rules, bool(e.get("named"))), "history-upkeep"):
+            self.note("upkeep put off: the app is closing")
+            if e.get("named"):
+                self._backup_later(doc, rules)
 
     # Notices ----------------------------------------------------------------------------------------
 
@@ -228,6 +314,7 @@ class HistoryService:
         out, self._notices = self._notices, []
         return out
 
+    @_call
     def check_size(self, rules: dict | None = None) -> dict | None:
         """The size notice, once: when all history first passes the person's limit (warn_gb), not
         again until it has gone back under and passes it again, across runs of the app
@@ -258,31 +345,50 @@ class HistoryService:
             self._upkept = float(got.get("t") or 0) if isinstance(got, dict) else 0.0
         return self._upkept
 
-    def _mark_upkeep(self) -> None:
-        self._upkept = time.time()
+    def _mark_upkeep(self, t: float | None = None) -> None:
+        self._upkept = time.time() if t is None else t
         try:
             _kept.write_json(os.path.join(self.root, "upkeep.json"), {"t": self._upkept})
         except OSError:
             pass
 
     def _upkeep(self, doc: str, rules: dict, named: bool = False) -> None:
+        """After a checkpoint, off the caller's thread: thinning, the size notice, the store's upkeep
+        once a day, a backup when one is due. Closing stops it between steps (and compacting's git
+        at once); a daily upkeep stopped is done again at the next checkpoint."""
+        due, was = False, None
         try:
+            self._go_on()
             gone = self.store.thin_out(doc, rules)
             if gone:
                 self.note(f"{gone} older checkpoints thinned out")
+            self._go_on()
             self.check_size(rules)
             with self._guard:   # (once a day, whichever run of the app it falls in; one thread at a time)
                 due = time.time() - self._last_upkeep() > UPKEEP_EVERY and not self.importing["running"]
                 if due:
+                    was = self._last_upkeep()
                     self._mark_upkeep()
             if due:
+                self._go_on()
                 up = self.store.upgrade()   # (names kept in the repository too: an older store's, once)
                 if up:
                     self.note(f"{up} document records kept in the repository too")
+                self._go_on()
                 _sync.sweep_incoming(self.store)
-                self._report(self.store.prune(compact=rules["compact"]), "upkeep")
+                got = self.store.prune(compact=rules["compact"])
+                if got.get("stopped") or (got.get("compacted") or {}).get("stopped"):
+                    raise Stopped()
+                self._report(got, "upkeep")
+                due = False
             if self.backup_due(doc, rules, named):
-                self._backup(doc)
+                self._backup(doc)   # (closing: stopped between its steps, and tried again later)
+        except Stopped:
+            if due:   # (the day's upkeep not done: done at the next checkpoint)
+                self._mark_upkeep(was)
+            self.note("upkeep put off: the app is closing")
+            if named:
+                self._backup_later(doc, rules)
         except HistoryError as e:
             self.note(f"upkeep put off: {e}")
         except Exception as e:   # noqa: BLE001 (upkeep never stops a save)
@@ -314,6 +420,7 @@ class HistoryService:
             self._store.repaired.clear()
             self._store.names_lost.clear()
 
+    @_call
     def moved(self, old: str, new: str) -> str | None:
         """The app renamed or moved a document's file (old path -> new): its history follows,
         including an imported history the file hasn't taken up yet (mosaic's figures without an id).
@@ -328,11 +435,13 @@ class HistoryService:
 
     # Reading back ------------------------------------------------------------------------------
 
+    @_call
     def files(self, doc: str, cid: str) -> dict[str, bytes]:
         """A checkpoint's files as bytes, {"document.json": b"…", "assets/x.png": b"…"}."""
         s = self.store
         return {n: s.repo.object_store[b].data for n, b in s.files(doc, cid).items()}
 
+    @_call
     def extract(self, doc: str, cid: str, folder: str, only=None) -> list[str]:
         return self.store.extract(doc, cid, folder, only)
 
@@ -357,6 +466,7 @@ class HistoryService:
         base = s.ancestor(doc, mine, odoc, theirs)
         return base, (doc, mine), (odoc, theirs)
 
+    @_call
     def combine_base(self, doc: str, theirs: str | None = None, other: str | None = None,
                      version: str | None = None, mine: str | None = None) -> dict:
         """What a combine would join, without reading the files: {"base", "mine", "theirs"}, each a
@@ -369,6 +479,7 @@ class HistoryService:
         side = lambda d, cid: {**s.entry(d, cid), "doc": d}   # noqa: E731
         return {"base": side(base["doc"], base["id"]) if base else None, "mine": side(md, mi), "theirs": side(td, ti)}
 
+    @_call
     def combine_sides(self, doc: str, theirs: str | None = None, other: str | None = None,
                       version: str | None = None, mine: str | None = None, only=None) -> dict:
         """`combine_base` with each side's files read too ("files": {name: bytes}), for the app's
@@ -382,6 +493,7 @@ class HistoryService:
                 side["files"] = {n: s.repo.object_store[b].data for n, b in s.files(side["doc"], side["id"]).items() if keep(n)}
         return got
 
+    @_call
     def combined(self, doc: str, files: dict, theirs: str, other: str | None = None, note: str | None = None,
                  words: int | None = None, name: str | None = None, path: str | None = None) -> dict:
         """The app combined the open document with `theirs` (a checkpoint from combine_base: of
@@ -396,6 +508,7 @@ class HistoryService:
 
     # Export with History, and taking it in -----------------------------------------------------------
 
+    @_call
     def export_history(self, doc: str, document_path: str, dest: str) -> dict:
         """Export with History: a copy of the document's file (document_path, as just saved) at dest
         with its whole history inside (historysync.export_document). History on or off: it only
@@ -410,6 +523,7 @@ class HistoryService:
         """Whether the file being opened carries a history (an Export with History)."""
         return _sync.has_history(path)
 
+    @_call
     def import_history(self, path: str) -> dict | None:
         """The history the file being opened carries, taken in (joined with what's here: never
         twice). None when it carries none; {"status": "off"} with History off (nothing is written:
@@ -425,6 +539,7 @@ class HistoryService:
 
     # Backup ------------------------------------------------------------------------------------------
 
+    @_call
     def backup_state(self, doc: str) -> dict:
         """What the panel says of a document's backup: {"on", "when", "available", "last_ok",
         "last_error", "next_try", "refused", "lfs_bytes" (large-file storage its backup uses), "running"}."""
@@ -443,6 +558,7 @@ class HistoryService:
         except Exception:   # noqa: BLE001 (no credential store to ask: not signed in)
             return False
 
+    @_call
     def backup_due(self, doc: str, rules: dict | None = None, named: bool = False, now: float | None = None) -> bool:
         """Whether a backup is due now by the person's settings: after a named checkpoint ("named"),
         once a day ("daily"), never by itself ("manual"); one that failed is tried again after
@@ -458,6 +574,7 @@ class HistoryService:
             return named
         return not st.get("last_ok") or now - st["last_ok"] >= 86400
 
+    @_call
     def back_up(self, doc: str, wait: bool = False):
         """Back Up Now (or the app's own reason): in the background unless wait. Backups must be on
         in Settings, and the app able to (`backup_target`)."""
@@ -470,15 +587,19 @@ class HistoryService:
             raise HistoryError("Sign in to GitHub first (Settings ▸ History) to back up.")
         if wait:
             return self._backup(doc)
-        threading.Thread(target=self._backup, args=(doc,), name="history-backup", daemon=True).start()
+        if not self._start(self._backup, (doc,), "history-backup"):
+            self._backup_later(doc)
+            return {"started": False}
         return {"started": True}
 
     def _backup(self, doc: str) -> dict | None:
         """One backup, never raising (the save path never waits on this, and a failure is quiet:
-        remembered for the panel, tried again later)."""
+        remembered for the panel, tried again later; one stopped by closing too)."""
         if not _sync.claim(doc):
             return None
         try:
+            if self._closing:
+                raise Stopped(_sync.BACKUP_STOPPED)
             target = self._backup_target(doc) if self._backup_target else None
             if not target or not target.get("url"):
                 return None
@@ -497,6 +618,17 @@ class HistoryService:
         finally:
             _sync.done(doc)
 
+    def _backup_later(self, doc: str, rules: dict | None = None) -> None:
+        """A backup due just as the app closes, not started: remembered as not made, so it's tried
+        again later (RETRY_AFTER) whatever the setting but manual."""
+        try:
+            if self.backup_due(doc, rules, named=True):
+                _sync.note_failure(self.store, doc, Stopped(_sync.BACKUP_STOPPED))
+                self.note("backup put off: the app is closing")
+        except Exception:   # noqa: BLE001 (closing never fails for this)
+            pass
+
+    @_call
     def restore_backup(self, url: str, token: str | None = None, username: str | None = None,
                        lfs_url: str | None = None) -> dict:
         """Restore from Backup: a document's backup brought in (a new computer, or another computer's
@@ -515,19 +647,29 @@ class HistoryService:
         new). False if there's nothing to do it with, or it's running."""
         if self._importer is None or self.importing["running"]:
             return False
+        before = self.importing
         self.importing = {"running": True, "done": False, "report": None, "error": None, "step": "Starting…"}
+
+        def progress(step):   # (between copies: closing stops it there, nothing half brought in)
+            self._go_on()
+            self.importing["step"] = step
 
         def run():
             try:
-                rep = self._importer(self.store, lambda step: self.importing.__setitem__("step", step))
+                rep = self._importer(self.store, progress)
                 os.makedirs(self.root, exist_ok=True)
                 _kept.write_json(os.path.join(self.root, "imported.json"), {"t": time.time(), "report": _plain(rep)}, indent=1)
                 self.importing.update(running=False, done=True, report=_plain(rep), step="")
                 self.note("earlier copies brought in: " + _summary(rep))
+            except Stopped:   # (imported.json not written: it goes on at the next start, resume_import)
+                self.importing.update(running=False, done=False, step="")
+                self.note("bringing in earlier copies stopped: the app is closing (it goes on at the next start)")
             except Exception as e:   # noqa: BLE001
                 self.importing.update(running=False, done=True, error=f"{type(e).__name__}: {e}", step="")
                 self.note(f"bringing in earlier copies failed: {type(e).__name__}: {e}")
-        threading.Thread(target=run, name="history-import", daemon=True).start()
+        if not self._start(run, (), "history-import"):
+            self.importing = before
+            return False
         return True
 
     def resume_import(self) -> bool:
@@ -539,6 +681,7 @@ class HistoryService:
 
     # The panel's calls ---------------------------------------------------------------------------
 
+    @_call
     def handle(self, action: str, p: dict | None = None):
         """What the History panel asks for (web/history.js). Errors a person can be told come back
         as HistoryError's words."""
@@ -589,7 +732,8 @@ class HistoryService:
         if action == "name":
             s.name(doc, p["id"], p.get("note"))
             if p.get("note") and self.backup_due(doc, named=True):   # (a checkpoint named: "named" backups)
-                threading.Thread(target=self._backup, args=(doc,), name="history-backup", daemon=True).start()
+                if not self._start(self._backup, (doc,), "history-backup"):
+                    self._backup_later(doc)
             return True
         if action == "backup_now":
             return self.back_up(doc)

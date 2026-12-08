@@ -65,6 +65,19 @@ class BackupRefused(HistoryError):
     """The backup wasn't sent; what's said is why (and what to do)."""
 
 
+BACKUP_STOPPED = "The app closed before this backup was finished; it's tried again later."
+RESTORE_STOPPED = "The app was closing, so the backup wasn't brought in; nothing of it was kept. Try again."
+
+
+def _go_on(store, text: str = BACKUP_STOPPED) -> None:
+    """Stopped (`history.Stopped`) when the app is closing (`Store.stopping`): called where a
+    transfer can stop without leaving anything half done (before a step, never between sending and
+    remembering what was sent)."""
+    stop = getattr(store, "stopping", None)
+    if stop is not None and stop.is_set():
+        raise _h.Stopped(text)
+
+
 # Shared ---------------------------------------------------------------------------------------
 
 def _snapshot(store, doc: str) -> dict[bytes, bytes]:
@@ -213,9 +226,8 @@ def _git_bundle(store, git: str, names: list[bytes], fh) -> bool:
            "-c", "core.bigFileThreshold=" + _h.COMPACT_BIG, "--git-dir", store.repo.path,
            "bundle", "create", "-q", tmp, *[n.decode() for n in names]]
     try:
-        r = subprocess.run(cmd, capture_output=True, timeout=_h.COMPACT_TIMEOUT, env=env,
-                           stdin=subprocess.DEVNULL, creationflags=_h._NO_WINDOW)
-        if r.returncode != 0 or not os.path.isfile(tmp):
+        rc, _, _ = _h.run_git(cmd, env, _h.COMPACT_TIMEOUT, getattr(store, "stopping", None))
+        if rc != 0 or not os.path.isfile(tmp):
             return False
         with open(tmp, "rb") as src:
             if src.read(16) not in (b"# v2 git bundle\n", b"# v3 git bundle\n"):
@@ -710,6 +722,7 @@ def lfs_upload(store, url: str, token: str | None, need: dict[str, dict], *, use
             act = obj.get("actions") or {}
             up = act.get("upload")
             if up:
+                _go_on(store)   # (between files: each one is whole there or not at all)
                 data = store.repo.object_store[o["blob"]].data
                 r = pool.request("PUT", up["href"], body=data, retries=False, redirect=False,
                                  headers={**(up.get("header") or {}), "Content-Type": "application/octet-stream"})
@@ -795,11 +808,13 @@ def _scrub(text: str, token: str | None) -> str:
 CREDENTIAL_HELPER = '!f() { test "$1" = get && cat <&3; }; f'
 
 
-def _spawn(cmd: list[str], env: dict, payload: bytes | None, timeout: float) -> tuple[int, bytes, bytes]:
+def _spawn(cmd: list[str], env: dict, payload: bytes | None, timeout: float,
+           stop: threading.Event | None = None) -> tuple[int, bytes, bytes]:
     """cmd run with stdin empty, stdout and stderr read, and (payload) a pipe holding payload as its
     fd 3, wherever the pipe is in this process: posix_spawn's dup2 sets that up in the child only
     (safe beside other threads; nothing else of this process's is handed on: Python's files are
-    not inheritable). (returncode, stdout, stderr); TimeoutExpired after `timeout` (git killed)."""
+    not inheritable). (returncode, stdout, stderr); TimeoutExpired after `timeout`, Stopped when
+    `stop` is set (the app closing), git killed either way."""
     import fcntl
     import selectors
     import signal
@@ -841,11 +856,14 @@ def _spawn(cmd: list[str], env: dict, payload: bytes | None, timeout: float) -> 
     try:
         while sel.get_map():
             left = deadline - time.monotonic()
-            if left <= 0:
+            stopped = stop is not None and stop.is_set()
+            if left <= 0 or stopped:
                 os.kill(pid, signal.SIGKILL)
                 os.waitpid(pid, 0)
+                if stopped:
+                    raise _h.Stopped(BACKUP_STOPPED)
                 raise subprocess.TimeoutExpired(cmd[:1], timeout)
-            for key, _ in sel.select(min(left, 1.0)):
+            for key, _ in sel.select(min(left, 0.1)):
                 chunk = os.read(key.fd, 65536)
                 if chunk:
                     bufs[key.fd] += chunk
@@ -881,7 +899,7 @@ def _git_push(store, git: str, url: str, token: str | None, username: str | None
     for name, (old, new) in sorted(changes.items()):
         cmd.append(f"--force-with-lease={name.decode()}:{'' if old == ZERO else old.decode()}")
         cmd.append(f":{name.decode()}" if new == ZERO else f"{new.decode()}:{name.decode()}")
-    rc, raw_out, raw_err = _spawn(cmd, env, payload, timeout or _h.COMPACT_TIMEOUT)
+    rc, raw_out, raw_err = _spawn(cmd, env, payload, timeout or _h.COMPACT_TIMEOUT, getattr(store, "stopping", None))
     out = raw_out.decode("utf-8", "replace")
     if rc != 0 or any(line.startswith("!") for line in out.splitlines()):
         why = _scrub((raw_err.decode("utf-8", "replace") + out).strip(), token)[-300:]
@@ -906,7 +924,12 @@ def _dulwich_push(store, url: str, token: str | None, username: str | None,
         count, records = objects.generate_pack_data({h for h in have if h in objects}, want,
                                                     ofs_delta=ofs_delta, progress=progress)
         told["objects"] = count
-        return count, records
+
+        def each():   # (stopped part way: the pack is never whole, so GitHub moves no branch)
+            for r in records:
+                _go_on(store)
+                yield r
+        return count, each()
     result = client.send_pack(path, update_refs, pack)
     errors = {k: v for k, v in (getattr(result, "ref_status", None) or {}).items() if v}
     if errors:
@@ -951,6 +974,7 @@ def backup(store, doc: str, url: str, token: str | None = None, *, username: str
     sent to large-file storage, "by": "git" | "dulwich" | None, "unchanged"}."""
     now = time.time() if now is None else now
     over = LFS_OVER if lfs_over is None else lfs_over
+    _go_on(store)
     refs = _snapshot(store, doc)
     cache = _LfsCache(store)
     try:
@@ -966,7 +990,9 @@ def backup(store, doc: str, url: str, token: str | None = None, *, username: str
         if lease is not None and lease == hexed and state.get("last_ok") and 0 <= now - state["last_ok"] < 86400:
             return {"sent": 0, "lfs": 0, "by": None, "unchanged": True}   # (as sent today: GitHub not asked;
             # a day on it's asked again, so a repository emptied or deleted there is filled again)
+        _go_on(store)
         there = _remote_refs(url, token, username, timeout)
+        _go_on(store)
         problem = _lease_problem(store, doc, there, lease, pushed)
         if problem:
             raise BackupRefused(problem)
@@ -976,6 +1002,7 @@ def backup(store, doc: str, url: str, token: str | None = None, *, username: str
         new.update(pushed)
         changes = {k: (there.get(k, ZERO), v) for k, v in new.items() if there.get(k, ZERO) != v}
         by = None
+        _go_on(store)
         if changes:
             git = _git_for_push(url) if use_git else None
             if git:
@@ -984,7 +1011,7 @@ def backup(store, doc: str, url: str, token: str | None = None, *, username: str
             else:
                 _dulwich_push(store, url, token, username, changes, timeout)
                 by = "dulwich"
-        with store._locked():
+        with store._locked():   # (sent: remembered, whatever else is happening, never left out)
             _keep_pushed(store, doc, pushed)
             rec = store._need(doc)
             rec["backup"] = {**(rec.get("backup") or {}), "url": key, "refs": hexed, "last_ok": now,
@@ -1035,7 +1062,9 @@ def restore_backup(store, url: str, token: str | None = None, *, username: str |
     try:
         def wants(refs, depth=None, **_):
             return sorted({s for n, s in refs.items() if _ours(n) and s and s != ZERO})
+        _go_on(store, RESTORE_STOPPED)
         got = client.fetch(path, scratch, determine_wants=wants)
+        _go_on(store, RESTORE_STOPPED)   # (nothing of it in the store yet: the scratch goes)
         there = {n: s for n, s in got.refs.items() if _ours(n) and s and s != ZERO}
         meta = there.get(b"refs/history/meta")
         record = _record_json(scratch, meta) if meta else None
@@ -1060,6 +1089,7 @@ def restore_backup(store, url: str, token: str | None = None, *, username: str |
             sent = cache.sent.setdefault(url_key(url), {})
             for oid, data in lfs_download(lfs or lfs_url(url), token, sorted(set(pointers.values())),
                                           username=username, timeout=timeout):
+                _go_on(store, RESTORE_STOPPED)
                 b = Blob.from_string(data)
                 objects.add_object(b)
                 real[oid] = b.id
@@ -1072,6 +1102,7 @@ def restore_backup(store, url: str, token: str | None = None, *, username: str |
         st = (store.record(doc) or {}).get("backup") or {}
         synced = {local_name(k.encode())[2:]: v.encode() for k, v in (st.get("local") or {}).items()
                   if st.get("url") == url_key(url) and (local_name(k.encode()) or "").startswith("v/")}
+        _go_on(store, RESTORE_STOPPED)
         joined = _join_from(store, scratch, doc, refs, label, now, synced)
         with store._locked():
             if any(s not in store.repo.object_store for s in there.values()):
