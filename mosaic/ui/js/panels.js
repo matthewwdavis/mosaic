@@ -1468,14 +1468,14 @@ export const panels = {
       if (!a) return account.replaceChildren();
       if (!a.set_up) return account.replaceChildren(a.not_set_up || "");   // (no GitHub app for backups yet: no sign-in offered)
       if (a.login) {
-        account.replaceChildren(`Backups go to your GitHub account, ${a.login}: each figure its own private repository. `,
+        account.replaceChildren(`Backups go to your GitHub account, ${a.login}: each figure a private backup on GitHub of its own. `,
           button("Sign out of GitHub: forget mosaic's GitHub sign-in on this computer (its updates use it too)", async () => {
             await rpc("github_signout").catch(() => {});
             await got.refresh();
             drawAccount();
           }, "Sign Out of GitHub"));
       } else if (a.can_sign_in) {
-        account.replaceChildren("To back figures up to GitHub, each in its own private repository, sign in to GitHub. ",
+        account.replaceChildren("To back figures up to GitHub, each a private backup of its own, sign in to GitHub. ",
           button("Sign in to GitHub with a code, once on this computer, to back figures up", async () => {
             await updates.signInDialog("backup");
             await got.refresh();

@@ -222,7 +222,7 @@ class Backups:
                     self._remember(ident, now)
                 return {**now, "default_branch": got.get("default_branch")}
             if status not in (404, 410):
-                raise BackupError(self._refused(status, got, "look at the figure's repository"))
+                raise BackupError(self._refused(status, got, "look at the figure's backup on GitHub"))
         login = self.login() or self._whoami()
         want = repo_name(self._name_of(ident), ident)
         status, _, got = self._api("POST", "user/repos", {
@@ -241,7 +241,7 @@ class Backups:
                 place = {"owner": (there.get("owner") or {}).get("login") or login, "name": there.get("name") or want, "main": False}
                 self._remember(ident, place)
                 return {**place, "default_branch": there.get("default_branch")}
-        raise BackupError(self._refused(status, got, "make a repository for the figure"))
+        raise BackupError(self._refused(status, got, "make the figure's backup on GitHub"))
 
     def _whoami(self) -> str:
         status, _, got = self._api("GET", "user")
@@ -253,8 +253,8 @@ class Backups:
     def _refused(status: int, got, doing: str) -> str:
         said = _said(got)
         if status == 403 and "integration" in said.lower():
-            return (f"mosaic's GitHub sign-in isn't allowed to {doing} yet (its GitHub app needs write access to "
-                    "repositories), so it wasn't backed up.")
+            return (f"mosaic's GitHub sign-in isn't allowed to {doing} yet (its GitHub app needs to be allowed to "
+                    "make private backups and write to them), so it wasn't backed up.")
         if status == 403:
             return f"GitHub wouldn't let mosaic {doing}" + (f": {said}" if said else "") + ". It wasn't backed up."
         return f"GitHub couldn't {doing} ({status}{': ' + said if said else ''}), so it wasn't backed up."
@@ -292,7 +292,7 @@ class Backups:
         while page <= 10:
             status, _, got = self._api("GET", f"user/repos?per_page=100&page={page}&sort=pushed&affiliation=owner")
             if status != 200 or not isinstance(got, list):
-                raise BackupError(self._refused(status, got, "list your repositories"))
+                raise BackupError(self._refused(status, got, "list your backups on GitHub"))
             for r in got:
                 if isinstance(r, dict) and str(r.get("name", "")).startswith("mosaic-"):
                     owner = (r.get("owner") or {}).get("login")

@@ -465,7 +465,7 @@ const app = {
     this.restoreShown = entry.kind === "restore" && ident && !undone ? entry.id : null;
     this.historyStatusNotice(this.restoreShown ? restoreNotice(entry, ident) : null);
     // (undone from the status bar with the History panel open: its Undo Combine / Undo Restore goes too)
-    if (undone && panels.historyView?.el?.isConnected) panels.historyView.combined?.(null);
+    if (undone && panels.historyView?.el?.isConnected) panels.historyView.clearRestored?.();
     this.renderDraft();
   },
   // History's Combine (combine.js's window, figurecombine.py's merge): another draft's checkpoint

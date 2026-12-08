@@ -312,7 +312,7 @@ export const updates = {
     const dlg = this.panels.dialog("Sign in to GitHub", h("div", {},
       h("p", {}, why === "backup"
         ? "To back figures up, mosaic signs in to GitHub, once on this computer. Each figure's History then goes to a "
-          + "private repository of its own in your account, made for it; mosaic changes nothing else there."
+          + "private backup on GitHub of its own, in your account, made for it; mosaic changes nothing else there."
         : "mosaic's updates are private for now, so it signs in to GitHub, once, to download them. "
           + "It can only read mosaic's repository."),
       h("p", {}, "Your code:"),

@@ -333,7 +333,7 @@ def test_backup_failures_are_said_plainly_and_quietly(on, docs, github, monkeypa
     monkeypatch.setattr(historybackup, "request", refused)
     api.backups.forget(ident)
     got = api._history_service().back_up(ident, wait=True)
-    assert "isn't allowed to make a repository" in got["error"]
+    assert "isn't allowed to make the figure's backup on GitHub" in got["error"]
     assert github.repos() == []
 
 

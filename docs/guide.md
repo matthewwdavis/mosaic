@@ -1582,12 +1582,12 @@ versions of your figures, it offers once to turn it on.
   mosaic offers to turn it on first. Saved again, the file holds the figure only.
 - **Backups to GitHub** (not set up yet in this copy of mosaic: Settings ▸ History says so, and
   nothing is sent; once it is, off until you turn them on in Settings ▸ History): each figure's History
-  goes to a private repository of its own in your GitHub account, made for it the first time
-  (named after the figure), after each named checkpoint, once a day, or only when you click
+  goes to a private backup on GitHub of its own, in your account, made for it the first time
+  (on GitHub's site it's a private repository named `mosaic-<the figure's name>-…`), after each named checkpoint, once a day, or only when you click
   **Back Up Now** in File ▸ History…, whose foot says when it was last backed up, or why not, and
   how much of GitHub's large-file storage it uses (files over 100 MB go there: 1 GB is free).
   Backups need mosaic signed in to GitHub: Settings ▸ History says which account, or has **Sign In
-  to GitHub…**; until then backups aren't offered and nothing is sent. A repository renamed on
+  to GitHub…**; until then backups aren't offered and nothing is sent. A backup renamed on
   GitHub is followed; one deleted there is made again. A backup never replaces checkpoints this
   computer doesn't have: bring them in first with Restore from Backup.
 - **File ▸ Restore from Backup…** lists the figures backed up to your GitHub account (or takes a
