@@ -382,7 +382,8 @@ TEXT_JS = """(() => {
     // Where to click to end typing: the page's bottom right corner, in the web view
     away() { const r = c.stage.getBoundingClientRect(), p = s.page(), [x, y] = c.toScreen(p.width - 6, p.height - 6); return [x + r.left, y + r.top]; },
     state(id) { return JSON.stringify({ editing: !!c.editing, shown: c.editing ? this.shown() : null, model: this.model(),
-      committed: s.item(id) ? this.committed(id) : null, pages: s.doc.pages.map((p) => p.name), last: s.history.at(-1)?.label }); },
+      committed: s.item(id) ? this.committed(id) : null, pages: s.doc.pages.map((p) => p.name), last: s.history.at(-1)?.label,
+      eyedropping: document.body.classList.contains("eyedropping") }); },
   };
   return true;
 })()"""
@@ -417,6 +418,9 @@ def text_formatting(window, ns_window) -> dict:
          lambda st: st["model"].endswith("y[-IU-#00000012]z[-IU-#00000012]")),
         (None, ["cmd+shift+=", "2"], "⌘⇧= then typing: raised", lambda st: st["model"].endswith("2[-IU^#00000012]")),
         (None, ["cmd+=", "3"], "⌘= then typing: lowered", lambda st: st["model"].endswith("3[-IUv#00000012]")),
+        # (I is the eyedropper's key only outside text: typed here, it's a letter)
+        (None, ["i"], "I typed is a letter, the eyedropper staying off",
+         lambda st: st["model"].endswith("i[-IUv#00000012]") and not st["eyedropping"]),
         ("window.__tf.select(0, 10)", ["backspace", "n", "e", "w"], "everything deleted and new words typed",
          lambda st: st["model"].startswith("n[") and "w[" in st["model"]),
         (None, ["escape"], "Escape ends typing, the document getting what was shown", lambda st: not st["editing"]),

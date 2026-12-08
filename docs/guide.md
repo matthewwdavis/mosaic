@@ -1181,6 +1181,9 @@ change what you get. While it's on, the pointer over the page is a pipette and t
   selected it colours what's inside. With nothing selected, the colour just goes into **Recent**,
   to use later.
 - **I** was Insert picture's key until December 2026; that's now **⇧I**.
+- While you type in a box, the eyedropper beside **Text colour** (Home tab or properties panel)
+  colours the words highlighted, or with only the caret what you type next, and you go on typing
+  (⌘Z straight after takes it back). **I** there types the letter.
 
 ## Symbols
 

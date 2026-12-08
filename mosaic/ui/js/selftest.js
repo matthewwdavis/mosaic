@@ -7348,6 +7348,83 @@ async function colourToolChecks(app) {
   await settle();
   check(run0() === "#123456", "the ribbon's eyedropper colours the text", run0());
   colourTools.stop();
+
+  // While typing (with the text model, richtext.js): a chip and the eyedropper colour the words
+  // highlighted through the runs, typing carrying on with them still highlighted, and ⌘Z right
+  // after takes the change back; with only the caret, the colour is for what's typed next; I typed
+  // is a letter; Escape cancels the eyedropper and typing carries on
+  store.update("Text", (doc) => {
+    findDeep(doc.pages[store.pageIndex].items, "ctT").text.paragraphs[0].runs = [{ t: "Colour me", font: "Helvetica", size: 6, color: "#000000" }];
+  }, { select: ["ctT"] });
+  await settle();
+  const typedRuns = () => (canvas.editorModel()[0]?.runs || []).filter((r) => r.t).map((r) => `${r.t}:${(r.color || "#000000").toLowerCase()}`).join("|");
+  const typingOn = () => canvas.editing?.id === "ctT" && document.activeElement === canvas.editor;
+  const rangeNow = () => JSON.stringify(canvas.editorRange());
+  canvas.startEdit("ctT");
+  canvas.setEditorRange({ start: [0, 7], end: [0, 9] });
+  textRibbon.refresh();
+  await app.run("textColour");
+  menu = menuOpen();
+  menu?.querySelector('.menu-chip[data-colour="#cc79a7"]')?.click();
+  await settle();
+  const chipRuns = typedRuns(), chipTyping = typingOn(), chipRange = rangeNow();
+  const chipBar = group.querySelector(".colour-bar").style.background;
+  check(chipRuns === "Colour :#000000|me:#cc79a7" && chipTyping && chipRange === '{"start":[0,7],"end":[0,9]}' && /204, 121, 167|cc79a7/i.test(chipBar),
+    "typing: a chip colours only the words highlighted, typing carries on with them highlighted, the button showing the colour",
+    `${chipRuns} ${chipTyping} ${chipRange} ${chipBar}`);
+  canvas.setEditorRange({ start: [0, 5], end: [0, 9] });
+  textRibbon.refresh();
+  check(group.querySelector(".colour-bar").classList.contains("mixed"), "typing: words of two colours highlighted show the colour mixed", "");
+  const undone = canvas.undoTyping(false);
+  check(undone && typedRuns() === "Colour me:#000000" && typingOn(), "typing: ⌘Z right after takes the colour back, typing carrying on",
+    `${undone} ${typedRuns()}`);
+  // The ribbon's eyedropper on "Colour": picked from the rectangle (#123456), typing carries on
+  canvas.setEditorRange({ start: [0, 0], end: [0, 6] });
+  textRibbon.refresh();
+  ribbonDrop.click();
+  const dropOn = !!colourTools.active;
+  pointer("pointerdown", screenOf(100, 60));
+  await until(() => !colourTools.active && typedRuns() !== "Colour me:#000000", 8000);
+  await settle();
+  const dropRuns = typedRuns(), dropTyping = typingOn(), dropRange = rangeNow();
+  check(dropOn && dropRuns === "Colour:#123456| me:#000000" && dropTyping && dropRange === '{"start":[0,0],"end":[0,6]}' && recent().startsWith("#123456"),
+    "typing: the eyedropper colours the words highlighted, without ending typing; the colour first in Recent",
+    `${dropOn} ${dropRuns} ${dropTyping} ${dropRange} ${recent()}`);
+  // Only the caret: the colour picked is for what's typed next
+  canvas.setEditorRange({ start: [0, 9], end: [0, 9] });
+  textRibbon.refresh();
+  ribbonDrop.click();
+  pointer("pointerdown", screenOf(280, 80));
+  await until(() => !colourTools.active, 8000);
+  await settle();
+  const caretTyping = typingOn();
+  document.execCommand("insertText", false, "!");
+  check(caretTyping && typedRuns() === "Colour:#123456| me:#000000|!:#cc79a7",
+    "typing: the eyedropper with only the caret colours what's typed next", `${caretTyping} ${typedRuns()}`);
+  // The properties panel's Text colour eyedropper, on "me"
+  canvas.setEditorRange({ start: [0, 7], end: [0, 9] });
+  inspector.render();
+  const panelDrop = document.querySelector('#inspector .section-body[aria-label="Text"] .eyedrop-btn');
+  panelDrop?.click();
+  const panelOn = colourTools.active?.label === "Text colour";
+  pointer("pointerdown", screenOf(100, 60));
+  await until(() => !colourTools.active, 8000);
+  await settle();
+  check(panelOn && typedRuns() === "Colour:#123456| :#000000|me:#123456|!:#cc79a7" && typingOn(),
+    "typing: the properties panel's eyedropper colours the words highlighted too", `${panelOn} ${typedRuns()}`);
+  // I typed is a letter; Escape with the eyedropper on cancels it, typing carrying on
+  const iKey = new KeyboardEvent("keydown", { key: "i", bubbles: true, cancelable: true });
+  canvas.editor.dispatchEvent(iKey);
+  const iStarted = !!colourTools.active;
+  ribbonDrop.click();
+  canvas.editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  check(!iStarted && !colourTools.active && !!canvas.editing, "typing: I is a letter (no eyedropper); Escape cancels the eyedropper and typing carries on",
+    `${iStarted} ${!!canvas.editing}`);
+  canvas.editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  await settle();
+  const kept = store.item("ctT").text.paragraphs[0].runs.filter((r) => r.t).map((r) => `${r.t}:${(r.color || "#000000").toLowerCase()}`).join("|");
+  check(!canvas.editing && kept === "Colour:#123456| :#000000|me:#123456|!:#cc79a7", "typing ended: the document has the colours as shown", kept);
+  colourTools.stop();
 }
 
 export async function run(app, params) {
