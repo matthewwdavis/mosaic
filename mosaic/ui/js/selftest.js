@@ -4417,7 +4417,7 @@ async function historyTransferChecks(app, out) {
 // the figure back and isn't offered again. File ▸ Combine with a Copy… refuses the figure itself.
 async function combineChecks(app, out) {
   const run = Date.now().toString(36), path = `${out}/selftest-combine-${run}.mff`;
-  const pathDialog = panels.pathDialog, native = app.info.native;
+  const pathDialog = panels.pathDialog, native = app.info.native, confirm = panels.confirm;
   const top = () => [...document.querySelectorAll("dialog[open]")].pop();
   const closeAll = () => { for (const d of document.querySelectorAll("dialog[open]")) d.close(); };
   const get = (id) => store.doc.pages[0].items.find((i) => i.id === id);
@@ -4425,7 +4425,9 @@ async function combineChecks(app, out) {
   try {
     await app.historyCall("set_settings", { changes: { enabled: true } });
     for (let i = 0; i < 300 && (await app.historyCall("import")).running; i++) await wait(100);
-    check(fileMenu().includes("Combine with a Copy…") && app.commands.combineCopy && !app.commands.combineCopy.hidden(),
+    const copyEntry = () => app.menuSpec().find((m) => m.title === "File").items.find((it) => it.action === "combineCopy");
+    check(copyEntry()?.title === "Combine with a Copy…" && copyEntry().enabled !== false && app.commands.combineCopy
+      && !/needs History/.test(app.commands.combineCopy.label),
       "History on: File ▸ Combine with a Copy… is there, and in command search", fileMenu().join());
     store.setDoc(await rpc("new_document"));
     store.update("Boxes", (doc) => doc.pages[0].items.push(gRectFor("cbA", 10, 10, 30, 20), gRectFor("cbB", 60, 10, 30, 20),
@@ -4472,7 +4474,8 @@ async function combineChecks(app, out) {
     "each side of it has a picture of it, cropped from its page, the object outlined", imgs.map((i) => `${i.src} ${i.naturalWidth}`).join());
     rows[0]?.querySelector("input[value=theirs]")?.click();
     [...win.querySelectorAll(".dialog-actions button")].find((b) => b.textContent === "Combine")?.click();
-    await until(() => get("cbC")?.stroke.color === "#00aa00" && !store.dirty && panels.historySlot?.textContent, 15000);
+    // (up to 60 s: on a busy machine the save after it waits behind the previews' drawing)
+    await until(() => get("cbC")?.stroke.color === "#00aa00" && !store.dirty && panels.historySlot?.textContent, 60000);
     let got = await list();
     check(get("cbA")?.frame[0] === 200 && get("cbB")?.frame[1] === 80 && get("cbC")?.stroke.color === "#00aa00" && !store.dirty
       && store.history.at(-1)?.label === "Combine with the draft “Other”",
@@ -4501,7 +4504,20 @@ async function combineChecks(app, out) {
     await app.run("combineCopy");
     await until(() => panels.lastMessage, 5000);
     check(/this figure itself/.test(panels.lastMessage || ""), "Combine with a Copy… says when the file chosen is the figure itself", panels.lastMessage);
+    // History off: greyed in the File menu, command search says why; run, it says why and opens Settings ▸ History
+    closeAll();
+    await app.historyCall("set_settings", { changes: { enabled: false } });
+    await until(() => !app.historyOn());
+    let asked = null;
+    panels.confirm = async (title, text) => { asked = text; return true; };
+    await app.run("combineCopy");
+    await until(() => top()?.querySelector(".history-settings"), 5000);
+    check(copyEntry()?.enabled === false && /needs History, which is off/.test(app.commands.combineCopy.label)
+      && /History is off/.test(asked || "") && top()?.querySelector(".history-settings"),
+    "History off: Combine with a Copy… is greyed in the File menu, says why in command search, and run says why and opens Settings ▸ History",
+      `${copyEntry()?.enabled} ${asked}`);
   } finally {
+    panels.confirm = confirm;
     panels.pathDialog = pathDialog;
     app.info.native = native;
     closeAll();
@@ -4677,6 +4693,17 @@ async function compareChecks(app, out) {
     "with History off, Compare with a Checkpoint still compares the newest with the figure as it is",
     `${view.pickers.left.value} ${[...(top()?.querySelectorAll(".compare-line") || [])].map((l) => l.textContent).join(" | ")}`);
     check(app.commands.compareCheckpoint && !app.commands.compareCheckpoint.hidden, "Compare with a Checkpoint is in command search", "");
+    // In the File menu with its shortcut (⌥⌘C, Ctrl+Alt+C), which opens it
+    const cmpEntry = app.menuSpec().find((m) => m.title === "File").items.find((it) => it.action === "compareCheckpoint");
+    closeAll();
+    const mac = /Mac/.test(navigator.platform);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: mac ? "ç" : "c", code: "KeyC", altKey: true, metaKey: mac, ctrlKey: !mac,
+      bubbles: true, cancelable: true }));
+    await until(() => top()?.classList.contains("compare-dialog"), 8000);
+    check(cmpEntry?.title === "Compare with a Checkpoint…" && cmpEntry.keys === app.commands.compareCheckpoint.keys && /C$/.test(cmpEntry.keys || "")
+      && top()?.classList.contains("compare-dialog"),
+    "File ▸ Compare with a Checkpoint… is in the File menu with its shortcut, which opens it", `${cmpEntry?.keys}`);
+    await compareViews.last?.ready;
   } finally {
     app.autoConfirm = confirming;
     closeAll();

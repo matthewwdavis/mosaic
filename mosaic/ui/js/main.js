@@ -108,7 +108,10 @@ const app = {
         { title: "Close", selector: "performClose:", keys: `${M}W` }, c("Save", "save"), c("Save As…", "saveAs"),
         c("Save Checkpoint…", "saveCheckpoint"), c("Rename…", "rename"), tick("AutoSave", "toggleAutoSave"),
         // (History replaces Browse Versions while it's on: labapp's history.js, Settings ▸ History)
-        c("History…", "history"), ...(this.historyOn() ? [c("Combine with a Copy…", "combineCopy")] : [c("Browse Versions…", "browseVersions")]),
+        // (Combine with a Copy greyed while History is off: run from command search, it says why)
+        c("History…", "history"), c("Compare with a Checkpoint…", "compareCheckpoint"),
+        c("Combine with a Copy…", "combineCopy", { enabled: this.historyOn() }),
+        ...(this.historyOn() ? [] : [c("Browse Versions…", "browseVersions")]),
         c("Restore from Backup…", "restoreFromBackup"), "-",
         c("Refresh All Pictures", "refreshAll"), "-",
         c("Export…", "export"), c("Export with History…", "exportWithHistory"), c("Check Before Export…", "preflight"),
@@ -418,6 +421,13 @@ const app = {
   // History (labapp's history.js: File ▸ History…, File ▸ Save Checkpoint…, Settings ▸ History).
   // The editor's side: its calls, a checkpoint put in the editor, a copy of one, Save Checkpoint
   historyOn() { return !!this.prefs.history?.enabled; },
+  // A History-only command run while History is off: why it can't, and the way to Settings ▸ History
+  async historyNeeded(title, why) {
+    if (await panels.confirm(title, `${why} Turn it on in Settings ▸ History.`, "Open Settings ▸ History")) {
+      panels.preferencesDialog("history");
+    }
+    return null;
+  },
   async historyCall(action, payload = {}) {
     // (a figure never saved has no history yet: the panel's buttons say so rather than fail)
     if (payload && "doc" in payload && !payload.doc && action !== "list") throw new Error("Save the figure first: its history starts when it's saved.");
@@ -522,6 +532,8 @@ const app = {
   // File ▸ Combine with a Copy…: a copy of this figure (Save As, Open as Copy, or a Finder copy
   // saved since in mosaic) chosen, and its changes brought back in (historyCombine)
   async historyCombineCopy() {
+    if (!this.historyOn()) return this.historyNeeded("Combine with a Copy", "Combining works from what History kept of both "
+      + "figures, and History is off.");
     const ident = store.doc.meta?.document_id;
     if (!ident || !store.path) return panels.tell("Combine with a Copy", "Save the figure first: its history starts when it's saved.");
     const dir = dirOf(store.path);
@@ -3052,10 +3064,16 @@ app.commands = {
     () => panels.historyDialog(), `${M}${S}H`, key("h", { shift: true }), "History"),
   saveCheckpoint: cmd("Save checkpoint: keep the figure as it is now in its History, with a note", () => app.saveCheckpoint(),
     `${M}${A}S`, (e) => mod(e) && e.altKey && !e.shiftKey && (e.code === "KeyS" || e.key.toLowerCase() === "s"), "Checkpoint"),
-  combineCopy: { ...cmd("Combine with a copy: bring the changes made in a copy of this figure (Save As, Open as Copy) back into it",
-    () => app.historyCombineCopy(), null, null, "Combine with a Copy"), hidden: () => !app.historyOn() },   // (History's: only while it's on)
+  // (History's: greyed in the File menu while History is off; command search says why, and
+  // running it offers Settings ▸ History)
+  combineCopy: { ...cmd("", () => app.historyCombineCopy(), null, null, "Combine with a Copy"),
+    get label() {
+      return `Combine with a copy${app.historyOn() ? "" : " (needs History, which is off: Settings ▸ History)"}: `
+        + "bring the changes made in a copy of this figure (Save As, Open as Copy) back into it";
+    } },
   compareCheckpoint: cmd("Compare with a checkpoint: the figure as it is beside an earlier checkpoint (or two checkpoints), what changed marked",
-    () => import("./compare.js").then((m) => m.openCompare(panels)), null, null, "Compare"),   // (compare.js)
+    () => import("./compare.js").then((m) => m.openCompare(panels)), `${M}${A}C`,
+    (e) => mod(e) && e.altKey && !e.shiftKey && (e.code === "KeyC" || e.key.toLowerCase() === "c"), "Compare"),   // (compare.js)
   rename: cmd("Rename the document's file", () => app.rename(), null, null, "Rename"),
   export: cmd("Export", () => panels.exportDialog(), `${M}E`, key("e"), "Export"),
   restoreFromBackup: cmd("Restore from backup: bring a figure's History in from its backup on GitHub (a new computer, say)",

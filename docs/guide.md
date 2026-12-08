@@ -1521,9 +1521,9 @@ versions of your figures, it offers once to turn it on.
     object out on both sides and scroll to it. **Zoom** (Fit width, or 25% to 400%: type one or
     choose from ▾) sizes both sides alike; scrolling one scrolls the other unless you untick
     **Scroll together**, and **Marks** hides the outlines. Pages are drawn as they come into view,
-    so a large figure opens at once. It works with History off too. **Compare with a
-    Checkpoint** (command search, ⌘⇧P) opens it without the panel: the newest checkpoint (the one
-    before it when nothing is unsaved) beside the figure as it is.
+    so a large figure opens at once. It works with History off too. **File ▸ Compare with a
+    Checkpoint…** (⌥⌘C; also in command search, ⌘⇧P) opens it without the panel: the newest
+    checkpoint (the one before it when nothing is unsaved) beside the figure as it is.
   - **Name…** gives it a name (or changes or removes one). **Delete…** removes it (the newest
     stays: it's the figure as it is).
   - **Combine…** (shown while you look at another draft's checkpoints) brings the changes made in
@@ -1554,7 +1554,8 @@ versions of your figures, it offers once to turn it on.
   made outside mosaic (duplicated in the Finder, say) does the same the first time it's saved, or
   as Settings ▸ History says: share the original's history, start empty, or ask each time.
   Until then, File ▸ History… on such a copy says so rather than showing the original's.
-- **File ▸ Combine with a Copy…** (while History is on) brings the changes made in a copy of this
+- **File ▸ Combine with a Copy…** (greyed while History is off; from command search it says why
+  and opens Settings ▸ History) brings the changes made in a copy of this
   figure back into it: one made with Save As or Open as Copy, or one copied in the Finder and
   since saved in mosaic. Choose the copy's file; the same Combine window as for a draft follows.
   It says so when the file is this figure itself, has no history of its own (saved while History
@@ -1764,7 +1765,7 @@ Press **?** in mosaic for this list.
 | New, Open, Save, Save as | ⌘N, ⌘O, ⌘S, ⌘⇧S | Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S |
 | Close the window | ⌘W | Alt+F4 |
 | Export, Check before export | ⌘E, ⌘⇧E | Ctrl+E, Ctrl+Shift+E |
-| History, Save checkpoint | ⌘⇧H, ⌥⌘S | Ctrl+Shift+H, Ctrl+Alt+S |
+| History, Save checkpoint, Compare with a checkpoint | ⌘⇧H, ⌥⌘S, ⌥⌘C | Ctrl+Shift+H, Ctrl+Alt+S, Ctrl+Alt+C |
 | Undo, Redo | ⌘Z, ⌘⇧Z | Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z |
 | Cut, Copy, Paste, Duplicate | ⌘X, ⌘C, ⌘V, ⌘D | Ctrl+X, Ctrl+C, Ctrl+V, Ctrl+D |
 | Transform again (repeat the last move, resize or turn) | ⌘⇧D | Ctrl+Shift+D |
