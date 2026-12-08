@@ -2,6 +2,7 @@
 // and the properties panel. Part of a text is a range of characters between two positions
 // [paragraph, character], counting the characters of each paragraph's runs (a line break is one).
 
+import { fontChoices as listFonts } from "../../labapp/zoombox.js";   // (the font boxes' list, shared: labapp's web/zoombox.js)
 import { clone } from "./util.js";
 
 // The sizes the bigger and smaller buttons step through: PowerPoint's, with the half points
@@ -81,4 +82,26 @@ export function runsIn(paragraphs, range) {
 export function common(values) {
   const keys = values.map((v) => JSON.stringify(v ?? null));
   return keys.length && keys.every((k) => k === keys[0]) ? values[0] : undefined;
+}
+
+// Every new text's font. On a computer without it (Windows, Linux) it's drawn with Arial or
+// another font with the same letter widths (fonts.py), so it stays a font to choose
+export const DEFAULT_FONT = "Helvetica";
+
+// The fonts the font boxes offer: those on this computer, Helvetica, the font now and every font
+// the figure's text uses, once each (any case), in alphabetical order (labapp's fontChoices). 7 Dec
+// 2026: on Windows and Linux, which have no Helvetica, ▾ listed neither it (the font of every new
+// text, ticked nowhere and not to be chosen back) nor the fonts of a figure made on another computer
+export function fontChoices(installed, doc, now) {
+  const others = [DEFAULT_FONT, now];
+  const walk = (items) => {
+    for (const it of items || []) {
+      others.push(it.font);   // (a label's)
+      for (const p of it.text?.paragraphs || []) for (const r of p.runs || []) others.push(r.font);
+      walk(it.items);
+    }
+  };
+  for (const pg of doc?.pages || []) walk(pg.items);
+  for (const sym of doc?.symbols || []) walk(sym.items);
+  return listFonts(installed, others);
 }

@@ -10,15 +10,25 @@ needs from mosaic. The person turns it on in Settings ▸ History (off until the
 - **A checkpoint** holds document.json and assets/<sha256><ext>, as the shared layout has it (so a
   checkpoint made now and one brought in from mosaic's earlier versions keep a picture once). The
   document is the one the file holds (docfile.prepared: unused pictures left out, linked files'
-  places relative to the file), less what changes with every save (meta.modified, meta.saved_by),
-  so saving an unchanged figure doesn't make another checkpoint. Pictures are handed over as the
-  cache's own files (the store remembers what it has read from a file), never read into memory.
+  places relative to the file), less what changes with every save (meta.modified, meta.saved_by)
+  and what belongs to the file rather than the figure (its id, which the history is kept under;
+  a linked picture's `held` mark), so saving an unchanged figure, or one just put back from a
+  checkpoint, doesn't make another checkpoint. Pictures are handed over as the cache's own files
+  (the store remembers what it has read from a file), never read into memory.
+- **Pictures held** (`hold_pictures`): a figure put back from History (Restore, Undo Restore, a
+  switch of draft, Open as Copy) keeps its linked pictures as they were at that checkpoint: each
+  linked file as it is now is marked `held` on its variant, and Refresh (assets.refresh_asset)
+  leaves it alone until the file changes again on disk, or Refresh All Pictures reads it anyway.
+- **Thumbnails** (`thumbnail`): page 1 of a checkpoint, small, drawn once and kept in
+  <settings folder>/history-thumbs/<id>/<what page 1 is drawn from>.png, so checkpoints whose
+  page 1 is the same share one (a big figure's page 1 takes a second or two to draw).
 - **The service**: one HistoryService for the app, its store in <settings folder>/history
   (MOSAIC_HOME's in the tests), its settings in the preferences' "history", its notes in mosaic's
   log, and the import of what mosaic kept before History (versions/, autosave/history/).
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -33,8 +43,8 @@ from ..assets import KIND_EXT, get_cache
 from ..fonts import config_dir
 
 DOC_ID = "document_id"           # the figure's id in History, in its document's meta
-AUTO_EVERY = 600                 # s: AutoSave's own saves keep a checkpoint at most this often
 EVERY_SAVE = ("modified", "saved_by")   # meta that changes each time the figure is saved
+THUMB_PX = 96                    # a thumbnail's width (the panel's box is 48 x 32, drawn at 2x)
 _ASSET = re.compile(r"[0-9a-f]{64}\.[a-z0-9]{1,8}")
 _EXT_KIND = {ext: kind for kind, ext in KIND_EXT.items()}
 
@@ -44,12 +54,14 @@ def root() -> str:
     return os.path.join(config_dir(), "history")
 
 
-def make_service(prefs_get, prefs_set) -> HistoryService:
+def make_service(prefs_get, prefs_set, notify=None, backup_target=None) -> HistoryService:
     """The app's History. prefs_get(): the preferences' "history" (or None: never set);
-    prefs_set(d): keep it."""
+    prefs_set(d): keep it. notify(notice): a quiet notice for the person (the size notice).
+    backup_target(doc): where a figure is backed up (historybackup.py), or None."""
     home = config_dir()
     return HistoryService(root(), "mosaic", prefs_get, prefs_set, author=None, log=diagnostics.note,
-                          importer=lambda store, progress: historyimport.import_mosaic(store, home, progress))
+                          importer=lambda store, progress: historyimport.import_mosaic(store, home, progress),
+                          notify=notify, backup_target=backup_target, normalise=normalise)
 
 
 def doc_id(doc: dict | None) -> str | None:
@@ -75,12 +87,59 @@ def id_at(path: str) -> str | None:
         return None
 
 
+def adopted_at(store, path: str | None) -> str | None:
+    """The id of the history brought in for the file at `path` (historyimport: a figure saved
+    before History, whose file doesn't carry an id yet), or None. As Store.place adopts one."""
+    if not path:
+        return None
+    ident = store.find_by_path(path)
+    rec = store.record(ident) if ident else None
+    adopt = (rec or {}).get("adopt_path")
+    return ident if adopt and same(adopt, path) else None
+
+
 def _document_bytes(doc: dict) -> bytes:
     meta = doc.get("meta")
     if isinstance(meta, dict):
-        for k in EVERY_SAVE:
+        for k in (*EVERY_SAVE, DOC_ID):
             meta.pop(k, None)
+    for asset in (doc.get("assets") or {}).values():
+        for var in ((asset or {}).get("variants") or {}).values():
+            if isinstance(var, dict):
+                var.pop("held", None)
     return json_bytes(doc, indent=1)
+
+
+def normalise(files: dict) -> dict:
+    """A checkpoint's files as mosaic's next save of them will make them (HistoryService's
+    `normalise`, used when a restore keeps its checkpoint): a figure brought in from before
+    History holds its document.json as its file had it, with what each save rewrites (its date,
+    the mosaic that saved it) and pictures nothing used. Without this, the save right after
+    restoring one would make a second checkpoint. Pure: files in, files out (the same ones when
+    there's nothing to change)."""
+    raw = files.get("document.json")
+    if raw is None:
+        return files
+    try:
+        doc = json.loads(raw)
+    except ValueError:
+        return files
+    if not isinstance(doc, dict):
+        return files
+    if "mosaic" not in doc and "figassemble" in doc:
+        doc["mosaic"] = doc.pop("figassemble")   # (saved while mosaic was called FigAssemble: load renames it)
+    from ..model import used_assets
+    keep = used_assets(doc)
+    doc["assets"] = {k: v for k, v in (doc.get("assets") or {}).items() if k in keep}
+    wanted = {f"assets/{var.get('sha256', '')}{KIND_EXT.get(kind, '.' + str(kind))}"
+              for a in doc["assets"].values() for kind, var in ((a or {}).get("variants") or {}).items()}
+    out = {"document.json": _document_bytes(doc)}
+    for name, data in files.items():
+        if name.startswith("assets/") and name in wanted:
+            out[name] = data
+        elif name != "document.json" and not name.startswith("assets/"):
+            out[name] = data
+    return files if out == files else out
 
 
 def _pictures(doc: dict, cache, zipped: zipfile.ZipFile | None = None) -> dict:
@@ -119,22 +178,118 @@ def file_files(path: str, cache=None) -> dict:
     return files
 
 
-def checkpoint_doc(store, ident: str, cid: str, cache=None) -> dict:
-    """A checkpoint's figure, its placed files put in the cache (only those it hasn't)."""
+def checkpoint_doc(store, ident: str, cid: str, cache=None, pages: list[int] | None = None) -> dict:
+    """A checkpoint's figure, its placed files put in the cache (only those it hasn't). pages:
+    only those pages' placed files (a thumbnail's), the figure itself whole."""
     cache = cache or get_cache()
     blobs = store.files(ident, cid)
     doc = json.loads(store.repo.object_store[blobs["document.json"]].data)
     if "mosaic" not in doc and "figassemble" in doc:
         doc["mosaic"] = doc.pop("figassemble")   # (brought in from a copy saved while mosaic was called FigAssemble)
+    wanted = None
+    if pages is not None:
+        from ..model import used_assets
+        some = {**doc, "pages": [p for i, p in enumerate(doc.get("pages") or []) if i in pages]}
+        wanted = set()
+        for aid in used_assets(some):
+            for kind, var in (((doc.get("assets") or {}).get(aid) or {}).get("variants") or {}).items():
+                wanted.add(f"{var.get('sha256', '')}{KIND_EXT.get(kind, '.' + str(kind))}")
     for name, blob in blobs.items():
         base = name[len("assets/"):] if name.startswith("assets/") else ""
-        if not _ASSET.fullmatch(base):
+        if not _ASSET.fullmatch(base) or (wanted is not None and base not in wanted):
             continue
         sha, ext = os.path.splitext(base)
         kind = _EXT_KIND.get(ext)
         if kind and not cache.has(sha, kind):
             cache.put_bytes(store.repo.object_store[blob].data, kind)
     return doc
+
+
+def hold_pictures(doc: dict, path: str | None) -> int:
+    """A figure put back from History keeps its linked pictures as they were at that checkpoint:
+    each linked file that isn't what the figure last read is marked `held` as it is now (its
+    time and size), so the editor's look for changed files passes it by until it changes again
+    (assets.refresh_asset). How many were held."""
+    from ..assets import resolve_link
+    doc_dir = os.path.dirname(os.path.abspath(path)) if path else None
+    n = 0
+    for asset in (doc.get("assets") or {}).values():
+        for var in ((asset or {}).get("variants") or {}).values():
+            if not isinstance(var, dict) or not var.get("src"):
+                continue
+            var.pop("held", None)
+            src = resolve_link(var, doc_dir)
+            if not src:
+                continue
+            try:
+                st = os.stat(src)
+            except OSError:
+                continue
+            if (var.get("mtime"), var.get("bytes")) != (st.st_mtime, st.st_size):
+                var["held"] = [st.st_mtime, st.st_size]
+                n += 1
+    return n
+
+
+def without_held(path: str, dest: str) -> None:
+    """A copy of the figure file at `path` at `dest` without its linked pictures' `held` marks
+    (they're this computer's: what its files were when a checkpoint was put back), for Export
+    with History. Every other member as it is."""
+    with zipfile.ZipFile(path) as z, zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as out:
+        for m in z.infolist():
+            if m.filename == docfile.DOC_NAME:
+                doc = json.loads(z.read(m))
+                for asset in (doc.get("assets") or {}).values():
+                    for var in ((asset or {}).get("variants") or {}).values():
+                        if isinstance(var, dict):
+                            var.pop("held", None)
+                out.writestr(m, json.dumps(doc, ensure_ascii=False, indent=1))
+            else:
+                with z.open(m) as src, out.open(m, "w") as dst:
+                    while True:
+                        chunk = src.read(1 << 20)
+                        if not chunk:
+                            break
+                        dst.write(chunk)
+
+
+def thumbs_root() -> str:
+    return os.path.join(config_dir(), "history-thumbs")
+
+
+def _page1_key(doc: dict) -> str:
+    """What page 1 is drawn from (the page, its pictures' copies, the figure's settings): checkpoints
+    whose page 1 is the same share one thumbnail (a big figure's other pages edited, say)."""
+    from ..model import used_assets
+    page = (doc.get("pages") or [None])[0]
+    pics = {aid: ((doc.get("assets") or {}).get(aid) or {}).get("variants")
+            for aid in sorted(used_assets({**doc, "pages": [page] if page else []}))}
+    rest = {k: v for k, v in doc.items() if k not in ("pages", "assets", "meta")}
+    return hashlib.sha256(json_bytes({"page": page, "pictures": pics, "rest": rest})).hexdigest()[:32]
+
+
+def thumbnail(store, ident: str, cid: str, fonts=None) -> str | None:
+    """Page 1 of a checkpoint as a small PNG (THUMB_PX wide), drawn once and kept on disk under
+    what it's drawn from (_page1_key): its path, or None (no page, or it couldn't be drawn)."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", ident or "") or not re.fullmatch(r"[0-9-]{1,40}", cid or ""):
+        return None
+    blobs = store.files(ident, cid)
+    if "document.json" not in blobs:
+        return None
+    out = os.path.join(thumbs_root(), ident, _page1_key(json.loads(store.repo.object_store[blobs["document.json"]].data)) + ".png")
+    if os.path.isfile(out):
+        return out
+    doc = checkpoint_doc(store, ident, cid, pages=[0])
+    if not doc.get("pages"):
+        return None
+    from ..export.run import page_thumbnail
+    im = page_thumbnail(doc, 0, THUMB_PX, fonts=fonts)
+    im.thumbnail((THUMB_PX, THUMB_PX))   # (a tall page no taller than it is wide)
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    tmp = out + ".tmp.png"
+    im.save(tmp, "PNG", optimize=True)
+    os.replace(tmp, out)
+    return out
 
 
 def kept_before() -> int:
@@ -153,3 +308,11 @@ def kept_before() -> int:
 
 def same(a: str | None, b: str | None) -> bool:
     return bool(a) and bool(b) and same_path(a) == same_path(b)
+
+
+def at_home(rec: dict | None, path: str | None) -> bool:
+    """Whether `path` is the file a history's record is kept for: the file it was last saved as,
+    or one the person chose to have share it (the "share" rule: rec["shared"])."""
+    if not rec or not path:
+        return False
+    return same(rec.get("path"), path) or any(same(p, path) for p in rec.get("shared") or [])

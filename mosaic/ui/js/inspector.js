@@ -3,7 +3,7 @@
 
 import { rpc } from "./api.js";
 // (a font field: type a name, or ▾ for every font; labapp's zoom box as a combo box)
-import { makeComboBox } from "../../labapp/zoombox.js";
+import { makeComboBox, sameFont } from "../../labapp/zoombox.js";
 import {
   SUBSCRIPT, SUPERSCRIPT, angleOf, canvas, detachMoved, findDeep, lineAngle, pageGuides, resizable, scaleTogether, shiftItem, sizeFactor,
   withRegionLines,
@@ -11,6 +11,7 @@ import {
 import { icon } from "./panels.js";
 import { contextMenu } from "./contextmenu.js";
 import { store } from "./store.js";
+import { fontChoices } from "./textformat.js";
 import { linked, swatchById } from "./swatches.js";
 import { applyToLabel, applyToParagraph, differs, labelDiffers } from "./textstyles.js";
 import { UNIT_CHOICES, anchorFor, convert, convertLength, keepBar as keepScaleBar, measuredText, niceLength, pxPerPt, scaleText, setLabelSide } from "./scalebar.js";
@@ -175,7 +176,7 @@ export const inspector = {
       entries.find((x) => x.key === active).tab.focus();
     });
     show(active);
-    const head = strip || entries.length > 1 ? h("div", { class: "insp-head" }, strip, entries.length > 1 ? list : null) : null;
+    const head = strip || entries.length > 1 ? h("div", { class: "insp-head labapp-pane-head" }, strip, entries.length > 1 ? list : null) : null;
     return [h("p", { class: "insp-kind" }, title), head, ...entries.map((e) => e.panel)];
   },
   // During drags only the numbers change
@@ -1122,7 +1123,7 @@ export const inspector = {
         button(`Put this label back to ${st.name}`, () => set("Clear label changes", (o) => applyToLabel(o, st)), "Clear changes")));
     }
     out.push(textField("Font", it.font || "Helvetica", (v) => set("Label font", (o) => setLabelKey(o, "font", v || null)),
-        { choices: () => this.app.fonts || [], mixed: mx("font") }),
+        { choices: () => fontChoices(this.app.fonts, store.doc, it.font), mixed: mx("font") }),
       row(numField("Text size", it.size ?? 6, "pt", (v) => set("Label text size", (o) => setLabelKey(o, "size", Math.max(v, 1))),
         { min: 1, step: 0.5, mixed: mx("size") }),
       h("div", { class: "button-row inline" },
@@ -1454,7 +1455,8 @@ export const inspector = {
     return section("Text", [
       ...styleKids,
       button("Edit text", () => canvas.startEdit(it.id), "Edit text…"),
-      textField("Font", first.font || "Helvetica", (v) => setRuns("Font", (r) => { r.font = v; }), { choices: () => this.app.fonts || [] }),
+      textField("Font", first.font || "Helvetica", (v) => setRuns("Font", (r) => { r.font = v; }),
+        { choices: () => fontChoices(this.app.fonts, store.doc, first.font) }),
       row(numField("Size", first.size || 6, "pt", (v) => setRuns("Text size", (r) => { r.size = Math.max(v, 0.5); }), { min: 0.5, step: 0.5 }),
         colorField("Text colour", first.color || "#000000", (v, sw) => setRuns("Text colour", (r) => { linked(r, sw).color = v; }), first.swatch)),
       h("div", { class: "button-row" },
@@ -1873,14 +1875,15 @@ function unitName(u) {
   return { pt: "points", mm: "millimetres", cm: "centimetres", in: "inches", px: "pixels", deg: "degrees", "%": "percent" }[u] || u;
 }
 // opts.choices: a function giving names to choose from (the fonts): a box to type in, with ▾ for
-// every one, the one there ticked, whatever the field holds (6 Dec 2026: as a <datalist>, WebKit
-// listed only the names matching the field's text); typing narrows the list to the names with it in
+// every one, the one there ticked (in any case: labapp's sameFont), whatever the field holds (6 Dec
+// 2026: as a <datalist>, WebKit listed only the names matching the field's text); typing narrows the
+// list to the names with it in
 export function textField(text, value, onCommit, opts = {}) {
   const id = `f${++fieldId}`;
   if (opts.choices) {
     let now = opts.mixed ? null : value ?? null;
     const box = makeComboBox(document, {
-      get: () => now, set: (v) => { now = v; onCommit(v); }, parse: (t) => t.trim() || null, filter: true,
+      get: () => now, set: (v) => { now = v; onCommit(v); }, parse: (t) => t.trim() || null, filter: true, same: sameFont,
       entries: () => opts.choices().map((v) => ({ value: v })), format: (v) => v ?? "", label: text,
       title: `${text}: type a name, or ▾ for every one`, choicesTip: `Every ${text.toLowerCase()} to choose from`,
       done: () => box.field.blur() });

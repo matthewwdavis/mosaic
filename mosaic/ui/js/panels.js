@@ -4,6 +4,8 @@ import { rpc } from "./api.js";
 import { ZOOM_MAX, ZOOM_MIN, canvas, visionMatrix } from "./canvas.js";
 import { makeZoomBox } from "../../labapp/zoombox.js";   // (the zoom percentage to type into, shared with prose: labapp's web/zoombox.js)
 import { historyPanel, historySettings } from "../../labapp/history.js";   // (History's panel and settings, shared with prose: labapp's web/history.js)
+import { combineWindow } from "./combine.js";   // (History's Combine window)
+import { openCompare } from "./compare.js";   // (History's Compare window)
 import { menuPaths, openCommandSearch } from "../../labapp/cmdsearch.js";   // (command search, shared with prose: labapp's web/cmdsearch.js)
 import { alignToField, button, colourVisionField, gapField, inspector, refreshGaps, journalGroups, journalOptions, numField, pagePreset, selectField, standardOptions,
   widestOf } from "./inspector.js";
@@ -21,6 +23,7 @@ import { zoomShapePicture } from "./pictures.js";
 import { ZOOM_SHAPES } from "./zoom.js";
 import { cropMenu } from "./crop.js";
 import { textRibbon } from "./textribbon.js";
+import { fontChoices } from "./textformat.js";
 import { selectionKey, selectionTab } from "./ribbonfollow.js";
 import { describeResult, typeLabels } from "./journalfind.js";
 import { UNIT_LABEL, announce, fmt, h, isMac, itemLabel, keepFieldKeys, pathIcon, s, shapeName, toUnit, uid } from "./util.js";
@@ -206,6 +209,7 @@ export const panels = {
       if (what === "doc" || what === "selection" || what === "page") refreshGaps(this.app);   // (mid-drag too: the gaps as they are)
       if (what === "doc" && detail?.live) return;   // mid-drag: the lists don't change
       if (["doc", "page", "saved"].includes(what)) { this.renderPages(); this.renderLayers(); this.renderSaveState(); }
+      if ((what === "doc" && detail?.reset) || what === "saved") this.app.renderDraft?.();   // (History's draft, in the status bar)
       if (what === "pages") this.renderPages();   // (the pages selected changed)
       if (what === "selection") this.renderLayers();
     });
@@ -856,7 +860,7 @@ export const panels = {
       if (e.key === "ArrowRight") { e.preventDefault(); e.stopPropagation(); this.openShapeMenu(); }
     });
     // The name of the shape under the pointer or focus, for anyone who doesn't know the icons
-    const hint = h("p", { class: "shape-hint", "aria-hidden": "true" }, "Choose a shape, then drag on the page");
+    const hint = h("p", { class: "shape-hint labapp-pane-sticky", "aria-hidden": "true" }, "Choose a shape, then drag on the page");
     const menu = h("div", { id: "shape-menu", class: "shape-menu", role: "menu", "aria-label": "Shapes", hidden: true },
       ...cat.groups.map((g) => h("div", { class: "shape-group", role: "group", "aria-label": g.title },
         h("div", { class: "shape-group-title", "aria-hidden": "true" }, g.title),
@@ -1333,11 +1337,23 @@ export const panels = {
       title: "Dangerous mode is on: a double-click on a placed plot's text lifts it out as a text box. Click to turn it off." },
     "⚠ Dangerous mode");
     this.dangerBadge.addEventListener("click", () => this.app.toggleDangerous(false));
-    bar.append(this.message, h("span", { class: "spacer" }), this.dangerBadge, zoom, this.nudge, this.cursor, this.autoSaveBtn, this.saveState);
+    // History: its notices (Undo Restore after a restore; all history past the size set), and the
+    // draft open when it isn't the figure's first (a click opens File ▸ History…)
+    this.historySlot = h("span", { class: "history-slot" });
+    this.draftBadge = h("button", { type: "button", class: "btn small draft-badge", hidden: true });
+    this.draftBadge.addEventListener("click", () => this.app.run("history"));
+    bar.append(this.message, h("span", { class: "spacer" }), this.historySlot, this.draftBadge, this.dangerBadge, zoom, this.nudge, this.cursor, this.autoSaveBtn, this.saveState);
     this.renderNudge();
   },
   renderPreview() {
     this.previewButton?.setAttribute("aria-pressed", canvas.preview ? "true" : "false");
+  },
+  // The draft open (app.renderDraft: {id, name}, or null for the figure's first draft)
+  renderDraft(draft) {
+    if (!this.draftBadge) return;
+    this.draftBadge.hidden = !draft;
+    this.draftBadge.textContent = draft ? `Draft: ${draft.name}` : "";
+    this.draftBadge.title = draft ? `This figure's draft “${draft.name}” is open, not its first. File ▸ History… switches drafts.` : "";
   },
   renderDangerous() {
     if (this.dangerBadge) this.dangerBadge.hidden = !this.app.dangerous;
@@ -1384,23 +1400,41 @@ export const panels = {
   // History (labapp's web/history.js, the same panel as prose's) ------------------------------------
 
   // File ▸ History…: the figure's checkpoints, newest first, to restore one, open one as a copy,
-  // name one, or keep alternate versions. The panel says when History is off (and turns it on)
-  historyDialog() {
+  // name one, or keep drafts. While History is off the panel still shows a figure's history (look,
+  // Restore, Undo Restore, Open as Copy) and says how to turn it on
+  async historyDialog() {
     const app = this.app, ident = store.doc?.meta?.document_id || null;
     const name = store.path ? store.path.split(/[\\/]/).pop() : "";
     let dlg = null;
     const body = h("div", { class: "history-body" });
-    if (app.historyOn() && !ident) {
-      body.append(h("p", { class: "hint" }, store.path
-        ? "This figure's history starts the next time it's saved: a checkpoint is kept each time you save it."
-        : "This figure hasn't been saved yet: its history starts when it's saved."));
+    // (a copy made outside mosaic carries the original's id until it's saved: its panel would be
+    // the original's, and Restore would put a checkpoint in the original's history)
+    const status = await rpc("history_status", ident, store.path || null).catch(() => "same");
+    if (status === "copy" || (app.historyOn() && !ident)) {
+      body.append(h("p", { class: "hint" }, status === "copy"
+        ? "This figure is a copy of another figure, made outside mosaic. Its own history starts when it's saved "
+          + "(Settings ▸ History says whether it starts with the original's checkpoints)."
+        : status === "adopt"
+          ? "The earlier versions mosaic kept of this figure were brought into History. They're listed here once it's "
+            + "saved, when its file takes them up; a checkpoint is kept each time you save it."
+          : store.path
+            ? "This figure's history starts the next time it's saved: a checkpoint is kept each time you save it."
+            : "This figure hasn't been saved yet: its history starts when it's saved."));
     } else {
-      const panel = historyPanel(document, {
+      let panel = null;
+      panel = historyPanel(document, {
         appName: "mosaic", docId: ident, docName: name,
         call: (action, payload) => app.historyCall(action, payload),
         beforeChange: () => app.historyBeforeChange(),
         load: (entry) => app.historyLoad(entry),
         openCopy: (entry) => app.historyOpenCopy(entry),
+        // (another draft's changes brought into the one open: the Combine window, then Undo Combine in the panel)
+        combine: (entry) => app.historyCombine({ doc: ident, theirs: entry.id, version: entry.version }, panel),
+        // (the checkpoint beside the figure as it is now: compare.js)
+        compare: (entry) => openCompare(this, { left: { doc: ident, id: entry.id } }),
+        // (page 1 of each checkpoint, small: drawn once on the engine's side and kept, figurehistory.thumbnail)
+        thumbnail: (entry) => (ident ? rpc("history_thumbnail", ident, entry.id) : Promise.resolve(null)),
+        openSettings: () => { dlg?.close(); return this.preferencesDialog("history"); },
         confirm: (title, text) => this.confirm(title, text),
         ask: (title, prompt, value, placeholder) => this.askText(title, prompt, value, placeholder),
         message: (title, text) => this.tell(title, text),
@@ -1411,8 +1445,11 @@ export const panels = {
     }
     dlg = this.dialog(name ? `History of ${name}` : "History", body);
     dlg.classList.add("history-dialog");
+    dlg.addEventListener("close", () => app.renderDraft());   // (a draft switched to, or back)
     return dlg;
   },
+  // History's Combine window (combine.js): the choices made, or null when cancelled
+  combineDialog(got) { return combineWindow(this, got); },
   // Settings ▸ History: every knob (labapp's historySettings)
   historyFieldset() {
     const app = this.app;
@@ -1422,7 +1459,63 @@ export const panels = {
       confirm: (title, text) => this.confirm(title, text),
       message: (title, text) => this.tell(title, text),
     });
-    return h("fieldset", { class: "history-settings" }, h("legend", {}, "History"), got.el);
+    // Backups to GitHub: offered (above) only while this copy is set up for them and signed in to
+    // GitHub; this line says which account, how to sign in, or that backups aren't set up yet.
+    // Nothing else ever asks
+    const account = h("p", { class: "hint history-backup-account" });
+    const drawAccount = async () => {
+      const a = await rpc("history_backup_account").catch(() => null);
+      if (!a) return account.replaceChildren();
+      if (!a.set_up) return account.replaceChildren(a.not_set_up || "");   // (no GitHub app for backups yet: no sign-in offered)
+      if (a.login) {
+        account.replaceChildren(`Backups go to your GitHub account, ${a.login}: each figure a private backup on GitHub of its own. `,
+          button("Sign out of GitHub: forget mosaic's GitHub sign-in on this computer (its updates use it too)", async () => {
+            await rpc("github_signout").catch(() => {});
+            await got.refresh();
+            drawAccount();
+          }, "Sign Out of GitHub"));
+      } else if (a.can_sign_in) {
+        account.replaceChildren("To back figures up to GitHub, each a private backup of its own, sign in to GitHub. ",
+          button("Sign in to GitHub with a code, once on this computer, to back figures up", async () => {
+            await updates.signInDialog("backup");
+            await got.refresh();
+            drawAccount();
+          }, "Sign In to GitHub…"));
+      } else account.replaceChildren();
+    };
+    drawAccount();
+    return h("fieldset", { class: "history-settings" }, h("legend", {}, "History"), got.el, account);
+  },
+  // File ▸ Restore from Backup…: which figure's backup to bring in. backups: [{name, url, updated}]
+  // (the signed-in account's); or a backup's address typed. The address, or null (cancelled)
+  backupPicker(backups) {
+    return new Promise((resolve) => {
+      const when = (t) => (t ? new Date(t).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "");
+      const pick = h("select", { class: "backup-pick", "aria-label": "Backups on GitHub", size: Math.min(8, Math.max(2, backups.length)) },
+        ...backups.map((b, i) => h("option", { value: b.url, ...(i === 0 ? { selected: true } : {}) },
+          `${b.name}${b.updated ? ` (backed up ${when(b.updated)})` : ""}`)));
+      const typed = h("input", { type: "text", class: "backup-url", "aria-label": "A backup's address",
+        placeholder: "https://github.com/you/mosaic-figure-1a2b3c4d" });
+      const ok = h("button", { type: "button", class: "btn primary",
+        title: "Bring in the chosen backup's whole History, then choose where to keep the figure" }, "Bring In");
+      const dlg = this.dialog("Restore from Backup", h("div", {},
+        backups.length
+          ? h("p", {}, "The figures backed up to your GitHub account. Choose one: its whole History comes into this computer, "
+            + "and you choose where to keep the figure.")
+          : h("p", {}, "No figure backups were found in your GitHub account."),
+        backups.length ? pick : null,
+        h("label", { class: "hint" }, "Or a backup's address: ", typed)), [ok]);
+      let answered = false;
+      ok.addEventListener("click", () => {
+        const url = typed.value.trim() || (backups.length ? pick.value : "");
+        if (!url) return typed.focus();
+        answered = true;
+        resolve(url);
+        dlg.close();
+      });
+      pick.addEventListener("dblclick", () => ok.click());
+      dlg.addEventListener("close", () => { if (!answered) resolve(null); });
+    });
   },
   // A copy of a figure made outside mosaic (a Finder duplicate), saved for the first time while
   // Settings ▸ History says to ask: which history it keeps. "own", "share", "empty", or null (cancel)
@@ -1455,7 +1548,7 @@ export const panels = {
       const dlg = this.dialog("Keep a history of your figures?", h("div", {},
         h("p", {}, "mosaic can now keep a history of each figure, on this computer: a checkpoint each time you save, and one "
           + "every 10 minutes while you edit. You can go back to any checkpoint, name the ones that matter and keep "
-          + "alternate versions (File ▸ History…)."),
+          + "drafts (File ▸ History…)."),
         h("p", {}, `The ${copies} earlier version${copies === 1 ? "" : "s"} mosaic kept of your figures ${copies === 1 ? "is" : "are"} `
           + "brought in, with their dates; the copies themselves stay where they are."),
         h("p", { class: "hint" }, "Settings ▸ History has every option, and turns it off again.")), [ok], "Not Now");
@@ -1835,7 +1928,8 @@ export const panels = {
     await check(start);
   },
 
-  // (section "agents": opened at Preferences ▸ AI agents, from the AI agents tab)
+  // (section "history": opened at Settings ▸ History, as History's notices and panel ask; section
+  // "agents": opened at Preferences ▸ AI agents, from the AI agents tab)
   preferencesDialog(section = null) {
     const p = this.app.prefs;
     const set = (key) => (v) => this.app.savePrefs({ [key]: v });
@@ -1855,7 +1949,7 @@ export const panels = {
     const label = p.panel_label || {};
     const grid = p.grid || {};
     const keys = (cmd) => this.app.commands[cmd].keys;
-    this.dialog("Preferences", h("div", {},
+    const dlg = this.dialog("Preferences", h("div", {},
       h("fieldset", {}, h("legend", {}, "Measurements"),
         selectField("Positions and sizes in", p.units || "cm", unitOpts, set("units")),
         selectField("Page sizes in", p.page_units || "mm", unitOpts, set("page_units"))),
@@ -1906,7 +2000,9 @@ export const panels = {
         h("p", { class: "hint" }, "On a page with a journal's size, panel labels take that journal's look instead.")),
       h("p", { class: "hint version" }, `mosaic ${this.app.info.version}`),
     ));
+    if (section === "history") dlg.querySelector(".history-settings")?.scrollIntoView({ block: "start" });
     if (section === "agents") document.getElementById("pref-agents-set")?.scrollIntoView({ block: "start" });
+    return dlg;
   },
 
   // Preferences ▸ AI agents: the switch, off by default. On, the AI agents tab is beside Properties
@@ -2126,7 +2222,7 @@ export const panels = {
         rows.length ? h("table", { class: "fonts" },
           h("thead", {}, h("tr", {}, h("th", {}, "Font"), h("th", {}, "Used by"), h("th", {}, "Status"), h("th", {}, "Replace with"))),
           h("tbody", {}, ...rows)) : h("p", {}, "No text in this figure yet."),
-        h("datalist", { id: listId }, ...(this.app.fonts || []).map((f) => h("option", { value: f }))),
+        h("datalist", { id: listId }, ...fontChoices(this.app.fonts, store.doc).map((f) => h("option", { value: f }))),
         h("p", { class: "hint" }, "Text inside placed pictures keeps its own fonts; fonts missing from placed PDFs are "
           + "embedded when you export."));
     };
