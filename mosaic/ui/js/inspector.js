@@ -1491,7 +1491,9 @@ export const inspector = {
       row(numField("Size", mixed("size") ? 6 : look.size ?? 6, "pt", (v) => textRibbon.setSize(Math.max(v, 0.5), target()),
         { min: 0.5, step: 0.5, mixed: mixed("size") }),
       colorField("Text colour", mixed("color") ? "#000000" : look.color ?? "#000000", (v, sw) => textRibbon.setColour(v, sw, target()),
-        swatch || null, { mixed: mixed("color") })),
+        // (the eyedropper colours the words highlighted when it was switched on: a click on the
+        // page to pick can move the text's selection, as the Home tab's eyedropper, textRibbon.eyedropTo)
+        swatch || null, { mixed: mixed("color"), eyedropTo: () => { const t = target(); return (c) => textRibbon.setColour(c, null, t); } })),
       h("div", { class: "button-row" },
         switchButton("Bold", "bold", "B"),
         switchButton("Italic", "italic", "I"),
@@ -1983,7 +1985,8 @@ export function selectField(text, value, options, onChange, opts = {}) {
 // the figure uses or of those used recently (colourtools.js), or adds one; the eyedropper beside it
 // picks a colour from the page. onChange(colour, swatch id or null)
 // opts.mixed: the objects selected differ, so the hex code is blank ("Mixed"); opts.prop: the
-// colour property it sets, for I (else from its label: propOf)
+// colour property it sets, for I (else from its label: propOf); opts.eyedropTo(): what a colour
+// picked with the eyedropper is applied with, fixed when it's switched on (else onChange)
 function colorField(text, value, onChange, swatch = null, opts = {}) {
   const id = `f${++fieldId}`;
   const hex = parseHex(value) || "#000000";
@@ -2024,7 +2027,16 @@ function colorField(text, value, onChange, swatch = null, opts = {}) {
       { label: "Swatches…", run: () => inspector.app.run("swatches") },
     ], r.left, r.bottom + 2, choose, { label: `Colours for ${text}` });
   });
-  const drop = colourTools.button(text, prop, () => (c) => { picker.value = c; code.value = c.toUpperCase(); use(c, null); });
+  const drop = colourTools.button(text, prop, () => {
+    const apply = opts.eyedropTo ? opts.eyedropTo() : null;
+    return (c) => {
+      picker.value = c;
+      code.value = c.toUpperCase();
+      if (!apply) { use(c, null); return; }
+      apply(c);
+      colourTools.used(c, prop);
+    };
+  });
   return h("div", { class: "field color" }, label(text, id), h("div", { class: "color-row" }, picker, code, choose, drop),
     sw ? h("div", { class: "swatch-link" }, `Swatch: ${sw.name}`) : null);
 }

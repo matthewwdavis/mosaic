@@ -7407,11 +7407,12 @@ async function colourToolChecks(app) {
   const panelDrop = document.querySelector('#inspector .section-body[aria-label="Text"] .eyedrop-btn');
   panelDrop?.click();
   const panelOn = colourTools.active?.label === "Text colour";
+  canvas.setEditorRange({ start: [0, 2], end: [0, 2] });   // (as a real click on the page can move the text's selection)
   pointer("pointerdown", screenOf(100, 60));
   await until(() => !colourTools.active, 8000);
   await settle();
   check(panelOn && typedRuns() === "Colour:#123456| :#000000|me:#123456|!:#cc79a7" && typingOn(),
-    "typing: the properties panel's eyedropper colours the words highlighted too", `${panelOn} ${typedRuns()}`);
+    "typing: the properties panel's eyedropper colours the words highlighted when it was switched on", `${panelOn} ${typedRuns()}`);
   // I typed is a letter; Escape with the eyedropper on cancels it, typing carrying on
   const iKey = new KeyboardEvent("keydown", { key: "i", bubbles: true, cancelable: true });
   canvas.editor.dispatchEvent(iKey);
