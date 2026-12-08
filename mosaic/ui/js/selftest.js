@@ -19,7 +19,7 @@ import { SIZE_LIST, parseSize, textRibbon } from "./textribbon.js";
 import { MIXED, fontChoices, formatText, insertText, lookOf, paraLength, plainParagraphs, removeRange, scriptOn, sliceText, switchState,
   switchedOn } from "./textformat.js";
 import { fillEditor, placeMarker, readEditor, toPoint, toPosition } from "./richtext.js";
-import { tipOf } from "../../labapp/tips.js";
+import { keyLabel, tipOf } from "../../labapp/tips.js";
 import { compareViews } from "./compare.js";
 import { RECENT, SETTLE_MS, colourTools } from "./colourtools.js";
 import { spellingChecks } from "./selftest_spelling.js";
@@ -7270,7 +7270,7 @@ async function colourToolChecks(app) {
   inspector.render();
   const dropBtn = document.querySelector('#inspector .field.color .eyedrop-btn');
   const dropTip = dropBtn && tipOf(dropBtn);
-  check(dropBtn?.parentElement.classList.contains("color-row") && dropTip?.name === "Pick the fill colour from the page" && dropTip?.keys === "I",
+  check(dropBtn?.parentElement.classList.contains("color-row") && dropTip?.name === "Pick the fill colour from the page" && dropTip?.keys === keyLabel("⇧I"),
     "an eyedropper button beside the colour, its callout naming it and its key", JSON.stringify(dropTip));
   const steps = store.history.length;
   dropBtn?.click();
@@ -7291,19 +7291,24 @@ async function colourToolChecks(app) {
   "a click on the page picks the colour there for the fill, the selection kept, the colour first in Recent",
   `${store.item("ctA").fill.color} ${store.selection} ${recent()}`);
 
-  // I: the eyedropper for the colour last changed (here the line), on the selection
-  check(app.commands.eyedropper?.keys === "I" && Object.values(app.commands).filter((c) => c.keys === "I").length === 1
-    && app.commands.insertPicture.keys.endsWith("I") && app.commands.insertPicture.keys !== "I",
-  "I is the eyedropper's alone (Insert picture moved to ⇧I)", `${app.commands.insertPicture.keys}`);
+  // ⇧I: the eyedropper for the colour last changed (here the line), on the selection (I stays Insert picture's)
+  const shiftIKeys = `${isMac ? "⇧" : "Shift+"}I`;
+  check(app.commands.eyedropper?.keys === shiftIKeys && app.commands.insertPicture.keys === "I"
+    && Object.values(app.commands).filter((c) => c.keys === shiftIKeys).length === 1
+    && Object.values(app.commands).filter((c) => c.keys === "I").length === 1,
+  "⇧I is the eyedropper's alone, I Insert picture's alone", `${app.commands.eyedropper?.keys} ${app.commands.insertPicture.keys}`);
   const plainI = new KeyboardEvent("keydown", { key: "i" }), shiftI = new KeyboardEvent("keydown", { key: "I", shiftKey: true });
-  check(app.commands.eyedropper.match(plainI) && !app.commands.insertPicture.match(plainI) && app.commands.insertPicture.match(shiftI)
-    && !app.commands.eyedropper.match(shiftI), "I starts the eyedropper, ⇧I inserts a picture", "");
+  const shiftIMatches = Object.entries(app.commands).filter(([, c]) => c.match?.(shiftI)).map(([k]) => k);
+  check(app.commands.insertPicture.match(plainI) && !app.commands.eyedropper.match(plainI) && app.commands.eyedropper.match(shiftI)
+    && !app.commands.insertPicture.match(shiftI) && shiftIMatches.join() === "eyedropper",
+  "I inserts a picture, ⇧I starts the eyedropper (and nothing else)", shiftIMatches.join());
   const editMenu = app.menuSpec().find((m) => m.title === "Edit")?.items || [];
-  check(editMenu.some((it) => it.action === "eyedropper" && it.keys === "I"), "the Edit menu has Pick Colour from Page (I)", "");
+  check(editMenu.some((it) => it.action === "eyedropper" && it.keys === shiftIKeys), `the Edit menu has Pick Colour from Page (${shiftIKeys})`, "");
+  const iKeyDown = (k) => key(k === "I" ? "I" : "i", k === "I" ? { shiftKey: true } : {});
   store.select(["ctB"]);
   colourTools.last = "line";
-  key("i");
-  check(colourTools.active?.label === "Line colour", "I: the eyedropper for the colour changed last (the line)", colourTools.active?.label);
+  iKeyDown("I");
+  check(colourTools.active?.label === "Line colour", "⇧I: the eyedropper for the colour changed last (the line)", colourTools.active?.label);
   pointer("pointerdown", screenOf(100, 80));
   pointer("pointerup", screenOf(100, 80), { buttons: 0 });
   await until(() => !colourTools.active && store.item("ctB").stroke.color === "#cc79a7", 8000);
@@ -7312,27 +7317,27 @@ async function colourToolChecks(app) {
   JSON.stringify(store.item("ctB").stroke));
   // With no colour changed yet, the selection's main colour: a shape's fill, a text box's text
   colourTools.last = null;
-  key("i");
+  iKeyDown("I");
   const forShape = colourTools.active?.label;
-  key("i");
+  iKeyDown("I");
   const againOff = !colourTools.active;
   store.select(["ctT"]);
-  key("i");
+  iKeyDown("I");
   const forText = colourTools.active?.label;
   key("Escape");
   check(forShape === "Fill colour" && againOff && forText === "Text colour" && !colourTools.active,
-    "I with no colour changed yet: a shape's fill, a text box's text; I again cancels", `${forShape} ${againOff} ${forText}`);
+    "⇧I with no colour changed yet: a shape's fill, a text box's text; ⇧I again cancels", `${forShape} ${againOff} ${forText}`);
   // Nothing selected: a colour for Recent only; a click off the page keeps it on, one outside the page's view cancels
   store.select([]);
-  key("i");
+  iKeyDown("I");
   const before = JSON.stringify(store.doc.pages[store.pageIndex].items);
   pointer("pointerdown", screenOf(-40, 80));
   const stillOn = !!colourTools.active;
   pointer("pointerdown", screenOf(500, 600));
   await until(() => !colourTools.active, 8000);
   check(stillOn && recent().startsWith("#ffffff") && JSON.stringify(store.doc.pages[store.pageIndex].items) === before,
-    "I with nothing selected: off the page it waits; on it, the colour goes to Recent and nothing changes", `${stillOn} ${recent()}`);
-  key("i");
+    "⇧I with nothing selected: off the page it waits; on it, the colour goes to Recent and nothing changes", `${stillOn} ${recent()}`);
+  iKeyDown("I");
   document.querySelector("#inspector")?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
   check(!colourTools.active && !document.body.classList.contains("eyedropping"), "a click outside the page cancels it", "");
 
@@ -7422,13 +7427,18 @@ async function colourToolChecks(app) {
   await settle();
   check(panelOn && typedRuns() === "Colour:#123456| :#000000|me:#123456|!:#cc79a7" && typingOn(),
     "typing: the properties panel's eyedropper colours the words highlighted when it was switched on", `${panelOn} ${typedRuns()}`);
-  // I typed is a letter; Escape with the eyedropper on cancels it, typing carrying on
-  const iKey = new KeyboardEvent("keydown", { key: "i", bubbles: true, cancelable: true });
-  canvas.editor.dispatchEvent(iKey);
-  const iStarted = !!colourTools.active;
+  // I and ⇧I typed are letters (no picture inserted, no eyedropper); Escape with the eyedropper on cancels it, typing carrying on
+  const insertsBefore = app.commands.insertPicture.run;
+  let inserted = false;
+  app.commands.insertPicture.run = () => { inserted = true; };
+  for (const [k, shiftKey] of [["i", false], ["I", true]]) {
+    canvas.editor.dispatchEvent(new KeyboardEvent("keydown", { key: k, shiftKey, bubbles: true, cancelable: true }));
+  }
+  app.commands.insertPicture.run = insertsBefore;
+  const iStarted = !!colourTools.active || inserted;
   ribbonDrop.click();
   canvas.editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
-  check(!iStarted && !colourTools.active && !!canvas.editing, "typing: I is a letter (no eyedropper); Escape cancels the eyedropper and typing carries on",
+  check(!iStarted && !colourTools.active && !!canvas.editing, "typing: I and ⇧I are letters (no picture, no eyedropper); Escape cancels the eyedropper and typing carries on",
     `${iStarted} ${!!canvas.editing}`);
   canvas.editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   await settle();

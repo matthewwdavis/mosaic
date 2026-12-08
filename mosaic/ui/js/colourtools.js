@@ -7,12 +7,13 @@
 //   them and they last between launches. A colour counts as used when it's applied: a choice from a
 //   menu, a hex code typed, the eyedropper; a colour from the system's picker once it has rested a
 //   moment (its panel sends a change for every step of a drag).
-// - The eyedropper: a button beside every colour (and I, for the colour last changed) picks a colour
+// - The eyedropper: a button beside every colour (and ⇧I, for the colour last changed) picks a colour
 //   from the page. The engine draws the page at that point as the export does (sample_colour), so
 //   it's the figure's own colour, a placed plot's too, whatever the screen and the colour-vision
-//   preview show. While it's on the pointer over the page is a pipette; Escape, I again, or a click
+//   preview show. While it's on the pointer over the page is a pipette; Escape, ⇧I again, or a click
 //   outside the page cancels it.
 
+import { keyLabel } from "../../labapp/tips.js";
 import { rpc } from "./api.js";
 import { canvas, findDeep } from "./canvas.js";
 import { store } from "./store.js";
@@ -187,9 +188,9 @@ export const colourTools = {
   button(label, prop, prepare, { mini = false } = {}) {
     const what = label.toLowerCase();
     const b = h("button", { type: "button", class: mini ? "tool mini eyedrop-btn" : "btn eyedrop-btn", "aria-pressed": "false",
-      "aria-label": `Pick the ${what} from the page`, "data-tip-name": `Pick the ${what} from the page`, "data-tip-keys": "I",
+      "aria-label": `Pick the ${what} from the page`, "data-tip-name": `Pick the ${what} from the page`, "data-tip-keys": "⇧I",
       "data-tip-desc": "Eyedropper: click anywhere on the page to use the colour there; Escape cancels. "
-        + "I starts it for the colour you changed last", tabindex: mini ? -1 : null }, pathIcon(EYEDROPPER));
+        + `${keyLabel("⇧I")} starts it for the colour you changed last`, tabindex: mini ? -1 : null }, pathIcon(EYEDROPPER));
     if (mini) b.addEventListener("mousedown", (e) => e.preventDefault());   // (the text being typed keeps the focus)
     b.addEventListener("click", () => {
       if (this.active?.button === b) { this.stop(true); return; }
@@ -239,8 +240,8 @@ export const colourTools = {
     announce(a.label ? `${a.label} ${tipHex(c)}, picked from the page` : `Picked ${tipHex(c)}: it's first in Recent`);
   },
 
-  // I: the eyedropper for the selection's colour last changed (or its main colour: propFor); with
-  // nothing selected, a colour for Recent. I again cancels it
+  // ⇧I: the eyedropper for the selection's colour last changed (or its main colour: propFor); with
+  // nothing selected, a colour for Recent. ⇧I again cancels it
   pickForSelection() {
     if (this.active) { this.stop(true); return; }
     const sel = store.doc ? store.selected() : [];

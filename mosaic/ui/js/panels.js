@@ -2209,8 +2209,8 @@ export const panels = {
         h("li", {}, "Things snap to the page, other objects' edges and centres, equal gaps between objects, "
           + "and guides and the grid while they show. The Snap button turns snapping off"),
         h("li", {}, "Escape while dragging: cancel the drag"),
-        h("li", {}, "Eyedropper (I, or the pipette beside any colour): click the page to use the colour there; "
-          + "Escape, I again or a click outside the page cancels it"),
+        h("li", {}, `Eyedropper (${isMac ? "⇧I" : "Shift+I"}, or the pipette beside any colour): click the page to use the colour there; `
+          + `Escape, ${isMac ? "⇧I" : "Shift+I"} again or a click outside the page cancels it`),
         h("li", {}, "Guides: drag one out of a ruler; drag it, or its mark on the ruler, to move it; "
           + "drag it back onto the ruler to remove it. With nothing selected, the Page panel lists them to type positions"),
         h("li", {}, "Space + drag, or scroll: move around; ⌘/Ctrl + scroll or pinch: zoom. While the whole page fits "

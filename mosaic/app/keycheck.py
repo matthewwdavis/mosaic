@@ -242,10 +242,10 @@ STEPS = [
     ("s", {"ran": ["shapesMenu"], "check": lambda b, s: s["shapeMenu"], "what": "S opens the Shapes menu"}),
     ("escape", {"check": lambda b, s: not s["shapeMenu"], "what": "Escape closes the Shapes menu"}),
     ("w", {"ran": ["togglePreview"]}), ("w", {"ran": ["togglePreview"]}),   # (Preview on, and off again)
-    # The eyedropper (I; Escape cancels it), and Insert picture on ⇧I since it took I
-    ("i", {"ran": ["eyedropper"], "check": lambda b, s: s["eyedropping"], "what": "I starts the eyedropper"}),
+    # The eyedropper (⇧I; Escape cancels it), and Insert picture on I
+    ("shift+i", {"ran": ["eyedropper"], "check": lambda b, s: s["eyedropping"], "what": "⇧I starts the eyedropper"}),
     ("escape", {"check": lambda b, s: not s["eyedropping"], "what": "Escape cancels the eyedropper"}),
-    ("shift+i", {"ran": ["insertPicture"]}),
+    ("i", {"ran": ["insertPicture"]}),
     ("cmd+n", {"ran": ["new"]}), ("cmd+o", {"ran": ["open"]}), ("cmd+s", {"ran": ["save"]}),
     ("cmd+shift+s", {"ran": ["saveAs"]}), ("cmd+e", {"ran": ["export"]}),
     ("cmd+shift+e", {"ran": ["preflight"]}), ("cmd+,", {"ran": ["preferences"]}),
@@ -418,9 +418,11 @@ def text_formatting(window, ns_window) -> dict:
          lambda st: st["model"].endswith("y[-IU-#00000012]z[-IU-#00000012]")),
         (None, ["cmd+shift+=", "2"], "⌘⇧= then typing: raised", lambda st: st["model"].endswith("2[-IU^#00000012]")),
         (None, ["cmd+=", "3"], "⌘= then typing: lowered", lambda st: st["model"].endswith("3[-IUv#00000012]")),
-        # (I is the eyedropper's key only outside text: typed here, it's a letter)
+        # (I and ⇧I are Insert picture's and the eyedropper's keys only outside text: typed here, they're letters)
         (None, ["i"], "I typed is a letter, the eyedropper staying off",
          lambda st: st["model"].endswith("i[-IUv#00000012]") and not st["eyedropping"]),
+        (None, ["shift+i"], "⇧I typed is a capital I, the eyedropper staying off",
+         lambda st: st["model"].endswith("I[-IUv#00000012]") and not st["eyedropping"]),
         ("window.__tf.select(0, 10)", ["backspace", "n", "e", "w"], "everything deleted and new words typed",
          lambda st: st["model"].startswith("n[") and "w[" in st["model"]),
         (None, ["escape"], "Escape ends typing, the document getting what was shown", lambda st: not st["editing"]),

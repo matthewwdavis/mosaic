@@ -1195,19 +1195,19 @@ swatches:
 Click a colour to use it; rest the pointer on it for its hex code (and its swatch's name, if it has
 one) and how it's used. In the menu, ← and → move along a row, ↓ and ↑ to the next line.
 
-**The eyedropper** (the pipette beside every colour, or **I**) picks a colour from the page:
+**The eyedropper** (the pipette beside every colour, or **⇧I**, Shift+I off the Mac) picks a colour from the page:
 click anywhere on it and the colour drawn there is used, a placed plot's own colours too. It reads
 the figure as it exports, so the screen's colour profile and the colour-vision preview don't
 change what you get. While it's on, the pointer over the page is a pipette and the button is lit.
-**Escape**, **I** again or a click outside the page cancels it. Each colour picked goes first in
+**Escape**, **⇧I** again or a click outside the page cancels it. Each colour picked goes first in
 **Recent**.
 
-- **I** works on the selection without opening anything: it picks for the colour you changed
+- **⇧I** works on the selection without opening anything: it picks for the colour you changed
   last (fill, line, text or outline) when the selection has one, and otherwise for its main
   colour: a shape's fill, else its line, else its text (so a text box's text). With a group
   selected it colours what's inside. With nothing selected, the colour just goes into **Recent**,
   to use later.
-- **I** was Insert picture's key until December 2026; that's now **⇧I**.
+- **I** on its own is Insert picture. While you type in a box, **I** and **⇧I** are just letters.
 - While you type in a box, the eyedropper beside **Text colour** (Home tab or properties panel)
   colours the words highlighted, or with only the caret what you type next, and you go on typing
   (⌘Z straight after takes it back). **I** there types the letter.
@@ -1890,8 +1890,8 @@ Press **?** in mosaic for this list.
 | Rectangle, Rounded rectangle, Ellipse | R, U, O | R, U, O |
 | Shapes menu | S | S |
 | Fill an enclosed area | F | F |
-| Insert picture | ⇧I | Shift+I |
-| Eyedropper: pick a colour from the page (Escape cancels) | I | I |
+| Insert picture | I | I |
+| Eyedropper: pick a colour from the page (Escape cancels) | ⇧I | Shift+I |
 | Add page | ⌘⇧N | Ctrl+Shift+N |
 | Settings, Help | ⌘, (comma), ? | Ctrl+, (comma), ? |
 

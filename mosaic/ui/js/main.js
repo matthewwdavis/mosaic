@@ -3115,12 +3115,12 @@ app.commands = {
   exportWithHistory: cmd("Export with history: a copy of the figure's file that carries its whole History, to send or move to another computer",
     () => app.exportWithHistory(), null, null, "Export with History"),
   preflight: cmd("Check before export", () => panels.preflightDialog(), `${M}${S}E`, key("e", { shift: true }), "Check"),
-  // (⇧I since 7 Dec 2026: I is the eyedropper, as in Illustrator, Photoshop, Affinity and Figma)
-  insertPicture: cmd("Insert picture", () => app.insertPicture(), `${S}I`, (e) => plain(e) && e.shiftKey && e.key.toLowerCase() === "i", "Picture"),
+  insertPicture: cmd("Insert picture", () => app.insertPicture(), "I", (e) => plain(e) && !e.shiftKey && e.key.toLowerCase() === "i", "Picture"),
   // The eyedropper (colourtools.js): a colour from the page for the colour last changed in the
-  // selection (else its fill, line or text); with nothing selected, a colour for the Recent row
+  // selection (else its fill, line or text); with nothing selected, a colour for the Recent row.
+  // ⇧I on every platform (7 Dec 2026: Matthew kept I for Insert picture)
   eyedropper: cmd("Eyedropper: pick a colour from the page for the selection (the colour you changed last, else its fill, line or text)",
-    () => colourTools.pickForSelection(), "I", (e) => plain(e) && !e.shiftKey && e.key.toLowerCase() === "i", "Eyedropper"),
+    () => colourTools.pickForSelection(), `${S}I`, (e) => plain(e) && e.shiftKey && e.key.toLowerCase() === "i", "Eyedropper"),
   undo: cmd("Undo", () => app.undo(), `${M}Z`, key("z"), "Undo"),
   redo: cmd("Redo", () => app.redo(), `${M}${S}Z`,
     (e) => key("z", { shift: true })(e) || (!isMac && key("y")(e)), "Redo"),

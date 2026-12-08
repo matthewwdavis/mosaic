@@ -119,7 +119,7 @@ with the engine and exports' side), `--only textformat` every character setting 
 way in (Home tab, keys, panel) × way out of typing, with undo, copy and paste and save and open
 (what's shown while typing must be what's read and what's kept), and `--only cmdsearch` command
 search (⌘⇧P and ⌘/, labapp's cmdsearch.js), `--only colourtools` the colour menus' This figure and
-Recent rows and the eyedropper (its buttons, I, Escape; colourtools.js; `tests/test_colour_tools.py` has the
+Recent rows and the eyedropper (its buttons, ⇧I, Escape; colourtools.js; `tests/test_colour_tools.py` has the
 engine side: the settings' recent colours and the colour drawn at a point), and `--only objectstyles` object styles' tick boxes for
 what each sets (made, applied, matched, edited, undone, saved and opened; the same rules run in
 Node by `tests/test_object_styles.py` where Node is installed). To run it in
