@@ -99,8 +99,10 @@ and back), and
 journal's line widths, resolution by picture kind and Export window flags, and `--only zoombox`
 the zoom percentage to type into and its ▾ list (labapp's zoombox.js), `--only resizefit` the page
 fitting the view again as its size changes (and the switch), `--only textcombo` the text size and
-font boxes' ▾ lists (labapp's zoombox.js as a combo box), and `--only cmdsearch` command
-search (⌘⇧P and ⌘/, labapp's cmdsearch.js). To run it in
+font boxes' ▾ lists (labapp's zoombox.js as a combo box), `--only cmdsearch` command
+search (⌘⇧P and ⌘/, labapp's cmdsearch.js), and `--only objectstyles` object styles' tick boxes for
+what each sets (made, applied, matched, edited, undone, saved and opened; the same rules run in
+Node by `tests/test_object_styles.py` where Node is installed). To run it in
 the app's own window (WebKit on a Mac):
 
 ```sh

@@ -2363,6 +2363,118 @@ async function multiLookChecks(app) {
   store.select([]);
 }
 
+// Object styles' aspects (objectstyles.js; 7 Dec 2026): what a style sets is ticked when it's made
+// (all at first) and in Edit; applying it changes only that, as one undo step; whether an object
+// matches it, Clear changes and Update the style to match go by it too; old styles (no aspects)
+// set everything; the aspects are saved with the figure
+async function objectStyleChecks(app, out) {
+  store.setDoc(await rpc("new_document"));
+  canvas.fit();
+  const osLine = (id, y, stroke) => ({ id, type: "line", points: [[60, y], [160, y]], arrow_start: null, arrow_end: null, outline: null,
+    stroke: { color: "#000000", width: 1, dash: "solid", cap: "round", join: "round", opacity: 1, ...stroke } });
+  store.update("Lines for a style", (doc) => doc.pages[store.pageIndex].items.push(
+    osLine("asA", 60, { color: "#ff0000", width: 2, dash: "dash" }), osLine("asB", 90, { color: "#0000ff", cap: "flat" }),
+    osLine("asC", 120, { color: "#00aa00" })), { select: ["asA"] });
+  await settle();
+  const top = () => [...document.querySelectorAll("dialog[open]")].pop();
+  // 1. New style from this object: tick boxes by group, everything the object has ticked
+  const making = app.newObjectStyle();
+  await until(() => top()?.classList.contains("os-aspects-dialog"));
+  let dlg = top();
+  const groups = [...dlg.querySelectorAll("fieldset.os-aspects legend")].map((l) => l.textContent.trim());
+  const boxes = () => [...top().querySelectorAll("[data-aspect]")];
+  check(groups.join() === "Line,Outline,Arrowheads" && boxes().length === 10 && boxes().every((b) => b.checked),
+    "New style from this object asks what the style sets: a line's groups, everything ticked", `${groups} ${boxes().length}`);
+  check(/2 pt/.test(dlg.textContent) && /#FF0000/.test(dlg.textContent), "each tick box shows the object's value", dlg.textContent.slice(0, 200));
+  const colourBox = dlg.querySelector("[data-aspect=line_color]");
+  colourBox.checked = false;
+  colourBox.dispatchEvent(new Event("change"));
+  const lineGroup = dlg.querySelector("fieldset.os-aspects legend input");
+  check(lineGroup.indeterminate && !lineGroup.checked, "the group's own box shows it's partly ticked");
+  dlg.querySelector("input[type=text]").value = "Wide dashes";
+  [...dlg.querySelectorAll("button")].find((b) => b.textContent === "OK").click();
+  await making;
+  const style = () => (store.doc.object_styles || []).find((x) => x.name === "Wide dashes");
+  check(style() && !style().aspects.includes("line_color") && style().aspects.includes("line_width") && style().stroke.color === "#ff0000"
+    && store.item("asA").object_style === style()?.id, "the style keeps every value but sets only what's ticked", JSON.stringify(style()));
+  // 2. Applying it: the colour unticked stays the object's; one undo step
+  store.select(["asB"]);
+  const steps = store.history.length;
+  app.useObjectStyle(style().id);
+  const b = () => store.item("asB");
+  check(b().stroke.color === "#0000ff" && b().stroke.width === 2 && b().stroke.dash === "dash" && b().stroke.cap === "round"
+    && b().object_style === style().id && store.history.length === steps + 1,
+  "applying a style with its colour unticked keeps the object's colour, in one undo step", JSON.stringify(b().stroke));
+  await app.run("undo");
+  check(b().stroke.width === 1 && b().stroke.dash === "solid" && !b().object_style, "Undo takes the whole style off again", JSON.stringify(b()));
+  await app.run("redo");
+  check(b().stroke.width === 2 && b().object_style === style().id, "and Redo puts it back");
+  // 3. Matching: a colour of its own isn't a difference; a width is, and Clear changes puts back only that
+  store.update("B green", (doc) => { findDeep(doc.pages[store.pageIndex].items, "asB").stroke.color = "#00ff00"; });
+  inspector.render();
+  document.getElementById("itab-style")?.click();
+  const insp = () => document.querySelector("#inspector").textContent;
+  check(!/differs from Wide dashes/.test(insp()) && /Wide dashes sets only the line/.test(insp()),
+    "a colour of its own isn't a difference from a style that doesn't set colour; the Style tab says what it sets", insp().slice(0, 300));
+  store.update("B wider", (doc) => { findDeep(doc.pages[store.pageIndex].items, "asB").stroke.width = 4; });
+  inspector.render();
+  check(/This object differs from Wide dashes/.test(insp()), "a width of its own is");
+  app.clearObjectChanges();
+  check(b().stroke.width === 2 && b().stroke.color === "#00ff00", "Clear changes puts back what the style sets, not the colour", JSON.stringify(b().stroke));
+  // 4. Update the style to match: only what it sets; objects using it follow there, keeping their own changes
+  store.select(["asC"]);
+  app.useObjectStyle(style().id);
+  store.update("C wider", (doc) => { findDeep(doc.pages[store.pageIndex].items, "asC").stroke.width = 5; });
+  store.update("A changed", (doc) => {
+    const a = findDeep(doc.pages[store.pageIndex].items, "asA");
+    a.stroke = { ...a.stroke, color: "#123456", dash: "sysDot" };
+  });
+  app.redefineObjectStyle(style().id, store.item("asA"));
+  check(style().stroke.dash === "sysDot" && style().stroke.color === "#ff0000" && b().stroke.dash === "sysDot" && b().stroke.color === "#00ff00"
+    && store.item("asC").stroke.dash === "sysDot" && store.item("asC").stroke.width === 5,
+  "Update the style to match takes only what it sets, and the others follow there, keeping their own changes",
+  `${JSON.stringify(style().stroke)} ${JSON.stringify(b().stroke)}`);
+  // 5. Edit: the colour ticked later goes to the objects using it, in one step; the list shows what each sets
+  const editSteps = store.history.length;
+  const editing = app.editObjectStyle(style().id);
+  await until(() => top()?.classList.contains("os-aspects-dialog"));
+  dlg = top();
+  const again = dlg.querySelector("[data-aspect=line_color]");
+  check(!again.checked && dlg.querySelector("[data-aspect=line_width]").checked && /Edit object style/.test(dlg.textContent),
+    "Edit shows the style's tick boxes as they are");
+  again.checked = true;
+  again.dispatchEvent(new Event("change"));
+  [...dlg.querySelectorAll("button")].find((x) => x.textContent === "OK").click();
+  await editing;
+  check(!("aspects" in style()) && b().stroke.color === "#ff0000" && store.item("asC").stroke.color === "#ff0000"
+    && store.history.length === editSteps + 1, "an aspect ticked later goes to the objects using the style, in one step",
+  `${JSON.stringify(style())} ${b().stroke.color}`);
+  app.setObjectStyleAspects(style().id, ["line_width"]);
+  check(b().stroke.color === "#ff0000" && style().aspects.join() === "line_width", "unticking leaves the objects as they are");
+  app.run("objectStyles");
+  await until(() => top()?.querySelector(".os-pill"));
+  const pills = [...top().querySelectorAll(".os-pill")].map((p) => p.textContent);
+  const tip = tipOf(top().querySelector(".os-pills"));
+  check(pills.join() === "Line: width" && /colour/.test(tip?.desc || ""), "the Object styles list shows what each style sets, its callout what it leaves",
+    `${pills} ${JSON.stringify(tip)}`);
+  top().close();
+  // 6. Saved and opened again: the aspects come back
+  const path = (await rpc("save_document", store.doc, `${out}/selftest-style-aspects-${Date.now().toString(36)}`)).path;
+  const opened = (await rpc("open_document", path)).doc;
+  const back = opened.object_styles.find((x) => x.name === "Wide dashes");
+  check(back?.aspects?.join() === "line_width" && opened.pages[0].items.find((i) => i.id === "asB")?.object_style === back.id,
+    "the aspects are saved with the figure and come back", JSON.stringify(back));
+  // 7. An old figure's style (no aspects) sets everything, as before
+  const old = { id: "osOld", name: "Old style", stroke: { color: "#ff00ff", width: 3, dash: "solid", cap: "round", join: "round", opacity: 1 },
+    outline: null, arrow_start: null, arrow_end: null };
+  store.update("Old style", (doc) => { doc.object_styles.push(old); }, { select: ["asB"] });
+  app.useObjectStyle("osOld");
+  inspector.render();
+  check(b().stroke.color === "#ff00ff" && b().stroke.width === 3 && !/sets only/.test(insp()),
+    "an old figure's style sets everything, as before", JSON.stringify(b().stroke));
+  store.select([]);
+}
+
 // Dash spacing: the gaps between dashes and dots as a percentage of the style's, in the Line
 // section; the Dash menu's pictures are drawn at 2 pt so dots show
 async function dashSpacingChecks(app) {
@@ -6141,6 +6253,7 @@ export async function run(app, params) {
     if (params.get("only") === "multilook") { await multiLookChecks(app); throw ONLY; }
     if (params.get("only") === "freeform") { await freeformChecks(app); throw ONLY; }
     if (params.get("only") === "areagap") { await areaGapChecks(app); throw ONLY; }
+    if (params.get("only") === "objectstyles") { await objectStyleChecks(app, out); throw ONLY; }
     // In a 1440 px window (the app's own size) each ribbon tab is one row, the drawing tools fit
     // down the side without scrolling, and nothing spills off the window
     const ribbonTabs = [...document.querySelectorAll(".rtab")];
@@ -7452,6 +7565,7 @@ export async function run(app, params) {
     await multiLookChecks(app);
     await freeformChecks(app);
     await areaGapChecks(app);
+    await objectStyleChecks(app, out);
     store.setDoc(keepDoc);
     store.autosaveKey = keepKey;
     store.dirty = keepDirty;

@@ -626,6 +626,27 @@ kbd { font-family: var(--font); border: 1px solid var(--line); border-radius: 0.
 .palettes .btn { display: inline-flex; align-items: center; gap: 0.3rem; }
 .swatch-row .hint { min-width: 4.4rem; text-align: right; }
 .style-sample { font-size: 1.1rem; min-width: 2rem; text-align: center; }
+/* Object styles' aspects: the list's labels of what each style sets, and the tick boxes for them */
+.os-row { align-items: flex-start; }
+.os-row > .style-sample, .os-row > .btn { margin-top: 0.3rem; flex: 0 0 auto; }
+.os-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.2rem; }
+.os-row-main input[type="text"] { width: 100%; }
+.os-row-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; }
+.swatch-row .os-row-sub .hint { min-width: 0; text-align: left; }
+.os-pills { display: inline-flex; flex-wrap: wrap; gap: 0.25rem; }
+.os-pill { display: inline-flex; align-items: center; gap: 0.25rem; padding: 0 0.4rem; border: 1px solid var(--line);
+  border-radius: 0.6rem; font-size: 0.78rem; line-height: 1.25rem; color: var(--text); background: var(--panel-2); white-space: nowrap; }
+.os-pill.partial { border-style: dashed; }
+.os-icon { flex: 0 0 auto; color: var(--muted); }
+.os-aspects-dialog .dialog-body fieldset.os-aspects { padding: 0.2rem 0.7rem 0.4rem; }
+.os-aspects legend .check-line { padding: 0; gap: 0.4rem; }
+.os-aspects legend .check-line > span { flex: 0 1 auto; }
+.os-aspect { padding: 0.12rem 0 0.12rem 1.6rem; flex-wrap: nowrap; }
+.check-line > span.os-value { flex: 0 1 auto; color: var(--muted); font-size: 0.85rem; text-align: right;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.os-value .chip { margin-right: 0.3rem; }
+.os-none:empty { display: none; }
+.os-dialog > label { display: block; margin-bottom: 0.3rem; }
 
 /* Isolation mode: the rest of the page faded while a group is edited inside, and a note naming it */
 .outside-scope { opacity: 0.3; }
