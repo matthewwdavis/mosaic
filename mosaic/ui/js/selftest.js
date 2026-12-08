@@ -4596,7 +4596,10 @@ async function compareChecks(app, out) {
     // Pages drawn only as they come into view, at the engine's set widths; marks over them
     const slots = (side) => [...view.sheets[side].querySelectorAll(".compare-slot")];
     const img = (side, i) => slots(side)[i]?.querySelector("img");
-    await until(() => img("left", 0)?.complete && img("left", 0)?.naturalWidth > 0 && img("right", 0)?.naturalWidth > 0, 60000);
+    // (and, should the fit have asked for a larger drawing meanwhile, until that one is in)
+    const drawnAt = (side) => img(side, 0)?.complete && img(side, 0).naturalWidth > 0
+      && img(side, 0).naturalWidth === Number(new URL(img(side, 0).src).searchParams.get("w"));
+    await until(() => drawnAt("left") && drawnAt("right"), 60000);
     const w0 = new URL(img("right", 0)?.src || "http://x/").searchParams.get("w");
     check(img("left", 0)?.naturalWidth > 0 && [240, 480, 960, 1920].includes(Number(w0)) && Number(w0) === img("right", 0).naturalWidth
       && /\/sides\/[0-9a-f]+\/right\/0\?w=/.test(img("right", 0).src),
