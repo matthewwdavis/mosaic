@@ -3,7 +3,7 @@
 import { rpc } from "./api.js";
 import { ZOOM_MAX, ZOOM_MIN, canvas, visionMatrix } from "./canvas.js";
 import { makeZoomBox } from "../../labapp/zoombox.js";   // (the zoom percentage to type into, shared with prose: labapp's web/zoombox.js)
-import { historyPanel, historySettings } from "../../labapp/history.js";   // (History's panel and settings, shared with prose: labapp's web/history.js)
+import { historyAccount, historyPanel, historySettings } from "../../labapp/history.js";   // (History's panel and settings, shared with prose: labapp's web/history.js)
 import { combineWindow } from "./combine.js";   // (History's Combine window)
 import { openCompare } from "./compare.js";   // (History's Compare window)
 import { menuPaths, openCommandSearch } from "../../labapp/cmdsearch.js";   // (command search, shared with prose: labapp's web/cmdsearch.js)
@@ -1459,32 +1459,20 @@ export const panels = {
       confirm: (title, text) => this.confirm(title, text),
       message: (title, text) => this.tell(title, text),
     });
-    // Backups to GitHub: offered (above) only while this copy is set up for them and signed in to
-    // GitHub; this line says which account, how to sign in, or that backups aren't set up yet.
+    // Backups to GitHub: the GitHub sign-in line (labapp's historyAccount, the same in every app of
+    // the suite: mosaic's own sign-in for backups, apart from the updates'). Backups are offered
+    // above only while it's set up and signed in; this copy says when it has no GitHub app yet.
     // Nothing else ever asks
-    const account = h("p", { class: "hint history-backup-account" });
-    const drawAccount = async () => {
-      const a = await rpc("history_backup_account").catch(() => null);
-      if (!a) return account.replaceChildren();
-      if (!a.set_up) return account.replaceChildren(a.not_set_up || "");   // (no GitHub app for backups yet: no sign-in offered)
-      if (a.login) {
-        account.replaceChildren(`Backups go to your GitHub account, ${a.login}: each figure a private backup on GitHub of its own. `,
-          button("Sign out of GitHub: forget mosaic's GitHub sign-in on this computer (its updates use it too)", async () => {
-            await rpc("github_signout").catch(() => {});
-            await got.refresh();
-            drawAccount();
-          }, "Sign Out of GitHub"));
-      } else if (a.can_sign_in) {
-        account.replaceChildren("To back figures up to GitHub, each a private backup of its own, sign in to GitHub. ",
-          button("Sign in to GitHub with a code, once on this computer, to back figures up", async () => {
-            await updates.signInDialog("backup");
-            await got.refresh();
-            drawAccount();
-          }, "Sign In to GitHub…"));
-      } else account.replaceChildren();
-    };
-    drawAccount();
-    return h("fieldset", { class: "history-settings" }, h("legend", {}, "History"), got.el, account);
+    const account = historyAccount(document, {
+      call: (action, payload) => rpc("history_backup", action, payload || {}),
+      openUrl: (url) => rpc("open_url", url),
+      confirm: (title, text, ok) => this.confirm(title, text, ok),
+      message: (title, text) => this.tell(title, text),
+      changed: () => got.refresh(),
+      showNotSetUp: true,
+      noBrowser: new URLSearchParams(location.search).has("selftest"),   // (the self-test stands in for GitHub)
+    });
+    return h("fieldset", { class: "history-settings" }, h("legend", {}, "History"), got.el, account.el);
   },
   // File ▸ Restore from Backup…: which figure's backup to bring in. backups: [{name, url, updated}]
   // (the signed-in account's); or a backup's address typed. The address, or null (cancelled)
