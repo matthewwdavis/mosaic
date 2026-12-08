@@ -1217,19 +1217,32 @@ class Api(agentchat.AgentChatApi):
         if self._history is None:
             self._history = figurehistory.make_service(lambda: self.prefs_get().get("history"),
                                                        lambda d: self.prefs_set({"history": d}), self._history_notify,
-                                                       backup_target=lambda ident: self.backups.target(ident))
+                                                       backup_target=lambda ident: self.backups.target(ident),
+                                                       backup_ready=lambda: self.backups.ready())
         return self._history
 
     @property
     def backups(self):
-        """Where figures' History is backed up on GitHub (historybackup.py), through mosaic's GitHub sign-in."""
+        """Where figures' History is backed up on GitHub, through mosaic's own GitHub sign-in for
+        backups ("mosaic GitHub sign-in (backups)", apart from the updates'): labapp's
+        githubaccount.py and historybackup.py. The suite's GitHub App's Client ID is in
+        _labapp/githubapp.json (MOSAIC_BACKUP_CLIENT_ID stands in for it); while it's empty, backing
+        up isn't set up and nothing is sent. MOSAIC_GITHUB_API / _WEB: a stand-in GitHub. Settings key
+        "history_backups" as before: backups made before keep going to the same place."""
         if self._backups is None:
-            from .historybackup import Backups
+            from .._labapp import githubaccount, historybackup
+            from .._labapp.updates import Keystore
 
             def name_of(ident):
                 rec = self._history_service().store.record(ident) if self._history_service().exists() else None
                 return (rec or {}).get("name")
-            self._backups = Backups(lambda: self.updater, self.prefs_get, self.prefs_set, name_of)
+            account = githubaccount.Account("mosaic", env="MOSAIC", version=__version__,
+                                            make_store=lambda service: Keystore(service, "mosaic"), lock_dir=config_dir())
+            self._backups = historybackup.Backups(
+                account, "mosaic", self.prefs_get, self.prefs_set, pref="history_backups",
+                naming=historybackup.Naming("mosaic", id_chars=8, name_chars=60, strip=(".mff", ".mosaic", ".figasm"),
+                                            fallback="figure"),
+                doc_name=name_of, last_ok=lambda ident: self._history_service().backup_state(ident).get("last_ok"))
         return self._backups
 
     def _history_notify(self, notice: dict) -> None:
@@ -1331,14 +1344,7 @@ class Api(agentchat.AgentChatApi):
         shared HistoryService answers them. Backups are offered (Settings' switch, the panel's line)
         only while this copy is set up for them and signed in to GitHub (historybackup.py): until
         then, nothing said of them."""
-        got = self._history_service().handle(action, payload or {})
-        if action == "settings" and isinstance(got, dict) and got.get("backup_available"):
-            got["backup_available"] = self.backups.signed_in()
-        elif action in ("list", "backup_state") and isinstance(got, dict):
-            b = got.get("backup") if action == "list" else got
-            if isinstance(b, dict) and b.get("available"):
-                b["available"] = self.backups.signed_in()
-        return got
+        return self._history_service().handle(action, payload or {})
 
     def history_keep(self, doc: dict, path: str, note: str | None = None) -> dict:
         """File > Save Checkpoint…: the figure as it is now kept in its history, under the note
@@ -1564,54 +1570,61 @@ class Api(agentchat.AgentChatApi):
             latest = None
         return {"status": got.get("status"), "doc": ident, "drafts": names, "latest": latest}
 
-    # Backups to GitHub (historybackup.py) .......................................................
+    # Backups to GitHub (labapp's githubaccount.py and historybackup.py: self.backups) ................
 
-    def history_backup_account(self) -> dict:
-        """Settings ▸ History's backup line: {"set_up" (this copy has a GitHub app for backups:
-        historybackup.py), "not_set_up" (the words when not), "login" (signed in as, or None),
-        "can_sign_in"}."""
-        from .historybackup import NOT_SET_UP
-        if not self.backups.set_up():
-            return {"set_up": False, "not_set_up": NOT_SET_UP, "login": None, "can_sign_in": False}
-        return {"set_up": True, "login": self.backups.login(), "can_sign_in": bool(self.updater.status().get("configured"))}
+    def history_backup(self, action: str, payload: dict | None = None):
+        """Settings ▸ History's GitHub sign-in line (labapp's web/history.js historyAccount):
+        "status", "check", "sign_in", "sign_in_cancel", "sign_out", "list". Its words on failure."""
+        from .._labapp.historybackup import BackupError
+        try:
+            return self.backups.handle(action, payload or {})
+        except BackupError as exc:
+            raise ValueError(str(exc)) from None
 
     def history_backups(self) -> list[dict]:
-        """File ▸ Restore from Backup…: the figures backed up to the signed-in GitHub account."""
-        from .historybackup import BackupError
+        """File ▸ Restore from Backup…: the figures backed up to the signed-in GitHub account
+        ([{"owner", "name", "id", "title", "pushed", "updated" (the same), "url"}], newest first)."""
+        from .._labapp.historybackup import BackupError
         try:
-            return self.backups.backups()
+            return [{**b, "updated": b.get("pushed")} for b in self.backups.list()]
         except BackupError as exc:
             raise ValueError(str(exc)) from None
 
     def history_restore_backup(self, url: str) -> dict:
         """A figure's History brought in from its backup on GitHub (History must be on): {"doc",
         "status", "name" (the figure's), "latest" (its open draft's newest checkpoint)}. The editor
-        then asks where to keep the figure (history_backup_open)."""
-        from .historybackup import BackupError
+        then asks where to keep the figure (history_backup_open). `url`: a backup's address on
+        GitHub (or owner/name), a folder or a file:// address."""
+        from .._labapp.historybackup import BackupError, parse_url
         url = (url or "").strip()
         if not re.match(r"^(https?://|file://|/)", url):
             if re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", url):
                 url = f"{self.backups_web()}/{url}"
             else:
                 raise ValueError("That isn't a backup's address (such as https://github.com/you/mosaic-figure-1a2b3c4d).")
-        if url.startswith(("http://", "https://")) and not url.endswith(".git"):
-            url += ".git"
         svc = self._history_service()
-        token = self.backups.token() if url.startswith(("http://", "https://")) else None
+        if not svc.enabled():   # (said before anything is asked of GitHub)
+            raise ValueError("History is off. Turn it on in Settings ▸ History to bring a backup in.")
+        place = parse_url(url) if url.startswith(("http://", "https://")) else None
+        if url.startswith(("http://", "https://")) and not place:
+            raise ValueError("That isn't a backup's address (such as https://github.com/you/mosaic-figure-1a2b3c4d).")
         try:
-            got = svc.restore_backup(url, token, username="x-access-token" if token else None)
+            if place:
+                src = self.backups.source(*place)
+                got = svc.restore_backup(src["url"], src["token"], username=src["username"])
+            else:
+                got = svc.restore_backup(url, None)
         except BackupError as exc:
             raise ValueError(str(exc)) from None
         ident = got.get("doc")
-        if ident and url.startswith(("http://", "https://")):
-            self.backups.remember_restored(ident, url)
+        if ident and place:
+            self.backups.restored(ident, *place)
         rec = svc.store.record(ident) if ident else None
         return {"doc": ident, "status": got.get("status"), "name": (rec or {}).get("name"),
                 "latest": svc.store.latest(ident) if ident else None}
 
     def backups_web(self) -> str:
-        from .historybackup import web_base
-        return web_base()
+        return self.backups.account.web_base()
 
     def history_backup_open(self, ident: str, cid: str, path: str) -> dict:
         """A figure brought in from its backup, kept at `path` (its own id kept, so it goes on
@@ -2315,6 +2328,53 @@ class Api(agentchat.AgentChatApi):
         self.updater.restart = False
         self.restart_asked = False
         return self.updater.status()
+
+    def selftest_github(self, spec: dict | None) -> dict:
+        """Point backups' GitHub sign-in at a stand-in GitHub on this computer (labapp's
+        fakegithub) for the editor self-test (only while testing, with MOSAIC_FAKE_CLIPBOARD):
+        spec {"set_up": bool} says whether this copy has a GitHub app to sign in with; the
+        sign-in is kept in a file in the settings folder, never the Keychain. None stops the
+        stand-in and puts everything back."""
+        if not os.environ.get("MOSAIC_FAKE_CLIPBOARD"):
+            raise PermissionError("only for the editor self-test")
+        names = ("MOSAIC_GITHUB_API", "MOSAIC_GITHUB_WEB", "MOSAIC_BACKUP_CLIENT_ID", "MOSAIC_KEYSTORE")
+        stand_in = getattr(self, "_selftest_github", None)
+        if spec is not None and spec.get("wait_sign_in"):
+            # (the sign-in under way, until GitHub, stood in for, has taken the code: in real time,
+            # which the headless self-test's clock isn't)
+            end = time.time() + 20
+            while time.time() < end and self.backups.handle("status", {}).get("state") == "waiting":
+                time.sleep(0.05)
+            return self.backups.handle("status", {})
+        if spec is None:
+            if stand_in is not None:
+                gh, saved = stand_in
+                gh.stop()
+                for name, value in saved.items():
+                    if value is None:
+                        os.environ.pop(name, None)
+                    else:
+                        os.environ[name] = value
+                self._selftest_github = None
+            self._backups = None
+            return {}
+        if stand_in is None:
+            from .._labapp.fakegithub import FakeGitHubSync
+            folder = os.path.join(config_dir(), "selftest-github")
+            os.makedirs(folder, exist_ok=True)
+            gh = FakeGitHubSync(folder, signin_login="selftest-user").start()
+            gh.install("selftest-user")
+            stand_in = self._selftest_github = (gh, {name: os.environ.get(name) for name in names})
+        gh = stand_in[0]
+        os.environ["MOSAIC_GITHUB_API"] = gh.api
+        os.environ["MOSAIC_GITHUB_WEB"] = gh.web
+        os.environ["MOSAIC_KEYSTORE"] = "file"
+        if spec.get("set_up"):
+            os.environ["MOSAIC_BACKUP_CLIENT_ID"] = gh.client_id
+        else:
+            os.environ.pop("MOSAIC_BACKUP_CLIENT_ID", None)
+        self._backups = None   # (a new sign-in, made with the above)
+        return self.backups.handle("status", {})
 
 
 def asset_preview_key(sha: str, kind: str) -> str:

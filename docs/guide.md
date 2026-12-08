@@ -1584,11 +1584,15 @@ versions of your figures, it offers once to turn it on.
 - **Backups to GitHub** (not set up yet in this copy of mosaic: Settings ▸ History says so, and
   nothing is sent; once it is, off until you turn them on in Settings ▸ History): each figure's History
   goes to a private backup on GitHub of its own, in your account, made for it the first time
-  (on GitHub's site it's a private repository named `mosaic-<the figure's name>-…`), after each named checkpoint, once a day, or only when you click
+  (GitHub's site lists it among your “Repositories”, named `mosaic-<the figure's name>-…`), after each named checkpoint, once a day, or only when you click
   **Back Up Now** in File ▸ History…, whose foot says when it was last backed up, or why not, and
   how much of GitHub's large-file storage it uses (files over 100 MB go there: 1 GB is free).
-  Backups need mosaic signed in to GitHub: Settings ▸ History says which account, or has **Sign In
-  to GitHub…**; until then backups aren't offered and nothing is sent. A backup renamed on
+  Backups have a GitHub sign-in of their own, apart from the one for updates: Settings ▸ History
+  has **Sign In to GitHub…** (a code you type on GitHub's page, once on this computer), then says
+  which account. If mosaic's GitHub app isn't installed on your account yet, or isn't allowed
+  something backups need, it says what, with **Install on GitHub…** or **Review on GitHub…** and
+  **Check Again**; **Sign Out of GitHub** forgets the sign-in here (the backups stay on GitHub).
+  Until then backups aren't offered and nothing is sent. A backup renamed on
   GitHub is followed; one deleted there is made again. A backup never replaces checkpoints this
   computer doesn't have: bring them in first with Restore from Backup.
 - **File ▸ Restore from Backup…** lists the figures backed up to your GitHub account (or takes a

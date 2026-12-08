@@ -54,14 +54,16 @@ def root() -> str:
     return os.path.join(config_dir(), "history")
 
 
-def make_service(prefs_get, prefs_set, notify=None, backup_target=None) -> HistoryService:
+def make_service(prefs_get, prefs_set, notify=None, backup_target=None, backup_ready=None) -> HistoryService:
     """The app's History. prefs_get(): the preferences' "history" (or None: never set);
     prefs_set(d): keep it. notify(notice): a quiet notice for the person (the size notice).
-    backup_target(doc): where a figure is backed up (historybackup.py), or None."""
+    backup_target(doc): where a figure is backed up (labapp's historybackup.py), or None;
+    backup_ready(): whether backing up is set up and signed in (else not offered)."""
     home = config_dir()
     return HistoryService(root(), "mosaic", prefs_get, prefs_set, author=None, log=diagnostics.note,
                           importer=lambda store, progress: historyimport.import_mosaic(store, home, progress),
-                          notify=notify, backup_target=backup_target, normalise=normalise)
+                          notify=notify, backup_target=backup_target, backup_ready=backup_ready,
+                          normalise=normalise)
 
 
 def doc_id(doc: dict | None) -> str | None:

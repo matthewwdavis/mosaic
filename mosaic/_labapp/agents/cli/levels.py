@@ -10,8 +10,8 @@ Where a program can't put its question to the app (Codex and Gemini CLI run with
 ask when started in the background), the level falls to the nearest safer thing that program can
 do, and `note` says so in the panel: nothing is ever allowed that the level doesn't allow.
 
-A provider may also declare a level it can't honour at all (UNAVAILABLE): Codex can't ask before
-commands, so "edit" isn't offered for it. The panel greys that stop and the slider skips it; here,
+A provider may also declare a level it can't honour at all (UNAVAILABLE): Codex and Gemini CLI
+can't ask before commands, so "edit" isn't offered for them. The panel greys that stop and the slider skips it; here,
 `usable()` turns such a level into the nearest safer one the provider has, and `plan()` always does
 that first, so a send at a level the provider can't honour runs at the safer one, never as asked.
 
@@ -62,14 +62,13 @@ CODEX = {
 }
 
 # Gemini CLI: its approval modes; run without a terminal, anything it would ask about is refused (its
-# policy still lets through the commands it counts as safe, ones that only look)
+# policy still lets through the commands it counts as safe, ones that only look), so asking levels
+# fall back, and "edit" (ask before commands) isn't offered at all (UNAVAILABLE)
 GEMINI = {
     "look": {"args": ["--approval-mode", "default"], "asks": False,
              "note": ""},
     "ask": {"args": ["--approval-mode", "default"], "asks": False, "effective": "look",
-            "note": "Gemini CLI can't stop to ask you inside the app, so at this level anything it would ask about is refused: it only looks."},
-    "edit": {"args": ["--approval-mode", "auto_edit"], "asks": False,
-             "note": "Gemini CLI can't ask you before a command inside the app: it edits files, and runs only commands it counts as safe (ones that only look)."},
+            "note": "Gemini CLI can't stop to ask you inside the app, so at this level it only looks: it changes no files, and anything it would ask you about is refused."},
     "auto": {"args": ["--approval-mode", "yolo"], "asks": False,
              "note": "In a folder Gemini CLI doesn't trust (its own folder-trust setting), it falls back to refusing changes."},
 }
@@ -81,7 +80,8 @@ TABLE = {"claude": CLAUDE, "codex": CODEX, "gemini": GEMINI}
 
 # Levels a provider can't honour, with the reason the panel gives (greyed stop, its hover and focus
 # words, read to screen readers). Each provider's table has no entry for these
-UNAVAILABLE = {"codex": {"edit": "Codex can't ask before commands"}}
+UNAVAILABLE = {"codex": {"edit": "Codex can't ask before commands"},
+               "gemini": {"edit": "Gemini CLI can't ask before commands"}}
 
 
 def valid(level: str | None) -> str:
