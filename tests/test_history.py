@@ -589,3 +589,17 @@ def test_the_size_notice_comes_once(on, docs):
     assert wait(lambda: api._history._notices, 10)
     got = api.history("notices", {})
     assert [n["kind"] for n in got] == ["size"] and api.history("notices", {}) == []
+
+
+def test_quitting_closes_history_once_its_background_work_is_done(api, on, docs):
+    """window.py's leaving(): Api.close_history (labapp's HistoryService.close) waits for the work
+    a save started (keeping checkpoints tidy) and closes the store; History used again opens it."""
+    fresh = Api()
+    assert fresh.close_history() is True and fresh._history is None   # (History never used: nothing made)
+    path = str(docs / "Fig.mff")
+    ident = on.save_document(figure("Fig", boxes=1), path)["document_id"]
+    d = figure("Fig", boxes=2)
+    figurehistory.set_id(d, ident)
+    on.save_document(d, path)
+    assert on.close_history() is True and on._history._store is None
+    assert len(on.history("list", {"doc": ident})["entries"]) == 2
