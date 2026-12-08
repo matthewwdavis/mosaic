@@ -4328,8 +4328,6 @@ async function historyTransferChecks(app, out) {
   const top = () => [...document.querySelectorAll("dialog[open]")].pop();
   const closeAll = () => { for (const d of document.querySelectorAll("dialog[open]")) d.close(); };
   const told = [];
-  const base = { kind: "installed", mode: "off", channel: "stable", access: "public", configured: true, error: null, busy: null,
-    failed: null, update: null, staged: null, previous: null, updated: null, installing: false, checked: Date.now() / 1000 };
   try {
     await app.historyCall("set_settings", { changes: { enabled: true, backup: false } });
     for (let i = 0; i < 300 && (await app.historyCall("import")).running; i++) await wait(100);
@@ -4350,36 +4348,35 @@ async function historyTransferChecks(app, out) {
     const took = await app.historyFromFile(dest);
     check(took?.status === "unchanged" && !told.length, "opening it where its History is already kept takes nothing in twice",
       `${JSON.stringify(took)} ${told.join(" | ")}`);
-    // Settings ▸ History: no GitHub app for backups in this copy yet: said so, no sign-in offered,
-    // even signed in for updates
-    await rpc("selftest_update", { ...base, signed_in: "selftest-user", backup_set_up: false });
+    // Settings ▸ History: no GitHub app for backups in this copy yet (a stand-in GitHub, labapp's
+    // fakegithub, from here on): said so, no sign-in offered, no backups
+    const acct = () => top()?.querySelector(".labapp-history-account");
+    await rpc("selftest_github", { set_up: false });
     await app.run("preferences");
     let dlg = top();
-    await until(() => /isn't set up/.test(dlg?.querySelector(".history-backup-account")?.textContent || ""));
-    check(!dlg.querySelector(".labapp-history-settings [data-key=backup]") && !dlg.querySelector(".history-backup-account button")
-      && /isn't set up/.test(dlg.querySelector(".history-backup-account")?.textContent || ""),
-    "backups not set up in this copy: Settings ▸ History says so, offers no backups and no sign-in (signed in for updates or not)",
-    dlg?.querySelector(".history-backup-account")?.textContent);
+    await until(() => /isn't set up/.test(acct()?.textContent || ""));
+    check(!dlg.querySelector(".labapp-history-settings [data-key=backup]") && !acct()?.querySelector("button")
+      && /a private backup on GitHub isn't set up in this copy of mosaic yet/.test(acct()?.textContent || ""),
+    "backups not set up in this copy: Settings ▸ History says so, offers no backups and no sign-in",
+    acct()?.textContent);
     closeAll();
-    base.backup_set_up = true;   // (from here: a copy with a GitHub app for backups, stood in for)
-    // Set up: no sign-in, no backups offered; signed in (stood in for), they are
-    await rpc("selftest_update", { ...base, signed_in: null });
+    // Set up, not signed in: no backups offered, only Sign In to GitHub…
+    await rpc("selftest_github", { set_up: true });
     await app.run("preferences");
     dlg = top();
-    await until(() => dlg?.querySelector(".history-backup-account button"));
+    await until(() => acct()?.querySelector("button[data-act=signin]"));
     check(!dlg.querySelector(".labapp-history-settings [data-key=backup]")
-      && /Sign In to GitHub/.test(dlg.querySelector(".history-backup-account")?.textContent || ""),
-    "not signed in to GitHub: Settings ▸ History offers no backups, only a line on signing in",
-    dlg?.querySelector(".history-backup-account")?.textContent);
-    closeAll();
-    await rpc("selftest_update", { ...base, signed_in: "selftest-user" });
-    await app.run("preferences");
-    dlg = top();
-    await until(() => dlg?.querySelector(".labapp-history-settings [data-key=backup]") && /selftest-user/.test(dlg.querySelector(".history-backup-account")?.textContent || ""));
+      && acct()?.querySelector("button[data-act=signin]")?.textContent === "Sign In to GitHub…",
+    "not signed in to GitHub: Settings ▸ History offers no backups, only Sign In to GitHub…",
+    acct()?.textContent);
+    // Sign In to GitHub…: a code to type on GitHub (the stand-in takes it), then signed in, and backups offered
+    acct().querySelector("button[data-act=signin]").click();
+    await until(() => /selftest-user/.test(acct()?.textContent || "") && dlg.querySelector(".labapp-history-settings [data-key=backup]"), 20000);
     check(dlg.querySelector(".labapp-history-settings [data-key=backup]") && dlg.querySelector(".labapp-history-settings [data-key=backup_when]")
-      && /selftest-user/.test(dlg.querySelector(".history-backup-account")?.textContent || ""),
-    "signed in: Settings ▸ History has backups (on or off, and when) and says which GitHub account",
-    dlg?.querySelector(".history-backup-account")?.textContent);
+      && /Signed in to GitHub as selftest-user/.test(acct()?.textContent || "")
+      && !/repositor|\bgit\b|\bpush/i.test(acct()?.textContent || ""),
+    "Sign In to GitHub…: once GitHub has the code, Settings ▸ History says which account and has backups (on or off, and when)",
+    acct()?.textContent);
     closeAll();
     await app.historyCall("set_settings", { changes: { backup: true, backup_when: "manual" } });
     await app.run("history");
@@ -4389,21 +4386,27 @@ async function historyTransferChecks(app, out) {
       && [...dlg.querySelectorAll(".labapp-history-backup button")].some((b) => b.textContent === "Back Up Now"),
     "with backups on, File ▸ History… says how the figure's backup stands, with Back Up Now", dlg?.querySelector(".labapp-history-backup")?.textContent);
     closeAll();
-    // File ▸ Restore from Backup…: which backup (cancelled here)
+    // File ▸ Restore from Backup…: which backup (cancelled here); signed in: the account's backups listed
     let offered = null;
     panels.backupPicker = async (list) => { offered = list; return null; };
-    await rpc("selftest_update", { ...base, signed_in: null });
     await app.run("restoreFromBackup");
-    check(Array.isArray(offered) && offered.length === 0 && app.commands.restoreFromBackup && app.menuSpec().find((m) => m.title === "File").items
+    check(Array.isArray(offered) && app.commands.restoreFromBackup && app.menuSpec().find((m) => m.title === "File").items
       .some((it) => it.title === "Restore from Backup…"),
-    "File ▸ Restore from Backup… asks which backup (not signed in: none listed, an address can be typed)", JSON.stringify(offered));
+    "File ▸ Restore from Backup… asks which backup (signed in: the account's backups listed, an address can be typed)", JSON.stringify(offered));
+    // Signed out: none listed
+    await rpc("history_backup", "sign_out", {});
+    offered = null;
+    await app.run("restoreFromBackup");
+    check(Array.isArray(offered) && offered.length === 0,
+      "signed out: File ▸ Restore from Backup… lists no backups (an address can still be typed)", JSON.stringify(offered));
   } finally {
     panels.pathDialog = pathDialog;
     panels.tell = tell;
     panels.backupPicker = picker;
     app.info.native = native;
     closeAll();
-    await rpc("selftest_update", null).catch(() => {});
+    await rpc("history_backup", "sign_out", {}).catch(() => {});
+    await rpc("selftest_github", null).catch(() => {});
     await app.historyCall("set_settings", { changes: { enabled: false, backup: false } }).catch(() => {});
     store.setDoc(await rpc("new_document"));
   }
