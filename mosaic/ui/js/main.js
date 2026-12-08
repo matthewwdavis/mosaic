@@ -24,6 +24,7 @@ import { spacedStarts } from "./gaps.js";
 import { panels } from "./panels.js";
 import { citeDialog } from "./cite.js";
 import { textRibbon } from "./textribbon.js";
+import { colourTools } from "./colourtools.js";
 import { historyNotice, restoreNotice } from "../../labapp/history.js";   // (History's notices in the status bar)
 import { installTips } from "../../labapp/tips.js";   // (a button's callout, shared with prose: labapp's web/tips.js)
 import { isSearchKey } from "../../labapp/cmdsearch.js";   // (command search's ⌘⇧P, shared with prose)
@@ -120,7 +121,7 @@ const app = {
         c("Cut", "cut"), c("Copy", "copy"), c("Paste", "paste"), c("Paste as Picture", "pastePicture"),
         c("Duplicate", "duplicate"), c("Transform Again", "transformAgain"), c("Delete", "delete"), c("Select All", "selectAll"),
         { title: "Select Same", items: SAME.map(([what, name]) => c(name.replace(/\b(?!and\b|of\b)\w/g, (ch) => ch.toUpperCase()), sameCommand(what))) }, "-",
-        c("Copy Style", "copyStyle"), c("Paste Style", "pasteStyle")] },
+        c("Copy Style", "copyStyle"), c("Paste Style", "pasteStyle"), c("Pick Colour from Page", "eyedropper")] },
       { title: "View", items: [c("Zoom In", "zoomIn"), c("Zoom Out", "zoomOut"), c("True Size", "zoom100"),
         c("Fit Page in Window", "zoomFit"), tick("Fit on Window Resize", "toggleFitOnResize"), c("Centre Page", "centrePage"), "-",
         tick("Rulers", "toggleRulers"), tick("Grid", "toggleGrid"), tick("Guides", "toggleGuides"), tick("Snap", "toggleSnap"),
@@ -3087,7 +3088,12 @@ app.commands = {
   exportWithHistory: cmd("Export with history: a copy of the figure's file that carries its whole History, to send or move to another computer",
     () => app.exportWithHistory(), null, null, "Export with History"),
   preflight: cmd("Check before export", () => panels.preflightDialog(), `${M}${S}E`, key("e", { shift: true }), "Check"),
-  insertPicture: cmd("Insert picture", () => app.insertPicture(), "I", (e) => plain(e) && !e.shiftKey && e.key.toLowerCase() === "i", "Picture"),
+  // (⇧I since 7 Dec 2026: I is the eyedropper, as in Illustrator, Photoshop, Affinity and Figma)
+  insertPicture: cmd("Insert picture", () => app.insertPicture(), `${S}I`, (e) => plain(e) && e.shiftKey && e.key.toLowerCase() === "i", "Picture"),
+  // The eyedropper (colourtools.js): a colour from the page for the colour last changed in the
+  // selection (else its fill, line or text); with nothing selected, a colour for the Recent row
+  eyedropper: cmd("Eyedropper: pick a colour from the page for the selection (the colour you changed last, else its fill, line or text)",
+    () => colourTools.pickForSelection(), "I", (e) => plain(e) && !e.shiftKey && e.key.toLowerCase() === "i", "Eyedropper"),
   undo: cmd("Undo", () => app.undo(), `${M}Z`, key("z"), "Undo"),
   redo: cmd("Redo", () => app.redo(), `${M}${S}Z`,
     (e) => key("z", { shift: true })(e) || (!isMac && key("y")(e)), "Redo"),
@@ -3650,6 +3656,7 @@ async function start() {
   updates.init(app, panels);   // the status bar's note when a new version is ready
   splitters.init(app);
   inspector.init(document.getElementById("inspector"), app);
+  colourTools.init(app);   // (the colour menus' Recent row and the eyedropper)
   rpc("fonts").then((f) => { app.fonts = f; }).catch(() => {});
   let state = null;
   store.on((what) => {

@@ -115,7 +115,9 @@ changes and the editor's conversion of runs to HTML and back (`tests/test_text_f
 with the engine and exports' side), `--only textformat` every character setting × selection ×
 way in (Home tab, keys, panel) × way out of typing, with undo, copy and paste and save and open
 (what's shown while typing must be what's read and what's kept), and `--only cmdsearch` command
-search (⌘⇧P and ⌘/, labapp's cmdsearch.js). To run it in
+search (⌘⇧P and ⌘/, labapp's cmdsearch.js), and `--only colourtools` the colour menus' This figure and
+Recent rows and the eyedropper (its buttons, I, Escape; colourtools.js; `tests/test_colour_tools.py` has the
+engine side: the settings' recent colours and the colour drawn at a point). To run it in
 the app's own window (WebKit on a Mac):
 
 ```sh
@@ -134,7 +136,7 @@ the editor starts and that an edit switches on the close confirmation. On a Mac 
 every keyboard shortcut with real key events, through AppKit and pywebview as a key press goes
 (`mosaic/app/keycheck.py`), since the self-test's own key presses never leave the page;
 ⌘-clicks with real mouse events; and pastes text, a PDF, a copied file and a screenshot from the
-real clipboard (put back afterwards): `SMOKE keys: 102 of 102 passed`; then bold, italic, underline, superscript and subscript from
+real clipboard (put back afterwards): `SMOKE keys: 104 of 104 passed`; then bold, italic, underline, superscript and subscript from
 real key presses while typing, ended by Escape and by a click on the page, and ⌘Z/⌘⇧Z after them
 (the Edit menu's undo, as AppKit sends it): `SMOKE text formatting: 11 of 11 passed`. A dialog open at the start
 (such as the offer to recover unsaved work) is closed first, as Not now closes it. Then it hands the web view drags from PowerPoint (made up, since a

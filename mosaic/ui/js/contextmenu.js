@@ -54,6 +54,10 @@ function fill(el, entries) {
       el.append(h("div", { class: "menu-heading", role: "presentation" }, e.heading));
       continue;
     }
+    if (e.chips) {
+      el.append(chipRow(e));
+      continue;
+    }
     const checkable = e.checked !== undefined;
     const item = h("button", { type: "button", class: "menu-item", tabindex: -1, "data-value": e.value,
       role: checkable ? "menuitemcheckbox" : "menuitem", "aria-checked": checkable ? String(!!e.checked) : null,
@@ -74,6 +78,23 @@ function fill(el, entries) {
   }
   el.addEventListener("keydown", (ev) => contextMenu.key(ev));
   el.addEventListener("contextmenu", (ev) => ev.preventDefault());
+}
+
+// A row of colour chips (the colour menus' "This figure" and "Recent", colourtools.js): each a
+// line of the menu to the keys too (← → along the row, ↓ ↑ off it), its name and what it is in its
+// callout (labapp's tips.js), the colour the field has ticked
+function chipRow(e) {
+  const row = h("div", { class: "menu-chips", role: "group", "aria-label": e.label });
+  for (const c of e.chips) {
+    const b = h("button", { type: "button", class: "menu-item menu-chip", tabindex: -1, role: "menuitemradio",
+      "aria-checked": String(!!c.checked), "aria-label": `${c.name}${c.desc ? `: ${c.desc}` : ""}`,
+      "data-tip-name": c.name, "data-tip-desc": c.desc || "", "data-colour": c.color, style: { backgroundColor: c.color } },
+    h("span", { class: "menu-label visually-hidden" }, c.name));
+    b.addEventListener("click", () => { contextMenu.close(); e.run(c.color); });
+    b.addEventListener("pointermove", () => { if (document.activeElement !== b) b.focus({ preventScroll: true }); });
+    row.append(b);
+  }
+  return row;
 }
 
 export const contextMenu = {
@@ -152,6 +173,11 @@ export const contextMenu = {
     const items = this.items(inSub ? sub.el : menu), i = items.indexOf(document.activeElement), n = items.length;
     // (moving on in the menu closes a submenu that pointing opened)
     const go = (j) => { ev.preventDefault(); if (!inSub) this.closeSub(false); items[(j + n) % n]?.focus(); };
+    // In a row of colour chips: ← → along it, ↓ ↑ to the lines after and before it
+    const row = items[i]?.classList.contains("menu-chip") ? items[i].parentElement : null;
+    if (row && (ev.key === "ArrowLeft" || ev.key === "ArrowRight")) return go(i + (ev.key === "ArrowRight" ? 1 : -1));
+    if (row && ev.key === "ArrowDown") return go(Math.max(items.findIndex((b, k) => k > i && b.parentElement !== row), 0));
+    if (row && ev.key === "ArrowUp") return go(items.findIndex((b) => b.parentElement === row) - 1);
     if (inSub && (ev.key === "Escape" || ev.key === "ArrowLeft")) {
       ev.preventDefault();
       this.closeSub(true);

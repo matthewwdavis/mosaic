@@ -65,7 +65,8 @@ mosaic's interface icons (`ICONS` in `mosaic/ui/js/panels.js`) were drawn for it
 the style of [Feather](https://feathericons.com) and [Lucide](https://lucide.dev). Some follow
 their designs closely: Transform again (their "repeat"), Text (Feather's "type"), Fill area
 (Lucide's "paint-bucket"), the two eye icons for showing and hiding (their "eye" and
-"eye-off") and Help (Feather's "help-circle"). The plus, the tick and the two arrows that fold
+"eye-off"), Help (Feather's "help-circle") and the eyedropper (Lucide's "pipette", in
+`mosaic/ui/js/colourtools.js` and its pointer in `app.css`). The plus, the tick and the two arrows that fold
 and unfold sections are drawn as in Feather.
 
 ### Feather

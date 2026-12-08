@@ -53,6 +53,52 @@ def page_thumbnail(doc: dict, index: int, width_px: int, cache: AssetCache | Non
     return raster.render_pdf_bytes(buf.getvalue(), width_px / float(page["width"]) * 72.0, transparent=False)[0]
 
 
+def page_colour_at(doc: dict, index: int, x: float, y: float, cache: AssetCache | None = None,
+                   fonts: FontIndex | None = None, scale: float = 8.0) -> str | None:
+    """The colour drawn at a point of a page (points from its top left), as "#rrggbb": the
+    editor's eyedropper. Drawn as the PDF export draws it (only the objects whose box holds the
+    point, and only a little square round it, so it's quick), anything see-through over the
+    page's own colour (white when it has none). None for a point off the page."""
+    import pypdfium2 as pdfium
+    doc = with_lifts(doc, cache)
+    page = doc["pages"][index]
+    pw, ph = float(page["width"]), float(page["height"])
+    if not (0 <= x <= pw and 0 <= y <= ph):
+        return None
+    pad = 0.5
+    under = [r for r in Resolver(doc, fonts).resolve_page(page)
+             if r.bbox and r.bbox[0] - pad <= x <= r.bbox[2] + pad and r.bbox[1] - pad <= y <= r.bbox[3] + pad]
+    back = page.get("background") or ""
+    back = back if re.fullmatch(r"#[0-9a-fA-F]{6}", back) else "#ffffff"
+    if not under:
+        return back.lower()
+    w = PdfWriter(SourceResolver(doc, cache or get_cache(), None))
+    w.add_page({**page, "background": None}, under)
+    w.finish(embed_fonts=False)
+    buf = io.BytesIO()
+    w.pdf.save(buf)
+    w.close_sources()
+    # A square of side 2 pt round the point (crop: what's cut off each side, from the bottom up)
+    half = 1.0
+    left, right = max(x - half, 0.0), min(x + half, pw)
+    top, bottom = max(y - half, 0.0), min(y + half, ph)
+    with raster.PDFIUM_LOCK:
+        pdf = pdfium.PdfDocument(buf.getvalue())
+        try:
+            pg = pdf[0]
+            bitmap = pg.render(scale=scale, crop=(left, ph - bottom, pw - right, top), fill_color=(0, 0, 0, 0),
+                               may_draw_forms=False, draw_annots=False)
+            im = bitmap.to_pil().convert("RGBA")
+            pg.close()
+        finally:
+            pdf.close()
+    px = (min(int((x - left) * scale), im.width - 1), min(int((y - top) * scale), im.height - 1))
+    r, g, b, a = im.getpixel(px)
+    br, bg, bb = (int(back[i:i + 2], 16) for i in (1, 3, 5))
+    mix = lambda c, k: round(c * a / 255 + k * (255 - a) / 255)   # noqa: E731 (over the page's colour)
+    return "#{:02x}{:02x}{:02x}".format(mix(r, br), mix(g, bg), mix(b, bb))
+
+
 # Rough seconds for each step of an export at 600 dpi (a 6-page figure with 19 plots, 2026-11-13),
 # for the progress bar: it fills by these, and its time left is read from how fast it goes
 W_LAYOUT = 0.2      # a page laid out

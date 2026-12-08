@@ -14,6 +14,7 @@ import { store } from "./store.js";
 import { MIXED as MIXED_LOOK, common, fontChoices, lookOf, switchState } from "./textformat.js";
 import { textRibbon } from "./textribbon.js";
 import { linked, swatchById } from "./swatches.js";
+import { colourTools, propOf } from "./colourtools.js";
 import { applyToLabel, applyToParagraph, differs, labelDiffers } from "./textstyles.js";
 import { UNIT_CHOICES, anchorFor, convert, convertLength, keepBar as keepScaleBar, measuredText, niceLength, pxPerPt, scaleText, setLabelSide } from "./scalebar.js";
 import { DEFAULT_GAP } from "./gridlayout.js";
@@ -1976,16 +1977,21 @@ export function selectField(text, value, options, onChange, opts = {}) {
 }
 // A colour picker with its hex code beside it; either can be edited
 // A colour picker with its hex code beside it; either can be edited, which drops a link to a
-// swatch. The swatch button picks one of the figure's swatches (and links to it), or adds one.
-// onChange(colour, swatch id or null)
-// opts.mixed: the objects selected differ, so the hex code is blank ("Mixed")
+// swatch. The swatch button picks one of the figure's swatches (and links to it), one of the colours
+// the figure uses or of those used recently (colourtools.js), or adds one; the eyedropper beside it
+// picks a colour from the page. onChange(colour, swatch id or null)
+// opts.mixed: the objects selected differ, so the hex code is blank ("Mixed"); opts.prop: the
+// colour property it sets, for I (else from its label: propOf)
 function colorField(text, value, onChange, swatch = null, opts = {}) {
   const id = `f${++fieldId}`;
   const hex = parseHex(value) || "#000000";
+  const prop = opts.prop || propOf(text);
+  // (a colour applied counts as used: first in Recent; the system picker's once it rests)
+  const use = (v, sw, soon = false) => { onChange(v, sw); colourTools.used(v, prop, soon ? { soon: `${text}` } : {}); };
   const picker = h("input", { id, type: "color", value: hex });
   const code = h("input", { id: `${id}-hex`, type: "text", class: "hex", value: opts.mixed ? "" : hex.toUpperCase(), maxlength: 7,
     placeholder: opts.mixed ? "Mixed" : null, spellcheck: "false", autocomplete: "off", "aria-label": `${text} hex code` });
-  picker.addEventListener("change", () => { code.value = picker.value.toUpperCase(); onChange(picker.value, null); });
+  picker.addEventListener("change", () => { code.value = picker.value.toUpperCase(); use(picker.value, null, true); });
   const commit = () => {
     if (opts.mixed && !code.value.trim()) return;   // (left blank: each keeps its own)
     const v = parseHex(code.value);
@@ -1995,7 +2001,7 @@ function colorField(text, value, onChange, swatch = null, opts = {}) {
       return;
     }
     code.value = v.toUpperCase();
-    if (v !== picker.value || opts.mixed) { picker.value = v; onChange(v, null); }
+    if (v !== picker.value || opts.mixed) { picker.value = v; use(v, null); }
   };
   code.addEventListener("change", commit);
   code.addEventListener("keydown", (e) => {
@@ -2008,13 +2014,16 @@ function colorField(text, value, onChange, swatch = null, opts = {}) {
   choose.addEventListener("click", () => {
     const r = choose.getBoundingClientRect(), all = store.doc.swatches || [];
     contextMenu.show([
-      ...all.map((s) => ({ label: s.name, swatch: s.color, checked: s.id === swatch, run: () => onChange(s.color, s.id) })),
-      all.length ? "-" : { label: "No swatches in this figure yet", disabled: true, run: () => {} },
+      ...all.map((s) => ({ label: s.name, swatch: s.color, checked: s.id === swatch, run: () => use(s.color, s.id) })),
+      all.length ? null : { label: "No swatches in this figure yet", disabled: true, run: () => {} },
+      ...colourTools.menuRows(opts.mixed ? null : picker.value, (c) => { picker.value = c; code.value = c.toUpperCase(); use(c, null); }),
+      "-",
       { label: "Add this colour as a swatch", run: () => onChange(picker.value, inspector.app.addSwatch(picker.value)) },
       { label: "Swatches…", run: () => inspector.app.run("swatches") },
-    ], r.left, r.bottom + 2, choose);
+    ], r.left, r.bottom + 2, choose, { label: `Colours for ${text}` });
   });
-  return h("div", { class: "field color" }, label(text, id), h("div", { class: "color-row" }, picker, code, choose),
+  const drop = colourTools.button(text, prop, () => (c) => { picker.value = c; code.value = c.toUpperCase(); use(c, null); });
+  return h("div", { class: "field color" }, label(text, id), h("div", { class: "color-row" }, picker, code, choose, drop),
     sw ? h("div", { class: "swatch-link" }, `Swatch: ${sw.name}`) : null);
 }
 // Transparency in percent (0 = solid), as PowerPoint shows it; items store opacity
