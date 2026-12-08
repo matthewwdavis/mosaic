@@ -27,6 +27,7 @@ from ..updates import parse_version
 from . import clipboard, figurehistory, kept, powerpoint
 from .._labapp import agentchat   # (the AI agents tab's switch: imports no agent code, _labapp/agentchat.py)
 from .._labapp.history import new_document_id
+from .._labapp.spelling import SpellingApi
 
 DECK_EXTENSIONS = (".pptx", ".pptm", ".potx")
 DECKS_KEPT = 4   # decks kept imported for the slide picker (the slides chosen then come from them)
@@ -44,6 +45,9 @@ PREFS_DEFAULTS = {
     "reduced_motion": False, "snap": True, "default_dpi": 600, "default_formats": ["pdf", "png"],
     "transparent": True, "panel_label": {"size": 8.0, "bold": True, "font": "Helvetica", "case": "lower"},
     "text": {"font": "Helvetica", "size": 6.0}, "stroke_width": 1.0, "recent": [],
+    # The colours last applied anywhere (fill, line, text, a colour picked from the page), newest
+    # first, for every figure's colour menus' Recent row (RECENT_COLOURS of them, each once)
+    "recent_colours": [],
     # Layout aids: the grid is graph paper, 1 cm squares of 1 mm lines (spacing in points); things
     # snap to the grid and guides only while they're shown
     "show_rulers": True, "show_grid": False, "show_guides": True, "grid": {"spacing": 72 / 2.54, "subdivisions": 10},
@@ -83,8 +87,29 @@ PREFS_DEFAULTS = {
     # The AI agents tab (Preferences ▸ AI agents; labapp's agentchat.py): "agents" is its one switch,
     # off by default, and the agentChat* keys its own settings. Nothing else reads them
     **agentchat.PREFS,
+    # Spelling (_labapp/spelling.py, ui/js/spelling.js): misspelled words underlined while a text box
+    # is typed in (Edit > Check Spelling While Typing), in this English
+    "spelling": True, "spelling_language": "en-US",
 }
 PREFS_VERSION = 2
+
+
+RECENT_COLOURS = 10
+
+
+def add_recent_colour(recent: list, colour: str, cap: int = RECENT_COLOURS) -> list:
+    """The recent colours with `colour` put first ("#rrggbb", lower case; anything else is left
+    out): each colour once, the newest `cap`."""
+    def norm(c):
+        c = str(c or "").strip().lower()
+        return c if re.fullmatch(r"#[0-9a-f]{6}", c) else None
+    new = norm(colour)
+    out = [new] if new else []
+    for c in recent or []:
+        c = norm(c)
+        if c and c not in out:
+            out.append(c)
+    return out[:cap]
 
 
 def _prefs_path() -> str:
@@ -174,7 +199,7 @@ def _digest(path: str) -> str | None:
     return h.hexdigest()
 
 
-class Api(agentchat.AgentChatApi):
+class Api(SpellingApi, agentchat.AgentChatApi):
     def __init__(self):
         self._first_run = not os.path.exists(_prefs_path())   # (before anything saves a setting)
         # The app's windows, by number (pywebview's Window objects; none in browser mode), and
@@ -667,6 +692,35 @@ class Api(agentchat.AgentChatApi):
         stamp = _stamp(path)
         if stamp is not None:
             self._disk[_same_file(path)] = {"stamp": stamp, "sha": _digest(path)}
+
+    def recent_colour(self, colour: str) -> list:
+        """A colour applied (the editor's colour menus' Recent row): put first in the recent colours,
+        which every window and figure shares and are kept between launches. Read and written under
+        the settings' lock, so two windows adding at once both count. Returns the list."""
+        with self._lock:
+            self._prefs()   # (an older settings file brought up to date first)
+            stored = _read_prefs_file()
+            stored["recent_colours"] = recent = add_recent_colour(stored.get("recent_colours") or [], colour)
+            stored["prefs_version"] = PREFS_VERSION
+            _write_prefs_file(_choices_only(stored))
+        return recent
+
+    def sample_colour(self, doc: dict, page_index: int, point: list[float]) -> str | None:
+        """The colour drawn at a point of a page, as the export draws it ("#rrggbb"; None off the
+        page): the editor's eyedropper."""
+        from ..export.run import page_colour_at
+        with self._thumb_lock:
+            return page_colour_at(doc, int(page_index), float(point[0]), float(point[1]), fonts=get_font_index())
+
+    # Spelling (_labapp/spelling.py: spellcheck(action, payload) is its one method). Learned words
+    # are the suite's shared file, which prose reads too, and taught to the Mac's own dictionary; a
+    # test copy (MOSAIC_HOME) keeps its own and never teaches the Mac
+    def _spelling_options(self) -> dict:
+        home = os.environ.get("MOSAIC_HOME")
+        if not home:
+            return {}
+        return {"teach_system": False, "learned": os.path.join(home, "spelling", "learned-words.txt"),
+                **({"system": False} if os.environ.get("MOSAIC_SPELLING") == "words" else {})}
 
     def _remember(self, path: str) -> None:
         prefs = self.prefs_get()

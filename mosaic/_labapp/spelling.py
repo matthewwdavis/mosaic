@@ -303,7 +303,7 @@ class LearnedWords:
             self._seen = None
             now = fn(self.words())
             tmp = f"{self.path}.{os.getpid()}.tmp"
-            with open(tmp, "w", encoding="utf-8") as fh:
+            with open(tmp, "w", encoding="utf-8", newline="\n") as fh:   # (the same file on every system: no \r\n on Windows)
                 fh.write("".join(f"{w}\n" for w in sorted(dict.fromkeys(now), key=lambda w: (w.lower(), w))))
             os.replace(tmp, self.path)
             self._seen = None

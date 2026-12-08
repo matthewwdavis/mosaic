@@ -114,7 +114,8 @@ object, so you can see the object's own edges while you move and resize it.
   Before Export…, Figure Report…. New and Open open a window of their own (see
   [Saving](#saving-linked-files-and-recovery)), and the menus work in the window in front.
 - **Edit:** Undo, Redo, Cut, Copy, Paste, Paste as Picture, Duplicate, Transform Again, Delete,
-  Select All, Select Same, Copy Style, Paste Style. While you type in a box, they work on its
+  Select All, Select Same, Copy Style, Paste Style, Pick Colour from Page (the
+  [eyedropper](#colours-used-and-the-eyedropper)). While you type in a box, they work on its
   text.
 - **View:** zoom, Fit Page and Centre Page; Rulers, Grid, Guides and Snap, ticked when on; the
   colour-vision preview, and Side by Side…; full screen.
@@ -585,23 +586,29 @@ height you drag at, with the label above. Drag upright instead for one with its 
 - **Text (T):** click to type, or drag to make a box the text wraps in. Press **Escape** when
   done. Double-click any text, or select it and press Enter, to edit it again. In the editor, ⌘B,
   ⌘I and ⌘U make the selected words bold, italic or underlined, and ⌘⇧= and ⌘= superscript or
-  subscript; Shift+Return starts a new line. With text boxes selected rather
-  than typed in, ⌘B, ⌘I and ⌘U change all their text.
+  subscript; Shift+Return starts a new line. As in a word processor, ⌘B makes the selected words
+  bold unless they all are already (then it takes bold off them); with nothing selected it sets
+  what you type next. What you see while typing is exactly what the box keeps when you finish.
+  With text boxes selected rather than typed in, ⌘B, ⌘I and ⌘U change all their text.
+- **Copy and paste in text:** words copied from mosaic text keep their font, size, colour, bold
+  and so on when pasted into mosaic text. Text from other apps comes in as plain text, in the
+  look of where it goes.
 - **Typing in a shape:** double-click it (or select it and press Enter). What you type sits where
   it will be drawn: in the middle of the shape for a new shape's text, or at the top or bottom
   when its vertical position says so. Text taller than the shape spills out above and below.
   While you type, the Home tab shows with all its text tools, as in a text box (below).
 - **Text** in the Home tab, in two rows: text style, font, size, **Bigger** and
   **Smaller** (⌘⇧> and ⌘⇧<, through 5, 5.5, 6, 6.5… pt), line spacing; bold, italic,
-  underline, superscript, subscript, colour (swatches, or any colour), left, centre or right, and
-  top, middle or bottom of the box.
+  underline, superscript, subscript, colour (swatches, the figure's colours, recent ones, or any
+  colour) with the eyedropper beside it, left, centre or right, and top, middle or bottom of the box.
   - **Font** and **size**: type a font's name or any size (decimals too: 7.5, or 7,5), then Enter,
     Tab or click elsewhere; Escape puts it back. The **▾** beside each lists every font, or the
     sizes from 4 to 72 pt, the one in use ticked, whatever the box shows. Typing in the font box
     narrows its list to the fonts with what you've typed in their names. The properties panel's
     Font works the same way.
   - With text boxes selected, one or several, it changes all their text. It shows what they
-    share: a blank font or size means they differ.
+    share: a blank font or size means they differ, and bold, italic or underline half pressed
+    means some of the text has it and some doesn't.
   - While you type, it changes only the selected words, or with none selected what you type next.
     Alignment, line spacing and text styles go to the lines the selected words are in. Each change
     is an undo step of its own: ⌘Z straight after one takes it back, and you carry on typing.
@@ -621,7 +628,8 @@ height you drag at, with the label above. Drag upright instead for one with its 
 - **Symbols** (Text tab): µ, °, ±, ×, arrows, ⇌, ‰, primes, Å and the Greek letters, put in where
   the cursor is while you type, or at the end of the selected text box otherwise.
 - The properties panel's **Text** tab sets the font, size (in points), colour, bold, italic and
-  underline for the whole box (while you type in it too), and alignment, vertical position,
+  underline for the whole box, or while you type for the selected words, as the Home tab does
+  (a blank box or "Mixed" means they differ), and alignment, vertical position,
   wrapping, **Resize the box to fit the text** and **Kerning**.
 - **Kerning** sets letter pairs such as "To", "AV" and "Ty" closer, by as much as the font says
   (its own kerning table). New text is kerned, at every size; text made before mosaic kerned
@@ -672,6 +680,33 @@ height you drag at, with the label above. Drag upright instead for one with its 
 
 Helvetica is used if you have it, Arial otherwise (it has the same letter widths). Text stays
 real text in PDF and SVG exports, with the fonts embedded.
+
+### Spelling
+
+mosaic checks spelling the way prose does, with a plain dictionary on your computer: nothing is
+sent anywhere, and no AI is involved.
+
+- **While you type** in a text box, a shape's text or a bracket's label, misspelled words get a
+  wavy red underline. The word you're typing waits until you move on from it. The underline only
+  shows on screen: it isn't part of the text, and exports never have it.
+- **Right-click an underlined word** (or press Shift+F10 with the cursor in it) for its guesses,
+  **Learn Spelling** and **Ignore Spelling**. A guess replaces the word as if you'd typed it, in
+  the same font and style. Ignore lasts until mosaic closes. Learn keeps the word for good.
+- **Check Spelling…** (Edit menu, the View tab, ⌥⌘L; F7 on Windows and Linux) goes through every
+  text in the figure, page by page, from the top: text boxes, shapes' text, panel labels,
+  brackets' labels, symbols' text and the descriptions for screen readers. It shows each
+  misspelled word in its sentence, selects its object, and offers **Change**, **Change All**
+  (this word everywhere after it), **Ignore**, **Ignore All** and **Learn**. Every change is an
+  ordinary edit that ⌘Z takes back.
+- **The switch:** Edit ▸ **Check Spelling While Typing**, **As you type** in the View tab, or
+  Settings ▸ Spelling. It's on unless you turn it off. Off, nothing is underlined, but Check
+  Spelling still works.
+- **Words learned are shared with prose.** Both apps keep them in one list. On a Mac they also go
+  into the Mac's own dictionary, so other Mac apps know them too. Settings ▸ Spelling lists them,
+  with **Forget** for each.
+- **The English:** US, UK, Canadian or Australian (Settings ▸ Spelling). On a Mac the words are
+  looked up in the Mac's own dictionary. On Windows and Linux mosaic uses the SCOWL word list
+  (see THIRD_PARTY_NOTICES.md).
 
 ## Equations
 
@@ -741,7 +776,8 @@ LaTeX's maths, not whole LaTeX documents).
 - **Corner rounding** (0-100%) rounds every straight-edged shape's corners (triangles, polygons,
   stars, arrows). 100% is as round as the shape allows; a triangle becomes a circle.
 - **Fill**: none, a colour with transparency, or a gradient. Every colour has a picker and a hex
-  code (`#1A2B3C`) you can type or paste.
+  code (`#1A2B3C`) you can type or paste, the [swatch button](#colours-used-and-the-eyedropper)
+  with the figure's colours and your recent ones, and an eyedropper to pick a colour from the page.
   - **Linear gradient**: a blend at any angle (90° runs top to bottom).
   - **Radial gradient**: circles from the middle or a corner, out to the far corner.
 
@@ -1086,16 +1122,39 @@ the line (colour, width, dashes, ends, corners), the fill, the outline and the a
 - **New style from this object…** (the **Object style** section at the top of a line's or
   shape's **Style** tab) names the selected object's look and links the selected objects to it.
   A line's style has no fill; a closed shape's has no arrowheads.
-- **Object style** in the same section gives another object a style.
-- Objects using a style follow it. To change a style, give one object the look you want and
-  click **Update the style to match**: every object using the style changes too, except for what
-  you've changed by hand in an object (its colour, say, or its line width), which it keeps.
-- When an object differs from its style, the section says so; **Clear changes** puts it back.
-- **Object styles** (Home tab) lists them, with what each looks like and how many objects use it:
-  rename one, or delete it (the objects keep their look). Copy style and Paste style carry the
-  link to an object style along, and colours in a style can be [swatches](#swatches).
+- **What the style sets:** the same window has a tick box for each part of the look, with the
+  object's value beside it, all ticked at first. Untick what each object should keep for itself:
+  untick the line colour, say, and the style gives every arrow its width, dashes and arrowheads
+  but leaves each its own colour. The tick box beside a group's name (Line, Fill, Outline,
+  Arrowheads) ticks or unticks the whole group.
+  - **Line:** colour (or no line), transparency, width, dashes (with their spacing), ends,
+    corners.
+  - **Fill:** colour or gradient (or no fill), transparency.
+  - **Outline:** colour and transparency (or no outline), width, sides and gaps.
+  - **Arrowheads:** both ends together.
+- **Object style** in the same section gives another object a style: what the style sets changes,
+  and nothing else. It's one step to undo.
+- Objects using a style follow it, in what it sets. To change a style, give one object the look
+  you want and click **Update the style to match**: every object using the style changes too,
+  except for what you've changed by hand in an object (its colour, say, or its line width), which
+  it keeps. What the style doesn't set stays as each object has it.
+- When an object differs from its style in what the style sets, the section says so; **Clear
+  changes** puts that back. A style that sets only part of the look says which part.
+- **Edit style…** (in the section, or **Edit…** in the Object styles list) renames a style and
+  changes its tick boxes. Objects using it take what you tick now; what you untick stays as they
+  have it.
+- **Object styles** (Home tab) lists them, with what each looks like, labels for what each sets
+  ("Line" for all of it, "Line: width, dashes" for part of it; rest the pointer on them for what it
+  leaves to each object) and how many objects use it: edit one, or delete it (the objects keep
+  their look). Copy style and Paste style carry the link to an object style along (with the
+  copied object's whole look), and colours in a style can be [swatches](#swatches).
+- Styles from figures made before tick boxes set everything, as they did.
 
 <img src="images/objectstyles.png" alt="An arrow made thicker by hand: its Style tab says it differs from the Callout arrow style" width="264">
+
+<img src="images/styleaspects.png" alt="The New object style window: tick boxes for the line, outline and arrowheads, with the line colour unticked" width="420">
+
+<img src="images/styleslist.png" alt="The Object styles list: three styles, each with labels of what it sets, such as Line: width, dashes, ends" width="420">
 
 ## Swatches
 
@@ -1119,6 +1178,39 @@ treatment, so every panel uses exactly the same colours.
   every figure, e.g. your lab's colours. Swatches you rename or delete in a figure don't change
   the library.
 - Deleting a swatch keeps the colours; only the links go. Copy style and Paste style carry links.
+
+### Colours used and the eyedropper
+
+Every colour menu (the swatch button beside a fill, line, outline, gradient stop, scale bar or
+text colour, and **Text colour ▾** on the Home tab) ends with two rows of colours under the
+swatches:
+
+- **This figure:** the colours the open figure already uses (fills, lines, outlines, text), the
+  most used first, up to two rows of ten.
+- **Recent:** the last 10 colours you applied in any figure, newest first, each once. mosaic
+  remembers them between launches, and every window shares them. A colour counts once it's
+  applied: chosen from a menu, typed as a hex code, picked with the eyedropper, or chosen in the
+  system's colour picker (once you stop dragging in it, not at every step).
+
+Click a colour to use it; rest the pointer on it for its hex code (and its swatch's name, if it has
+one) and how it's used. In the menu, ← and → move along a row, ↓ and ↑ to the next line.
+
+**The eyedropper** (the pipette beside every colour, or **⇧I**, Shift+I off the Mac) picks a colour from the page:
+click anywhere on it and the colour drawn there is used, a placed plot's own colours too. It reads
+the figure as it exports, so the screen's colour profile and the colour-vision preview don't
+change what you get. While it's on, the pointer over the page is a pipette and the button is lit.
+**Escape**, **⇧I** again or a click outside the page cancels it. Each colour picked goes first in
+**Recent**.
+
+- **⇧I** works on the selection without opening anything: it picks for the colour you changed
+  last (fill, line, text or outline) when the selection has one, and otherwise for its main
+  colour: a shape's fill, else its line, else its text (so a text box's text). With a group
+  selected it colours what's inside. With nothing selected, the colour just goes into **Recent**,
+  to use later.
+- **I** on its own is Insert picture. While you type in a box, **I** and **⇧I** are just letters.
+- While you type in a box, the eyedropper beside **Text colour** (Home tab or properties panel)
+  colours the words highlighted, or with only the caret what you type next, and you go on typing
+  (⌘Z straight after takes it back). **I** there types the letter.
 
 ## Symbols
 
@@ -1704,6 +1796,8 @@ The gear button (⌘,):
   the same callouts.)
 - **Rulers, grid, guides and the page edge:** what's shown, snapping, the page's edge over objects
   and dimming off the page, the grid's spacing and how many finer lines each square has.
+- **Spelling:** check spelling as you type (on unless you turn it off), the English the words are
+  checked in, and the words learned, with Forget (see [Spelling](#spelling)).
 - **Unsaved work:** recovery copies kept from earlier sessions, with Delete all.
 - **History:** keep a history of your figures (off until you turn it on), and every option for
   it (see [History](#history)).
@@ -1779,6 +1873,7 @@ Press **?** in mosaic for this list.
 | Bigger text, Smaller text | ⌘⇧>, ⌘⇧< | Ctrl+Shift+>, Ctrl+Shift+< |
 | Superscript, Subscript (while typing) | ⌘⇧=, ⌘= | Ctrl+Shift+=, Ctrl+= |
 | Search commands | ⌘⇧P or ⌘/ | Ctrl+Shift+P or Ctrl+/ |
+| Check spelling | ⌥⌘L | F7 |
 | Delete | Delete | Delete or Backspace |
 | Select all | ⌘A | Ctrl+A |
 | Group, Ungroup | ⌘G, ⌘⇧G | Ctrl+G, Ctrl+Shift+G |
@@ -1800,6 +1895,7 @@ Press **?** in mosaic for this list.
 | Shapes menu | S | S |
 | Fill an enclosed area | F | F |
 | Insert picture | I | I |
+| Eyedropper: pick a colour from the page (Escape cancels) | ⇧I | Shift+I |
 | Add page | ⌘⇧N | Ctrl+Shift+N |
 | Settings, Help | ⌘, (comma), ? | Ctrl+, (comma), ? |
 

@@ -24,10 +24,12 @@ import { spacedStarts } from "./gaps.js";
 import { panels } from "./panels.js";
 import { citeDialog } from "./cite.js";
 import { textRibbon } from "./textribbon.js";
+import { colourTools } from "./colourtools.js";
 import { historyNotice, restoreNotice } from "../../labapp/history.js";   // (History's notices in the status bar)
 import { installTips } from "../../labapp/tips.js";   // (a button's callout, shared with prose: labapp's web/tips.js)
 import { isSearchKey } from "../../labapp/cmdsearch.js";   // (command search's ⌘⇧P, shared with prose)
 import { updates } from "./updates.js";
+import { spelling } from "./spelling.js";   // (spelling while typing and Check Spelling, shared with prose: labapp's web/spelling.js)
 import { rulers } from "./rulers.js";
 import { splitters } from "./splitters.js";
 import { findItem, store } from "./store.js";
@@ -39,7 +41,8 @@ import { dropLost, hiddenOf, liftedFrom, lostAfterUpdate, putBack } from "./lift
 import { followPValues, pStyle, stackLevels, upgradeDoc } from "./brackets.js";
 import { colourHolders, swatchById } from "./swatches.js";
 import { PARA_FORMAT, RUN_FORMAT, applyTextStyle, applyToParagraph, formatOf, restyle, labelItems, setFormat } from "./textstyles.js";
-import { KEYS as LOOK, applyObjectStyle, formatOf as lookOf, restyle as restyleObjects } from "./objectstyles.js";
+import { applyAspects, applyObjectStyle, formatOf as lookOf, restyle as restyleObjects, setAspects, styledObjects, takeLook,
+  tickedAspects } from "./objectstyles.js";
 import { installDialogDrag } from "./dragdialog.js";
 import { GLASS_LEVELS, glass, glassLevel } from "./glass.js";
 import { canMove, containerAt, moveItems } from "./layers.js";
@@ -120,7 +123,8 @@ const app = {
         c("Cut", "cut"), c("Copy", "copy"), c("Paste", "paste"), c("Paste as Picture", "pastePicture"),
         c("Duplicate", "duplicate"), c("Transform Again", "transformAgain"), c("Delete", "delete"), c("Select All", "selectAll"),
         { title: "Select Same", items: SAME.map(([what, name]) => c(name.replace(/\b(?!and\b|of\b)\w/g, (ch) => ch.toUpperCase()), sameCommand(what))) }, "-",
-        c("Copy Style", "copyStyle"), c("Paste Style", "pasteStyle")] },
+        c("Copy Style", "copyStyle"), c("Paste Style", "pasteStyle"), c("Pick Colour from Page", "eyedropper"), "-",
+        c("Check Spelling…", "checkSpelling"), tick("Check Spelling While Typing", "toggleSpelling")] },
       { title: "View", items: [c("Zoom In", "zoomIn"), c("Zoom Out", "zoomOut"), c("True Size", "zoom100"),
         c("Fit Page in Window", "zoomFit"), tick("Fit on Window Resize", "toggleFitOnResize"), c("Centre Page", "centrePage"), "-",
         tick("Rulers", "toggleRulers"), tick("Grid", "toggleGrid"), tick("Guides", "toggleGuides"), tick("Snap", "toggleSnap"),
@@ -146,7 +150,7 @@ const app = {
     const vision = canvas.colourVision || "normal";
     return { toggleRulers: !!this.prefs.show_rulers, toggleGrid: !!this.prefs.show_grid, toggleGuides: !!this.prefs.show_guides,
       toggleSnap: !!this.prefs.snap, toggleNudgeZoom: !!this.prefs.nudge_zoom, toggleFitOnResize: this.prefs.fit_on_resize !== false, toggleDangerous: !!this.dangerous,
-      toggleScaleTextLines: !!this.prefs.scale_text_lines,
+      toggleScaleTextLines: !!this.prefs.scale_text_lines, toggleSpelling: this.prefs.spelling !== false,
       togglePageEdge: this.prefs.show_page_edge !== false, toggleDimOffPage: this.prefs.dim_off_page !== false,
       togglePreview: !!canvas.preview, toggleAutoSave: !!store.doc?.meta?.autosave,
       ...Object.fromEntries(GLASS_LEVELS.map(([k]) => [`glass_${k}`, glassLevel(this.prefs.glass) === k])),
@@ -167,6 +171,12 @@ const app = {
   // Cut, Copy, Paste, Undo, Redo, Select All or Delete from the Mac menu bar: true when a text
   // field has the focus (it does them itself, from AppKit), else the editor's command
   menuEdit(action) {
+    // Typing in a box: Undo and Redo take back a change from the ribbon first, as ⌘Z does there
+    // (canvas.undoTyping; the web view's own undo can't see it: 7 Dec 2026). Not twice for one
+    // press that the page's key handling took already
+    if ((action === "undo" || action === "redo") && canvas.editing) {
+      if (performance.now() - (canvas.editing.keyUndoAt ?? -1e9) < 400 || canvas.undoTyping(action === "redo")) return false;
+    }
     if (isField(document.activeElement)) return true;
     this.menu(action);
     return false;
@@ -1430,13 +1440,16 @@ const app = {
     await this.savePrefs({ swatch_library: (this.prefs.swatch_library || []).filter((p) => p.name !== name) });
   },
   // Object styles (objectstyles.js): named looks for lines and shapes; objects using one follow
-  // it, except where changed
+  // it, except where changed, in the aspects it sets (ticked when it's made: all at first), the
+  // rest staying their own
   async newObjectStyle() {
     const it = store.selected().find((x) => x.type === "line" || x.type === "shape");
     if (!it) return announce("Select a line or shape to make a style from");
-    const name = await panels.promptDialog("New object style", "Style name", "", "For example: Thin grey line, Highlight box");
-    if (!name) return;
-    const style = { id: uid("os"), name, ...lookOf(it) };
+    const look = lookOf(it);
+    const got = await panels.objectStyleDialog({ title: "New object style", look });
+    if (!got) return;
+    const { name } = got;
+    const style = setAspects({ id: uid("os"), name, ...look }, got.aspects);
     store.update("New object style", (doc) => {
       doc.object_styles = [...(doc.object_styles || []), style];
       for (const id of store.selection) {
@@ -1457,16 +1470,37 @@ const app = {
       }
     });
   },
-  // The style takes this object's look; objects using it follow, keeping their own changes
+  // The style takes this object's look, in what it sets; objects using it follow, keeping their
+  // own changes
   redefineObjectStyle(id, item) {
     store.update("Update object style", (doc) => {
       const st = (doc.object_styles || []).find((x) => x.id === id);
       if (!st) return;
-      const old = clone(st), f = lookOf(item);
-      for (const k of LOOK) if (k in f) st[k] = f[k];
+      const old = clone(st);
+      takeLook(st, item);
       restyleObjects(doc, old, st);
     });
     announce("Updated the style, and the objects using it");
+  },
+  // A style's name and what it sets, changed in one step: objects using it take the aspects ticked
+  // now that weren't; those unticked stay as the objects have them
+  async editObjectStyle(id) {
+    const st = (store.doc.object_styles || []).find((x) => x.id === id);
+    if (!st) return;
+    const got = await panels.objectStyleDialog({ title: "Edit object style", name: st.name, look: st,
+      aspects: tickedAspects(st).map((a) => a.key), edit: true });
+    if (got) this.setObjectStyleAspects(id, got.aspects, got.name);
+  },
+  setObjectStyleAspects(id, aspects, name = null) {
+    store.update("Edit object style", (doc) => {
+      const style = (doc.object_styles || []).find((x) => x.id === id);
+      if (!style) return;
+      if (name) style.name = name;
+      const before = new Set(tickedAspects(style).map((a) => a.key));
+      setAspects(style, aspects);
+      const added = tickedAspects(style).map((a) => a.key).filter((k) => !before.has(k));
+      if (added.length) for (const it of styledObjects(doc)) if (it.object_style === id) applyAspects(it, style, added);
+    });
   },
   clearObjectChanges() {
     store.update("Clear changes", (doc) => {
@@ -3111,6 +3145,11 @@ app.commands = {
     () => app.exportWithHistory(), null, null, "Export with History"),
   preflight: cmd("Check before export", () => panels.preflightDialog(), `${M}${S}E`, key("e", { shift: true }), "Check"),
   insertPicture: cmd("Insert picture", () => app.insertPicture(), "I", (e) => plain(e) && !e.shiftKey && e.key.toLowerCase() === "i", "Picture"),
+  // The eyedropper (colourtools.js): a colour from the page for the colour last changed in the
+  // selection (else its fill, line or text); with nothing selected, a colour for the Recent row.
+  // ⇧I on every platform (7 Dec 2026: Matthew kept I for Insert picture)
+  eyedropper: cmd("Eyedropper: pick a colour from the page for the selection (the colour you changed last, else its fill, line or text)",
+    () => colourTools.pickForSelection(), `${S}I`, (e) => plain(e) && e.shiftKey && e.key.toLowerCase() === "i", "Eyedropper"),
   undo: cmd("Undo", () => app.undo(), `${M}Z`, key("z"), "Undo"),
   redo: cmd("Redo", () => app.redo(), `${M}${S}Z`,
     (e) => key("z", { shift: true })(e) || (!isMac && key("y")(e)), "Redo"),
@@ -3193,6 +3232,12 @@ app.commands = {
   detachLabel: cmd("Detach label: let the selected label stay put when its panel moves", () => app.detachLabel(), null, null, "Detach label"),
   copyStyle: cmd("Copy style", () => app.copyStyle(), `${M}${S}C`, key("c", { shift: true }), "Copy style"),
   pasteStyle: cmd("Paste style", () => app.pasteStyle(), `${M}${S}V`, key("v", { shift: true }), "Paste style"),
+  // Spelling (spelling.js): ⌥⌘L as Word's on a Mac; F7 as Word's and LibreOffice's on Windows and Linux
+  checkSpelling: cmd("Check spelling: every text in the figure, one misspelled word at a time", () => spelling.checkSpelling(),
+    isMac ? `${M}${A}L` : "F7", (e) => (isMac ? e.metaKey && e.altKey && !e.shiftKey && !e.ctrlKey && (e.code === "KeyL" || e.key.toLowerCase() === "l")
+      : plain(e) && !e.shiftKey && e.key === "F7"), "Spelling"),
+  toggleSpelling: cmd("Check spelling while typing: misspelled words underlined in red as you type in a text box", () => spelling.toggle(),
+    null, null, "As you type"),
   formatPainter: cmd("Format painter: click it, then click an object to give it the selected object's style "
     + "(double-click it to keep painting)", () => app.formatPainter(), null, null, "Painter"),
   transformAgain: cmd("Transform again: repeat the last move, resize or turn", () => app.transformAgain(), `${M}${S}D`,
@@ -3363,7 +3408,7 @@ document.addEventListener("keydown", (e) => {
   // Drawing with the pen or editing points: Enter, Escape and Delete are theirs (pen.js)
   if (!inField && canvas.penKey(e)) { e.preventDefault(); return; }
   // In text fields only the document-level commands are ours; everything else stays native
-  const always = ["save", "saveAs", "open", "new", "export"];
+  const always = ["save", "saveAs", "open", "new", "export", "checkSpelling"];
   for (const [name, c] of Object.entries(app.commands)) {
     if (!c.match || !c.match(e)) continue;
     if (inField && !always.includes(name)) return;
@@ -3674,6 +3719,9 @@ async function start() {
     if (name) app.run(name);
     return !!name;
   };
+  // While typing: bold, italic, underline and raised or lowered text from their keys (and the
+  // browser's own Font menu), through the ribbon's commands, which change the runs (canvas.editorKey)
+  canvas.typingCommand = (name) => app.run(name);
   rulers.init(document.querySelector(".stage-wrap"));
   // Dragging a new guide out of a ruler shows the guides if they were hidden, and ends Preview
   rulers.onNeedGuides = () => {
@@ -3686,11 +3734,13 @@ async function start() {
   canvas.onPreview = (on) => app.togglePreview(on);   // (the Stop button on its note)
   rulers.onMenu = (axis, index, x, y) => app.guideMenu(axis, index, x, y);
   panels.init(app);
+  spelling.install(app, (...a) => panels.dialog(...a));   // (underlines while typing, their menu, Check Spelling: spelling.js)
   // A button's name, shortcut and what it does when the pointer rests on it for ¾ second (Preferences ▸ Interface)
   app.tips = installTips(document, { enabled: () => app.prefs?.button_tips !== false });
   updates.init(app, panels);   // the status bar's note when a new version is ready
   splitters.init(app);
   inspector.init(document.getElementById("inspector"), app);
+  colourTools.init(app);   // (the colour menus' Recent row and the eyedropper)
   rpc("fonts").then((f) => { app.fonts = f; }).catch(() => {});
   let state = null;
   store.on((what) => {

@@ -9,6 +9,7 @@ used under their notices below.
 - [Interface themes after code-editor themes](#interface-themes-after-code-editor-themes)
 - [Colour palettes and the colour-vision preview](#colour-palettes-and-the-colour-vision-preview)
 - [Test files made with python-pptx](#test-files-made-with-python-pptx)
+- [The spelling word list (SCOWL)](#the-spelling-word-list-scowl)
 - [Software mosaic uses](#software-mosaic-uses) (installed separately)
 
 ## PowerPoint's preset shapes (Ecma International)
@@ -65,7 +66,8 @@ mosaic's interface icons (`ICONS` in `mosaic/ui/js/panels.js`) were drawn for it
 the style of [Feather](https://feathericons.com) and [Lucide](https://lucide.dev). Some follow
 their designs closely: Transform again (their "repeat"), Text (Feather's "type"), Fill area
 (Lucide's "paint-bucket"), the two eye icons for showing and hiding (their "eye" and
-"eye-off") and Help (Feather's "help-circle"). The plus, the tick and the two arrows that fold
+"eye-off"), Help (Feather's "help-circle") and the eyedropper (Lucide's "pipette", in
+`mosaic/ui/js/colourtools.js` and its pointer in `app.css`). The plus, the tick and the two arrows that fold
 and unfold sections are drawn as in Feather.
 
 ### Feather
@@ -175,6 +177,32 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
+
+## The spelling word list (SCOWL)
+
+`mosaic/_labapp/dictionaries/en.txt.gz`, the word list that checks spelling on Windows and Linux
+(on a Mac the Mac's own dictionary does), is made from SCOWL 2026.02.25 (Spell Checker Oriented
+Word Lists, https://github.com/en-wl/wordlist): its words up to size 60, with their US, UK,
+Canadian and Australian spellings, by the shared library's `tools/build_spelling_words.py`.
+SCOWL's full notice is beside the list, in `mosaic/_labapp/dictionaries/SCOWL-LICENSE.txt`,
+including the notice for its Australian spellings:
+
+> Copyright 2000-2026 by Kevin Atkinson
+>
+> Permission to use, copy, modify, distribute, and sell any part of SCOWLv2, or word lists created
+> from it, is hereby granted without fee, provided that the above copyright notice appears in all
+> copies and that both the above copyright notice and this notice appear in supporting
+> documentation. Kevin Atkinson makes no representations about the suitability of this database
+> for any purpose. It is provided "as is" without express or implied warranty.
+
+> Copyright 2016 by Benjamin Titze
+>
+> Permission to use, copy, modify, distribute and sell this array, the associated software, and
+> its documentation for any purpose is hereby granted without fee, provided that the above
+> copyright notice appears in all copies and that both that copyright notice and this permission
+> notice appear in supporting documentation. Benjamin Titze makes no representations about the
+> suitability of this array for any purpose. It is provided "as is" without express or implied
+> warranty.
 
 ## Software mosaic uses
 

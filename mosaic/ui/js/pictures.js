@@ -6,6 +6,7 @@
 
 import { rpc } from "./api.js";
 import { luminance, parseHex, pathIcon, s, shapeCatalog } from "./util.js";
+import { lookWith } from "./objectstyles.js";
 
 const LINE_BOX = [44, 14];       // a line's picture, points (shown at 1 px a point)
 const SHAPE_BOX = [44, 18];
@@ -149,10 +150,9 @@ function miniature(it, look, hasInside) {
 export function outlinePicture(it, type, hasInside) {
   return miniature(it, { stroke: it.stroke, fill: it.fill, outline: { ...it.outline, type } }, hasInside);
 }
-// The object with an object style's look (objectstyles.js), or its own with none
+// The object with an object style's look (objectstyles.js), in what the style sets, or its own with none
 export function stylePicture(it, style) {
-  const look = { stroke: it.stroke, fill: it.fill, outline: it.outline, arrow_start: it.arrow_start, arrow_end: it.arrow_end };
-  for (const k of Object.keys(look)) if (style && k in style) look[k] = style[k];
+  const look = lookWith(it, style);
   const inside = it.type === "shape" && (!!look.fill || it.geom === "custom" || !!shapeCatalog.shapes[it.geom]?.closed);
   return miniature(it, look, inside);
 }

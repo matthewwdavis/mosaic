@@ -1051,6 +1051,55 @@ pre-export check says so.
   the picture's frame size is `shown`, uncropped, with no crop shape; `store.update`/`endLive`
   drop it once that's no longer so (a hand resize or crop; moves and turns don't count), and a
   new version of the file replaces it. Reset and restore are one undo step each.
+- **Character formatting is one model, the runs (2026-12-07, Matthew's report: bold undid
+  itself while typing, then came back on clicking away; colour too):** a text is paragraphs of
+  runs, and that is all the editor, the ribbon, the panel, the undo history and every export
+  know. The editor (a contenteditable `div`, `richtext.js`) only shows runs: `fillEditor` writes a
+  span per run (inline CSS plus `data-run`), and `readEditor` reads the runs back, each from its
+  nearest `data-run` corrected by what the browser actually draws there (computed weight, style,
+  underline, raised/lowered, size, first font, colour), so what's shown is always what's saved.
+  Formatting never goes through `execCommand`: the cause of the report was that the browser's
+  bold/italic/underline took the span's CSS off but left `data-run` saying bold, and the old
+  reader trusted `data-run` (shown plain, committed bold; WebKit also switched a part-bold
+  selection off where the model switched it on). Now ⌘B/⌘I/⌘U, ⌘⇧=/⌘=, the Home tab and the
+  properties panel all change the runs (`textformat.formatText`) and refill the editor, two
+  undo steps ("Edit text" for typing so far, then the change itself); with no words selected the
+  change goes in a marker span the next typing fills. Switches follow word processors: on for all
+  unless all have it already; buttons show on, off or mixed (`aria-pressed="mixed"`). A run's
+  own `false` (a not-bold letter in a bold box or label) is kept and drawn. Copy, cut and paste
+  in the editor carry runs (`application/x-mosaic-text`, plain text and HTML for other apps);
+  anything from elsewhere is pasted as plain text in the look where it goes. Elements marked
+  `data-decor` in the editor (spelling underlines, say) are not read as text. The web view's own
+  undo takes back typing only back to the last refill: past that its one page-wide list would
+  reach other fields (it focused and changed the page's name field). Checked by the self-test
+  parts `textmodel` and `textformat` and the Mac smoke test's real key presses (`SMOKE text
+  formatting`).
+- **Object styles set chosen aspects (2026-12-07, Matthew's decision):** a style used to give an
+  object its whole look, so a style meant for line weight also recoloured. Now each style has tick
+  boxes for its aspects (objectstyles.js `ASPECT_GROUPS`, drawn from what styles store): Line
+  (colour, which carries "no line" and the swatch link; transparency; width; dashes with dash
+  spacing and even dashes; ends; corners), Fill (colour or gradient, carrying "no fill";
+  transparency), Outline (colour and transparency, carrying "no outline"; width; sides and gaps),
+  Arrowheads (both ends, whole). A part's first aspect takes every field the others don't name,
+  so all ticked is exactly the old whole look. Object styles don't hold text, rounding or fill
+  reach, so there are no aspects for them (text styles hold text). Ticked when the style is made
+  (panels.objectStyleDialog: everything the object has) and in Edit style…; applying, "differs",
+  Clear changes, Update the style to match and the follow-the-style restyle all go by the ticked
+  aspects only (field by field inside them, as before). A part the object lacks comes whole only
+  with its presence aspect ticked (a style's line on a shape with none brings its width too; width
+  alone gives no line). Update the style to match changes only the ticked aspects' values; a part
+  the style didn't have comes in ticked. Ticking an aspect later applies it to the objects using
+  the style (one undo step, `setObjectStyleAspects`); unticking leaves them as they are. Copy and
+  Paste style still copy an object's whole look with its link. The list shows a label per group
+  set ("Line", or "Line: width, dashes" for part), with a callout naming what's left to objects.
+  - *File format:* a style gains `aspects: [keys]`, the ticked ones, written only when some are
+    unticked; absent means all, so every older style (and file) is unchanged and no new
+    FORMAT_VERSION. The style keeps every value it was made with, ticked or not, so an aspect
+    ticked later has a value. An older mosaic opening a newer file ignores `aspects` and applies
+    the whole look, as it always did, and keeps the field when it saves.
+  - *Fixed with it:* the old match check took a missing `even_dashes` as false; absent is even
+    dashes (true), as model.py and the Style tab say. The list's style pictures were empty (the
+    shapes were passed to `s()`, which takes no children).
 - **Repository:** `~/Projects/mosaic`, private GitHub repo `matthewwdavis/mosaic`;
   tests run on Windows and Linux via GitHub Actions (macOS is tested locally).
   Called FigAssemble, a working name, until 2026-11-03, when Matthew named it mosaic.

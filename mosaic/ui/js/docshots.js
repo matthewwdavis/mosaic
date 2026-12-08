@@ -404,6 +404,38 @@ export async function run(app, params) {
     document.getElementById("itab-style")?.click();
     return finish();
   }
+  if (scene === "styleaspects") {
+    // New style from the arrow: its tick boxes, with the line colour unticked so the style leaves
+    // each arrow its own colour
+    store.select(["arrow"]);
+    inspector.render();
+    document.getElementById("itab-style")?.click();
+    setTimeout(async () => {
+      app.newObjectStyle();
+      for (let i = 0; i < 40 && !document.querySelector("dialog.os-aspects-dialog[open]"); i++) await wait(50);
+      const dlg = document.querySelector("dialog.os-aspects-dialog[open]");
+      dlg.querySelector("input[type=text]").value = "Callout arrow";
+      const colour = dlg.querySelector("[data-aspect=line_color]");
+      colour.checked = false;
+      colour.dispatchEvent(new Event("change"));
+    }, 200);
+    return finish();
+  }
+  if (scene === "styleslist") {
+    // The Object styles dialog: three styles, each with labels of what it sets
+    store.update("Styles", (doc) => {
+      const arrow = doc.pages[0].items.find((i) => i.id === "arrow");
+      const box = { type: "shape", geom: "rect", stroke: { color: "#d55e00", width: 1, dash: "solid", cap: "round", join: "round", opacity: 1 },
+        fill: { color: "#fbe3d6", opacity: 1 }, outline: null };
+      doc.object_styles = [{ id: "os1", name: "Callout arrow", ...lookOf(arrow) },
+        { id: "os2", name: "Thick dashed line", ...lookOf({ ...arrow, stroke: { ...arrow.stroke, width: 2, dash: "dash" } }),
+          aspects: ["line_width", "line_dash", "line_cap"] },
+        { id: "os3", name: "Highlight box", ...lookOf(box), aspects: ["fill_color", "fill_opacity", "line_color"] }];
+      arrow.object_style = "os1";
+    }, { select: [] });
+    setTimeout(() => app.run("objectStyles"), 200);
+    return finish();
+  }
   if (scene === "picturemenu") {
     // The arrow's End arrowhead list open: a picture of every arrowhead beside its name
     store.select(["arrow"]);

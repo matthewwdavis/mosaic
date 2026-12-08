@@ -106,12 +106,23 @@ in the app's window it also watches a real export's own progress), `--only
 pictures` the Style tab's picture menus, `--only textribbon` the Home tab's Text section
 (several boxes at once, the highlighted words while typing, typing in shapes, switching to Home
 and back), and
-`--only journallabels` panel labels following a page's journal, `--only journalchecks` the
+`--only spelling` spelling (underlines while typing that leave the text alone, the right-click
+menu, Learn shared through the learned-words file, the switch, Check Spelling through every text,
+Settings ▸ Spelling, exports the same with underlines showing; `tests/test_spelling.py` has the
+engine side's glue), `--only journallabels` panel labels following a page's journal, `--only journalchecks` the
 journal's line widths, resolution by picture kind and Export window flags, and `--only zoombox`
 the zoom percentage to type into and its ▾ list (labapp's zoombox.js), `--only resizefit` the page
 fitting the view again as its size changes (and the switch), `--only textcombo` the text size and
-font boxes' ▾ lists (labapp's zoombox.js as a combo box), `--only cmdsearch` command
-search (⌘⇧P and ⌘/, labapp's cmdsearch.js), and `--only agents` the optional AI agents tab
+font boxes' ▾ lists (labapp's zoombox.js as a combo box), `--only textmodel` the text model's
+changes and the editor's conversion of runs to HTML and back (`tests/test_text_format.py` runs it,
+with the engine and exports' side), `--only textformat` every character setting × selection ×
+way in (Home tab, keys, panel) × way out of typing, with undo, copy and paste and save and open
+(what's shown while typing must be what's read and what's kept), `--only cmdsearch` command
+search (⌘⇧P and ⌘/, labapp's cmdsearch.js), `--only colourtools` the colour menus' This figure and
+Recent rows and the eyedropper (its buttons, ⇧I, Escape; colourtools.js; `tests/test_colour_tools.py` has the
+engine side: the settings' recent colours and the colour drawn at a point), `--only objectstyles` object styles' tick boxes for
+what each sets (made, applied, matched, edited, undone, saved and opened; the same rules run in
+Node by `tests/test_object_styles.py` where Node is installed), and `--only agents` the optional AI agents tab
 (off: nothing of it anywhere; on: the tab, a turn with stand-in agents from `tests/data/fake_agent.py`,
 never a real one, and the figure's file changed on disk taken in). To run it in
 the app's own window (WebKit on a Mac):
@@ -132,7 +143,9 @@ the editor starts and that an edit switches on the close confirmation. On a Mac 
 every keyboard shortcut with real key events, through AppKit and pywebview as a key press goes
 (`mosaic/app/keycheck.py`), since the self-test's own key presses never leave the page;
 ⌘-clicks with real mouse events; and pastes text, a PDF, a copied file and a screenshot from the
-real clipboard (put back afterwards): `SMOKE keys: 102 of 102 passed`. A dialog open at the start
+real clipboard (put back afterwards): `SMOKE keys: 104 of 104 passed`; then bold, italic, underline, superscript and subscript from
+real key presses while typing, ended by Escape and by a click on the page, and ⌘Z/⌘⇧Z after them
+(the Edit menu's undo, as AppKit sends it): `SMOKE text formatting: 12 of 12 passed`. A dialog open at the start
 (such as the offer to recover unsaved work) is closed first, as Not now closes it. Then it hands the web view drags from PowerPoint (made up, since a
 hidden window can't be dragged onto) through the drag methods `mosaic/app/macdrag.py` wraps,
 and plays a slide drag to the `SlideWatch` that follows PowerPoint's real ones, with a scripted

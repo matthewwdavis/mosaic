@@ -13,7 +13,8 @@ import { followLifted, isLifted, isPlot, lift, plotTexts, plotTextsNow, quadOnPa
 import { across, bracketGapEdge, bracketStroke, keepBar as keepBracketBar, labelLook, labelRoom, plainOf, setPlainLabel, syncLabels, trimRuns,
   upgradeItems } from "./brackets.js";
 import { applyTextStyle } from "./textstyles.js";
-import { collapsed, formatText, ordered, paraLength } from "./textformat.js";
+import { collapsed, formatText, insertText, ordered, paraLength, plainParagraphs, removeRange, sliceText } from "./textformat.js";
+import { SUBSCRIPT, SUPERSCRIPT, canonical, caretElement, fillEditor, lookAt, placeMarker, readEditor, restyle, toPoint, toPosition } from "./richtext.js";
 import {
   PX_PER_PT, announce, apply, clamp, describeItem, distToSegment, edgeReach, emptyShape, frameMatrix, h, hitItem, invert, isMac,
   itemBBox, itemLabel, itemCorners, itemsBBox, keepFieldKeys, lengthText, lineMidpoints, lineSamples, mul, nearestStretch,
@@ -154,8 +155,25 @@ export const canvas = {
       this.onContextMenu?.(e.clientX, e.clientY);
     });
     this.editor.addEventListener("keydown", (e) => this.editorKey(e));
-    // Typing after a change from the ribbon: ⌘Z is the text's own again (undoTyping)
-    this.editor.addEventListener("input", () => { if (this.editing) this.editing.typed = true; });
+    this.editor.addEventListener("beforeinput", (e) => this.editorBeforeInput(e));
+    // While a box is typed in, the web view's own undo (one list for the whole page) takes back
+    // only typing since the editor was last filled: past that it would reach other fields'
+    // typing (a page's name, focused and changed: 7 Dec 2026) and HTML the editor no longer has
+    document.addEventListener("beforeinput", (e) => {
+      const ed = this.editing;
+      if (!ed || (e.inputType !== "historyUndo" && e.inputType !== "historyRedo")) return;
+      if (e.target !== this.editor && !this.editor.contains(e.target)) e.preventDefault();
+      else if (e.inputType === "historyUndo" && !ed.typed) e.preventDefault();
+    }, true);
+    this.editor.addEventListener("copy", (e) => this.editorCopy(e, false));
+    this.editor.addEventListener("cut", (e) => this.editorCopy(e, true));
+    this.editor.addEventListener("paste", (e) => this.editorPaste(e));
+    // Typing after a change from the ribbon: ⌘Z is the text's own again (undoTyping), until the
+    // text's own undo has taken all that typing back (then the next ⌘Z takes back the change)
+    this.editor.addEventListener("input", (e) => {
+      if (!this.editing) return;
+      this.editing.typed = !(e.inputType === "historyUndo" && JSON.stringify(this.editorModel()) === this.editing.parsed);
+    });
     store.on((what, detail) => {
       if (what === "doc") { this.render(detail); this.loadPlotLines(); }
       else if (what === "selection") this.drawOverlay();
@@ -551,7 +569,11 @@ export const canvas = {
       evenOdd: r.outline.even_odd } : null;
     const before = JSON.stringify(e.sites || null);
     e.sites = r.sites || null;
-    this.pending.delete(it.id);
+    // Changed again while the engine drew it: drawn again as it is now (7 Dec 2026: two quick
+    // changes to a text, say Bold on and off, left the first one drawn until something else changed)
+    const now = this.pending.get(it.id) || findDeep(store.items(), it.id);
+    if (now && this.geomKey(now)[0] !== gk) this.pending.set(it.id, now);
+    else this.pending.delete(it.id);
     // Exact connection points just arrived: attached lines take them up
     if (JSON.stringify(e.sites) !== before && this.linkedTo(it.id)) queueMicrotask(() => { store.silent(() => {}); store.emit("doc", {}); });
     return true;
@@ -2859,9 +2881,10 @@ export const canvas = {
     else if (e) e.g.style.visibility = "hidden";
     const ed = this.editor;
     this.fillEditor(it.text);
-    this.editing.parsed = JSON.stringify(parseEditor(ed, it.text));
     ed.hidden = false;
     this.positionEditor();
+    // (what's committed when typing ends is compared with this: nothing typed, nothing changed)
+    this.editing.parsed = JSON.stringify(this.editorModel());
     ed.focus();
     const range = document.createRange();
     range.selectNodeContents(ed);
@@ -2874,28 +2897,16 @@ export const canvas = {
     announce("Editing text. Press Escape when done.");
     document.dispatchEvent(new CustomEvent("fa-editing", { detail: true }));
   },
-  // The text in the editor: a line (div) per paragraph, holding its own settings in data-para,
-  // and a span per run of one look (data-run)
+  // The text in the editor (richtext.js): a line (div) per paragraph, holding its own settings in
+  // data-para, and a span per run (data-run: its settings; its style, their look at this zoom)
   fillEditor(text) {
-    this.editor.replaceChildren(...text.paragraphs.map((p) => {
-      const own = { ...p };
-      delete own.runs;
-      delete own.align;
-      const div = h("div", { "data-para": JSON.stringify(own), style: { textAlign: { l: "left", ctr: "center", r: "right" }[p.align || "l"] } });
-      const runs = (p.runs || []).filter((r) => r.t !== undefined);
-      if (!runs.length || runs.every((r) => !r.t)) div.append(h("br"));
-      for (const r of runs) {
-        const parts = r.t.split("\n");
-        parts.forEach((part, i) => {
-          if (i) div.append(h("br"));
-          // Raised or lowered text sits in <sup> or <sub>, which the editor's own commands toggle
-          const script = r.baseline > 0 ? h("sup", {}, part) : r.baseline < 0 ? h("sub", {}, part) : part;
-          if (part) div.append(h("span", { "data-run": JSON.stringify({ ...r, t: undefined, baseline: undefined }), style: runCss(r) }, script));
-        });
-      }
-      return div;
-    }));
+    fillEditor(this.editor, text, this.k);
+    if (this.editing) this.editing.k = this.k;
+    this.filled();
   },
+  // The editor's HTML made again from runs (anything over its words, such as spelling's
+  // underlines, is drawn again: spelling.js)
+  filled() { document.dispatchEvent(new CustomEvent("fa-editor-filled")); },
   // The editor over the shape, its text where it will be drawn: at the top, in the middle or at
   // the bottom (the text's anchor; textlayout.py, AUTOFIT_EXTRA under it). A box that grows to
   // fit its text grows downwards; otherwise text taller than the shape spills out both ways from
@@ -2935,42 +2946,69 @@ export const canvas = {
     // (the middle or the bottom by the stylesheet, which leaves the editor hidden when it's done
     // with: a display set here would show it again)
     ed.dataset.anchor = anchor;
-    for (const span of ed.querySelectorAll("span[data-run]")) {
-      const r = JSON.parse(span.dataset.run);
-      span.style.fontSize = `${(r.size || 6) * k}px`;
+    // At another zoom: every run's look again (letters the browser styled itself, read at the
+    // zoom they were typed at and filled in again as runs)
+    const was = this.editing.k;
+    if (was && was !== k) {
+      if (canonical(ed)) { restyle(ed, k); this.filled(); }
+      else {
+        const range = this.editorRange();
+        fillEditor(ed, { ...it.text, paragraphs: readEditor(ed, it.text, was).paragraphs }, k);
+        this.filled();
+        this.editing.domRange = null;
+        if (range && document.activeElement === ed) this.setEditorRange(range);
+      }
     }
+    this.editing.k = k;
   },
+  // Keys while typing. Bold, italic, underline (⌘B, ⌘I, ⌘U) and raised or lowered text (PowerPoint's
+  // ⌘⇧= and ⌘=; they zoom only when not typing) are the ribbon's commands, which change the runs
+  // (typingCommand, main.js), never the browser's own
   editorKey(e) {
     const mod = e.metaKey || e.ctrlKey;
     if (e.key === "Escape") { e.preventDefault(); this.commitEdit(); return; }
     // ⌘Z right after a change from the ribbon undoes it, and typing carries on (undoTyping); the
     // ribbon's keys that work while typing (bigger and smaller text) run its commands
-    if (mod && !e.altKey && e.key.toLowerCase() === "z" && this.undoTyping(e.shiftKey)) { e.preventDefault(); return; }
-    if (this.typingKey?.(e)) { e.preventDefault(); return; }
-    if (mod && ["b", "i", "u"].includes(e.key.toLowerCase())) {
+    if (mod && !e.altKey && e.key.toLowerCase() === "z" && this.undoTyping(e.shiftKey)) {
       e.preventDefault();
-      document.execCommand({ b: "bold", i: "italic", u: "underline" }[e.key.toLowerCase()]);
+      this.editing.keyUndoAt = performance.now();   // (the Edit menu's Undo, if it comes for this press too, does nothing: main.menuEdit)
+      return;
     }
-    // PowerPoint's keys: ⌘⇧= superscript, ⌘= subscript (they zoom only when not typing)
-    if (mod && (e.key === "=" || e.key === "+")) {
+    if (this.typingKey?.(e)) { e.preventDefault(); return; }
+    const k = e.key.toLowerCase();
+    const command = !mod || e.altKey ? null : !e.shiftKey && FORMAT_KEYS[k] ? FORMAT_KEYS[k]
+      : e.key === "+" || (e.key === "=" && e.shiftKey) ? "textSuperscript" : e.key === "=" ? "textSubscript" : null;
+    if (command) {
       e.preventDefault();
-      document.execCommand(e.shiftKey || e.key === "+" ? "superscript" : "subscript");
+      e.stopPropagation();
+      this.typingCommand?.(command);
+      return;
     }
     if (e.key === "Enter" && e.shiftKey) { e.preventDefault(); document.execCommand("insertLineBreak"); }
     keepFieldKeys(e);
   },
+  // The browser's own formatting (its Font menu on a right-click, a Format menu): the ribbon's
+  // commands for those it has, nothing for the rest (they'd change the HTML, not the runs)
+  editorBeforeInput(e) {
+    if (!this.editing || !e.inputType?.startsWith("format")) return;
+    e.preventDefault();
+    const command = { formatBold: "textBold", formatItalic: "textItalic", formatUnderline: "textUnderline",
+      formatSuperscript: "textSuperscript", formatSubscript: "textSubscript" }[e.inputType];
+    if (command) this.typingCommand?.(command);
+  },
   commitEdit() {
     const ed = this.editing;
     if (!ed) return;
-    this.editing = null;
     try {
       const it = store.item(ed.id);
+      // (read while it's still shown, at the zoom it was filled at)
+      const paragraphs = it ? this.editorModel() : null;
+      this.editing = null;
       this.editor.hidden = true;
       const e = this.els.get(ed.id);
       if (e) e.g.style.visibility = "";
       if (e) for (const t of e.g.querySelectorAll("text")) t.style.visibility = "";
       if (!it) return;
-      const paragraphs = parseEditor(this.editor, it.text);
       if (it.type === "bracket") {
         // Its label: what was typed, the runs keeping only what differs from the whole label, the
         // bar staying put (an empty label leaves the bracket without one)
@@ -3003,16 +3041,20 @@ export const canvas = {
       this.stage.focus({ preventScroll: true });
       this.drawOverlay();
     } finally {
+      this.editing = null;
       document.dispatchEvent(new CustomEvent("fa-editing", { detail: false }));
     }
   },
 
   // Changes from the ribbon while typing (textribbon.js) ---------------------------------
 
-  // The text as typed so far, as paragraphs of runs
+  // The text as typed so far, as paragraphs of runs (as shown: richtext.js)
   editorModel() {
-    const it = this.editing && store.item(this.editing.id);
-    return it ? parseEditor(this.editor, it.text) : [];
+    return this.readTyped()?.paragraphs || [];
+  },
+  readTyped() {
+    const ed = this.editing, it = ed && store.item(ed.id);
+    return it ? readEditor(this.editor, it.text, ed.k || this.k) : null;
   },
   // The words highlighted in the text being typed, as positions [paragraph, character]: as they
   // are, or as they were when the text last had the focus (a field in the ribbon has it, say)
@@ -3021,7 +3063,7 @@ export const canvas = {
     if (!it) return null;
     const sel = window.getSelection();
     if (sel.rangeCount && this.editor.contains(sel.anchorNode) && this.editor.contains(sel.focusNode)) {
-      const read = readEditor(this.editor, it.text);
+      const read = this.readTyped();
       ed.range = ordered({ start: toPosition(read, this.editor, sel.anchorNode, sel.anchorOffset),
         end: toPosition(read, this.editor, sel.focusNode, sel.focusOffset) });
       ed.domRange = sel.getRangeAt(0).cloneRange();
@@ -3031,7 +3073,7 @@ export const canvas = {
   setEditorRange(range) {
     const ed = this.editing, it = ed && store.item(ed.id);
     if (!it || !range) return;
-    const read = readEditor(this.editor, it.text), last = read.paragraphs.length - 1;
+    const read = this.readTyped(), last = read.paragraphs.length - 1;
     const fit = ([p, c]) => {
       const q = Math.min(Math.max(p, 0), last);
       return [q, Math.min(Math.max(c, 0), paraLength(read.paragraphs[q]))];
@@ -3054,64 +3096,43 @@ export const canvas = {
       sel.addRange(d);
     } else if (ed.range) this.setEditorRange(ed.range);
   },
-  // The look of the text at the caret, which typing there takes (from the run before it)
+  // The look of the text at the caret, which typing there takes: the letters' before it, as the
+  // browser types (or a look waiting to be typed: pendingStyle), as shown
   caretStyle() {
     const ed = this.editing, it = ed && store.item(ed.id);
-    const base = { ...(it?.text?.paragraphs?.[0]?.runs?.[0] || { font: "Helvetica", size: 6 }) };
-    delete base.t;
-    delete base.baseline;
+    if (!it) return { font: "Helvetica", size: 6 };
     const sel = window.getSelection();
     const live = sel.rangeCount && this.editor.contains(sel.getRangeAt(0).startContainer) ? sel.getRangeAt(0) : null;
-    const r = live || ed?.domRange;
-    if (!r || !this.editor.contains(r.startContainer)) return base;
-    const inmost = (n, last) => {
-      while (n && n.nodeType === 1 && n.tagName !== "BR" && n.childNodes.length) n = last ? n.lastChild : n.firstChild;
-      return n;
-    };
-    let node = r.startContainer;
-    if (node.nodeType === 1) node = inmost(node.childNodes[r.startOffset - 1], true) || inmost(node.childNodes[r.startOffset], false) || node;
-    const chain = [];
-    for (let n = node.nodeType === 1 && node.tagName !== "BR" ? node : node.parentNode; n && n !== this.editor; n = n.parentNode) chain.unshift(n);
-    return chain.reduce((st, n) => nodeStyle(n, st), base);
+    const r = live || ed.domRange;
+    const el = r && this.editor.contains(r.startContainer) ? caretElement(this.editor, r) : this.editor;
+    return lookAt(this.editor, el, it.text, ed.k || this.k);
   },
   // A change to the look with only the caret: it applies to what's typed next, from a marker at
-  // the caret, a zero-width space in a span of the new look that typing goes into (the space is
-  // taken out when the text is read back)
+  // the caret, a zero-width space in a span of the new look that typing goes into (between the
+  // runs, richtext.placeMarker; the space is taken out when the text is read back)
   pendingStyle(fn) {
     const ed = this.editing;
     if (!ed) return;
     this.restoreSelection();
     const sel = window.getSelection();
     if (!sel.rangeCount) return;
-    const range = sel.getRangeAt(0);
     const run = this.caretStyle();
     fn(run);
-    const at = range.startContainer.nodeType === 3 ? range.startContainer.parentNode : range.startContainer;
-    let span = at.closest?.("span[data-pending]");
-    if (span && span.textContent.replace(/​/g, "")) span = null;   // typed into already: a new marker for what follows
-    if (!span) {
-      span = h("span", { "data-pending": "" }, "​");
-      // An empty line's placeholder break goes: the marker holds the line open now
-      let line = at;
-      while (line && line.parentNode !== this.editor) line = line.parentNode;
-      if (line?.childNodes.length === 1 && line.firstChild.nodeName === "BR") line.firstChild.remove();
-      range.insertNode(span);
-    }
-    span.dataset.run = JSON.stringify({ ...run, t: undefined, baseline: undefined });
-    Object.assign(span.style, runCss(run));
-    span.style.fontSize = `${(run.size || 6) * this.k}px`;
-    sel.collapse(span.firstChild, span.firstChild.textContent.length);
+    const marker = placeMarker(this.editor, sel.getRangeAt(0), run, ed.k || this.k);
+    sel.collapse(marker.firstChild, marker.firstChild.textContent.length);
     ed.domRange = sel.getRangeAt(0).cloneRange();
     this.editorRange();
+    document.dispatchEvent(new Event("selectionchange"));   // (the ribbon shows the look waiting)
   },
   // A change to the text being typed: what's been typed goes into the document as one undo step
-  // and the change as another (formatText: over the range, or all of it with none). Typing then
-  // carries on with the same words highlighted, and ⌘Z before any more typing undoes the change
-  retype(label, change, range) {
+  // and the change as another (edit(text) changes the text in place, returning the range to
+  // highlight afterwards, else keep). Typing then carries on, and ⌘Z before any more typing undoes
+  // the change
+  retype(label, edit, keep) {
     const ed = this.editing, it = ed && store.item(ed.id);
     if (!it) return;
-    const keep = range || ed.range;
-    const typed = parseEditor(this.editor, it.text);
+    let after = keep || ed.range;
+    const typed = this.editorModel();
     const save = (lbl, fn) => {
       store.update(lbl, (doc) => { const o = findDeep(doc.pages[store.pageIndex].items, ed.id); if (o) fn(o); });
       ed.mine++;
@@ -3120,10 +3141,10 @@ export const canvas = {
       save("Edit text", (o) => { o.text = { ...o.text, paragraphs: typed }; });
       ed.isNew = false;
     }
-    save(label, (o) => formatText(o.text, range, change));
+    save(label, (o) => { const r = edit(o.text); if (r) after = r; });
     ed.top = store.history.length;
     ed.redo = 0;
-    this.refill(keep);
+    this.refill(after);
   },
   // The editor filled again from the box's text, with these words highlighted
   refill(range) {
@@ -3131,7 +3152,7 @@ export const canvas = {
     if (!it) return;
     this.fillEditor(it.text);
     ed.before = JSON.stringify(it.text);
-    ed.parsed = JSON.stringify(parseEditor(this.editor, it.text));
+    ed.parsed = JSON.stringify(this.editorModel());
     ed.typed = false;
     ed.domRange = null;
     this.positionEditor();
@@ -3152,6 +3173,46 @@ export const canvas = {
     announce(`${redo ? "Redid" : "Undid"} ${label}`);
     return true;
   },
+  // Copying words while typing: as runs (mosaic's own kind, for pasting here with their look), as
+  // plain text and as HTML with their look for other apps; cutting takes them out as an undo step
+  editorCopy(e, cut) {
+    const range = this.editing && this.editorRange();
+    if (!range || collapsed(range)) return;
+    e.preventDefault();
+    const paragraphs = sliceText(this.editorModel(), range);
+    const plain = paragraphs.map((p) => p.runs.map((r) => r.t).join("")).join("\n");
+    const html = paragraphs.map((p) => `<p>${p.runs.map((r) => `<span style="${htmlLook(r)}">${escapeHtml(r.t)}</span>`).join("")}</p>`).join("");
+    this.textClip = { plain, paragraphs };
+    try {
+      e.clipboardData?.setData("text/plain", plain);
+      e.clipboardData?.setData("text/html", html);
+      e.clipboardData?.setData(TEXT_CLIP, JSON.stringify(paragraphs));
+    } catch { /* a clipboard that takes only plain text: the copy kept here (textClip) still pastes with its look */ }
+    if (cut) this.retype("Cut", (text) => { const at = removeRange(text.paragraphs, range); return { start: at, end: at }; }, range);
+  },
+  // Pasting while typing: words copied here keep their look; anything else comes in as plain text
+  // in the look of where it goes (the browser's own paste would bring in another page's HTML)
+  editorPaste(e) {
+    if (!this.editing) return;
+    e.preventDefault();
+    const dt = e.clipboardData, plain = dt?.getData("text/plain") ?? "";
+    let clip = null;
+    try { clip = JSON.parse(dt?.getData(TEXT_CLIP) || "null"); } catch { clip = null; }
+    if (!Array.isArray(clip)) clip = null;
+    if (!clip && this.textClip && (!dt || plain === this.textClip.plain)) clip = this.textClip.paragraphs;
+    const model = this.editorModel();
+    const range = this.editorRange() || { start: [model.length - 1, paraLength(model[model.length - 1])], end: [model.length - 1, paraLength(model[model.length - 1])] };
+    if (!clip) {
+      if (!plain) return;
+      // (in the look of the first letter it replaces, or the caret's)
+      const look = collapsed(range) ? this.caretStyle() : sliceText(model, range)[0]?.runs?.[0] || this.caretStyle();
+      clip = plainParagraphs(plain, look);
+    }
+    this.retype("Paste", (text) => {
+      const at = removeRange(text.paragraphs, range), end = insertText(text.paragraphs, at, clip);
+      return { start: end, end };
+    }, range);
+  },
   // A change to text, from the ribbon or the properties panel. target: {typing, id, range, whole}
   // for the box being typed in (the words in range, or with only the caret what's typed next;
   // whole: all its text), or {ids} for the objects selected (all their text). Typing that ended
@@ -3161,7 +3222,7 @@ export const canvas = {
     if (target.typing && ed?.id === target.id) {
       const range = target.whole ? null : target.range || ed.range;
       if (change.run && !change.para && !change.body && range && collapsed(range)) return this.pendingStyle(change.run);
-      return this.retype(label, change, range);
+      return this.retype(label, (text) => { formatText(text, range, change); }, range);
     }
     const ids = target.typing ? [target.id] : target.ids, range = target.typing && !target.whole ? target.range : null;
     store.update(label, (doc) => {
@@ -3172,6 +3233,18 @@ export const canvas = {
     });
   },
 };
+
+// The keys for bold, italic and underline while typing (⌘ or Ctrl with the letter)
+const FORMAT_KEYS = { b: "textBold", i: "textItalic", u: "textUnderline" };
+// Words copied while typing, as mosaic's own clipboard kind: paragraphs of runs (JSON)
+const TEXT_CLIP = "application/x-mosaic-text";
+const escapeHtml = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]).replace(/\n/g, "<br>");
+function htmlLook(r) {
+  const size = (r.size ?? 6) * (r.baseline ? 2 / 3 : 1);
+  return [`font-family: '${String(r.font || "Helvetica").replace(/['"\\]/g, "")}'`, `font-size: ${size}pt`, r.bold ? "font-weight: bold" : "",
+    r.italic ? "font-style: italic" : "", r.underline ? "text-decoration: underline" : "", r.color ? `color: ${r.color}` : "",
+    r.baseline ? `vertical-align: ${r.baseline > 0 ? "super" : "sub"}` : ""].filter(Boolean).join("; ");
+}
 
 // Helpers -------------------------------------------------------------------------------
 
@@ -3634,135 +3707,5 @@ function gapMarks(i, pairs, fin) {
   });
 }
 
-function runCss(r) {
-  const fam = r.font || "Helvetica";
-  return { fontFamily: `"${fam}", Helvetica, Arial, sans-serif`, fontWeight: r.bold ? "700" : "400",
-    fontStyle: r.italic ? "italic" : "normal", textDecoration: r.underline ? "underline" : "none",
-    color: r.color || "#000000" };
-}
-
-// Raised and lowered text: its baseline as a fraction of the text size (PowerPoint's defaults)
-export const SUPERSCRIPT = 0.3, SUBSCRIPT = -0.25;
-// Read the edited text back into paragraphs of runs, keeping each run's other settings
-function parseEditor(root, oldText) {
-  return readEditor(root, oldText).paragraphs;
-}
-// The editor's paragraphs, and where their text came from for finding a selection in them
-// (toPosition, toPoint): pieces[p] lists each text node and counted break with the character it
-// starts at, and blocks gives the paragraph each of the editor's own children is in. Zero-width
-// spaces (pendingStyle's markers) aren't text
-function readEditor(root, oldText) {
-  const firstRun = oldText.paragraphs?.[0]?.runs?.[0] || { font: "Helvetica", size: 6 };
-  const paragraphs = [], pieces = [], blocks = new Map();
-  const tops = [...root.childNodes].filter((n) => n.nodeType === 1 || (n.nodeType === 3 && n.textContent));
-  const groups = [];
-  let loose = [];
-  for (const n of tops) {
-    if (n.nodeType === 1 && ["DIV", "P"].includes(n.tagName)) {
-      if (loose.length) { groups.push({ block: null, nodes: loose }); loose = []; }
-      groups.push({ block: n, nodes: [...n.childNodes] });
-    } else loose.push(n);
-  }
-  if (loose.length) groups.push({ block: null, nodes: loose });
-  groups.forEach(({ block, nodes }, pi) => {
-    for (const n of block ? [block] : nodes) blocks.set(n, pi);
-    const oldP = oldText.paragraphs?.[pi] || oldText.paragraphs?.[oldText.paragraphs.length - 1] || {};
-    const runs = [], here = [];
-    let at = 0;
-    const walk = (node, style) => {
-      if (node.nodeType === 3) {
-        const t = node.textContent.replace(/​/g, "").replace(/ /g, " ");
-        here.push({ node, at, len: t.length });
-        if (t) { runs.push({ ...style, t }); at += t.length; }
-        return;
-      }
-      if (node.nodeType !== 1) return;
-      if (node.tagName === "BR") {
-        if (node.nextSibling || node.previousSibling) {
-          here.push({ node, at, len: 1, br: true });
-          runs.push({ ...style, t: "\n" });
-          at += 1;
-        }
-        return;
-      }
-      const st = nodeStyle(node, style);
-      for (const c of node.childNodes) walk(c, st);
-    };
-    const base = { ...firstRun };
-    delete base.t;
-    delete base.baseline;   // raised or lowered only inside <sup> or <sub>
-    for (const n of nodes) walk(n, base);
-    // Merge neighbours with identical settings
-    const merged = [];
-    for (const r of runs) {
-      const last = merged[merged.length - 1];
-      const same = last && JSON.stringify({ ...last, t: 0 }) === JSON.stringify({ ...r, t: 0 });
-      if (same) last.t += r.t; else merged.push({ ...r });
-    }
-    // A line's own settings (fillEditor), which a new line made with Enter copies; else the old
-    // paragraph's in its place
-    const own = block?.dataset.para ? JSON.parse(block.dataset.para) : oldP;
-    const align = block ? { left: "l", center: "ctr", right: "r" }[block.style.textAlign] : null;
-    paragraphs.push({ ...own, align: align || own.align || "l", runs: merged.length ? merged : [{ ...base, t: "" }] });
-    pieces.push(here);
-  });
-  if (!paragraphs.length) {
-    paragraphs.push({ align: "l", runs: [{ ...firstRun, t: "" }] });
-    pieces.push([]);
-  }
-  return { paragraphs, pieces, blocks };
-}
-// The look an element gives the text inside it, on top of what it's inside
-function nodeStyle(node, style) {
-  const st = { ...style };
-  if (node.dataset?.run) Object.assign(st, JSON.parse(node.dataset.run));
-  const tag = node.tagName;
-  if (tag === "B" || tag === "STRONG") st.bold = true;
-  if (tag === "I" || tag === "EM") st.italic = true;
-  if (tag === "U") st.underline = true;
-  if (tag === "SUP") st.baseline = SUPERSCRIPT;
-  if (tag === "SUB") st.baseline = SUBSCRIPT;
-  const css = node.style || {};
-  if (css.verticalAlign === "super") st.baseline = SUPERSCRIPT;
-  if (css.verticalAlign === "sub") st.baseline = SUBSCRIPT;
-  if (css.fontWeight) st.bold = css.fontWeight === "bold" || Number(css.fontWeight) >= 600;
-  if (css.fontStyle) st.italic = css.fontStyle === "italic";
-  if (css.textDecorationLine || css.textDecoration) st.underline = (css.textDecorationLine || css.textDecoration).includes("underline");
-  return st;
-}
-// A point in the editor (a node and an offset in it) as a position [paragraph, character]
-function toPosition({ pieces, blocks }, root, node, offset) {
-  let top = node === root ? root.childNodes[Math.min(offset, root.childNodes.length - 1)] : node;
-  while (top && top.parentNode !== root) top = top.parentNode;
-  const p = blocks.get(top) ?? pieces.length - 1, here = pieces[p] || [];
-  if (node.nodeType === 3) {
-    const piece = here.find((x) => x.node === node);
-    if (piece) return [p, piece.at + node.textContent.slice(0, offset).replace(/​/g, "").length];
-  }
-  // Between nodes: where the first piece of text at or after it starts, else the paragraph's end
-  const point = document.createRange();
-  point.setStart(node, offset);
-  for (const x of here) if (point.comparePoint(x.node, 0) >= 0) return [p, x.at];
-  const last = here[here.length - 1];
-  return [p, last ? last.at + last.len : 0];
-}
-// A position [paragraph, character] as a point in the editor: in the text it falls in (at the end
-// of the text before it, where two meet), before a break, or at the end of an empty line
-function toPoint({ pieces, blocks }, [p, c]) {
-  const here = pieces[p] || [];
-  for (const x of here) {
-    if (x.br) {
-      if (c <= x.at) return [x.node.parentNode, [...x.node.parentNode.childNodes].indexOf(x.node)];
-    } else if (c <= x.at + x.len && x.len) {
-      const raw = x.node.textContent;
-      let i = 0;
-      for (let seen = 0; i < raw.length && seen < c - x.at; i++) if (raw[i] !== "​") seen++;
-      return [x.node, i];
-    }
-  }
-  const last = here[here.length - 1];
-  if (last && !last.br) return [last.node, last.node.textContent.length];
-  if (last) return [last.node.parentNode, [...last.node.parentNode.childNodes].indexOf(last.node) + 1];
-  const block = [...blocks].find(([, i]) => i === p)?.[0];
-  return block ? [block, 0] : [blocks.keys().next().value || document.body, 0];
-}
+// Raised and lowered text (richtext.js; here for the modules that took them from here)
+export { SUBSCRIPT, SUPERSCRIPT };

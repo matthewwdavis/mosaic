@@ -5,13 +5,18 @@
 // words: with only the caret, on what's typed next; alignment, line spacing and styles on the
 // lines the words are in. Selecting a text box, or typing in anything, shows the Home tab
 // (Settings: prefs.text_home_tab; the ribbon's followSelection, in panels.js and ribbonfollow.js).
+// Every change goes into the runs (canvas.changeText; while typing, the editor is filled again from
+// them), and every button shows the runs it would change: pressed for all of them, "mixed" for some.
+// The properties panel's Text section works through the same methods (inspector.js).
 
-import { SUBSCRIPT, SUPERSCRIPT, canvas } from "./canvas.js";
+import { canvas } from "./canvas.js";
+import { SUBSCRIPT, SUPERSCRIPT } from "./richtext.js";
 import { contextMenu } from "./contextmenu.js";
 import { store } from "./store.js";
 import { linked } from "./swatches.js";
+import { colourTools } from "./colourtools.js";
 import { applyToParagraph } from "./textstyles.js";
-import { collapsed, common, fontChoices, nextSize, ordered, runsIn } from "./textformat.js";
+import { collapsed, common, fontChoices, nextSize, ordered, runsIn, scriptOn, setBaseline, switchState, switchedOn } from "./textformat.js";
 import { announce, fmt, h, keepFieldKeys, pathIcon } from "./util.js";
 // (the font and size: a field to type in with ▾ for the whole list, labapp's zoom box as a combo box)
 import { makeComboBox, sameFont } from "../../labapp/zoombox.js";
@@ -71,13 +76,13 @@ export const textRibbon = {
     const back = () => { if (canvas.editing) canvas.restoreSelection(); else canvas.stage?.focus({ preventScroll: true }); };
     this.now = { font: "", size: null };
     els.fontBox = makeComboBox(document, {
-      get: () => this.now.font || null, set: (v) => this.change("Font", { run: (r) => { r.font = v; } }),
+      get: () => this.now.font || null, set: (v) => this.setFont(v),
       parse: (text) => text.trim() || null, filter: true, same: sameFont,   // (the font now ticked in any case)
       entries: () => fontChoices(this.app.fonts, store.doc, this.now.font).map((f) => ({ value: f })),
       format: (v) => v ?? "", done: back, label: "Font", title: "Font: type a font's name, or ▾ for every font",
       choicesTip: "Every font to choose from" });
     els.sizeBox = makeComboBox(document, {
-      get: () => this.now.size, set: (pt) => this.change("Text size", { run: (r) => { r.size = pt; } }),
+      get: () => this.now.size, set: (pt) => this.setSize(pt),
       parse: (text) => {
         const pt = parseSize(text);
         if (pt === null && text.trim()) announce(`“${text.trim()}” isn't a text size; type points, such as 6 or 7.5`);
@@ -102,6 +107,8 @@ export const textRibbon = {
     els.bar = h("span", { class: "colour-bar" });
     els.colour = mini("textColour", [h("span", { class: "colour-a", "aria-hidden": "true" }, glyph("A"), els.bar), glyph("▾", "more")]);
     for (const b of [els.spacing, els.colour]) b.setAttribute("aria-haspopup", "menu");
+    // (the eyedropper beside it: the text's colour from the page, colourtools.js)
+    els.eyedrop = colourTools.button("Text colour", "text", () => this.eyedropTo(), { mini: true });
     els.picker = h("input", { type: "color", class: "visually-hidden", tabindex: -1, "aria-hidden": "true" });
     els.align = { l: mini("textLeft", icon("left"), true), ctr: mini("textCentre", icon("centre"), true),
       r: mini("textRight", icon("right"), true) };
@@ -111,7 +118,7 @@ export const textRibbon = {
     this.group = h("div", { class: "rgroup text-group", role: "group", "aria-labelledby": "rgroup-text" },
       h("div", { class: "rgroup-items text-rows" },
         h("div", { class: "text-row" }, els.style, els.fontBox.el, els.sizeBox.el, els.bigger, els.smaller, els.spacing),
-        h("div", { class: "text-row" }, els.bold, els.italic, els.underline, els.sup, els.sub, els.colour, sep(),
+        h("div", { class: "text-row" }, els.bold, els.italic, els.underline, els.sup, els.sub, els.colour, els.eyedrop, sep(),
           els.align.l, els.align.ctr, els.align.r, sep(), els.anchor.t, els.anchor.ctr, els.anchor.b)),
       h("div", { class: "rgroup-label", id: "rgroup-text" }, "Text"),
       els.picker);
@@ -186,7 +193,7 @@ export const textRibbon = {
     this.ribbon.followSelection();
     const els = this.els;
     const controls = [els.style, els.font, els.size, els.fontBox.arrow, els.sizeBox.arrow, els.bigger, els.smaller, els.spacing, els.bold, els.italic, els.underline,
-      els.sup, els.sub, els.colour, ...Object.values(els.align), ...Object.values(els.anchor)];
+      els.sup, els.sub, els.colour, els.eyedrop, ...Object.values(els.align), ...Object.values(els.anchor)];
     for (const el of controls) el.disabled = !t;
     if (!t && controls.some((el) => el.tabIndex === 0)) {
       // (the ribbon's way in by Tab moves to a button that can still be pressed)
@@ -195,13 +202,13 @@ export const textRibbon = {
       if (first) first.tabIndex = 0;
     }
     const look = t ? this.look(t) : { runs: [], paras: [], texts: [] };
-    const runs = look.runs, every = (f) => runs.length > 0 && runs.every(f);
-    const press = (b, on) => b.setAttribute("aria-pressed", on ? "true" : "false");
-    press(els.bold, every((r) => r.bold));
-    press(els.italic, every((r) => r.italic));
-    press(els.underline, every((r) => r.underline));
-    press(els.sup, every((r) => (r.baseline || 0) > 0));
-    press(els.sub, every((r) => (r.baseline || 0) < 0));
+    const runs = look.runs;
+    const press = (b, on) => b.setAttribute("aria-pressed", on === "mixed" ? "mixed" : on ? "true" : "false");
+    press(els.bold, switchState(runs, (r) => r.bold));
+    press(els.italic, switchState(runs, (r) => r.italic));
+    press(els.underline, switchState(runs, (r) => r.underline));
+    press(els.sup, switchState(runs, (r) => (r.baseline || 0) > 0));
+    press(els.sub, switchState(runs, (r) => (r.baseline || 0) < 0));
     const font = t ? common(runs.map((r) => r.font || "Helvetica")) : "";
     const size = t ? common(runs.map((r) => r.size ?? 6)) : null;
     this.now = { font: font ?? "", size: size ?? null };
@@ -209,6 +216,7 @@ export const textRibbon = {
     if (document.activeElement !== els.font) els.fontBox.show();
     if (document.activeElement !== els.size) els.sizeBox.show();
     els.font.placeholder = t && font === undefined ? "Several" : "";
+    els.size.placeholder = t && size === undefined ? "Several" : "";
     const colour = t ? common(runs.map((r) => (r.color || "#000000").toLowerCase())) : null;
     els.bar.style.background = colour || "";
     els.bar.classList.toggle("mixed", !!t && colour === undefined);
@@ -246,33 +254,28 @@ export const textRibbon = {
       announce(size == null ? (dir > 0 ? "Bigger text" : "Smaller text") : `Text size ${fmt(size, 2)} pt`);
     }
   },
-  // Bold, italic and underline: while typing, as their keys do (⌘B, ⌘I, ⌘U); otherwise on for
-  // all the text unless all of it has it already
-  toggle(key) {
-    const t = this.target();
-    if (t?.typing) {
-      canvas.restoreSelection();
-      document.execCommand(key);
-      return this.refresh();
-    }
+  // Bold, italic and underline (⌘B, ⌘I, ⌘U): on for all the words highlighted (or all the boxes'
+  // text) unless all of them have it already; with only the caret, for what's typed next. t: what
+  // it works on (the properties panel's own)
+  toggle(key, t = this.target()) {
     if (!t) return this.change(NAMES[key]);
-    const on = !this.look(t).runs.every((r) => r[key]);
+    const on = switchedOn(this.look(t).runs, key);
     this.change(NAMES[key], { run: (r) => { r[key] = on; } }, t);
     announce(`${NAMES[key]} ${on ? "on" : "off"}`);
+    this.refresh();
   },
-  // Raised (dir > 0) or lowered text
-  script(dir) {
-    const t = this.target(), base = dir > 0 ? SUPERSCRIPT : SUBSCRIPT, name = dir > 0 ? "Superscript" : "Subscript";
-    if (t?.typing) {
-      canvas.restoreSelection();
-      document.execCommand(dir > 0 ? "superscript" : "subscript");
-      return this.refresh();
-    }
+  // Raised (dir > 0) or lowered text, as bold is switched
+  script(dir, t = this.target()) {
+    const base = dir > 0 ? SUPERSCRIPT : SUBSCRIPT, name = dir > 0 ? "Superscript" : "Subscript";
     if (!t) return this.change(name);
-    const on = !this.look(t).runs.every((r) => (r.baseline || 0) === base);
-    this.change(name, { run: (r) => { if (on) r.baseline = base; else delete r.baseline; } }, t);
+    const on = scriptOn(this.look(t).runs, base);
+    this.change(name, { run: (r) => { setBaseline(r, on ? base : 0); } }, t);
     announce(`${name} ${on ? "on" : "off"}`);
+    this.refresh();
   },
+  setFont(font, t) { return this.change("Font", { run: (r) => { r.font = font; } }, t); },
+  setSize(pt, t) { return this.change("Text size", { run: (r) => { r.size = pt; } }, t); },
+  setColour(color, swatch, t) { return this.change("Text colour", { run: (r) => { linked(r, swatch).color = color; } }, t); },
   align(v) {
     if (this.change("Align text", { para: (p) => { p.align = v; } })) announce(`Text ${ALIGN_NAMES[v]}`);
   },
@@ -284,17 +287,28 @@ export const textRibbon = {
     if (!t) return this.change("Text colour");
     const runs = this.look(t).runs, btn = this.els.colour;
     const now = common(runs.map((r) => (r.color || "#000000").toLowerCase())), nowSwatch = common(runs.map((r) => r.swatch || null));
-    const set = (color, swatch) => this.change("Text colour", { run: (r) => { linked(r, swatch).color = color; } }, t);
+    // (a colour applied counts as used: first in Recent; the system picker's once it rests)
+    const set = (color, swatch, soon = false) => {
+      if (this.setColour(color, swatch, t)) colourTools.used(color, "text", soon ? { soon: "ribbon text colour" } : {});
+    };
     const all = store.doc.swatches || [];
     const r = btn.getBoundingClientRect();
     contextMenu.show([
       ...all.map((s) => ({ label: s.name, swatch: s.color, checked: s.id === nowSwatch, run: () => set(s.color, s.id) })),
       all.length ? "-" : { label: "No swatches in this figure yet", disabled: true, run: () => {} },
       { label: "Black", swatch: "#000000", checked: !nowSwatch && now === "#000000", run: () => set("#000000", null) },
-      { label: "Other colour…", run: () => this.pickColour(now || "#000000", (c) => set(c, null)) },
+      ...colourTools.menuRows(nowSwatch ? null : now, (c) => set(c, null)),
+      "-",
+      { label: "Other colour…", run: () => this.pickColour(now || "#000000", (c) => set(c, null, true)) },
       now && !nowSwatch ? { label: "Add this colour as a swatch", run: () => set(now, this.app.addSwatch(now)) } : null,
       { label: "Swatches…", run: () => this.app.run("swatches") },
     ], r.left, r.bottom + 2, btn, { label: "Text colour" });
+  },
+  // The eyedropper's colour for the text it works on now (the words highlighted, or the boxes)
+  eyedropTo() {
+    const t = this.target();
+    if (!t) { this.change("Text colour"); return null; }
+    return (c) => { if (this.setColour(c, null, t)) colourTools.used(c, "text"); };
   },
   pickColour(now, done) {
     const p = this.els.picker;
