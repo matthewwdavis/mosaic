@@ -107,6 +107,18 @@ export function levelIndex(levels = [], id) {
   return i < 0 ? 1 : i;
 }
 
+// A stop the agent can't honour (the level carries "unavailable": why) is skipped: moving onto it
+// goes on to the next stop that way (from "Ask me first" straight to "Work on its own" and back);
+// with none that way, the nearest the other way. `from` is the stop it came from
+export function skipUnavailable(levels = [], to, from = to) {
+  const ok = (i) => i >= 0 && i < levels.length && !levels[i].unavailable;
+  if (ok(to)) return to;
+  const dir = to >= from ? 1 : -1;
+  for (let i = to + dir; i >= 0 && i < levels.length; i += dir) if (ok(i)) return i;
+  for (let i = to - dir; i >= 0 && i < levels.length; i -= dir) if (ok(i)) return i;
+  return from;
+}
+
 // What the state line under the messages says
 export function statusWords(state, agentName = "The agent") {
   return { running: `${agentName} is working…`, asking: `${agentName} is waiting for your answer`, stopping: "Stopping…" }[state] || "";
@@ -141,6 +153,8 @@ function button(doc, label, desc, onclick, cls = "") {
   return h(doc, "button", { type: "button", class: cls, "data-tip-name": label, "data-tip-desc": desc, "aria-label": label, onclick }, label);
 }
 
+let mounted = 0;   // (each panel's own ids)
+
 export function mountAgentChat(container, opts = {}) {
   const doc = opts.doc || container.ownerDocument || document;
   const call = opts.call;
@@ -150,7 +164,7 @@ export function mountAgentChat(container, opts = {}) {
   const setT = opts.setTimeout || ((f, ms) => setTimeout(f, ms));
   const clearT = opts.clearTimeout || ((t) => clearTimeout(t));
   const confirmBox = opts.confirm || ((title, text) => Promise.resolve(win && win.confirm ? win.confirm(`${title}\n\n${text}`) : false));
-  let st = null, conv = opts.conversation || null, model = newModel(), state = "idle", timer = null, gone = false, busy = false, blocked = "";
+  let st = null, conv = opts.conversation || null, model = newModel(), state = "idle", timer = null, gone = false, busy = false, blocked = "", shown = 1;
   const views = new Map();
 
   // The parts
@@ -163,8 +177,13 @@ export function mountAgentChat(container, opts = {}) {
   const levelDesc = h(doc, "div", { class: "agentchat-level-desc" });
   const note = h(doc, "div", { class: "agentchat-level-note", role: "note", hidden: true });
   const ticks = h(doc, "div", { class: "agentchat-ticks", "aria-hidden": "true" });
+  // (the stops this agent can't honour, and why: read with the slider, shown over the greyed stop on hover or focus)
+  const offId = `agentchat-off-${++mounted}`;
+  const offWords = h(doc, "div", { class: "agentchat-level-off", id: offId });
+  // (the level moved down when the agent chosen can't honour it: said once, until the level changes again)
+  const dropped = h(doc, "div", { class: "agentchat-level-dropped", role: "status", hidden: true });
   const level = h(doc, "div", { class: "agentchat-level" },
-    h(doc, "div", { class: "agentchat-level-top" }, h(doc, "span", { class: "agentchat-level-label" }, "It may: "), levelName), slider, ticks, levelDesc, note);
+    h(doc, "div", { class: "agentchat-level-top" }, h(doc, "span", { class: "agentchat-level-label" }, "It may: "), levelName), slider, ticks, offWords, levelDesc, note, dropped);
   const log = h(doc, "div", { class: "agentchat-log", role: "log", "aria-live": "polite", "aria-label": "Conversation", tabindex: "0" });
   const status = h(doc, "div", { class: "agentchat-status", "aria-live": "polite" });
   const input = h(doc, "textarea", { class: "agentchat-input", rows: "3", "aria-label": "Message", placeholder: "Message the agent…" });
@@ -238,16 +257,25 @@ export function mountAgentChat(container, opts = {}) {
     const lv = st.levels[levelIndex(st.levels, st.level)] || st.levels[1];
     slider.max = String(st.levels.length - 1);
     slider.value = String(levelIndex(st.levels, st.level));
+    shown = Number(slider.value);
     slider.setAttribute("aria-valuetext", lv.name);
     showFill();
     levelName.textContent = lv.name;
     levelDesc.textContent = lv.desc;
     note.textContent = st.note || "";
     note.hidden = !st.note;
-    if (!ticks.childNodes || !ticks.childNodes.length) {
-      const top = Math.max(1, st.levels.length - 1);
-      st.levels.forEach((l, i) => ticks.appendChild(h(doc, "span", { text: l.short || l.name, style: `--agentchat-tick: ${(i / top).toFixed(4)}` })));
-    }
+    // (each stop's name under it; one the agent can't honour greyed, with why: the agent can change)
+    const top = Math.max(1, st.levels.length - 1);
+    ticks.replaceChildren(...st.levels.map((l, i) => h(doc, "span", { text: l.short || l.name, style: `--agentchat-tick: ${(i / top).toFixed(4)}`,
+      class: l.unavailable ? "agentchat-tick-off" : undefined, title: l.unavailable || undefined, "data-off": l.unavailable || undefined })));
+    const off = st.levels.filter((l) => l.unavailable).map((l) => `${l.name}: not available. ${l.unavailable}.`);
+    offWords.textContent = off.join(" ");
+    offWords.hidden = !off.length;
+    if (off.length) slider.setAttribute("aria-describedby", offId);
+    else slider.removeAttribute("aria-describedby");
+    root.classList.toggle("agentchat-has-off", off.length > 0);
+    dropped.textContent = st.dropped || "";
+    dropped.hidden = !st.dropped;
   }
 
   // How far along the slider is, for agentchat.css to fill the bar up to the knob (0 to 1)
@@ -378,6 +406,7 @@ export function mountAgentChat(container, opts = {}) {
 
   async function setLevel(i) {
     const lv = st.levels[i];
+    if (lv && lv.unavailable) { drawLevel(); return; }   // (never asked for: the slider skips it)
     if (!lv || lv.id === st.level) return;
     let got = await call("settings", { level: lv.id });
     if (got && got.needsConfirm) {
@@ -391,6 +420,12 @@ export function mountAgentChat(container, opts = {}) {
   // Events -------------------------------------------------------------------------------------------------
   agentSel.addEventListener("change", () => load("settings", { agent: agentSel.value }));
   slider.addEventListener("input", () => {
+    // (onto a stop the agent can't honour: on to the next one the same way, by drag, click or arrow key)
+    if (st && st.levels) {
+      const to = skipUnavailable(st.levels, Number(slider.value), shown);
+      if (to !== Number(slider.value)) slider.value = String(to);
+      shown = to;
+    }
     const lv = st && st.levels[Number(slider.value)];
     if (lv) { levelName.textContent = lv.name; levelDesc.textContent = lv.desc; slider.setAttribute("aria-valuetext", lv.name); }
     showFill();
