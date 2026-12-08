@@ -51,6 +51,7 @@ STATE_JS = """JSON.stringify((() => {
     pages: s.doc.pages.length,
     dialog: !!document.querySelector("dialog[open]"), shapeMenu: !window.FA.panels.shapeMenu.hidden,
     editing: !!window.FA.canvas.editing, field: document.activeElement?.matches("#inspector input") || false,
+    eyedropping: document.body.classList.contains("eyedropping"),
     ran: window.FA.app.__keylog.slice(), keys: window.__keys.slice() };
 })())"""
 
@@ -241,7 +242,10 @@ STEPS = [
     ("s", {"ran": ["shapesMenu"], "check": lambda b, s: s["shapeMenu"], "what": "S opens the Shapes menu"}),
     ("escape", {"check": lambda b, s: not s["shapeMenu"], "what": "Escape closes the Shapes menu"}),
     ("w", {"ran": ["togglePreview"]}), ("w", {"ran": ["togglePreview"]}),   # (Preview on, and off again)
-    ("i", {"ran": ["insertPicture"]}),
+    # The eyedropper (I; Escape cancels it), and Insert picture on ⇧I since it took I
+    ("i", {"ran": ["eyedropper"], "check": lambda b, s: s["eyedropping"], "what": "I starts the eyedropper"}),
+    ("escape", {"check": lambda b, s: not s["eyedropping"], "what": "Escape cancels the eyedropper"}),
+    ("shift+i", {"ran": ["insertPicture"]}),
     ("cmd+n", {"ran": ["new"]}), ("cmd+o", {"ran": ["open"]}), ("cmd+s", {"ran": ["save"]}),
     ("cmd+shift+s", {"ran": ["saveAs"]}), ("cmd+e", {"ran": ["export"]}),
     ("cmd+shift+e", {"ran": ["preflight"]}), ("cmd+,", {"ran": ["preferences"]}),

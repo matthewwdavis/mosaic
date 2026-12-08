@@ -10,6 +10,7 @@ import { SUBSCRIPT, SUPERSCRIPT, canvas } from "./canvas.js";
 import { contextMenu } from "./contextmenu.js";
 import { store } from "./store.js";
 import { linked } from "./swatches.js";
+import { colourTools } from "./colourtools.js";
 import { applyToParagraph } from "./textstyles.js";
 import { collapsed, common, fontChoices, nextSize, ordered, runsIn } from "./textformat.js";
 import { announce, fmt, h, keepFieldKeys, pathIcon } from "./util.js";
@@ -102,6 +103,8 @@ export const textRibbon = {
     els.bar = h("span", { class: "colour-bar" });
     els.colour = mini("textColour", [h("span", { class: "colour-a", "aria-hidden": "true" }, glyph("A"), els.bar), glyph("▾", "more")]);
     for (const b of [els.spacing, els.colour]) b.setAttribute("aria-haspopup", "menu");
+    // (the eyedropper beside it: the text's colour from the page, colourtools.js)
+    els.eyedrop = colourTools.button("Text colour", "text", () => this.eyedropTo(), { mini: true });
     els.picker = h("input", { type: "color", class: "visually-hidden", tabindex: -1, "aria-hidden": "true" });
     els.align = { l: mini("textLeft", icon("left"), true), ctr: mini("textCentre", icon("centre"), true),
       r: mini("textRight", icon("right"), true) };
@@ -111,7 +114,7 @@ export const textRibbon = {
     this.group = h("div", { class: "rgroup text-group", role: "group", "aria-labelledby": "rgroup-text" },
       h("div", { class: "rgroup-items text-rows" },
         h("div", { class: "text-row" }, els.style, els.fontBox.el, els.sizeBox.el, els.bigger, els.smaller, els.spacing),
-        h("div", { class: "text-row" }, els.bold, els.italic, els.underline, els.sup, els.sub, els.colour, sep(),
+        h("div", { class: "text-row" }, els.bold, els.italic, els.underline, els.sup, els.sub, els.colour, els.eyedrop, sep(),
           els.align.l, els.align.ctr, els.align.r, sep(), els.anchor.t, els.anchor.ctr, els.anchor.b)),
       h("div", { class: "rgroup-label", id: "rgroup-text" }, "Text"),
       els.picker);
@@ -186,7 +189,7 @@ export const textRibbon = {
     this.ribbon.followSelection();
     const els = this.els;
     const controls = [els.style, els.font, els.size, els.fontBox.arrow, els.sizeBox.arrow, els.bigger, els.smaller, els.spacing, els.bold, els.italic, els.underline,
-      els.sup, els.sub, els.colour, ...Object.values(els.align), ...Object.values(els.anchor)];
+      els.sup, els.sub, els.colour, els.eyedrop, ...Object.values(els.align), ...Object.values(els.anchor)];
     for (const el of controls) el.disabled = !t;
     if (!t && controls.some((el) => el.tabIndex === 0)) {
       // (the ribbon's way in by Tab moves to a button that can still be pressed)
@@ -284,17 +287,28 @@ export const textRibbon = {
     if (!t) return this.change("Text colour");
     const runs = this.look(t).runs, btn = this.els.colour;
     const now = common(runs.map((r) => (r.color || "#000000").toLowerCase())), nowSwatch = common(runs.map((r) => r.swatch || null));
-    const set = (color, swatch) => this.change("Text colour", { run: (r) => { linked(r, swatch).color = color; } }, t);
+    // (a colour applied counts as used: first in Recent; the system picker's once it rests)
+    const set = (color, swatch, soon = false) => {
+      if (this.change("Text colour", { run: (r) => { linked(r, swatch).color = color; } }, t)) colourTools.used(color, "text", soon ? { soon: "ribbon text colour" } : {});
+    };
     const all = store.doc.swatches || [];
     const r = btn.getBoundingClientRect();
     contextMenu.show([
       ...all.map((s) => ({ label: s.name, swatch: s.color, checked: s.id === nowSwatch, run: () => set(s.color, s.id) })),
       all.length ? "-" : { label: "No swatches in this figure yet", disabled: true, run: () => {} },
       { label: "Black", swatch: "#000000", checked: !nowSwatch && now === "#000000", run: () => set("#000000", null) },
-      { label: "Other colour…", run: () => this.pickColour(now || "#000000", (c) => set(c, null)) },
+      ...colourTools.menuRows(nowSwatch ? null : now, (c) => set(c, null)),
+      "-",
+      { label: "Other colour…", run: () => this.pickColour(now || "#000000", (c) => set(c, null, true)) },
       now && !nowSwatch ? { label: "Add this colour as a swatch", run: () => set(now, this.app.addSwatch(now)) } : null,
       { label: "Swatches…", run: () => this.app.run("swatches") },
     ], r.left, r.bottom + 2, btn, { label: "Text colour" });
+  },
+  // The eyedropper's colour for the text it works on now (the words highlighted, or the boxes)
+  eyedropTo() {
+    const t = this.target();
+    if (!t) { this.change("Text colour"); return null; }
+    return (c) => { if (this.change("Text colour", { run: (r) => { linked(r, null).color = c; } }, t)) colourTools.used(c, "text"); };
   },
   pickColour(now, done) {
     const p = this.els.picker;

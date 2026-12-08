@@ -99,8 +99,10 @@ and back), and
 journal's line widths, resolution by picture kind and Export window flags, and `--only zoombox`
 the zoom percentage to type into and its ▾ list (labapp's zoombox.js), `--only resizefit` the page
 fitting the view again as its size changes (and the switch), `--only textcombo` the text size and
-font boxes' ▾ lists (labapp's zoombox.js as a combo box), and `--only cmdsearch` command
-search (⌘⇧P and ⌘/, labapp's cmdsearch.js). To run it in
+font boxes' ▾ lists (labapp's zoombox.js as a combo box), `--only cmdsearch` command
+search (⌘⇧P and ⌘/, labapp's cmdsearch.js), and `--only colourtools` the colour menus' This figure and
+Recent rows and the eyedropper (its buttons, I, Escape; colourtools.js; `tests/test_colour_tools.py` has the
+engine side: the settings' recent colours and the colour drawn at a point). To run it in
 the app's own window (WebKit on a Mac):
 
 ```sh
@@ -119,7 +121,7 @@ the editor starts and that an edit switches on the close confirmation. On a Mac 
 every keyboard shortcut with real key events, through AppKit and pywebview as a key press goes
 (`mosaic/app/keycheck.py`), since the self-test's own key presses never leave the page;
 ⌘-clicks with real mouse events; and pastes text, a PDF, a copied file and a screenshot from the
-real clipboard (put back afterwards): `SMOKE keys: 101 of 101 passed`. A dialog open at the start
+real clipboard (put back afterwards): `SMOKE keys: 103 of 103 passed`. A dialog open at the start
 (such as the offer to recover unsaved work) is closed first, as Not now closes it. Then it hands the web view drags from PowerPoint (made up, since a
 hidden window can't be dragged onto) through the drag methods `mosaic/app/macdrag.py` wraps,
 and plays a slide drag to the `SlideWatch` that follows PowerPoint's real ones, with a scripted

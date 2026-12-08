@@ -114,7 +114,8 @@ object, so you can see the object's own edges while you move and resize it.
   Before Export…, Figure Report…. New and Open open a window of their own (see
   [Saving](#saving-linked-files-and-recovery)), and the menus work in the window in front.
 - **Edit:** Undo, Redo, Cut, Copy, Paste, Paste as Picture, Duplicate, Transform Again, Delete,
-  Select All, Select Same, Copy Style, Paste Style. While you type in a box, they work on its
+  Select All, Select Same, Copy Style, Paste Style, Pick Colour from Page (the
+  [eyedropper](#colours-used-and-the-eyedropper)). While you type in a box, they work on its
   text.
 - **View:** zoom, Fit Page and Centre Page; Rulers, Grid, Guides and Snap, ticked when on; the
   colour-vision preview, and Side by Side…; full screen.
@@ -593,8 +594,8 @@ height you drag at, with the label above. Drag upright instead for one with its 
   While you type, the Home tab shows with all its text tools, as in a text box (below).
 - **Text** in the Home tab, in two rows: text style, font, size, **Bigger** and
   **Smaller** (⌘⇧> and ⌘⇧<, through 5, 5.5, 6, 6.5… pt), line spacing; bold, italic,
-  underline, superscript, subscript, colour (swatches, or any colour), left, centre or right, and
-  top, middle or bottom of the box.
+  underline, superscript, subscript, colour (swatches, the figure's colours, recent ones, or any
+  colour) with the eyedropper beside it, left, centre or right, and top, middle or bottom of the box.
   - **Font** and **size**: type a font's name or any size (decimals too: 7.5, or 7,5), then Enter,
     Tab or click elsewhere; Escape puts it back. The **▾** beside each lists every font, or the
     sizes from 4 to 72 pt, the one in use ticked, whatever the box shows. Typing in the font box
@@ -741,7 +742,8 @@ LaTeX's maths, not whole LaTeX documents).
 - **Corner rounding** (0-100%) rounds every straight-edged shape's corners (triangles, polygons,
   stars, arrows). 100% is as round as the shape allows; a triangle becomes a circle.
 - **Fill**: none, a colour with transparency, or a gradient. Every colour has a picker and a hex
-  code (`#1A2B3C`) you can type or paste.
+  code (`#1A2B3C`) you can type or paste, the [swatch button](#colours-used-and-the-eyedropper)
+  with the figure's colours and your recent ones, and an eyedropper to pick a colour from the page.
   - **Linear gradient**: a blend at any angle (90° runs top to bottom).
   - **Radial gradient**: circles from the middle or a corner, out to the far corner.
 
@@ -1119,6 +1121,36 @@ treatment, so every panel uses exactly the same colours.
   every figure, e.g. your lab's colours. Swatches you rename or delete in a figure don't change
   the library.
 - Deleting a swatch keeps the colours; only the links go. Copy style and Paste style carry links.
+
+### Colours used and the eyedropper
+
+Every colour menu (the swatch button beside a fill, line, outline, gradient stop, scale bar or
+text colour, and **Text colour ▾** on the Home tab) ends with two rows of colours under the
+swatches:
+
+- **This figure:** the colours the open figure already uses (fills, lines, outlines, text), the
+  most used first, up to two rows of ten.
+- **Recent:** the last 10 colours you applied in any figure, newest first, each once. mosaic
+  remembers them between launches, and every window shares them. A colour counts once it's
+  applied: chosen from a menu, typed as a hex code, picked with the eyedropper, or chosen in the
+  system's colour picker (once you stop dragging in it, not at every step).
+
+Click a colour to use it; rest the pointer on it for its hex code (and its swatch's name, if it has
+one) and how it's used. In the menu, ← and → move along a row, ↓ and ↑ to the next line.
+
+**The eyedropper** (the pipette beside every colour, or **I**) picks a colour from the page:
+click anywhere on it and the colour drawn there is used, a placed plot's own colours too. It reads
+the figure as it exports, so the screen's colour profile and the colour-vision preview don't
+change what you get. While it's on, the pointer over the page is a pipette and the button is lit.
+**Escape**, **I** again or a click outside the page cancels it. Each colour picked goes first in
+**Recent**.
+
+- **I** works on the selection without opening anything: it picks for the colour you changed
+  last (fill, line, text or outline) when the selection has one, and otherwise for its main
+  colour: a shape's fill, else its line, else its text (so a text box's text). With a group
+  selected it colours what's inside. With nothing selected, the colour just goes into **Recent**,
+  to use later.
+- **I** was Insert picture's key until December 2026; that's now **⇧I**.
 
 ## Symbols
 
@@ -1746,7 +1778,8 @@ Press **?** in mosaic for this list.
 | Rectangle, Rounded rectangle, Ellipse | R, U, O | R, U, O |
 | Shapes menu | S | S |
 | Fill an enclosed area | F | F |
-| Insert picture | I | I |
+| Insert picture | ⇧I | Shift+I |
+| Eyedropper: pick a colour from the page (Escape cancels) | I | I |
 | Add page | ⌘⇧N | Ctrl+Shift+N |
 | Settings, Help | ⌘, (comma), ? | Ctrl+, (comma), ? |
 

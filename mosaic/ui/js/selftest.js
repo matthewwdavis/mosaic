@@ -18,6 +18,7 @@ import { objectTab, selectionTab } from "./ribbonfollow.js";
 import { SIZE_LIST, parseSize } from "./textribbon.js";
 import { fontChoices } from "./textformat.js";
 import { tipOf } from "../../labapp/tips.js";
+import { RECENT, SETTLE_MS, colourTools } from "./colourtools.js";
 
 const MMPT = 72 / 25.4;
 const gRectFor = (id, x, y, w, hh) => ({ id, type: "shape", geom: "rect", frame: [x, y, w, hh], rot: 0, flip_h: false, flip_v: false,
@@ -6073,6 +6074,202 @@ async function visionChecks(app) {
     JSON.stringify(viewMenu?.items.map((it) => it.title || it)));
 }
 
+// Colour tools (colourtools.js, 7 Dec 2026): every colour menu ends with "This figure" (the figure's
+// colours, most used first) and "Recent" (the last ten colours applied anywhere, newest first, each
+// once, kept in the settings), each a row of chips with a callout; a colour counts when applied, the
+// system picker's once it rests. The eyedropper beside every colour picks one from the page (the
+// engine's colour there, a placed plot's too); I starts it for the colour last changed in the
+// selection (else its fill, line or text), or for Recent with nothing selected; Escape cancels
+async function colourToolChecks(app) {
+  store.setDoc(await rpc("new_document"));
+  canvas.fit();
+  await settle();
+  colourTools.stop();
+  colourTools.last = null;
+  await app.savePrefs({ recent_colours: [] });
+  const filled = (id, x, y, fill) => ({ ...gRectFor(id, x, y, 120, 80), fill: { color: fill, opacity: 1 } });
+  const textBox = { id: "ctT", type: "shape", geom: "rect", textbox: true, frame: [40, 300, 160, 24], rot: 0, flip_h: false, flip_v: false,
+    stroke: null, fill: null, text: { paragraphs: [{ align: "l", runs: [{ t: "Colour me", font: "Helvetica", size: 6, color: "#000000" }] }],
+      insets: [0, 0, 0, 0], wrap: false, anchor: "t", autofit: "shape" } };
+  store.update("Colour tools", (doc) => {
+    doc.pages[store.pageIndex].items.push(filled("ctA", 40, 40, "#e69f00"), filled("ctB", 220, 40, "#cc79a7"), textBox);
+    doc.swatches = [{ id: "swBlue", name: "Okabe blue", color: "#0072b2" }];
+  }, { select: ["ctA"] });
+  await settle();
+  const recent = () => (app.prefs.recent_colours || []).join();
+  const menuOpen = () => document.querySelector(".context-menu");
+  const closeMenu = () => document.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+  const openFillMenu = () => {
+    inspector.render();
+    document.querySelector('#inspector [aria-label="Swatches for Fill colour"]')?.click();
+    return menuOpen();
+  };
+  const lastRow = (m) => [...(m?.querySelectorAll(".menu-chips") || [])].pop();
+  const rowsOf = (menu) => [...(menu?.querySelectorAll(".menu-chips") || [])].map((r) => [...r.querySelectorAll(".menu-chip")].map((b) => b.dataset.colour));
+
+  // The expanded menu: swatches, then This figure and Recent under the colours, then the commands
+  let menu = openFillMenu();
+  const order = [...(menu?.children || [])].map((el) => (el.classList.contains("menu-heading") ? `[${el.textContent}]`
+    : el.classList.contains("menu-chips") ? "chips" : el.classList.contains("menu-sep") ? "-" : el.querySelector(".menu-label")?.textContent || ""));
+  check(order.join("|") === "Okabe blue|-|[This figure]|chips|[Recent]|None yet: colours you use appear here|-|Add this colour as a swatch|Swatches…",
+    "colour menu: This figure and Recent rows under the swatches, above the commands (Recent empty at first)", order.join("|"));
+  let rows = rowsOf(menu);
+  // (black: both rectangles' lines and the text; then the fills in the order they're met)
+  check(rows[0]?.join() === "#000000,#e69f00,#cc79a7", "This figure: the figure's colours, most used first, each once", JSON.stringify(rows));
+  const ticked = menu?.querySelector('.menu-chip[aria-checked="true"]')?.dataset.colour;
+  check(ticked === "#e69f00", "the field's own colour is ticked among them", ticked);
+  const tip = tipOf(menu?.querySelector('.menu-chip[data-colour="#cc79a7"]'));
+  check(tip?.name === "#CC79A7" && /Used once in this figure/.test(tip?.desc || ""), "a chip's callout names its colour and says how it's used",
+    JSON.stringify(tip));
+  // A chip applies its colour, which goes first in Recent (here and in the settings)
+  menu?.querySelector('.menu-chip[data-colour="#cc79a7"]')?.click();
+  await settle();
+  check(store.item("ctA").fill.color === "#cc79a7" && !menuOpen() && recent() === "#cc79a7",
+    "clicking a chip colours the fill and puts the colour in Recent", `${store.item("ctA").fill.color} ${recent()}`);
+  await colourTools.saving;
+  let saved = (await rpc("prefs_get")).recent_colours || [];
+  check(saved.join() === "#cc79a7", "Recent is kept in the settings (shared by every figure, kept between launches)", saved.join());
+  // A hex code typed counts; a colour used again moves to the front, never twice
+  inspector.render();
+  const hex = document.querySelector('#inspector input[aria-label="Fill colour hex code"]');
+  hex.value = "#123456";
+  hex.dispatchEvent(new Event("change", { bubbles: true }));
+  await settle();
+  menu = openFillMenu();
+  lastRow(menu)?.querySelector('.menu-chip[data-colour="#cc79a7"]')?.click();
+  await settle();
+  check(recent() === "#cc79a7,#123456", "Recent: newest first, a colour used again moves to the front, no duplicates", recent());
+  // Swatches, the figure's colours and Recent in one menu: a swatch chosen counts too, with its name in its chip
+  menu = openFillMenu();
+  [...(menu?.querySelectorAll(".menu-item") || [])].find((b) => b.querySelector(".menu-label")?.textContent === "Okabe blue")?.click();
+  await settle();
+  menu = openFillMenu();
+  rows = rowsOf(menu);
+  const named = tipOf(lastRow(menu)?.querySelector('.menu-chip[data-colour="#0072b2"]'));
+  check(rows[1]?.[0] === "#0072b2" && named?.name === "Okabe blue #0072B2" && store.item("ctA").fill.swatch === "swBlue",
+    "a swatch chosen goes first in Recent; a chip with a swatch's colour is named after it", `${JSON.stringify(rows)} ${JSON.stringify(named)}`);
+  // Keys in the menu: → along a row, ↓ off it
+  const chips0 = [...(menu?.querySelectorAll(".menu-chips")[0]?.querySelectorAll(".menu-chip") || [])];
+  chips0[0]?.focus();
+  chips0[0]?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+  const right = document.activeElement === chips0[1];
+  document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+  check(right && document.activeElement?.parentElement !== chips0[0]?.parentElement && document.activeElement?.classList.contains("menu-chip"),
+    "keys in the colour menu: → moves along a row of chips, ↓ to the next row", document.activeElement?.className);
+  closeMenu();
+  // Ten at most, newest first
+  for (let i = 0; i < 14; i++) colourTools.used(`#0000${i.toString(16).padStart(2, "0")}`);
+  const ten = app.prefs.recent_colours || [];
+  check(ten.length === RECENT && ten[0] === "#00000d" && ten[9] === "#000004", "Recent keeps the newest ten", ten.join());
+  await colourTools.saving;
+  saved = (await rpc("prefs_get")).recent_colours || [];
+  check(saved.length === RECENT && saved[0] === "#00000d", "and so do the settings", saved.join());
+  // The system picker sends a change for every step of a drag: only the colour it rests on counts
+  await app.savePrefs({ recent_colours: [] });
+  const well = fieldByLabel("Fill colour");
+  for (const c of ["#110000", "#220000", "#330000", "#440000"]) {
+    well.value = c;
+    well.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  const during = recent();
+  await wait(SETTLE_MS);
+  await until(() => recent() === "#440000", 6000);
+  check(during === "" && recent() === "#440000" && store.item("ctA").fill.color === "#440000",
+    "a drag in the system picker counts once, the colour it rests on (not every step)", `${during} → ${recent()}`);
+
+  // The eyedropper beside the colour: its callout; on, then Escape cancels with nothing changed
+  inspector.render();
+  const dropBtn = document.querySelector('#inspector .field.color .eyedrop-btn');
+  const dropTip = dropBtn && tipOf(dropBtn);
+  check(dropBtn?.parentElement.classList.contains("color-row") && dropTip?.name === "Pick the fill colour from the page" && dropTip?.keys === "I",
+    "an eyedropper button beside the colour, its callout naming it and its key", JSON.stringify(dropTip));
+  const steps = store.history.length;
+  dropBtn?.click();
+  check(document.body.classList.contains("eyedropping") && dropBtn?.getAttribute("aria-pressed") === "true" && colourTools.active?.label === "Fill colour",
+    "clicking it turns the eyedropper on (the pointer a pipette over the page, the button lit)", document.body.className);
+  key("Escape");
+  await settle();
+  check(!document.body.classList.contains("eyedropping") && store.history.length === steps && store.selection.join() === "ctA",
+    "Escape cancels it: nothing changed, the selection kept", `${document.body.className} ${store.selection}`);
+  // A click on the page picks the colour drawn there (the other rectangle's fill) for this field
+  inspector.render();
+  document.querySelector('#inspector .field.color .eyedrop-btn')?.click();
+  pointer("pointerdown", screenOf(280, 80));
+  pointer("pointerup", screenOf(280, 80), { buttons: 0 });
+  await until(() => !document.body.classList.contains("eyedropping") && store.item("ctA").fill.color === "#cc79a7", 8000);
+  check(store.item("ctA").fill.color === "#cc79a7" && store.selection.join() === "ctA" && recent().startsWith("#cc79a7")
+    && store.history[store.history.length - 1]?.label === "Fill colour",
+  "a click on the page picks the colour there for the fill, the selection kept, the colour first in Recent",
+  `${store.item("ctA").fill.color} ${store.selection} ${recent()}`);
+
+  // I: the eyedropper for the colour last changed (here the line), on the selection
+  check(app.commands.eyedropper?.keys === "I" && Object.values(app.commands).filter((c) => c.keys === "I").length === 1
+    && app.commands.insertPicture.keys.endsWith("I") && app.commands.insertPicture.keys !== "I",
+  "I is the eyedropper's alone (Insert picture moved to ⇧I)", `${app.commands.insertPicture.keys}`);
+  const plainI = new KeyboardEvent("keydown", { key: "i" }), shiftI = new KeyboardEvent("keydown", { key: "I", shiftKey: true });
+  check(app.commands.eyedropper.match(plainI) && !app.commands.insertPicture.match(plainI) && app.commands.insertPicture.match(shiftI)
+    && !app.commands.eyedropper.match(shiftI), "I starts the eyedropper, ⇧I inserts a picture", "");
+  const editMenu = app.menuSpec().find((m) => m.title === "Edit")?.items || [];
+  check(editMenu.some((it) => it.action === "eyedropper" && it.keys === "I"), "the Edit menu has Pick Colour from Page (I)", "");
+  store.select(["ctB"]);
+  colourTools.last = "line";
+  key("i");
+  check(colourTools.active?.label === "Line colour", "I: the eyedropper for the colour changed last (the line)", colourTools.active?.label);
+  pointer("pointerdown", screenOf(100, 80));
+  pointer("pointerup", screenOf(100, 80), { buttons: 0 });
+  await until(() => !colourTools.active && store.item("ctB").stroke.color === "#cc79a7", 8000);
+  check(store.item("ctB").stroke.color === "#cc79a7" && store.item("ctB").fill.color === "#cc79a7"
+    && store.history[store.history.length - 1]?.label === "Line colour", "…which takes the colour picked, one undo step",
+  JSON.stringify(store.item("ctB").stroke));
+  // With no colour changed yet, the selection's main colour: a shape's fill, a text box's text
+  colourTools.last = null;
+  key("i");
+  const forShape = colourTools.active?.label;
+  key("i");
+  const againOff = !colourTools.active;
+  store.select(["ctT"]);
+  key("i");
+  const forText = colourTools.active?.label;
+  key("Escape");
+  check(forShape === "Fill colour" && againOff && forText === "Text colour" && !colourTools.active,
+    "I with no colour changed yet: a shape's fill, a text box's text; I again cancels", `${forShape} ${againOff} ${forText}`);
+  // Nothing selected: a colour for Recent only; a click off the page keeps it on, one outside the page's view cancels
+  store.select([]);
+  key("i");
+  const before = JSON.stringify(store.doc.pages[store.pageIndex].items);
+  pointer("pointerdown", screenOf(-40, 80));
+  const stillOn = !!colourTools.active;
+  pointer("pointerdown", screenOf(500, 600));
+  await until(() => !colourTools.active, 8000);
+  check(stillOn && recent().startsWith("#ffffff") && JSON.stringify(store.doc.pages[store.pageIndex].items) === before,
+    "I with nothing selected: off the page it waits; on it, the colour goes to Recent and nothing changes", `${stillOn} ${recent()}`);
+  key("i");
+  document.querySelector("#inspector")?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+  check(!colourTools.active && !document.body.classList.contains("eyedropping"), "a click outside the page cancels it", "");
+
+  // The text: the Home tab's Text colour menu has the rows too; its eyedropper picks for the words
+  store.update("Fill", (doc) => { findDeep(doc.pages[store.pageIndex].items, "ctA").fill.color = "#123456"; }, { select: ["ctT"] });
+  await settle();
+  const group = document.querySelector("#rpanel-home .text-group");
+  const ribbonDrop = group?.querySelector(".eyedrop-btn");
+  check(ribbonDrop && !ribbonDrop.disabled && ribbonDrop.previousElementSibling?.dataset.cmd === "textColour",
+    "the Home tab's Text section has an eyedropper beside Text colour", ribbonDrop?.previousElementSibling?.dataset.cmd);
+  await app.run("textColour");
+  menu = menuOpen();
+  const heads = [...(menu?.querySelectorAll(".menu-heading") || [])].map((x) => x.textContent).join();
+  lastRow(menu)?.querySelector('.menu-chip[data-colour="#cc79a7"]')?.click();
+  await settle();
+  const run0 = () => store.item("ctT").text.paragraphs[0].runs[0].color;
+  check(heads === "This figure,Recent" && run0() === "#cc79a7", "the text colour menu has This figure and Recent; a chip colours the text",
+    `${heads} ${run0()}`);
+  ribbonDrop?.click();
+  pointer("pointerdown", screenOf(100, 60));
+  await until(() => !colourTools.active, 8000);
+  await settle();
+  check(run0() === "#123456", "the ribbon's eyedropper colours the text", run0());
+  colourTools.stop();
+}
+
 export async function run(app, params) {
   let keepAids = false;
   const given = (params.get("files") || "").split(",").filter(Boolean);
@@ -6116,6 +6313,7 @@ export async function run(app, params) {
     if (params.get("only") === "resizefit") { await resizeFitChecks(app); throw ONLY; }
     if (params.get("only") === "textcombo") { await textComboChecks(app); throw ONLY; }
     if (params.get("only") === "cmdsearch") { await commandSearchChecks(app); throw ONLY; }
+    if (params.get("only") === "colourtools") { await colourToolChecks(app); throw ONLY; }
     if (params.get("only") === "rename") { await renameChecks(app, out); throw ONLY; }
     if (params.get("only") === "keeping") { await keepingChecks(app, out); throw ONLY; }
     if (params.get("only") === "history") { await historyChecks(app, out); throw ONLY; }
@@ -7427,6 +7625,7 @@ export async function run(app, params) {
     await resizeFitChecks(app);
     await textComboChecks(app);
     await commandSearchChecks(app);
+    await colourToolChecks(app);
     if (out) await renameChecks(app, out);
     if (out) await keepingChecks(app, out);
     if (out) await historyChecks(app, out);

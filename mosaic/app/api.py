@@ -43,6 +43,9 @@ PREFS_DEFAULTS = {
     "reduced_motion": False, "snap": True, "default_dpi": 600, "default_formats": ["pdf", "png"],
     "transparent": True, "panel_label": {"size": 8.0, "bold": True, "font": "Helvetica", "case": "lower"},
     "text": {"font": "Helvetica", "size": 6.0}, "stroke_width": 1.0, "recent": [],
+    # The colours last applied anywhere (fill, line, text, a colour picked from the page), newest
+    # first, for every figure's colour menus' Recent row (RECENT_COLOURS of them, each once)
+    "recent_colours": [],
     # Layout aids: the grid is graph paper, 1 cm squares of 1 mm lines (spacing in points); things
     # snap to the grid and guides only while they're shown
     "show_rulers": True, "show_grid": False, "show_guides": True, "grid": {"spacing": 72 / 2.54, "subdivisions": 10},
@@ -81,6 +84,24 @@ PREFS_DEFAULTS = {
     "history": None, "history_offered": False,
 }
 PREFS_VERSION = 2
+
+
+RECENT_COLOURS = 10
+
+
+def add_recent_colour(recent: list, colour: str, cap: int = RECENT_COLOURS) -> list:
+    """The recent colours with `colour` put first ("#rrggbb", lower case; anything else is left
+    out): each colour once, the newest `cap`."""
+    def norm(c):
+        c = str(c or "").strip().lower()
+        return c if re.fullmatch(r"#[0-9a-f]{6}", c) else None
+    new = norm(colour)
+    out = [new] if new else []
+    for c in recent or []:
+        c = norm(c)
+        if c and c not in out:
+            out.append(c)
+    return out[:cap]
 
 
 def _prefs_path() -> str:
@@ -580,6 +601,25 @@ class Api:
             stored["prefs_version"] = PREFS_VERSION
             _write_prefs_file(_choices_only(stored))
             return self._prefs()
+
+    def recent_colour(self, colour: str) -> list:
+        """A colour applied (the editor's colour menus' Recent row): put first in the recent colours,
+        which every window and figure shares and are kept between launches. Read and written under
+        the settings' lock, so two windows adding at once both count. Returns the list."""
+        with self._lock:
+            self._prefs()   # (an older settings file brought up to date first)
+            stored = _read_prefs_file()
+            stored["recent_colours"] = recent = add_recent_colour(stored.get("recent_colours") or [], colour)
+            stored["prefs_version"] = PREFS_VERSION
+            _write_prefs_file(_choices_only(stored))
+        return recent
+
+    def sample_colour(self, doc: dict, page_index: int, point: list[float]) -> str | None:
+        """The colour drawn at a point of a page, as the export draws it ("#rrggbb"; None off the
+        page): the editor's eyedropper."""
+        from ..export.run import page_colour_at
+        with self._thumb_lock:
+            return page_colour_at(doc, int(page_index), float(point[0]), float(point[1]), fonts=get_font_index())
 
     def _remember(self, path: str) -> None:
         prefs = self.prefs_get()
