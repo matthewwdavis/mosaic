@@ -16,6 +16,7 @@ import { contextMenu } from "./contextmenu.js";
 import { GLASS_LEVELS, glassLevel } from "./glass.js";
 import { listDrag } from "./listdrag.js";
 import { updates } from "./updates.js";
+import { spelling } from "./spelling.js";
 import { intoPlace, locate, moveItems, moveToPage, slotPlaces, treeRows } from "./layers.js";
 import { zoomShapePicture } from "./pictures.js";
 import { ZOOM_SHAPES } from "./zoom.js";
@@ -105,6 +106,9 @@ const ICONS = {
   freeform: "M3 19L7 8l5 7c1.5 2 3-1 4.5-4S19.5 6 21 5M2 18h2v2H2zM6 7h2v2H6zM11 14h2v2h-2z",
   equation: "M3 13h2l3 6 4-15h9M14 9l6 8M20 9l-6 8",
   report: "M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 15.5h7M9 19h4",
+  // Spelling: a letter ticked (Check Spelling); lines over a wavy underline (while typing)
+  spelling: "M3 17l4-11 4 11M4.5 13h5M13 15l3 3 6-7",
+  spellingLive: "M4 6h16M4 10.5h11M3 17c1.5-2.5 3 2.5 4.5 0s3 2.5 4.5 0 3 2.5 4.5 0 3 2.5 4.5 0",
   symbol: "M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.4 6.8 19.1l1-5.8-4.3-4.1 5.9-.9z",
   symbols: "M8 3l1.8 3.6 4 .6-2.9 2.8.7 4L8 12.1 4.4 14l.7-4L2.2 7.2l4-.6zM17 10l1.4 2.8 3.1.5-2.3 2.2.6 3.1-2.8-1.5-2.8 1.5.6-3.1-2.3-2.2 3.1-.5z",
   ruler: "M3 8h18v8H3zM7 8v3M11 8v4.5M15 8v3M19 8v4.5", grid: "M4 4h16v16H4zM9.33 4v16M14.67 4v16M4 9.33h16M4 14.67h16",
@@ -691,6 +695,7 @@ export const panels = {
           this.toggleButton("toggleDimOffPage", "dimOff", "dim_off_page", ". Never exported"),
           this.previewButton = this.toolButton("togglePreview", "preview")),
         group("Check colours", colourVisionField(), t("compareVision", "compare")),
+        group("Spelling", t("checkSpelling", "spelling"), this.toggleButton("toggleSpelling", "spellingLive", "spelling", ". Never exported")),
         group("Plot text", this.dangerButton = this.toolButton("toggleDangerous", "danger")),
         group("Window", this.glassField()),
       ]],
@@ -1897,6 +1902,7 @@ export const panels = {
         chk("several_arrange_tab", "Show the Arrange tab while several objects are selected"),
         chk("button_tips", "When the pointer rests on a button for ¾ second, show what it is, its keyboard shortcut and what it does"),
         chk("reduced_motion", "Reduce motion")),
+      spelling.settingsFieldset(),
       h("fieldset", {}, h("legend", {}, "Rulers, grid, guides and the page edge"),
         chk("show_rulers", `Show rulers (${keys("toggleRulers")})`),
         chk("show_grid", `Show the grid (${keys("toggleGrid")}); things snap to it while it shows`),

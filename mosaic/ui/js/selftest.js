@@ -18,6 +18,7 @@ import { objectTab, selectionTab } from "./ribbonfollow.js";
 import { SIZE_LIST, parseSize } from "./textribbon.js";
 import { fontChoices } from "./textformat.js";
 import { tipOf } from "../../labapp/tips.js";
+import { spellingChecks } from "./selftest_spelling.js";
 
 const MMPT = 72 / 25.4;
 const gRectFor = (id, x, y, w, hh) => ({ id, type: "shape", geom: "rect", frame: [x, y, w, hh], rot: 0, flip_h: false, flip_v: false,
@@ -67,6 +68,14 @@ const check = (cond, name, detail) => log(!!cond, name, cond ? "" : detail);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (cond, ms = 2000) => { for (let t = 0; t < ms && !cond(); t += 20) await wait(20); return cond(); };
 const settle = async () => { await wait(60); await canvas.resolveNow(); await wait(60); };
+// The spelling part's helpers; with &shots=1 it waits at each named moment for a picture to be taken
+// (tools that drive the real window set window.__spellshotDone to the name once it's taken)
+const spellingHelpers = (params) => ({ check, until, wait, settle, info, out: params.get("out"),
+  shot: params.get("shots") === "1" ? async (name) => {
+    document.body.dataset.spellshot = name;
+    await until(() => window.__spellshotDone === name, 60000);
+    delete document.body.dataset.spellshot;
+  } : null });
 
 function screenOf(px, py) {
   const r = canvas.stage.getBoundingClientRect();
@@ -6139,6 +6148,7 @@ export async function run(app, params) {
     if (params.get("only") === "turnflip") { await turnFlipChecks(app); throw ONLY; }
     if (params.get("only") === "dashspacing") { await dashSpacingChecks(app); throw ONLY; }
     if (params.get("only") === "multilook") { await multiLookChecks(app); throw ONLY; }
+    if (params.get("only") === "spelling") { await spellingChecks(app, spellingHelpers(params)); throw ONLY; }
     if (params.get("only") === "freeform") { await freeformChecks(app); throw ONLY; }
     if (params.get("only") === "areagap") { await areaGapChecks(app); throw ONLY; }
     // In a 1440 px window (the app's own size) each ribbon tab is one row, the drawing tools fit
@@ -8264,6 +8274,15 @@ export async function run(app, params) {
     prefDlg.close();
 
     await macMenuChecks(app);
+    {
+      // Spelling (selftest_spelling.js), on figures of its own; this figure back afterwards
+      const keptDoc = store.doc, keptPage = store.pageIndex;
+      await spellingChecks(app, { ...spellingHelpers(params), shot: null });
+      store.setDoc(keptDoc);
+      store.setPage(keptPage);
+      canvas.fit();
+      await settle();
+    }
 
     // Export, save and reopen
     if (out) {

@@ -13,8 +13,8 @@
 .agentchat-level { padding: 6px 8px; border-radius: 6px;
   background: var(--agentchat-panel, var(--chrome-2, var(--panel, rgba(0, 0, 0, .035)))); }
 .agentchat-level-top { display: flex; gap: 4px; align-items: baseline; }
-.agentchat-level-label { color: var(--agentchat-ink-2, var(--ink-2, var(--muted, #5c5c66))); }
-.agentchat-level-name { font-weight: 600; }
+.agentchat-level-label { flex: none; white-space: nowrap; color: var(--agentchat-ink-2, var(--ink-2, var(--muted, #5c5c66))); }
+.agentchat-level-name { min-width: 0; font-weight: 600; }
 /* The level slider: a pill-shaped bar (both ends round, the filled part too) and a round knob with a
    dimple pressed into it. The knob's box is 24 px across, for the hit area; the circle drawn in it is
    18 px (a 3 px clear border). agentchat.js sets --agentchat-fill (0 to 1, the level over the top level);
@@ -59,11 +59,14 @@
   box-shadow: inset 0 0 0 1px var(--ac-knob-edge), inset 0 -1.5px 2px rgba(0, 0, 0, .12); }
 .agentchat-slider:focus-visible::-moz-range-thumb {
   box-shadow: inset 0 0 0 1px var(--ac-knob-edge), inset 0 -1.5px 2px rgba(0, 0, 0, .12), 0 0 0 2px var(--ac-fill); }
-.agentchat-ticks { display: flex; justify-content: space-between; gap: 4px; font-size: .78em; line-height: 1.2;
+/* Each stop's name under it, on one line (agentchat.js sets --agentchat-tick, 0 to 1): the first from the
+   left edge, the last to the right one, the others centred under their stop */
+.agentchat-ticks { position: relative; height: 1.2em; font-size: .78em; line-height: 1.2;
   color: var(--agentchat-ink-2, var(--ink-2, var(--muted, #5c5c66))); }
-.agentchat-ticks span { flex: 1; text-align: center; }
-.agentchat-ticks span:first-child { text-align: left; }
-.agentchat-ticks span:last-child { text-align: right; }
+.agentchat-ticks span { position: absolute; top: 0; white-space: nowrap;
+  left: calc(12px + var(--agentchat-tick, 0) * (100% - 24px)); transform: translateX(-50%); }
+.agentchat-ticks span:first-child { left: 0; transform: none; }
+.agentchat-ticks span:last-child { left: auto; right: 0; transform: none; }
 .agentchat-level-desc { margin-top: 4px; font-size: .9em; }
 .agentchat-level-note { margin-top: 4px; font-size: .88em; padding: 4px 6px; border-radius: 4px;
   background: var(--agentchat-note-bg, rgba(214, 150, 0, .14)); }

@@ -673,6 +673,33 @@ height you drag at, with the label above. Drag upright instead for one with its 
 Helvetica is used if you have it, Arial otherwise (it has the same letter widths). Text stays
 real text in PDF and SVG exports, with the fonts embedded.
 
+### Spelling
+
+mosaic checks spelling the way prose does, with a plain dictionary on your computer: nothing is
+sent anywhere, and no AI is involved.
+
+- **While you type** in a text box, a shape's text or a bracket's label, misspelled words get a
+  wavy red underline. The word you're typing waits until you move on from it. The underline only
+  shows on screen: it isn't part of the text, and exports never have it.
+- **Right-click an underlined word** (or press Shift+F10 with the cursor in it) for its guesses,
+  **Learn Spelling** and **Ignore Spelling**. A guess replaces the word as if you'd typed it, in
+  the same font and style. Ignore lasts until mosaic closes. Learn keeps the word for good.
+- **Check Spelling…** (Edit menu, the View tab, ⌥⌘L; F7 on Windows and Linux) goes through every
+  text in the figure, page by page, from the top: text boxes, shapes' text, panel labels,
+  brackets' labels, symbols' text and the descriptions for screen readers. It shows each
+  misspelled word in its sentence, selects its object, and offers **Change**, **Change All**
+  (this word everywhere after it), **Ignore**, **Ignore All** and **Learn**. Every change is an
+  ordinary edit that ⌘Z takes back.
+- **The switch:** Edit ▸ **Check Spelling While Typing**, **As you type** in the View tab, or
+  Settings ▸ Spelling. It's on unless you turn it off. Off, nothing is underlined, but Check
+  Spelling still works.
+- **Words learned are shared with prose.** Both apps keep them in one list. On a Mac they also go
+  into the Mac's own dictionary, so other Mac apps know them too. Settings ▸ Spelling lists them,
+  with **Forget** for each.
+- **The English:** US, UK, Canadian or Australian (Settings ▸ Spelling). On a Mac the words are
+  looked up in the Mac's own dictionary. On Windows and Linux mosaic uses the SCOWL word list
+  (see THIRD_PARTY_NOTICES.md).
+
 ## Equations
 
 **Equation** (Figure tab) draws maths written as in LaTeX, such as `\frac{\Delta F}{F_0}`,
@@ -1651,6 +1678,8 @@ The gear button (⌘,):
   the same callouts.)
 - **Rulers, grid, guides and the page edge:** what's shown, snapping, the page's edge over objects
   and dimming off the page, the grid's spacing and how many finer lines each square has.
+- **Spelling:** check spelling as you type (on unless you turn it off), the English the words are
+  checked in, and the words learned, with Forget (see [Spelling](#spelling)).
 - **Unsaved work:** recovery copies kept from earlier sessions, with Delete all.
 - **History:** keep a history of your figures (off until you turn it on), and every option for
   it (see [History](#history)).
@@ -1726,6 +1755,7 @@ Press **?** in mosaic for this list.
 | Bigger text, Smaller text | ⌘⇧>, ⌘⇧< | Ctrl+Shift+>, Ctrl+Shift+< |
 | Superscript, Subscript (while typing) | ⌘⇧=, ⌘= | Ctrl+Shift+=, Ctrl+= |
 | Search commands | ⌘⇧P or ⌘/ | Ctrl+Shift+P or Ctrl+/ |
+| Check spelling | ⌥⌘L | F7 |
 | Delete | Delete | Delete or Backspace |
 | Select all | ⌘A | Ctrl+A |
 | Group, Ungroup | ⌘G, ⌘⇧G | Ctrl+G, Ctrl+Shift+G |

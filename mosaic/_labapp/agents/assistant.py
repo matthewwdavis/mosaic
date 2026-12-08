@@ -87,7 +87,7 @@ def available(provider: str = "anthropic") -> tuple[bool, str]:
 
 def make(provider: str, key: str, base_url: str | None = None, timeout: float = 300.0):
     if not key:
-        raise AssistantError("auth", "There's no key for the assistant yet: paste one in Settings ▸ Agents")
+        raise AssistantError("auth", "There's no key for the assistant yet: paste one in Settings ▸ AI agents")
     if provider == "anthropic":
         return AnthropicAssistant(key, base_url=base_url, timeout=timeout)
     raise AssistantError("other", f"No provider called {provider}")
@@ -143,11 +143,11 @@ class AnthropicAssistant:
             else:
                 msg = self.client.messages.create(**req)
         except sdk.AuthenticationError:
-            raise AssistantError("auth", "Anthropic didn't accept the key: check it in Settings ▸ Agents") from None
+            raise AssistantError("auth", "Anthropic didn't accept the key: check it in Settings ▸ AI agents") from None
         except sdk.PermissionDeniedError:
             raise AssistantError("auth", "This key isn't allowed to use that model or service") from None
         except sdk.NotFoundError:
-            raise AssistantError("model", f"The model {model} isn't available to this key: choose another in Settings ▸ Agents") from None
+            raise AssistantError("model", f"The model {model} isn't available to this key: choose another in Settings ▸ AI agents") from None
         except sdk.RateLimitError as exc:
             try:
                 after = float(exc.response.headers.get("retry-after") or 0) or None
