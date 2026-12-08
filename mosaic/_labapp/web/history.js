@@ -19,6 +19,8 @@
 //                          into the open one: the app asks HistoryService.combine_sides for the
 //                          three sides, merges, opens the result and keeps it with
 //                          HistoryService.combined; then panel.combined(result) offers Undo Combine
+// The panel returned: {el, refresh(), combined(entry), clearRestored()} (clearRestored takes the
+// Undo Restore / Undo Combine line away, for an app that has moved on)
 //   thumbnail(entry)       optional: a small picture of that checkpoint → Promise<url|null> (asked
 //                          for rows as they scroll into view, once per checkpoint)
 //   openSettings()         optional: open Settings ▸ History (the line shown while History is off)
@@ -335,8 +337,15 @@ export function historyPanel(doc = document, o) {
     await refresh();
   }
 
+  // The Undo Restore / Undo Combine line taken away (the app has moved on: another document, a save)
+  function clearRestored() {
+    if (!state.restored) return;
+    state.restored = null;
+    if (state.data) draw();
+  }
+
   refresh();
-  return { el, refresh, combined };
+  return { el, refresh, combined, clearRestored };
 }
 
 // A document's backup, in a line (handle("list").backup): when it was last made, or why not

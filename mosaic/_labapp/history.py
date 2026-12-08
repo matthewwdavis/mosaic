@@ -311,7 +311,7 @@ class Store:
             rec["repaired"] = now
             path = self._record_path(doc)
             try:
-                os.replace(path, f"{path}.broken-{int(now)}")
+                _kept.replace(path, f"{path}.broken-{int(now)}")
             except OSError:
                 pass
             self._save_record(rec)
