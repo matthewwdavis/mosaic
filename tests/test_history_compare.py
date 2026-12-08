@@ -2,6 +2,7 @@
 (duplicate, paste, group, ungroup, Replace picture, order, pages, the figure's settings), and the
 Api's held states: a checkpoint beside the figure as it is, their pages drawn, the boxes of their
 objects, the objects named, with History off too, and a closed comparison refused."""
+import json
 import copy
 import os
 import time
@@ -292,3 +293,19 @@ def test_the_server_serves_a_held_page_by_its_token(api, tmp_path):
 
 def test_widths_are_from_the_fixed_set():
     assert [figuresides.width_for(p) for p in (1, 240, 241, 900, 961, 5000)] == [240, 240, 480, 960, 1920, 1920]
+
+
+def test_a_page_is_drawn_once_for_the_figure_as_it_is_and_its_own_checkpoint():
+    """Where a picture's file is (src, src_rel: relative to where it was saved) and `held` don't
+    change the drawing, so they don't make another page key; its contents do."""
+    from mosaic.app import figuresides
+    from mosaic import model
+    d = model.new_document("Figure")
+    d["assets"] = {"as_1": {"name": "p.svg", "primary": "svg", "variants": {"svg": {
+        "sha256": "a" * 64, "kind": "svg", "src": "/Users/x/p.svg", "src_rel": "../p.svg"}}}}
+    d["pages"][0]["items"] = [{"id": "pic", "type": "picture", "asset": "as_1", "frame": [0, 0, 10, 10]}]
+    saved = json.loads(json.dumps(d))
+    saved["assets"]["as_1"]["variants"]["svg"].update(src_rel="../../elsewhere/p.svg", held={"mtime": 1, "size": 2})
+    assert figuresides.page_key(d, 0) == figuresides.page_key(saved, 0)
+    saved["assets"]["as_1"]["variants"]["svg"]["sha256"] = "b" * 64
+    assert figuresides.page_key(d, 0) != figuresides.page_key(saved, 0)

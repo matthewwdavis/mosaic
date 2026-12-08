@@ -28,12 +28,22 @@ def pages_root() -> str:
     return os.path.join(config_dir(), "history-thumbs", "pages")
 
 
+PLACE = ("src", "src_rel", "held")   # (a picture variant's keys that say where its file is, not what it draws)
+
+
 def page_key(doc: dict, index: int) -> str:
-    """What one page is drawn from: the page, its pictures' copies and the figure's settings."""
+    """What one page is drawn from: the page, its pictures' copies and the figure's settings. Not
+    where a picture's file is (`src`, `src_rel`: a checkpoint's are relative to where it was saved,
+    the editor's figure's to nothing yet) or whether it's `held`: the same drawing either way, so
+    the figure as it is and its own newest checkpoint share one."""
     from ..model import used_assets
     pages = doc.get("pages") or []
     page = pages[index] if 0 <= index < len(pages) else None
-    pics = {aid: ((doc.get("assets") or {}).get(aid) or {}).get("variants")
+
+    def drawn(variants):
+        return {k: {f: x for f, x in v.items() if f not in PLACE} if isinstance(v, dict) else v
+                for k, v in variants.items()} if isinstance(variants, dict) else variants
+    pics = {aid: drawn(((doc.get("assets") or {}).get(aid) or {}).get("variants"))
             for aid in sorted(used_assets({**doc, "pages": [page] if page else []}))}
     rest = {k: v for k, v in doc.items() if k not in ("pages", "assets", "meta")}
     return hashlib.sha256(json_bytes({"page": page, "pictures": pics, "rest": rest})).hexdigest()[:32]
