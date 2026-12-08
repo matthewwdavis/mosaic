@@ -504,8 +504,8 @@ def _lease_problem(store, doc: str, there: dict[bytes, bytes], lease: dict | Non
     unknown = [n for n, s in there.items() if s not in store.repo.object_store]
     if unknown:
         if lease is None and not any(s in store.repo.object_store for s in there.values()):
-            return ("The repository on GitHub already holds something that isn't this document's history. "
-                    "Back up into an empty repository.")
+            return ("That backup on GitHub already holds something that isn't this document's history. "
+                    "Back up into a new, empty one.")
         return ("The backup on GitHub has checkpoints this computer doesn't have (made on another computer?). "
                 "Bring them in first (Restore from Backup), then back up.")
     mine: set[str] = set()
@@ -910,7 +910,7 @@ def _dulwich_push(store, url: str, token: str | None, username: str | None,
     result = client.send_pack(path, update_refs, pack)
     errors = {k: v for k, v in (getattr(result, "ref_status", None) or {}).items() if v}
     if errors:
-        raise HistoryError("GitHub didn't take the backup: " + "; ".join(f"{k.decode()}: {v}" for k, v in errors.items())[:300])
+        raise HistoryError("GitHub didn't take the backup: " + "; ".join(sorted({str(v) for v in errors.values()}))[:300])
     return told.get("objects", 0)
 
 
@@ -1041,7 +1041,7 @@ def restore_backup(store, url: str, token: str | None = None, *, username: str |
         record = _record_json(scratch, meta) if meta else None
         doc = (record or {}).get("id")
         if not isinstance(doc, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", doc):
-            raise HistoryError("That repository doesn't hold a document's history.")
+            raise HistoryError("That backup doesn't hold a document's history.")
         objects = scratch.object_store
         pointers: dict[bytes, tuple[str, int]] = {}
 

@@ -283,13 +283,11 @@ def test_a_backup_goes_to_an_empty_private_repository_of_its_own(on, docs, githu
 
 
 def test_a_repository_deleted_on_github_is_made_again_and_filled(on, docs, github, monkeypatch):
-    import shutil
     api = signed_in(on, monkeypatch)
     path, ident = backed_up_figure(api, docs)
     api._history_service().back_up(ident, wait=True)
     name = api.backups.place(ident)["name"]
-    shutil.rmtree(github._repo_dir("alice", name))                          # (deleted on GitHub)
-    github._metas.pop(("alice", name), None)
+    assert github.delete_repository("alice", name)                          # (deleted on GitHub)
     d = figure("Fig 1", boxes=3)
     figurehistory.set_id(d, ident)
     api.save_document(d, path)
