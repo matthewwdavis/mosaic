@@ -9,10 +9,11 @@
 import { rpc } from "./api.js";
 import { canvas } from "./canvas.js";
 import { panels } from "./panels.js";
-import { spelling } from "./spelling.js";
+import { replaceInRuns, spelling } from "./spelling.js";
+import { textRibbon } from "./textribbon.js";
 import { store } from "./store.js";
 import { isMac } from "./util.js";
-import { HIGHLIGHT, highlightsWork, readText } from "../../labapp/spelling.js";
+import { EditableSpelling, HIGHLIGHT, highlightsWork, readText } from "../../labapp/spelling.js";
 
 const look = { font: "Helvetica", size: 12, bold: true, italic: false, color: "#336699", kern: true };
 const box = (id, x, y, text, extra = {}) => ({ id, type: "shape", geom: "rect", textbox: true, frame: [x, y, 220, 40], rot: 0, flip_h: false, flip_v: false,
@@ -120,6 +121,73 @@ export async function spellingChecks(app, h) {
     && looks(after) === runsBefore,
   "the text that goes into the figure is what was typed, each run with its own formatting", JSON.stringify(after));
   check(drawn() === 0 && spelling.underlines.issues.length === 0, "the underlines go when typing ends");
+
+  // With the text model (textformat.js, richtext.js) -------------------------------------------
+  // The underlines are never read as text; a change from the ribbon fills the editor again from the
+  // runs, and the underlines are found again; a look waiting at the caret (its zero-width marker)
+  // doesn't split a word; a guess keeps its run's look; Check Spelling's change is the model's
+  const runsSaid = (ps) => ps.map((p) => p.runs.filter((r) => r.t).map((r) => `${r.t}${r.bold ? "/B" : ""}${r.italic ? "/I" : ""}`).join("|")).join("¶");
+  const plainLook = { ...look, bold: false };
+  store.update("Spelling text", (d) => d.pages[0].items.push({ ...box("spB", 60, 60, ""), text: { ...box("spB", 0, 0, "").text,
+    paragraphs: [{ align: "l", runs: [{ t: "Thsi quick ", ...plainLook }, { t: "brwn", ...plainLook, italic: true }, { t: " fox", ...plainLook }] }] } }));
+  await settle();
+  canvas.startEdit("spB");
+  const modelBare = JSON.stringify(canvas.editorModel());
+  await until(() => words().join() === "Thsi,brwn", 5000);
+  check(words().join() === "Thsi,brwn" && JSON.stringify(canvas.editorModel()) === modelBare,
+    "model: the underlines aren't read as text (the editor's runs the same with them showing)", `${words().join()} ${runsSaid(canvas.editorModel())}`);
+  canvas.setEditorRange({ start: [0, 5], end: [0, 10] });
+  textRibbon.toggle("bold");
+  const refilled = runsSaid(canvas.editorModel());
+  await until(() => words().join() === "Thsi,brwn" && spelling.underlines.issues.every((i) => ed.contains(i.range.startContainer) && i.range.toString() === i.word) && drawn() === 2, 4000);
+  check(refilled === "Thsi |quick/B| |brwn/I| fox" && words().join() === "Thsi,brwn" && drawn() === 2
+    && spelling.underlines.issues.every((i) => ed.contains(i.range.startContainer) && i.range.toString() === i.word),
+  "model: bold from the ribbon fills the editor again from the runs, and the underlines are drawn again on its new words",
+  `${refilled} / ${words().join()} (${drawn()} drawn)`);
+  // A look changed at the caret in the middle of a word, then typing: one word, not underlined
+  canvas.setEditorRange({ start: [0, 19], end: [0, 19] });
+  document.execCommand("insertText", false, " Hel");
+  textRibbon.toggle("bold");
+  document.execCommand("insertText", false, "lo ");
+  const marked = readText(ed).text.includes("​");
+  await wait(900);
+  await until(() => !spelling.underlines.timer, 3000);
+  check(marked && !words().includes("Hel") && !words().includes("lo") && words().join() === "Thsi,brwn",
+    "model: a look waiting at the caret (its marker in the editor) doesn't split the word typed around it", `${marked} ${words().join()}`);
+  // A guess for a word in an italic run: the word replaced, still italic, the runs around it as they were
+  const brwn = spelling.underlines.issues.find((i) => i.word === "brwn");
+  const r0 = brwn?.range.getClientRects()[0];
+  await spelling.showMenu(brwn, r0?.left || 0, r0?.bottom || 0);
+  choose(document.querySelector(".context-menu"), "brown");
+  await until(() => readText(ed).text.includes("brown"), 3000);
+  const afterGuess = runsSaid(canvas.editorModel());
+  check(afterGuess === "Thsi |quick/B| |brown/I| fox Hel|lo /B", "model: a guess chosen keeps its run's look (italic), the other runs as they were", afterGuess);
+  canvas.commitEdit();
+  await settle();
+  check(runsSaid(store.item("spB").text.paragraphs) === afterGuess, "and the figure gets the runs as they were shown", runsSaid(store.item("spB").text.paragraphs));
+  // The see-through layer (where there's no highlight API): outside the editor, never read as text
+  canvas.startEdit("spB");
+  const bare = JSON.stringify(canvas.editorModel());
+  const layered = new EditableSpelling(ed, spelling.checker, { overlay: true, active: () => !!canvas.editing });
+  layered.soon(0);
+  await until(() => layered.issues.length > 0 && document.querySelector(".labapp-spelling-layer > i"), 4000);
+  const layer = document.querySelector(".labapp-spelling-layer");
+  check(layer && !ed.contains(layer) && layered.issues.map((i) => i.word).join() === "Thsi" && JSON.stringify(canvas.editorModel()) === bare,
+    "model: the see-through layer's underlines are outside the editor, and its runs are the same with them", `${layered.issues.map((i) => i.word)}`);
+  layered.detach();
+  canvas.commitEdit();
+  await settle();
+  // Check Spelling's change: through the model, the new letters in the first replaced letter's look
+  const said = (runs) => runs.map((r) => `${r.t}${r.bold ? "/B" : ""}${r.italic ? "/I" : ""}`).join("|");
+  const rr = (runs, a, b, t) => { const x = JSON.parse(JSON.stringify(runs)); replaceInRuns(x, a, b, t); return said(x); };
+  const cases = [
+    rr([{ t: "Hel", bold: true }, { t: "lo wrld" }], 6, 10, "world"),
+    rr([{ t: "wo", bold: true }, { t: "rdd x" }], 0, 5, "word"),
+    rr([{ t: "a " }, { t: "teh", italic: true }, { t: " b" }], 2, 5, "the"),
+    rr([{ t: "teh" }], 0, 3, "the"),
+  ];
+  check(cases.join(" ; ") === "Hel/B|lo world ; word/B| x ; a |the/I| b ; the",
+    "Check Spelling's change goes through the text model: each run keeps its look, a word across two takes the first's", cases.join(" ; "));
 
   // The switch --------------------------------------------------------------------------------
   canvas.startEdit("spA");

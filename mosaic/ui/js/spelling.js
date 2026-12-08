@@ -7,14 +7,18 @@
 //   nothing is put into the editor: what's typed, its runs and formatting, and what goes into the
 //   figure when typing ends (canvas.js commitEdit) are the same with spelling on or off. The
 //   underline is only on screen: exports are drawn by the engine from the figure, never from the page.
-//   This module's only hooks into the editor are its element (canvas.editor) and the "fa-editing"
-//   event canvas.js sends when typing starts and ends.
+//   This module's only hooks into the editor are its element (canvas.editor), the "fa-editing"
+//   event canvas.js sends when typing starts and ends, and "fa-editor-filled" when the editor is
+//   filled again from the runs (a change from the ribbon while typing: the underlines are found
+//   again on its new nodes). The zero-width marker the editor holds where a look waits for typing
+//   is left out of the words checked (askEngine).
 // - A right-click on an underlined word: its guesses, Learn Spelling, Ignore Spelling (the editor's
 //   own menu elsewhere, as before). A guess goes in as if typed (the editor's own insertText).
 // - Edit ▸ Check Spelling… (⌥⌘L; F7 on Windows and Linux): every text in the figure in turn (text
 //   boxes and shapes' text, panel labels, brackets' labels, symbols' text, descriptions for screen
 //   readers), one misspelled word at a time, with Change, Change All, Ignore, Ignore All and Learn.
-//   A change is an ordinary undoable edit of that text's letters (its runs keep their formatting).
+//   A change is an ordinary undoable edit of that text's letters, through the text model
+//   (replaceInRuns: textformat.js's removeRange and insertText; its runs keep their formatting).
 // - The switch: Edit ▸ Check Spelling While Typing, View ▸ Spelling in the ribbon, Settings ▸
 //   Spelling (with the English and the words learned). On unless switched off.
 // - Words learned are the suite's: prose reads the same file (and, on a Mac, the Mac's dictionary).
@@ -23,28 +27,48 @@ import { canvas, findDeep } from "./canvas.js";
 import { contextMenu } from "./contextmenu.js";
 import { plainOf } from "./brackets.js";
 import { store } from "./store.js";
+import { insertText, paraLength, plainParagraphs, removeRange, sliceText } from "./textformat.js";
 import { announce, itemBBox, itemLabel } from "./util.js";
 import { EditableSpelling, Spelling, SpellingWalk, menuEntries, spellingPanel, spellingSettings } from "../../labapp/spelling.js";
 
 const symbolOf = (doc, id) => (doc.symbols || []).find((s) => s.id === id) || null;
 const textOf = (p) => (p?.runs || []).map((r) => r.t || "").join("");
 
-// A word's letters replaced in a paragraph's runs, each run keeping its own formatting (a word across
-// two runs goes into the first; a run left empty goes, one always stays)
+// A word's letters replaced in a paragraph's runs, through the text model (textformat.js, as typing
+// over highlighted words does): the new letters in the look of the first letter replaced (a word
+// across two runs goes into the first's), the runs on each side keeping theirs, neighbours of one
+// look merged. False if the paragraph hasn't those letters
 export function replaceInRuns(runs, start, end, text) {
-  let at = 0, put = false;
-  for (const r of runs) {
-    const t = r.t || "", a = at, b = at + t.length;
-    at = b;
-    if (b <= start || a >= end) continue;
-    const s = Math.max(start, a) - a, e = Math.min(end, b) - a;
-    r.t = t.slice(0, s) + (put ? "" : text) + t.slice(e);
-    put = true;
-  }
-  const kept = runs.filter((r, i) => (r.t || "") !== "" || i === 0);
-  runs.splice(0, runs.length, ...(kept.length ? kept : runs.slice(0, 1)));
-  return put;
+  const ps = [{ runs }], range = { start: [0, start], end: [0, end] };
+  if (!(start < end && end <= paraLength(ps[0]))) return false;
+  const first = sliceText(ps, range)[0].runs[0];
+  const at = removeRange(ps, range);
+  insertText(ps, at, plainParagraphs(String(text).replace(/[\r\n]+/g, " "), first));
+  runs.splice(0, runs.length, ...ps[0].runs);
+  return true;
 }
+
+// The editor holds a zero-width space where a look waits for typing (canvas.pendingStyle,
+// richtext.placeMarker) until it's filled again. It isn't a letter: the words are checked without
+// it ("Hel" + bold "lo" is one word), their places put back where they are in the editor
+export const MARKER = "\u200b";
+export function withoutMarkers(text) {
+  const at = [];
+  let out = "";
+  for (let i = 0; i < text.length; i++) if (text[i] !== MARKER) { at.push(i); out += text[i]; }
+  at.push(text.length);
+  return { text: out, at };
+}
+async function askEngine(action, payload) {
+  const texts = action === "check" && Array.isArray(payload?.texts) ? payload.texts : null;
+  if (!texts?.some((t) => String(t).includes(MARKER))) return rpc("spellcheck", action, payload);
+  const maps = texts.map((t) => withoutMarkers(String(t)));
+  const got = await rpc("spellcheck", action, { ...payload, texts: maps.map((m) => m.text) });
+  return (got || []).map((list, k) => (Array.isArray(list)
+    ? list.map(([a, b, ...rest]) => [maps[k].at[a], b > a ? maps[k].at[b - 1] + 1 : maps[k].at[a], ...rest]) : list));
+}
+// A flagged word as the dictionary knows it (without a marker)
+const plainWord = (w) => String(w || "").split(MARKER).join("");
 
 export const spelling = {
   app: null,
@@ -56,11 +80,14 @@ export const spelling = {
   install(app, dialog) {
     this.app = app;
     this.dialog = dialog;
-    this.checker = new Spelling({ call: (action, payload) => rpc("spellcheck", action, payload),
+    this.checker = new Spelling({ call: askEngine,
       language: () => app.prefs.spelling_language || "en-US", on: () => app.prefs.spelling !== false });
     const ed = canvas.editor;
     this.underlines = new EditableSpelling(ed, this.checker, { active: () => !!canvas.editing && !ed.hidden });
     document.addEventListener("fa-editing", (e) => { if (e.detail) this.underlines.soon(0); else this.underlines.clear(); });
+    // The editor filled again from the runs (a change from the ribbon or the panel while typing, its
+    // undo, another zoom: canvas.refill): its words are new nodes, so the underlines are found again
+    document.addEventListener("fa-editor-filled", () => { if (canvas.editing) this.underlines.soon(0); });
     ed.addEventListener("contextmenu", (e) => this.rightClick(e));
     ed.addEventListener("keydown", (e) => {
       if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey)) this.menuKey(e);
@@ -102,13 +129,15 @@ export const spelling = {
     this.showMenu(issue, r.left, r.bottom);
   },
   async showMenu(issue, x, y) {
-    const answer = await this.checker.suggest(issue.word);
+    const word = plainWord(issue.word);
+    const answer = await this.checker.suggest(word);
     if (!canvas.editing) return;
     contextMenu.show(menuEntries(answer, {
       replace: (g) => { this.underlines.replace(issue, g); announce(`Changed to ${g}`); },
-      learn: () => this.learn(issue.word),
-      ignore: () => { this.checker.ignore(issue.word); announce(`“${issue.word}” ignored in this window`); },
-    }), x, y, canvas.editor, { label: `Spelling of ${issue.word}` });
+      learn: () => this.learn(word),
+      // (as it's flagged too, while a marker is in it)
+      ignore: () => { if (word !== issue.word) this.checker.ignored.add(issue.word); this.checker.ignore(word); announce(`“${word}” ignored in this window`); },
+    }), x, y, canvas.editor, { label: `Spelling of ${word}` });
   },
   async learn(word) {
     try {

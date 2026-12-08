@@ -2902,7 +2902,11 @@ export const canvas = {
   fillEditor(text) {
     fillEditor(this.editor, text, this.k);
     if (this.editing) this.editing.k = this.k;
+    this.filled();
   },
+  // The editor's HTML made again from runs (anything over its words, such as spelling's
+  // underlines, is drawn again: spelling.js)
+  filled() { document.dispatchEvent(new CustomEvent("fa-editor-filled")); },
   // The editor over the shape, its text where it will be drawn: at the top, in the middle or at
   // the bottom (the text's anchor; textlayout.py, AUTOFIT_EXTRA under it). A box that grows to
   // fit its text grows downwards; otherwise text taller than the shape spills out both ways from
@@ -2946,10 +2950,11 @@ export const canvas = {
     // zoom they were typed at and filled in again as runs)
     const was = this.editing.k;
     if (was && was !== k) {
-      if (canonical(ed)) restyle(ed, k);
+      if (canonical(ed)) { restyle(ed, k); this.filled(); }
       else {
         const range = this.editorRange();
         fillEditor(ed, { ...it.text, paragraphs: readEditor(ed, it.text, was).paragraphs }, k);
+        this.filled();
         this.editing.domRange = null;
         if (range && document.activeElement === ed) this.setEditorRange(range);
       }
