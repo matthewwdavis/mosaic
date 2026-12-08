@@ -434,7 +434,7 @@ export function historySettings(doc = document, o) {
       + `<label><input type="checkbox" data-key="thin_imported"${r.thin_imported ? " checked" : ""}> Thin out versions brought in from before History too</label>`
       + `<label>A document copied outside ${esc(o.appName || "the app")}: ${pick("duplicates", r.duplicates, [["own", "its own history, starting with the original's"], ["share", "shares the original's history"], ["empty", "its own history, starting empty"], ["ask", "ask me"]])}</label>`
       + `<label>Tell me when all history passes ${num("warn_gb", r.warn_gb)} GB (0: never)</label>`
-      + (got.backup_available ? `<label><input type="checkbox" data-key="backup"${r.backup ? " checked" : ""}> Back up each document to GitHub (each its own private repository)</label>`
+      + (got.backup_available ? `<label><input type="checkbox" data-key="backup"${r.backup ? " checked" : ""}> Back up each document to a private backup on GitHub (each document its own)</label>`
         + `<label>Back up: ${pick("backup_when", r.backup_when, [["named", "after each named checkpoint"], ["daily", "once a day"], ["manual", "only when I ask"]])}</label>` : "")
       + `</fieldset>`
       + `<p class="labapp-history-room labapp-history-note"></p>`

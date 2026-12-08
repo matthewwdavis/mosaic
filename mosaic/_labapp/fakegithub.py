@@ -267,6 +267,8 @@ def main(owner: str, repo: str, argv=None) -> int:
 # (any name, the token as password) to git and LFS, as GitHub takes them. LFS uploads and downloads
 # go to the other host (like GitHub's storage), which refuses a sign-in. Every request is in `seen`;
 # `lfs_bytes` counts what LFS sent and took (GitHub's bandwidth); `offline = True` drops every connection unanswered.
+# Every repository a git request opens is closed once it's answered; `delete_repository(owner, name)`
+# deletes one as GitHub would (rather than removing its folder from under the stand-in: Windows).
 
 import base64 as _b64
 import hashlib as _hashlib
@@ -472,8 +474,16 @@ class _GitHubSync(_GitHub):
             got["status"], got["headers"] = status, headers
             return out.append
         with fake.git_lock:
-            for chunk in fake.git_app()(environ, start_response):
-                out.append(chunk)
+            try:
+                result = fake.git_app()(environ, start_response)
+                try:
+                    for chunk in result:
+                        out.append(chunk)
+                finally:
+                    if hasattr(result, "close"):
+                        result.close()
+            finally:   # (every repository the request opened closed, an error or not: Windows
+                fake._close_opened()   # won't delete a pack that's open or mapped)
         data = b"".join(out)
         self.send_response(int(got["status"].split()[0]))
         for k, v in got["headers"]:
@@ -494,7 +504,7 @@ class _GitHubSync(_GitHub):
             data += self.rfile.read(size)
             self.rfile.readline()
 
-    def _lfs_batch(self, owner, name, login):
+    def _lfs_batch(self, owner, name, login):   # (LFS files are plain files, opened and closed here: no repository)
         fake = self.server.fake
         req = self._body() or {}
         op = req.get("operation")
@@ -576,6 +586,31 @@ class _LfsCheck:
         return b"", b""
 
 
+def _remove_tree(path: str, tries: int = 50, wait: float = 0.1) -> None:
+    """A folder removed, read-only files too (git's objects are; Windows won't delete those), tried
+    again for a while when Windows refuses (a file someone else has open), then the error."""
+    import sys
+
+    def writable(func, p, exc):
+        if isinstance(exc, FileNotFoundError):   # (gone already)
+            return
+        for q in (os.path.dirname(p), p):   # (Windows: the file read-only; POSIX: its folder)
+            if os.path.exists(q):
+                os.chmod(q, 0o700)
+        func(p)
+    kw = {"onexc": writable} if sys.version_info >= (3, 12) else {"onerror": lambda f, p, ei: writable(f, p, ei[1])}
+    for attempt in range(tries):
+        try:
+            shutil.rmtree(path, **kw)
+            return
+        except FileNotFoundError:
+            return
+        except OSError:
+            if attempt == tries - 1:
+                raise
+            time.sleep(wait)
+
+
 class FakeGitHubSync(FakeGitHub):
     """GitHub for archive's sync and shared libraries (see above)."""
 
@@ -590,6 +625,7 @@ class FakeGitHubSync(FakeGitHub):
         self.lfs_bytes = {"up": 0, "down": 0}
         self.git_lock = threading.Lock()
         self._app = None
+        self._opened = []                        # repositories the git request being answered opened
 
     def issue(self) -> dict:
         out = super().issue()
@@ -667,11 +703,39 @@ class FakeGitHubSync(FakeGitHub):
                     if not full.startswith(root + os.sep) or not os.path.isdir(full):
                         raise NotGitRepository(path)
                     repo = Repo(full)
+                    fake._opened.append(repo)   # (closed once the request is answered: _close_opened)
                     owner, name = os.path.relpath(full, root).split(os.sep)
                     repo.hooks["update"] = _LfsCheck(repo, os.path.join(fake.folder, "lfs", owner, name[:-4]))
                     return repo
             self._app = make_wsgi_chain(_Repos())
         return self._app
+
+    def _close_opened(self) -> None:
+        """The repositories git requests opened, closed (their packs and pack indexes too). Called
+        with git_lock held."""
+        opened, self._opened = self._opened, []
+        for repo in opened:
+            try:
+                repo.close()
+            except Exception:
+                pass
+
+    def delete_repository(self, owner, name) -> bool:
+        """A repository deleted, as on GitHub: its git folder, LFS files, settings and invitations.
+        Use this rather than removing the folder: no request is reading it meanwhile, anything left
+        open is closed first, and Windows' refusals (a file an indexer or scanner has open, git's
+        read-only objects) are tried again. False if there was no such repository."""
+        with self.git_lock:
+            self._close_opened()
+            if not self.exists(owner, name):
+                return False
+            getattr(self, "_metas", {}).pop((owner, name), None)
+            self.invitations[:] = [i for i in self.invitations if (i["owner"], i["repo"]) != (owner, name)]
+            _remove_tree(self._repo_dir(owner, name))
+            lfs = os.path.join(self.folder, "lfs", owner, name)
+            if os.path.isdir(lfs):
+                _remove_tree(lfs)
+            return True
 
     def head(self, owner, name, branch=b"refs/heads/main") -> str | None:
         from dulwich.repo import Repo
