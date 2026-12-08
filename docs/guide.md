@@ -1510,8 +1510,30 @@ versions of your figures, it offers once to turn it on.
     change on disk, or when you choose **Refresh All Pictures**.
   - **Open as Copy…** saves it as a new figure under a name you choose, and opens it. The copy's
     history starts with this figure's, up to that checkpoint.
+  - **Compare…** opens it beside the figure as it is now (unsaved changes too), to look at,
+    changing nothing. Above each side you can choose what it shows: the figure as it is now, or
+    any checkpoint of any draft; **Swap Sides** swaps them. Pages are matched up side by side (a
+    page added or removed shows beside an empty space). What changed is outlined over the pages:
+    green for what was added (on the right), orange for what was removed (on the left), blue for
+    what changed (on both), each with a word or two. The list beside them says it all in words,
+    page by page ("Text box “a” — moved, text changed"; pages added, removed, moved or changed;
+    the figure's own settings). Click a line, or go through the list with ↑ and ↓, to pick its
+    object out on both sides and scroll to it. **Zoom** (Fit width, or 25% to 400%: type one or
+    choose from ▾) sizes both sides alike; scrolling one scrolls the other unless you untick
+    **Scroll together**, and **Marks** hides the outlines. Pages are drawn as they come into view,
+    so a large figure opens at once. It works with History off too. **Compare with a
+    Checkpoint** (command search, ⌘⇧P) opens it without the panel: the newest checkpoint (the one
+    before it when nothing is unsaved) beside the figure as it is.
   - **Name…** gives it a name (or changes or removes one). **Delete…** removes it (the newest
     stays: it's the figure as it is).
+  - **Combine…** (shown while you look at another draft's checkpoints) brings the changes made in
+    that draft since the two parted into the draft that's open. A window says what comes in and
+    lists anything changed differently in both (or changed in one and deleted in the other), one
+    per row, with a small picture of it in each: choose **Keep this figure's** (the start) or
+    **Use the other's** for each, then **Combine**. Changes to different things, or to different
+    parts of one thing (moved in one, recoloured in the other), all come in. The result is one
+    Undo step and is saved; **Undo Combine**, in the panel and in the status bar, puts the figure
+    back as it was. Combine needs History on.
   - **While editing** shows or hides the checkpoints kept while you edited; **Named only** shows
     just the named ones. The foot of the list says how much room the figure's history takes.
 - **File ▸ Save Checkpoint…** (⌥⌘S) keeps the figure as it is now under a note, such as "Sent to
@@ -1532,6 +1554,12 @@ versions of your figures, it offers once to turn it on.
   made outside mosaic (duplicated in the Finder, say) does the same the first time it's saved, or
   as Settings ▸ History says: share the original's history, start empty, or ask each time.
   Until then, File ▸ History… on such a copy says so rather than showing the original's.
+- **File ▸ Combine with a Copy…** (while History is on) brings the changes made in a copy of this
+  figure back into it: one made with Save As or Open as Copy, or one copied in the Finder and
+  since saved in mosaic. Choose the copy's file; the same Combine window as for a draft follows.
+  It says so when the file is this figure itself, has no history of its own (saved while History
+  was off, or a Finder copy not yet saved in mosaic: open it and save it once), has changes its
+  history doesn't have yet (open it and save it), or shares no past with this figure.
   Renaming the file (File ▸ Rename…) keeps its history.
 - **Turning History on** brings in the earlier versions and the copies kept while editing that
   mosaic kept before, with their dates (they stay where they were too). While History is on,
@@ -1546,6 +1574,26 @@ versions of your figures, it offers once to turn it on.
   tick it); copies made outside mosaic; a notice when all history together passes a size (2 GB;
   0 never; said once, in the status bar); and **Clean Up Now**, which thins every figure's checkpoints by those rules and frees
   the room nothing uses any more.
+- **File ▸ Export with History…** saves the figure, then writes a copy of its file that carries
+  its whole History (every draft, checkpoint and name), to send to someone or move to another
+  computer. It opens like any figure, in any mosaic. Opened where History is on, its History
+  comes in, joined with what's there (never twice; drafts that went another way come in as
+  “… (imported)”, and a newer checkpoint than the file's is put in the window); with History off,
+  mosaic offers to turn it on first. Saved again, the file holds the figure only.
+- **Backups to GitHub** (not set up yet in this copy of mosaic: Settings ▸ History says so, and
+  nothing is sent; once it is, off until you turn them on in Settings ▸ History): each figure's History
+  goes to a private repository of its own in your GitHub account, made for it the first time
+  (named after the figure), after each named checkpoint, once a day, or only when you click
+  **Back Up Now** in File ▸ History…, whose foot says when it was last backed up, or why not, and
+  how much of GitHub's large-file storage it uses (files over 100 MB go there: 1 GB is free).
+  Backups need mosaic signed in to GitHub: Settings ▸ History says which account, or has **Sign In
+  to GitHub…**; until then backups aren't offered and nothing is sent. A repository renamed on
+  GitHub is followed; one deleted there is made again. A backup never replaces checkpoints this
+  computer doesn't have: bring them in first with Restore from Backup.
+- **File ▸ Restore from Backup…** lists the figures backed up to your GitHub account (or takes a
+  backup's address), brings the one you choose into History (on a new computer, say, or after
+  another computer backed it up), and keeps the figure where you say, carrying on with that
+  History.
 
 ## PowerPoint slides
 
