@@ -31,13 +31,20 @@ def run_app(document: str | None = None, browser: bool = False, port: int = 0) -
     left = threading.Lock()
 
     def leaving():
-        """mosaic is closing (once, however it closes): a downloaded update starts installing."""
+        """mosaic is closing (once, however it closes, after its windows): History closes, and a downloaded
+        update starts installing."""
         if not left.acquire(blocking=False):
             return
         try:   # AI agents still working stop (Preferences ▸ AI agents; nothing to do while that's off)
             api.stop_agents()
         except Exception as exc:   # noqa: BLE001 (quitting goes on)
             print(f"Couldn't stop the AI agents: {exc}", file=sys.stderr, flush=True)
+        # History's background work finished or stopped where safe, its store closed (before an
+        # update starts installing; a False answer, something still going, is fine: it ends with the app)
+        try:
+            api.close_history()
+        except Exception as exc:   # noqa: BLE001
+            print(f"History couldn't close: {exc}", file=sys.stderr, flush=True)
         api.updater.stop()
         try:
             api.updater.on_quit()

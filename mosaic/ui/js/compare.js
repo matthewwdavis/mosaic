@@ -538,28 +538,35 @@ function compareView(ui, ident, drafts, leftSpec, rightSpec, focusPicker) {
     }
   }
 
-  // Both sides held (again: a side changed, or swapped), what changed, the rows drawn
+  // Both sides held (again: a side changed, or swapped), what changed, the rows drawn. Loads can
+  // overlap (sides chosen or swapped quickly): only the latest is shown, the others let go of what
+  // they held; the comparison replaced is let go once the new one is shown (awaited, so the engine
+  // has let go of it when `ready` resolves: a window's calls can be answered out of order)
+  let loads = 0;
+  const letGo = (token) => (token ? rpc("history_sides_close", token).catch(() => {}) : Promise.resolve());
   async function load() {
-    const old = state.token;
+    const mine = ++loads, stale = () => state.closed || mine !== loads;
     status.textContent = "Finding what changed…";
     list.replaceChildren();
     root.classList.add("loading");
     let opened, diff, looksL, looksR;
     try {
       opened = await rpc("history_sides_open", state.specs, state.specs.left.current || state.specs.right.current ? store.doc : null);
-      if (state.closed) { rpc("history_sides_close", opened.token).catch(() => {}); return; }
+      if (stale()) return letGo(opened.token);
       diff = await rpc("history_side_diff", opened.token, "left", "right");
       const objs = diff.objects || [];
       [looksL, looksR] = await Promise.all([
         rpc("history_side_looks", opened.token, "left", objs.filter((o) => o.status === "removed").map((o) => o.id)),
         rpc("history_side_looks", opened.token, "right", objs.filter((o) => o.status !== "removed").map((o) => o.id))]);
     } catch (err) {
+      if (opened) await letGo(opened.token);
+      if (stale()) return;
       status.textContent = `Couldn’t compare: ${err.message || err}`;
       root.classList.remove("loading");
       return;
     }
-    if (old) rpc("history_sides_close", old).catch(() => {});
-    if (state.closed) { rpc("history_sides_close", opened.token).catch(() => {}); return; }
+    if (stale()) return letGo(opened.token);
+    const old = state.token;
     Object.assign(state, { token: opened.token, sides: opened.sides, diff, looks: { left: looksL, right: looksR }, selected: null });
     state.boxes.clear();
     state.rows = pageRows(sidePages("left"), sidePages("right"), diff.pages);
@@ -570,6 +577,7 @@ function compareView(ui, ident, drafts, leftSpec, rightSpec, focusPicker) {
     fillList();
     root.classList.remove("loading");
     announce(status.textContent);
+    await letGo(old);
   }
 
   ready = load();

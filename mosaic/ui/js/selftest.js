@@ -4804,6 +4804,17 @@ async function compareChecks(app, out) {
       "choosing another checkpoint for a side compares that one", lines().join(" | "));
     const closed1 = await rpc("history_side_diff", token1, "left", "right").then(() => "open", () => "closed");
     check(closed1 === "closed", "the comparison it replaced is let go", closed1);
+    // (a side chosen twice quickly: the latest choice is what's shown, whichever answer comes first)
+    const shown = lines().join(" | "), token1b = view.state.token;
+    view.pickers.right.value = "now";
+    view.pickers.right.dispatchEvent(new Event("change"));
+    view.pickers.right.value = `${listed.current}|${second.id}`;
+    view.pickers.right.dispatchEvent(new Event("change"));
+    await view.ready;
+    const closed1b = await rpc("history_side_diff", token1b, "left", "right").then(() => "open", () => "closed");
+    check(lines().join(" | ") === shown && view.state.token !== token1b && closed1b === "closed" && !dlg.querySelector(".loading"),
+      "a side chosen again before the last choice was shown: the latest choice is shown, the one it replaced let go",
+      `${lines().join(" | ")} ${closed1b}`);
     dlg.querySelector(".compare-swap").click();
     await view.ready;
     check(view.pickers.left.value === `${listed.current}|${second.id}` && view.pickers.right.value === `${listed.current}|${first.id}`

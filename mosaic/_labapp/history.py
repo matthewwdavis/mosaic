@@ -62,6 +62,7 @@ COMPACT_ARGS = ["--window=10", "--depth=20", "--window-memory=256m", "--threads=
 COMPACT_LOOSE = 16 * 1024 * 1024   # compact once this much in use is loose (or there's more than one pack)
 COMPACT_BIG = "512m"             # files bigger than this are packed whole (git's default)
 COMPACT_TIMEOUT = 1800           # s
+PACK_WAIT = 2.0                  # s a pack being read by another thread is waited for before it's closed
 _NO_WINDOW = 0x08000000 if os.name == "nt" else 0   # (Windows: no console window flashes up)
 _ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 _CID_RE = re.compile(r"\d{8}-\d{6}-\d{3}(-\d+)?")
@@ -175,6 +176,14 @@ class HistoryError(Exception):
     """Something a person can be told: a checkpoint or version that isn't there, a name taken."""
 
 
+class Stopped(HistoryError):
+    """Work stopped where it safely could because the app is closing (`Store.stopping`): nothing
+    was left half written, and it's done again later."""
+
+    def __init__(self, text: str = "The app was closing, so this was stopped; it's done again later."):
+        super().__init__(text)
+
+
 # The store ---------------------------------------------------------------------------------------
 
 class Store:
@@ -197,6 +206,9 @@ class Store:
         self.repaired: set[str] = set()            # documents whose record was rebuilt (`repair`), to be logged
         self.names_lost: set[str] = set()          # …of those, ones whose names couldn't be found again
         self._metas: dict[str, tuple] = {}          # doc -> (meta commit id, record.json bytes) last seen
+        # Set when the app is closing (HistoryService.close): long work (compact's git, a backup)
+        # stops where it safely can, and none starts
+        self.stopping = threading.Event()
 
     # Opening, locking ------------------------------------------------------------------------
 
@@ -238,10 +250,31 @@ class Store:
                     os.close(self._fd)
                     self._fd = None
 
-    def close(self) -> None:
-        if self._repo is not None:
-            self._repo.close()
+    def close(self, wait: float = PACK_WAIT) -> bool:
+        """The repository closed: its packs' files and mappings let go (Windows can move and delete
+        them then). Not under another thread: a change this process is making is waited for, and
+        a pack another thread is reading just then (`_close_pack`), each up to `wait` seconds; one
+        still going then leaves the repository open, nothing in it half closed (packs closed so far
+        open again when read), and False comes back. True when it's closed (or was never opened)."""
+        if not self._guard.acquire(timeout=max(0.0, wait)):
+            return False
+        try:
+            repo = self._repo
+            if repo is None:
+                return True
+            deadline = time.monotonic() + wait
+            for pack in list(getattr(repo.object_store, "_pack_cache", {}).values()):
+                if not _close_pack(pack, max(0.0, deadline - time.monotonic())):
+                    return False
+            repo.close()
             self._repo = None
+            return True
+        finally:
+            self._guard.release()
+
+    def _stop_check(self) -> None:
+        if self.stopping.is_set():
+            raise Stopped()
 
     # Document records ------------------------------------------------------------------------
 
@@ -1632,11 +1665,14 @@ class Store:
         objects go into one pack (figures stay as they are). compact (the person's "compact"
         setting): where this computer has git, everything in use is packed with git instead, each
         object stored as its difference from a similar one (`compact`); if that can't be done,
-        as without. {"removed", "packed", "compacted": compact's answer or None}.
+        as without. {"removed", "packed", "compacted": compact's answer or None}; {"stopped": True}
+        and nothing done when the app is closing (`stopping`).
         Refs are never removed for want of a record: a record lost or unreadable must not take the
         document's history with it (forget removes a document's refs before its record)."""
         now = time.time() if now is None else now
         with self._locked():
+            if self.stopping.is_set():
+                return {"removed": 0, "packed": 0, "stopped": True}
             if self._busy:   # (older checkpoints on their way in: their objects aren't joined up yet)
                 return {"removed": 0, "packed": 0, "deferred": True}
             for d in self.documents():
@@ -1669,11 +1705,11 @@ class Store:
             git = find_git() if compact else None
             if git and loose_live < COMPACT_LOOSE and len(store.packs) <= 1:
                 git = "not yet"   # (little new since the last: the next upkeep, when there's more)
-            packed = 0 if git else self._pack_small(live)
+            packed = 0 if git or self.stopping.is_set() else self._pack_small(live)
             git = None if git == "not yet" else git
             self._blobs.clear()
         got = self.compact(git) if git else None   # (git works without the store's lock: saves go on)
-        if got is not None and got.get("error"):
+        if got is not None and got.get("error") and not self.stopping.is_set():
             with self._locked():   # (git couldn't: packed as without it)
                 packed = self._pack_small(self._reachable(self.repo.refs.as_dict().values()))
         return {"removed": removed, "packed": packed, "compacted": got}
@@ -1686,7 +1722,9 @@ class Store:
         when everything in it still in use is in the new one, and a loose object only when it's
         in the new one (so a checkpoint made meanwhile, or an import's objects not joined up yet,
         stay). {"packed": objects, "packs_removed", "loose_removed", "seconds"}, or {"error"} with
-        nothing removed, or {"skipped"} when another app is compacting."""
+        nothing removed, or {"skipped"} when another app is compacting, or {"stopped"} when the app
+        is closing (`stopping`: git is stopped at once; what it was writing is only ever its own
+        temporary files, which upkeep sweeps, or a whole new pack beside the old ones)."""
         git = git or find_git()
         if not git:
             return {"error": "no git"}
@@ -1707,12 +1745,15 @@ class Store:
                    "repack", "-a", "-q", "--no-write-bitmap-index", *COMPACT_ARGS]
             t0 = time.monotonic()
             try:
-                r = subprocess.run(cmd, capture_output=True, timeout=timeout or COMPACT_TIMEOUT, env=env,
-                                   stdin=subprocess.DEVNULL, creationflags=_NO_WINDOW)
+                rc, _, err = run_git(cmd, env, timeout or COMPACT_TIMEOUT, self.stopping)
+            except Stopped:
+                return {"stopped": True}
             except (OSError, subprocess.SubprocessError) as exc:
                 return {"error": f"{type(exc).__name__}: {exc}"[:300]}
-            if r.returncode != 0:
-                return {"error": f"git {r.returncode}: " + r.stderr.decode("utf-8", "replace").strip()[-300:]}
+            if rc != 0:
+                return {"error": f"git {rc}: " + err.decode("utf-8", "replace").strip()[-300:]}
+            if self.stopping.is_set():   # (git's new pack stays beside the old ones, all whole: the next upkeep tidies)
+                return {"stopped": True}
             with self._locked():
                 store = self.repo.object_store
                 store._update_pack_cache()
@@ -1727,8 +1768,7 @@ class Store:
                 gone = 0
                 for p in [p for p in store.packs if p not in new]:
                     if all(_hex(n) in have or _hex(n) not in live for n, _, _ in p.index.iterentries()):
-                        self._remove_pack(p)
-                        gone += 1
+                        gone += self._remove_pack(p)
                 store._update_pack_cache()
                 loose = 0
                 for sha in list(store._iter_loose_objects()):
@@ -1747,21 +1787,38 @@ class Store:
             unlock(fd)
             os.close(fd)
 
-    def _remove_pack(self, pack) -> None:
+    def _remove_pack(self, pack) -> bool:
+        """A pack no longer needed (what it holds that's in use is in another) removed: not while
+        another thread is reading it (`_close_pack`), and never half: its .pack goes first, and
+        when that can't go (Windows: open in another program, git's export say) the pack stays
+        whole beside the new one, for the next upkeep. Whether it went."""
+        if not _close_pack(pack, PACK_WAIT):
+            return False
         base = pack._basename
-        pack.close()
-        for ext in (".pack", ".idx", ".rev", ".bitmap", ".mtimes"):
+        try:
+            os.remove(base + ".pack")
+        except FileNotFoundError:
+            pass
+        except OSError:
+            return False
+        for ext in (".idx", ".rev", ".bitmap", ".mtimes"):
             try:
                 os.remove(base + ext)
             except OSError:
-                pass
+                pass   # (an index without its pack is no pack: swept an hour on)
+        return True
 
     def _sweep_leftovers(self, wall: float) -> None:
-        """Lock and part-written files left by writes stopped half way (the app killed), an hour on."""
+        """Lock and part-written files left by writes stopped half way (the app killed), and a
+        removed pack's index that couldn't go with it (Windows: open just then), an hour on."""
         objects = os.path.join(self.repo.path, "objects")
         for where, _, names in os.walk(objects):
+            have = set(names)
             for n in names:
-                if n.endswith((".lock", ".tmp")) or n.startswith(("tmp_", ".tmp-")):
+                stem, ext = os.path.splitext(n)
+                if (n.endswith((".lock", ".tmp")) or n.startswith(("tmp_", ".tmp-"))
+                        or (ext in (".idx", ".rev", ".bitmap", ".mtimes") and stem + ".pack" not in have
+                            and os.path.basename(where) == "pack")):
                     p = os.path.join(where, n)
                     try:
                         if wall - os.path.getmtime(p) > HOUR:
@@ -1812,6 +1869,60 @@ class Store:
 
 def _hex(name) -> bytes:
     return name.hex().encode() if len(name) == 20 else name
+
+
+def _close_pack(pack, wait: float) -> bool:
+    """A pack's files and mappings let go, unless another thread is reading it for longer than
+    `wait` seconds: then False, and the pack as it was. dulwich reads an object straight out of
+    the pack's mapping (a view into it); its own close forgets the mapping first and then finds it
+    in use (BufferError), leaving the file open and the reader a pack that's gone. A mapping in use
+    refuses to close and is unchanged, so it's tried until it's free. The data's mapping goes
+    first; the index's after it (its reads last a moment) and the files last."""
+    data, idx = getattr(pack, "_data", None), getattr(pack, "_idx", None)
+    deadline = time.monotonic() + max(0.0, wait)
+    for i, obj in enumerate((data, idx)):
+        m = getattr(obj, "_contents", None)
+        if m is None or not hasattr(m, "close") or getattr(m, "closed", True):
+            continue   # (not opened, already closed, or bytes: nothing mapped)
+        while True:
+            try:
+                m.close()
+                break
+            except BufferError:
+                now = time.monotonic()
+                if i == 0 and now > deadline:
+                    return False   # (nothing closed yet: the reader goes on as before)
+                if i == 1 and now > deadline + 2.0:
+                    break   # (never seen: dulwich's close leaves this one mapping to the reader)
+                time.sleep(0.005)
+    try:
+        pack.close()
+    except BufferError:   # (only the index's mapping, in use past all waiting: freed when its reader ends)
+        pack._data = pack._idx = None
+    return True
+
+
+def run_git(cmd: list[str], env: dict, timeout: float, stop: threading.Event | None = None) -> tuple[int, bytes, bytes]:
+    """git run (stdin empty, stdout and stderr read): (returncode, stdout, stderr). Stopped at once
+    when `stop` is set (the app is closing: raises Stopped), or after `timeout` (TimeoutExpired)."""
+    import subprocess
+    p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
+                         creationflags=_NO_WINDOW)
+    deadline = time.monotonic() + timeout
+    try:
+        while True:
+            try:
+                out, err = p.communicate(timeout=0.1)
+                return p.returncode, out, err
+            except subprocess.TimeoutExpired:
+                if stop is not None and stop.is_set():
+                    raise Stopped() from None
+                if time.monotonic() > deadline:
+                    raise subprocess.TimeoutExpired(cmd[:1], timeout) from None
+    except BaseException:
+        p.kill()
+        p.communicate()
+        raise
 
 
 def _pack_bytes(pack) -> int:

@@ -1267,6 +1267,15 @@ class Api(SpellingApi, agentchat.AgentChatApi):
 
     # History (figurehistory.py; Settings ▸ History, File ▸ History…) ------------------------------
 
+    def close_history(self) -> bool:
+        """mosaic quitting: History's background work (keeping checkpoints tidy, a backup, the
+        import) finished or stopped where it safely can, then its store closed (labapp's
+        HistoryService.close, up to 5 s). False if something was still going (left to end with
+        the app). Nothing to do if History was never used this time."""
+        if self._history is None:
+            return True
+        return self._history.close()
+
     def _history_service(self):
         if self._history is None:
             self._history = figurehistory.make_service(lambda: self.prefs_get().get("history"),
