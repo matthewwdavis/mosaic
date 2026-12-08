@@ -1,7 +1,7 @@
 {
  "note": "A copy of labapp. Don't edit it here: change labapp and run its tools/vendor.py.",
  "version": "0.1.0",
- "commit": "0403383",
+ "commit": "262938e",
  "branch": "main",
  "files": {
   "__init__.py": "31a5f079dced0670595cd1e2d977994f631cca696ddcd2e3eca56fa2aaf8b09a",
@@ -51,7 +51,7 @@
   "agents/standin.py": "84e0fe73852789d9029f296466d38eb73cc634a79c9e1d5ef7174ccbfad64c09",
   "agents/cli/__init__.py": "de89a9459c7e2792864288be03a2ff8e171998b2a7dc3b7f5d43340c4d399a78",
   "agents/cli/find.py": "9d4838df9ac3a9de931aa74897ac34a3a8c4053f74fd316c63298660e7ea49cf",
-  "agents/cli/levels.py": "1b39347dd54e5bd1419ebe0f890a617271819093374b129aaf3389846113a112",
+  "agents/cli/levels.py": "2bafdcfac0add88c5dc8ebbd9a113c7331eff2d15e5e23de6ccbe75c2a4554d7",
   "agents/cli/providers.py": "b588a328b4b502c65ff788f745363c824377b9ac738958717029441233a3c3ba",
   "agents/cli/service.py": "6d30312fe3908221652a8fa81cc31ccec0096f0d82c0172e3ed06d837384a32b",
   "agents/cli/session.py": "fb90a629f183a70f0a26278062884faa0fb583e15042cfa15417185d83727294",
