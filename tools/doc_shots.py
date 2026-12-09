@@ -34,7 +34,7 @@ SCENES = {
     "zoomshapes": (340, 355, 1125, 545), "textribbon": (0, 0, 706, 100),
 }
 # Numbered callouts on the window tour: (x, y) in window pixels, in the order the tutorial lists them
-TOUR = [(412, 22), (1270, 62), (1042, 18), (78, 120), (238, 780), (304, 450), (1262, 124), (1038, 884)]
+TOUR = [(510, 22), (1300, 62), (1042, 18), (88, 138), (252, 830), (304, 450), (1290, 173), (600, 884)]
 
 
 def example_deck(tmp: str) -> str:
@@ -113,6 +113,8 @@ def main() -> int:
         print("Chrome not found")
         return 1
     os.environ.setdefault("MOSAIC_HOME", tempfile.mkdtemp(prefix="mosaic-docshots-"))
+    # (AI agents: no agent program looked for, so the pictures are the same whatever this computer has: api.py)
+    os.environ.setdefault("MOSAIC_SELFTEST", "1")
     from mosaic.app.api import Api
     from mosaic.app.server import start_server
     os.makedirs(OUT, exist_ok=True)
