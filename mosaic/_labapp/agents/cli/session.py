@@ -18,6 +18,7 @@ import subprocess
 import threading
 import time
 
+from ...i18n import _
 from ...platform import HIDDEN
 from .providers import Command, Provider, Turn
 
@@ -112,7 +113,7 @@ class Conversation:
     def send(self, text: str, level: str, preface: str = "") -> None:
         with self._lock:
             if self.state != "idle":
-                raise Busy(f"{self.provider.name} is still working on your last message. Wait for it, or press Stop.")
+                raise Busy(_("{name} is still working on your last message. Wait for it, or press Stop.", name=self.provider.name))
             self.state = "running"
             self._stopping = False
         self.turns += 1
@@ -150,9 +151,10 @@ class Conversation:
         outcome = "done"
         err_lines: list[str] = []
         if batch_unsafe(cmd.argv):
-            self.add({"kind": "error", "words": f"{self.provider.name} is a .cmd or .bat program, and Windows would read parts of this "
+            self.add({"kind": "error", "words": _("{name} is a .cmd or .bat program, and Windows would read parts of this "
                       "message as commands of its own if it were put in its command line. Take out quotes and the characters "
-                      "% ! ^ & | < >, or (a custom command) leave out {prompt} so the message goes to its input instead."})
+                      "% ! ^ & | < >, or (a custom command) leave out '{'prompt'}' so the message goes to its input instead.",
+                      name=self.provider.name)})
             self._finish("failed", turn)
             return
         try:
@@ -161,7 +163,7 @@ class Conversation:
                                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
                                           errors="replace", bufsize=1, **extra)
         except OSError as exc:
-            self.add({"kind": "error", "words": f"{self.provider.name} couldn't be started ({exc.strerror or exc})."})
+            self.add({"kind": "error", "words": _("{name} couldn't be started ({why}).", name=self.provider.name, why=str(exc.strerror or exc))})
             self._finish("failed", turn)
             return
         with self._lock:
@@ -199,14 +201,14 @@ class Conversation:
         self._close_stdin()
         if self._stopping:
             outcome = "stopped"
-            self.add({"kind": "note", "words": "Stopped."})
+            self.add({"kind": "note", "words": _("Stopped.")})
         elif turn.failed:
             outcome = "failed"
         elif code != 0:
             outcome = "failed"
             self.add({"kind": "error", "words": self.provider.explain(code, "\n".join(err_lines))})
         elif not turn.any_text and not turn.ended and self.provider.id != "custom":
-            self.add({"kind": "note", "words": f"{self.provider.name} finished without a reply."})
+            self.add({"kind": "note", "words": _("{name} finished without a reply.", name=self.provider.name)})
         self._finish(outcome, turn)
 
     def _take(self, ev: dict, turn: Turn) -> None:
@@ -222,7 +224,7 @@ class Conversation:
                 if self.state == "asking":
                     self.state = "running"
             for a in left:   # (questions the program no longer waits for)
-                self.add({"kind": "answer", "id": a["id"], "allow": False, "words": "Not answered"})
+                self.add({"kind": "answer", "id": a["id"], "allow": False, "words": _("Not answered")})
             self._close_stdin()
         elif kind == "ask":
             with self._lock:
@@ -254,7 +256,7 @@ class Conversation:
             return False
         line = self.provider.answer(ask, bool(allow))
         ok = bool(line) and self._write(line)
-        self.add({"kind": "answer", "id": ask_id, "allow": bool(allow) and ok, "words": ("Allowed" if allow else "Denied") if ok else "Too late: it had stopped"})
+        self.add({"kind": "answer", "id": ask_id, "allow": bool(allow) and ok, "words": (_("Allowed") if allow else _("Denied")) if ok else _("Too late: it had stopped")})
         with self._lock:
             if self.state == "asking" and not self.asks:
                 self.state = "running"

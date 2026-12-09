@@ -23,6 +23,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ..i18n import N_, _
+
 CHANGES = ("off", "propose", "apply")
 READS = ("details", "notes", "pdf")
 
@@ -34,21 +36,38 @@ DEFAULTS = {
     "assistantModel": "",
 }
 
-# What each read level covers, in words for the screen (an app may say it in its own terms)
+# What each read level covers, in words for the screen (an app may say it in its own terms). English,
+# as agents are told it; the window's copy goes through _() (words_for_window())
 READ_WORDS = {
-    "details": "titles, authors, journal, year and abstracts",
-    "notes": "titles, authors, journal, year, abstracts, your notes and labels",
-    "pdf": "titles, authors, journal, year, abstracts, your notes and labels, and the text of PDFs",
+    "details": N_("titles, authors, journal, year and abstracts"),
+    "notes": N_("titles, authors, journal, year, abstracts, your notes and labels"),
+    "pdf": N_("titles, authors, journal, year, abstracts, your notes and labels, and the text of PDFs"),
 }
 CHANGE_WORDS = {
-    "off": "only read (no changes, no suggestions)",
-    "propose": "suggest changes for you to approve",
-    "apply": "make changes, each one undoable",
+    "off": N_("only read (no changes, no suggestions)"),
+    "propose": N_("suggest changes for you to approve"),
+    "apply": N_("make changes, each one undoable"),
 }
+
+
+def words_for_window() -> dict:
+    """{"changeWords", "readWords"}: READ_WORDS and CHANGE_WORDS in the language in use, for the window."""
+    return {"changeWords": {k: _(v) for k, v in CHANGE_WORDS.items()}, "readWords": {k: _(v) for k, v in READ_WORDS.items()}}
 
 
 class Refused(Exception):
-    """An agent asked for something the person's settings don't allow: the reason, in plain words."""
+    """An agent asked for something the person's settings don't allow: the reason, in plain words.
+    str(exc) is the English (what an agent is told); exc.words the same in the language in use (what
+    the window shows), when the message was marked with N_() where it was raised."""
+
+    def __init__(self, message: str = "", **values):
+        super().__init__(_format_english(message, values))
+        self.words = _(message, **values) if message else ""
+
+
+def _format_english(message: str, values: dict) -> str:
+    from ..i18n import format as icu
+    return icu(message, values) if values else message
 
 
 def level_at_least(have: str, want: str) -> bool:
@@ -64,7 +83,7 @@ class Policy:
 
     def check_on(self) -> None:
         if not self.on:
-            raise Refused("Agent features are off. They can be turned on in the app's Settings ▸ AI agents.")
+            raise Refused(N_("Agent features are off. They can be turned on in the app's Settings ▸ AI agents."))
 
     def may_read(self, level: str) -> bool:
         return self.on and level_at_least(self.reads, level)
@@ -72,8 +91,11 @@ class Policy:
     def check_read(self, level: str) -> None:
         self.check_on()
         if not self.may_read(level):
-            words = {"notes": "notes and labels", "pdf": "the text of PDFs"}.get(level, level)
-            raise Refused(f"Reading {words} isn't allowed. The person can allow it in Settings ▸ AI agents ▸ What agents may read.")
+            if level == "notes":
+                raise Refused(N_("Reading notes and labels isn't allowed. The person can allow it in Settings ▸ AI agents ▸ What agents may read."))
+            if level == "pdf":
+                raise Refused(N_("Reading the text of PDFs isn't allowed. The person can allow it in Settings ▸ AI agents ▸ What agents may read."))
+            raise Refused(N_("Reading {what} isn't allowed. The person can allow it in Settings ▸ AI agents ▸ What agents may read."), what=level)
 
     def asks(self, level: str) -> bool:
         """Reading at this level needs the person's yes each time (a shared library's notes and PDF text)."""
@@ -89,14 +111,14 @@ class Policy:
     def check_propose(self) -> None:
         self.check_on()
         if not self.can_propose():
-            raise Refused("Agents may only read here: suggesting changes is turned off in Settings ▸ AI agents ▸ What agents may change.")
+            raise Refused(N_("Agents may only read here: suggesting changes is turned off in Settings ▸ AI agents ▸ What agents may change."))
 
     def check_apply(self) -> None:
         self.check_on()
         if self.shared and self.changes == "apply":
-            raise Refused("This is a shared library: an agent's changes are always proposals here, for the person to approve.")
+            raise Refused(N_("This is a shared library: an agent's changes are always proposals here, for the person to approve."))
         if not self.can_apply():
-            raise Refused("Agents may not make changes directly. Make a proposal instead; the person approves it.")
+            raise Refused(N_("Agents may not make changes directly. Make a proposal instead; the person approves it."))
 
     def words(self) -> dict:
         return {"on": self.on, "changes": self.changes, "reads": self.reads, "shared": self.shared,

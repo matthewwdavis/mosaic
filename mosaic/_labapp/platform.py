@@ -28,7 +28,7 @@ def settings_dir(app: str) -> str:
     Windows: %APPDATA%; Linux: ~/.config, or XDG's)."""
     home = os.path.expanduser("~")
     if sys.platform == "darwin":
-        return os.path.join(home, "Library", "Application Support", app)
+        return os.path.join(home, "Library", "Application Support", app)   # i18n-ignore (a folder name)
     if os.name == "nt":
         return os.path.join(os.environ.get("APPDATA") or os.path.join(home, "AppData", "Roaming"), app)
     return os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config"), app)

@@ -17,6 +17,7 @@ import os
 import time
 
 from .. import oslock
+from ..i18n import _
 from .. import platform as _platform
 from . import format as fmt
 
@@ -70,7 +71,7 @@ def save(items: list[dict]) -> None:
         end = time.monotonic() + 10
         while not oslock.try_lock(fd):
             if time.monotonic() > end:
-                raise TimeoutError("libraries.json is busy")
+                raise TimeoutError(_("libraries.json is busy"))
             time.sleep(0.02)
         fmt.write_json(_list_path(), items)
     finally:

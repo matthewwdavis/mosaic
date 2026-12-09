@@ -96,11 +96,11 @@ class Server:
 
     def handle(self, msg) -> dict | None:
         if isinstance(msg, list):
-            return self._error(None, INVALID_REQUEST, "Batches of messages aren't supported: send one message a line")
+            return self._error(None, INVALID_REQUEST, "Batches of messages aren't supported: send one message a line")   # i18n-ignore (to the agent program)
         if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0" or not isinstance(msg.get("method", ""), str):
             if isinstance(msg, dict) and ("result" in msg or "error" in msg):
                 return None   # (a reply to nothing we asked: ignored)
-            return self._error(msg.get("id") if isinstance(msg, dict) else None, INVALID_REQUEST, "Not a JSON-RPC 2.0 request")
+            return self._error(msg.get("id") if isinstance(msg, dict) else None, INVALID_REQUEST, "Not a JSON-RPC 2.0 request")   # i18n-ignore (to the agent program)
         method = msg.get("method")
         is_note = "id" not in msg
         rid = msg.get("id")
@@ -130,9 +130,9 @@ class Server:
             version = meta.get(META_VERSION)
             if version not in MODERN:
                 if version in LEGACY:
-                    raise _Fail(UNSUPPORTED_VERSION, "Unsupported protocol version: versions before 2026-07-28 start with initialize",
+                    raise _Fail(UNSUPPORTED_VERSION, "Unsupported protocol version: versions before 2026-07-28 start with initialize",   # i18n-ignore (to the agent program)
                                 {"supported": [*MODERN, *LEGACY], "requested": version})
-                raise _Fail(UNSUPPORTED_VERSION, "Unsupported protocol version", {"supported": [*MODERN, *LEGACY], "requested": version})
+                raise _Fail(UNSUPPORTED_VERSION, "Unsupported protocol version", {"supported": [*MODERN, *LEGACY], "requested": version})   # i18n-ignore (to the agent program)
             if not isinstance(meta.get(META_CAPS), dict):
                 raise _Fail(INVALID_PARAMS, f"The request's _meta lacks {META_CAPS}")
             client = meta.get(META_CLIENT) if isinstance(meta.get(META_CLIENT), dict) else {}
@@ -184,7 +184,7 @@ class Server:
         if isinstance(out, str):
             return {"content": [{"type": "text", "text": out}], "isError": False}
         if isinstance(out, dict) and out.get("isError"):
-            return {"content": [{"type": "text", "text": str(out.get("text") or "It couldn't be done")}], "isError": True}
+            return {"content": [{"type": "text", "text": str(out.get("text") or "It couldn't be done")}], "isError": True}   # i18n-ignore (to the agent program)
         return {"content": [{"type": "text", "text": json.dumps(out, ensure_ascii=False)}], "structuredContent": out, "isError": False}
 
     @staticmethod
@@ -215,7 +215,7 @@ class Server:
             try:
                 msg = json.loads(line)
             except ValueError:
-                self._send(out, self._error(None, PARSE_ERROR, "That wasn't JSON"))
+                self._send(out, self._error(None, PARSE_ERROR, "That wasn't JSON"))   # i18n-ignore (to the agent program)
                 continue
             if isinstance(msg, dict) and msg.get("method") == "tools/call" and "id" in msg:
                 t = threading.Thread(target=lambda m=msg: self._reply(out, m), daemon=True)

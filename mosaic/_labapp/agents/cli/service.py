@@ -33,6 +33,7 @@ from __future__ import annotations
 import os
 import threading
 
+from ...i18n import N_, _
 from ..activity import Activity
 from . import find, levels, providers
 from .session import Busy, Conversation
@@ -40,9 +41,9 @@ from .session import Busy, Conversation
 PREFS = {"agentChatAgent": "", "agentChatLevel": levels.DEFAULT, "agentChatConfirmed": False,
          "agentChatCustom": {"name": "", "command": ""}, "agentChatPaths": {}}
 SELECTION_MAX = 4000
-NO_FOLDER = "There's no folder for the agent to work in: open or save something first, then send the message again."
-ROOT_FOLDER = "The agent can't work in the top folder of a whole disk: save the document in a folder of its own first."
-HOME_NOTE = "It works in your home folder, so it can see all your files there."
+NO_FOLDER = N_("There's no folder for the agent to work in: open or save something first, then send the message again.")
+ROOT_FOLDER = N_("The agent can't work in the top folder of a whole disk: save the document in a folder of its own first.")
+HOME_NOTE = N_("It works in your home folder, so it can see all your files there.")
 KEEP_CONVERSATIONS = 12
 
 
@@ -145,9 +146,9 @@ class ChatService:
                   for pid in providers.ORDER]
         level = levels.valid(p["agentChatLevel"])
         return {"on": True, "app": self.app, "detecting": True, "agents": agents, "agent": "", "level": level,
-                "levels": levels.describe(None), "confirmed": bool(p["agentChatConfirmed"]), "confirmWords": levels.CONFIRM_WORDS,
+                "levels": levels.describe(None), "confirmed": bool(p["agentChatConfirmed"]), "confirmWords": levels.confirm_words(),
                 "note": "", "effective": level, "asks": False, "custom": self._custom(),
-                "customContract": providers.Custom.__doc__.split("\n\n", 1)[1].strip(), "paths": p["agentChatPaths"]}
+                "customContract": _(providers.CUSTOM_CONTRACT), "paths": p["agentChatPaths"]}
 
     def _chosen(self, found: dict) -> str:
         want = self.prefs()["agentChatAgent"]
@@ -167,9 +168,9 @@ class ChatService:
         plan = levels.plan(agent, level) if agent else {"note": "", "effective": level, "asks": False}
         dropped = self._dropped(agent, p["agentChatLevel"], found)
         return {"on": True, "app": self.app, "detecting": False, "agents": [found[k] for k in providers.ORDER], "agent": agent, "level": level,
-                "levels": levels.describe(agent), "confirmed": bool(p["agentChatConfirmed"]), "confirmWords": levels.CONFIRM_WORDS,
+                "levels": levels.describe(agent), "confirmed": bool(p["agentChatConfirmed"]), "confirmWords": levels.confirm_words(),
                 "note": plan["note"], "effective": plan["effective"], "asks": plan["asks"], **({"dropped": dropped} if dropped else {}),
-                "custom": self._custom(), "customContract": providers.Custom.__doc__.split("\n\n", 1)[1].strip(),
+                "custom": self._custom(), "customContract": _(providers.CUSTOM_CONTRACT),
                 "paths": p["agentChatPaths"]}
 
     def settings(self, changes: dict) -> dict:
@@ -179,12 +180,12 @@ class ChatService:
             lv = levels.valid(ch["level"])
             if lv == levels.CONFIRM and not self.prefs()["agentChatConfirmed"]:
                 if not ch.get("confirm"):
-                    return {**self.state(), "needsConfirm": True, "words": levels.CONFIRM_WORDS}
+                    return {**self.state(), "needsConfirm": True, "words": levels.confirm_words()}
                 out["agentChatConfirmed"] = True
             out["agentChatLevel"] = lv
         if "agent" in ch:
             if ch["agent"] not in (*providers.ORDER, ""):
-                return {"error": "There's no agent by that name."}
+                return {"error": _("There's no agent by that name.")}
             out["agentChatAgent"] = ch["agent"]
         refresh = False
         if "custom" in ch and isinstance(ch["custom"], dict):
@@ -220,7 +221,7 @@ class ChatService:
         """Why the level is moved down for this agent ("" when it can honour it)."""
         if not agent or levels.usable(agent, level) == levels.valid(level):
             return ""
-        why = levels.unavailable(agent).get(levels.valid(level)) or f"{found.get(agent, {}).get('name', agent)} can't work at that level"
+        why = levels.unavailable(agent).get(levels.valid(level)) or _("{name} can't work at that level", name=found.get(agent, {}).get("name", agent))
         return levels.dropped_words(why, levels.usable(agent, level))
 
     # Conversations -----------------------------------------------------------------------------------
@@ -228,7 +229,7 @@ class ChatService:
     def _conversation(self, cid) -> Conversation:
         c = self.conversations.get(cid or "")
         if c is None:
-            raise LookupError("That conversation isn't here any more: start a new one.")
+            raise LookupError(_("That conversation isn't here any more: start a new one."))
         return c
 
     def _folder(self, context: dict) -> str:
@@ -237,15 +238,15 @@ class ChatService:
         folder = context.get("folder") or (os.path.dirname(str(context["path"])) if context.get("path") else "")
         folder = os.path.expanduser(str(folder or ""))
         if not folder or not os.path.isabs(folder) or not os.path.isdir(folder):
-            raise ValueError(NO_FOLDER)
+            raise ValueError(_(NO_FOLDER))
         folder = os.path.normpath(folder)
         if os.path.dirname(folder) == folder:
-            raise ValueError(ROOT_FOLDER)
+            raise ValueError(_(ROOT_FOLDER))
         return folder
 
     def preface(self, conv: Conversation, context: dict) -> str:
         """What the person has open, said at the top of a message when it changed since the last."""
-        bits = []
+        bits = []   # (said to the agent: English)
         app = context.get("app") or self.app
         if context.get("path"):
             bits.append(f"In {app}, the open document is {context['path']}." if app else f"The open document is {context['path']}.")
@@ -253,7 +254,7 @@ class ChatService:
         if sel.strip():
             if len(sel) > SELECTION_MAX:
                 sel = sel[:SELECTION_MAX] + "…"
-            heading = " ".join(str(context.get("selectionHeading") or "").split())[:80].rstrip(": ") or "The selected text there"
+            heading = " ".join(str(context.get("selectionHeading") or "").split())[:80].rstrip(": ") or "The selected text there"   # i18n-ignore (to the agent)
             bits.append(f"{heading}:\n<<<\n{sel}\n>>>")
         said = "\n".join(bits)
         if said == (conv.said_context or "") or not said:
@@ -264,12 +265,12 @@ class ChatService:
     def send(self, payload: dict) -> dict:
         text = str(payload.get("text") or "").strip()
         if not text:
-            return {"error": "Write a message first."}
+            return {"error": _("Write a message first.")}
         context = payload.get("context") if isinstance(payload.get("context"), dict) else {}
         found = self.detect()
         agent = self._chosen(found)
         if not agent:
-            return {"error": "No agent program was found on this computer: see Settings ▸ AI agents."}
+            return {"error": _("No agent program was found on this computer: see Settings ▸ AI agents.")}
         conv = self.conversations.get(payload.get("conversation") or "")
         # (no folder in the context: the conversation's own; none at all: refused, never the home folder)
         try:
@@ -278,7 +279,7 @@ class ChatService:
             return {"error": str(exc)}
         if conv is None or conv.provider.id != agent or os.path.normcase(conv.cwd) != os.path.normcase(folder):
             if conv is not None and conv.running:
-                return {"error": f"{conv.provider.name} is still working: press Stop first, or wait."}
+                return {"error": _("{name} is still working: press Stop first, or wait.", name=conv.provider.name)}
             prov = providers.make(agent, self._custom())
             if self.extra_args is not None and agent != "custom":
                 try:
@@ -287,7 +288,7 @@ class ChatService:
                     prov.extra_args = ()
             path = found[agent]["path"]
             if not path:
-                return {"error": f"{prov.name} couldn't be found."}
+                return {"error": _("{name} couldn't be found.", name=prov.name)}
             conv = Conversation(prov, path, folder, env=find.program_env(path, shell=self.shell,
                                 extra={"LABAPP_AGENT_APP": self.app, "LABAPP_AGENT_FOLDER": folder}),
                                 on_turn_end=self._turn_ended)
@@ -295,13 +296,14 @@ class ChatService:
             plan = levels.plan(agent, self.prefs()["agentChatLevel"])
             conv.add({"kind": "start", "agent": agent, "agentName": prov.name, "cwd": folder, "level": plan["level"]})
             if os.path.normcase(os.path.normpath(folder)) == os.path.normcase(os.path.normpath(self.home)):
-                conv.add({"kind": "note", "words": HOME_NOTE})   # (the document's own folder, but said)
+                conv.add({"kind": "note", "words": _(HOME_NOTE)})   # (the document's own folder, but said)
         # (never at a level the agent can't honour: the nearest safer one it can, as the panel shows)
         level = levels.usable(conv.provider.id, self.prefs()["agentChatLevel"])
         try:
             conv.send(text, level, self.preface(conv, context))
         except Busy as exc:
             return {"error": str(exc)}
+        # (the activity list is a record, kept in English as archive's own entries are)
         self._log(conv.provider.name, "sent", f"A message was sent to {conv.provider.name} (in “{os.path.basename(folder) or folder}”, "
                                               f"{levels.WORDS[level]['name']})", app=self.app, level=level)
         return conv.progress(payload.get("after") or 0)

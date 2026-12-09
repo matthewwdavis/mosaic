@@ -27,7 +27,7 @@ class Activity:
         self.keep = keep
 
     def add(self, who: str, kind: str, words: str, **details) -> dict:
-        entry = {"time": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "who": str(who or "An agent")[:80],
+        entry = {"time": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "who": str(who or "An agent")[:80],   # i18n-ignore (a record, kept in English)
                  "kind": kind if kind in KINDS else "read", "words": str(words or "")[:400]}
         for k, v in details.items():
             if v is not None and isinstance(v, (str, int, float, bool, list)):

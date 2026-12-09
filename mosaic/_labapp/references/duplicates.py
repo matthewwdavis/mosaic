@@ -7,11 +7,12 @@ Grew from prose's refcheck.duplicates (the same DOI, or the same title and year)
 """
 from __future__ import annotations
 
+from ..i18n import N_, _
 from .match import Matcher
 
-WHY = {"doi": "the same DOI", "pmid": "the same PubMed id", "pmcid": "the same PubMed Central id",
-       "arxiv": "the same arXiv id", "title": "the same title, year and first author",
-       "close": "nearly the same title, year and first author"}
+WHY = {"doi": N_("the same DOI"), "pmid": N_("the same PubMed id"), "pmcid": N_("the same PubMed Central id"),
+       "arxiv": N_("the same arXiv id"), "title": N_("the same title, year and first author"),
+       "close": N_("nearly the same title, year and first author")}   # (shown through _(): find())
 
 
 def find(refs: list[dict]) -> list[dict]:
@@ -42,7 +43,7 @@ def find(refs: list[dict]) -> list[dict]:
     groups: dict[str, list] = {}
     for r in live:
         groups.setdefault(root(r["id"]), []).append(r["id"])
-    return [{"ids": ids, "how": how.get(k, "title"), "why": WHY.get(how.get(k, "title"), "the same paper")}
+    return [{"ids": ids, "how": how.get(k, "title"), "why": _(WHY[how.get(k, "title")]) if how.get(k, "title") in WHY else _("the same paper")}
             for k, ids in groups.items() if len(ids) > 1]
 
 

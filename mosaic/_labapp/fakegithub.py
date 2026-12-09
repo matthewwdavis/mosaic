@@ -162,6 +162,7 @@ class _GitHub(_Objects):
             if form.get("client_id") != fake.client_id:
                 return self._json(200, {"error": "incorrect_client_credentials"})
             fake.polls = 0
+            fake.asked_scope = form.get("scope", "")
             return self._json(200, {"device_code": "device-1", "user_code": "WDJB-MJHT",
                                     "verification_uri": f"{fake.web}/login/device", "expires_in": 900,
                                     "interval": fake.interval})
@@ -198,6 +199,7 @@ class FakeGitHub:
         self.tokens, self.refresh_tokens = set(tokens), set()
         self.interval, self.pending, self.expires = interval, pending, expires
         self.polls, self.deny, self.issued, self.seen = 0, False, 0, []
+        self.asked_scope = ""   # (the scope the last device sign-in asked for: the token it gives has it)
         self.device_error, self.slow_down, self.refreshed = None, False, 0
         self.refresh_secret = None   # (a string: refreshing needs that client secret, as GitHub's docs say it does)
 
@@ -216,7 +218,7 @@ class FakeGitHub:
         self.issued += 1
         token, refresh = f"ghu_fake{self.issued}", f"ghr_fake{self.issued}"
         self.tokens.add(token)
-        out = {"access_token": token, "token_type": "bearer", "scope": ""}
+        out = {"access_token": token, "token_type": "bearer", "scope": getattr(self, "asked_scope", "")}
         if self.expires:
             self.refresh_tokens.add(refresh)
             out.update(expires_in=self.expires, refresh_token=refresh, refresh_token_expires_in=15897600)
@@ -278,6 +280,11 @@ def main(owner: str, repo: str, argv=None) -> int:
 # (any name, the token as password) to git and LFS, as GitHub takes them. LFS uploads and downloads
 # go to the other host (like GitHub's storage), which refuses a sign-in. Every request is in `seen`;
 # `lfs_bytes` counts what LFS sent and took (GitHub's bandwidth); `offline = True` drops every connection unanswered.
+# Gists (archive's Overleaf links): POST /gists, GET/PATCH/DELETE /gists/<id>, writing only with a token
+# whose scopes (`scopes`, token -> "repo gist"; a device sign-in's are the scope it asked for, else
+# "repo") include "gist", as GitHub's OAuth tokens; GET /user says a token's scopes in X-OAuth-Scopes.
+# Each file's raw_url (gist.githubusercontent.com's stand-in) is <web>/gist-raw/<owner>/<id>/raw/<rev>/<name>,
+# readable without a sign-in, with or without the revision; `gists` holds them.
 # Every repository a git request opens is closed once it's answered; `delete_repository(owner, name)`
 # deletes one as GitHub would (rather than removing its folder from under the stand-in: Windows).
 #
@@ -291,6 +298,15 @@ def main(owner: str, repo: str, argv=None) -> int:
 # GET /user/installations lists them; with "selected", repositories the App makes are added to it
 # (as GitHub's docs say). `uninstall`, `revoke(token)` (a token and every refresh token refused from
 # then on), and `before(method, path)`: a test's moment inside a request (signing out mid-backup).
+#
+# People and their roles: a collaborator's level is "read", "triage", "write", "maintain" or "admin"
+# (meta "levels"; none kept = "write"). As on GitHub, the `permission` asked for when inviting (pull /
+# triage / push / maintain / admin) is kept only for a repository an organization owns; in a personal
+# account every collaborator can write. `orgs` ({org: {login: "admin" | "member"}}) are organizations:
+# POST /orgs/<org>/repos, GET /user/orgs; an org's admins manage its repositories. Writing (git send,
+# LFS upload) needs "write" or more; managing people needs "admin" (or the owner). A public repository
+# (PATCH private: false) can be read by anyone signed in, and its API, git and LFS downloads without a
+# sign-in at all. GET /repos/<o>/<n>/collaborators/<u>/permission, PATCH /repos/<o>/<n>/invitations/<id>.
 
 import base64 as _b64
 import hashlib as _hashlib
@@ -324,9 +340,11 @@ class _ObjectsSync(_Objects):
         fake = self.server.fake
         path = urlsplit(self.path).path
         fake.seen.append(("lfs-put", path, self.headers.get("Authorization")))
+        # (the file read before any answer: a refusal sent while it is still coming, and the connection
+        # closed with it unread, is an aborted connection on Windows, WinError 10053, not a refusal)
+        data = self.rfile.read(int(self.headers.get("Content-Length") or 0))
         if self.headers.get("X-Fake-Upload") != "ok" or self.headers.get("Authorization"):
             return self._send(403, b"forbidden")
-        data = self.rfile.read(int(self.headers.get("Content-Length") or 0))
         oid = path.rsplit("/", 1)[-1]
         if _hashlib.sha256(data).hexdigest() != oid:
             return self._send(422, b"the file's sha256 isn't its oid")
@@ -381,14 +399,26 @@ class _GitHubSync(_GitHub):
             return self._git(method, path, url.query, token, login)
         if path in ("/login/device/code", "/login/oauth/access_token"):
             return False   # (FakeGitHub's own)
+        if path.startswith("/gist-raw/") and method == "GET":   # (gist.githubusercontent.com: anyone with the link)
+            bits = path.split("/")[2:]   # owner, id, "raw", [rev], name
+            g = fake.gists.get(bits[1]) if len(bits) >= 4 else None
+            name = bits[-1]
+            if g is None or name not in g["files"] or bits[2] != "raw":
+                return self._send(404, b"404: Not Found")
+            return self._send(200, g["files"][name].encode(), "text/plain; charset=utf-8")
         if token and not login:
             return self._json(401, {"message": "Bad credentials"})
+        parts = [p for p in path.split("/") if p]
+        if not login and method == "GET" and len(parts) == 3 and parts[0] == "repos" and fake.exists(parts[1], parts[2]) \
+                and not fake.meta(parts[1], parts[2])["private"]:
+            return self._json(200, fake.repo_view(parts[1], parts[2], None))   # (a public repository: anyone)
         if not login:
             return self._json(401, {"message": "Requires authentication"})
-        parts = [p for p in path.split("/") if p]
         app = fake.app_rules(token)
         if path == "/user" and method == "GET":
-            return self._json(200, {"login": login, "id": abs(hash(login)) % 100000})
+            return self._json(200, {"login": login, "id": abs(hash(login)) % 100000}, {"X-OAuth-Scopes": fake.scopes.get(token, "")})
+        if parts and parts[0] == "gists":
+            return self._gists(method, parts[1:], token, login)
         if path == "/user/installations" and method == "GET":
             if not app:
                 return self._json(403, {"message": "You must authenticate with an access token authorized to a GitHub App in order to list installations"})
@@ -397,18 +427,23 @@ class _GitHubSync(_GitHub):
         if path == "/user/repos" and method == "GET":
             return self._json(200, [fake.repo_view(o, n, login) for o, n in fake.repos()
                                     if fake.access(o, n, login) and fake.app_reaches(token, o, n)])
-        if path == "/user/repos" and method == "POST":
-            if app and not fake.app_allows(token, login, ("repository_creation", "administration"), "write"):
+        if (path == "/user/repos" or (len(parts) == 3 and parts[0] == "orgs" and parts[2] == "repos")) and method == "POST":
+            owner = login if path == "/user/repos" else parts[1]
+            if owner != login and owner not in fake.orgs_of(login):
+                return self._json(404 if owner not in fake.orgs else 403, {"message": "Not Found" if owner not in fake.orgs else "Forbidden"})
+            if app and not fake.app_allows(token, owner, ("repository_creation", "administration"), "write"):
                 return self._json(403, {"message": "Resource not accessible by integration"},
                                   {"X-Accepted-GitHub-Permissions": "administration=write; repository_creation=write"})
             body = self._body() or {}
             name = str(body.get("name") or "")
-            if not name or fake.exists(login, name):
+            if not name or fake.exists(owner, name):
                 return self._json(422, {"message": "Repository creation failed.", "errors": [{"message": "name already exists on this account"}]})
-            fake.create(login, name, private=bool(body.get("private", False)), description=body.get("description") or "")
-            if app and fake.installations[login]["selection"] == "selected":
-                fake.installations[login]["repositories"].add(fake.repo_id(login, name))   # (as GitHub's docs say)
-            return self._json(201, fake.repo_view(login, name, login))
+            fake.create(owner, name, private=bool(body.get("private", False)), description=body.get("description") or "")
+            if app and (fake.installations.get(owner) or {}).get("selection") == "selected":
+                fake.installations[owner]["repositories"].add(fake.repo_id(owner, name))   # (as GitHub's docs say)
+            return self._json(201, fake.repo_view(owner, name, login))
+        if path == "/user/orgs" and method == "GET":
+            return self._json(200, [{"login": o, "id": abs(hash(o)) % 100000} for o in fake.orgs_of(login)])
         if len(parts) == 2 and parts[0] == "repositories" and method == "GET":
             for o, n in fake.repos():
                 if str(fake.repo_id(o, n)) == parts[1] and fake.access(o, n, login) and fake.app_reaches(token, o, n):
@@ -430,7 +465,9 @@ class _GitHubSync(_GitHub):
                 return self._json(404, {"message": "Not Found"})
             fake.invitations.remove(inv)
             if method == "PATCH":
-                fake.meta(inv["owner"], inv["repo"])["collaborators"].append(login)
+                m = fake.meta(inv["owner"], inv["repo"])
+                m["collaborators"].append(login)
+                m.setdefault("levels", {})[login] = inv.get("level") or "write"
                 fake.save_meta(inv["owner"], inv["repo"])
             return self._empty()
         if len(parts) >= 3 and parts[0] == "repos":
@@ -438,7 +475,7 @@ class _GitHubSync(_GitHub):
             if not fake.exists(owner, name) or not fake.access(owner, name, login) or not fake.app_reaches(token, owner, name):
                 return self._json(404, {"message": "Not Found"})
             meta = fake.meta(owner, name)
-            admin = login == owner
+            admin = fake.can_manage(owner, name, login)
             if not rest and method == "GET":
                 return self._json(200, fake.repo_view(owner, name, login))
             if not rest and method == "PATCH":
@@ -460,14 +497,36 @@ class _GitHubSync(_GitHub):
                     name = str(body["name"])
                 return self._json(200, fake.repo_view(owner, name, login))
             if rest == ["collaborators"] and method == "GET":
-                return self._json(200, [{"login": u, "permissions": {"admin": u == owner, "push": True}} for u in [owner] + meta["collaborators"]])
+                if not fake.is_member(owner, name, login):
+                    return self._json(403, {"message": "Must have push access to view repository collaborators."})
+                # (GitHub's default affiliation "all": an organization's admins are listed too)
+                people = ([owner] if owner not in fake.orgs else sorted(u for u, r in fake.orgs[owner].items() if r == "admin")) + meta["collaborators"]
+                return self._json(200, [fake.person_view(owner, name, u) for u in people])
             if rest == ["invitations"] and method == "GET":
+                if not admin:
+                    return self._json(403, {"message": "Must have admin rights to Repository."})
                 return self._json(200, [fake.invitation_view(i) for i in fake.invitations if (i["owner"], i["repo"]) == (owner, name)])
-            if len(rest) == 2 and rest[0] == "invitations" and method == "DELETE":
+            if len(rest) == 2 and rest[0] == "invitations" and method in ("DELETE", "PATCH"):
                 if not admin:
                     return self._json(403, {"message": "Forbidden"})
-                fake.invitations[:] = [i for i in fake.invitations if str(i["id"]) != rest[1]]
-                return self._empty()
+                inv = next((i for i in fake.invitations if str(i["id"]) == rest[1] and (i["owner"], i["repo"]) == (owner, name)), None)
+                if inv is None:
+                    return self._json(404, {"message": "Not Found"})
+                if method == "DELETE":
+                    fake.invitations.remove(inv)
+                    return self._empty()
+                level = str((self._body() or {}).get("permissions") or "")
+                if level not in fake.LEVELS:
+                    return self._json(422, {"message": "Validation Failed"})
+                inv["level"] = level if owner in fake.orgs else "write"
+                return self._json(200, fake.invitation_view(inv))
+            if len(rest) == 3 and rest[0] == "collaborators" and rest[2] == "permission" and method == "GET":
+                who = rest[1]
+                if not fake.is_member(owner, name, who):
+                    return self._json(404, {"message": "Not Found"})
+                level = fake.level(owner, name, who)
+                return self._json(200, {"permission": {"maintain": "write", "triage": "read"}.get(level, level), "role_name": level,
+                                        "user": fake.person_view(owner, name, who)})
             if len(rest) == 2 and rest[0] == "collaborators":
                 who = rest[1]
                 if method == "PUT":
@@ -475,18 +534,73 @@ class _GitHubSync(_GitHub):
                         return self._json(403, {"message": "Must have admin rights to Repository."})
                     if who not in fake.known_users():
                         return self._json(404, {"message": "Not Found"})
-                    if who == owner or who in meta["collaborators"]:
+                    asked = str((self._body() or {}).get("permission") or "push")
+                    level = fake.PERMISSIONS.get(asked)
+                    if level is None:
+                        return self._json(422, {"message": "Validation Failed"})
+                    if owner not in fake.orgs:
+                        level = "write"   # (a personal account's collaborators can all write: GitHub ignores the permission)
+                    if who == owner:
                         return self._empty()
+                    if who in meta["collaborators"]:
+                        meta.setdefault("levels", {})[who] = level
+                        fake.save_meta(owner, name)
+                        return self._empty()
+                    pending = next((i for i in fake.invitations if (i["owner"], i["repo"], i["invitee"]) == (owner, name, who)), None)
+                    if pending is not None:
+                        pending["level"] = level
+                        return self._json(201, fake.invitation_view(pending))
                     fake.next_invitation += 1
-                    inv = {"id": fake.next_invitation, "owner": owner, "repo": name, "invitee": who, "inviter": login}
+                    inv = {"id": fake.next_invitation, "owner": owner, "repo": name, "invitee": who, "inviter": login, "level": level}
                     fake.invitations.append(inv)
                     return self._json(201, fake.invitation_view(inv))
                 if method == "DELETE":
                     if not admin and who != login:
                         return self._json(403, {"message": "Forbidden"})
                     meta["collaborators"] = [u for u in meta["collaborators"] if u != who]
+                    meta.get("levels", {}).pop(who, None)
                     fake.save_meta(owner, name)
                     return self._empty()
+        return self._json(404, {"message": "Not Found"})
+
+    def _gists(self, method, rest, token, login):
+        """POST /gists, GET / PATCH / DELETE /gists/<id> (GitHub's REST API: write needs the "gist" scope)."""
+        fake = self.server.fake
+        can_write = "gist" in (fake.scopes.get(token) or "").replace(",", " ").split()
+        if method != "GET" and not can_write:
+            return self._json(404, {"message": "Not Found"}, {"X-Accepted-OAuth-Scopes": "gist", "X-OAuth-Scopes": fake.scopes.get(token, "")})
+        if not rest and method == "POST":
+            body = self._body() or {}
+            files = body.get("files") or {}
+            if not files or not all(isinstance(v, dict) and isinstance(v.get("content"), str) and v["content"] for v in files.values()):
+                return self._json(422, {"message": "Validation Failed", "errors": [{"resource": "Gist", "code": "missing_field", "field": "files"}]})
+            fake.issued += 1
+            gid = f"{fake.issued:032x}"
+            fake.gists[gid] = {"owner": login, "description": body.get("description") or "", "public": bool(body.get("public", False)),
+                               "files": {n: v["content"] for n, v in files.items()}, "rev": f"{1:040x}"}
+            return self._json(201, fake.gist_view(gid))
+        gid = rest[0] if len(rest) == 1 else None
+        g = fake.gists.get(gid) if gid else None
+        if g is None or (method != "GET" and g["owner"] != login):
+            return self._json(404, {"message": "Not Found"})
+        if method == "GET":
+            return self._json(200, fake.gist_view(gid))
+        if method == "DELETE":
+            del fake.gists[gid]
+            return self._empty()
+        if method == "PATCH":
+            body = self._body() or {}
+            for n, v in (body.get("files") or {}).items():
+                if v is None:
+                    g["files"].pop(n, None)
+                elif isinstance(v, dict) and "content" in v:
+                    g["files"][v.get("filename") or n] = v["content"]
+                    if v.get("filename") and v["filename"] != n:
+                        g["files"].pop(n, None)
+            if "description" in body:
+                g["description"] = body["description"] or ""
+            g["rev"] = f"{int(g['rev'], 16) + 1:040x}"
+            return self._json(200, fake.gist_view(gid))
         return self._json(404, {"message": "Not Found"})
 
     def _git(self, method, path, query, token, login):
@@ -497,7 +611,8 @@ class _GitHubSync(_GitHub):
         if len(owner_name) != 2 or not fake.exists(*owner_name):
             return self._json(404, {"message": "Repository not found."})
         owner, name = owner_name
-        if not login:
+        public_read = not fake.meta(owner, name)["private"] and "git-receive-pack" not in (after + query)
+        if not login and not public_read:
             self.send_response(401)
             self.send_header("WWW-Authenticate", 'Basic realm="GitHub"')
             self.send_header("Content-Length", "0")
@@ -560,6 +675,7 @@ class _GitHubSync(_GitHub):
         return True
 
     def _dechunk(self) -> bytes:
+        self._chunks_read = True
         data = b""
         while True:
             size = int(self.rfile.readline().strip() or b"0", 16)
@@ -599,22 +715,76 @@ class _GitHubSync(_GitHub):
         self.wfile.write(body)
         return True
 
+    # Every request's body is read to its end before the connection is left, answered early or not: a
+    # refusal (401, 403, 404) or a short answer (LFS verify) sent while the body is still unread makes
+    # Windows abort the connection (WinError 10053/10054), which archive rightly calls "couldn't be
+    # reached". Not when the stand-in plays "offline" (no answer at all, as a dropped connection).
+    def _whole(self, method):
+        real = self.rfile
+        chunked = (self.headers.get("Transfer-Encoding") or "").lower() == "chunked"
+        body = real if chunked else _Counted(real, int(self.headers.get("Content-Length") or 0))
+        self.rfile, self._chunks_read = body, False
+        out = None
+        try:
+            out = self._route(method)
+            return out
+        finally:
+            self.rfile = real
+            # (False: FakeGitHub's own routes answer it, and read the body themselves)
+            if out is not False and not self.server.fake.offline:
+                try:
+                    if chunked:
+                        if not self._chunks_read:
+                            self._dechunk()
+                    else:
+                        body.drain()
+                except (OSError, ValueError):
+                    self.close_connection = True
+
     def do_GET(self):
-        if self._route("GET") is False:
+        if self._whole("GET") is False:
             return super().do_GET()
 
     def do_POST(self):
-        if self._route("POST") is False:
+        if self._whole("POST") is False:
             return super().do_POST()
 
     def do_PUT(self):
-        self._route("PUT")
+        self._whole("PUT")
 
     def do_PATCH(self):
-        self._route("PATCH")
+        self._whole("PATCH")
 
     def do_DELETE(self):
-        self._route("DELETE")
+        self._whole("DELETE")
+
+
+class _Counted:
+    """A request's body as the handler reads it: never past its Content-Length; the rest read by drain()."""
+
+    def __init__(self, raw, length: int):
+        self.raw, self.left = raw, max(0, length)
+
+    def read(self, n: int | None = -1) -> bytes:
+        if n is None or n < 0 or n > self.left:
+            n = self.left
+        data = self.raw.read(n) if n else b""
+        self.left -= len(data)
+        return data
+
+    def readline(self, limit: int = -1) -> bytes:
+        if limit is None or limit < 0 or limit > self.left:
+            limit = self.left
+        data = self.raw.readline(limit) if limit else b""
+        self.left -= len(data)
+        return data
+
+    def drain(self) -> None:
+        while self.left > 0:
+            data = self.raw.read(min(self.left, 1 << 16))
+            if not data:
+                return
+            self.left -= len(data)
 
 
 class _LfsCheck:
@@ -679,13 +849,17 @@ def _remove_tree(path: str, tries: int = 50, wait: float = 0.1) -> None:
 class FakeGitHubSync(FakeGitHub):
     """GitHub for archive's sync and shared libraries (see above)."""
 
-    def __init__(self, folder: str, users: dict | None = None, signin_login: str = "alice", **kw):
+    def __init__(self, folder: str, users: dict | None = None, signin_login: str = "alice", scopes: dict | None = None,
+                 orgs: dict | None = None, **kw):
         super().__init__(folder, **kw)
         self.logins = dict(users or {})          # token -> login
+        self.scopes = {t: "repo" for t in self.logins} | dict(scopes or {})   # token -> its scopes ("repo gist")
+        self.gists: dict = {}                    # gist id -> {"owner", "description", "public", "files": {name: text}, "rev"}
         self.tokens |= set(self.logins)
         self.signin_login = signin_login
         self.invitations: list[dict] = []
         self.next_invitation = 0
+        self.orgs: dict = {k: dict(v) for k, v in (orgs or {}).items()}   # org -> {login: "admin" | "member"}
         self.offline = False
         self.lfs_bytes = {"up": 0, "down": 0}
         self.git_lock = threading.Lock()
@@ -700,8 +874,17 @@ class FakeGitHubSync(FakeGitHub):
     def issue(self) -> dict:
         out = super().issue()
         self.logins[out["access_token"]] = self.signin_login
+        self.scopes[out["access_token"]] = out.get("scope") or ""
         self.app_tokens.add(out["access_token"])
         return out
+
+    def gist_view(self, gid: str) -> dict:
+        g = self.gists[gid]
+        raw = f"{self.web}/gist-raw/{g['owner']}/{gid}/raw/{g['rev']}"
+        return {"id": gid, "url": f"{self.api}/gists/{gid}", "html_url": f"{self.web}/{g['owner']}/{gid}", "public": g["public"],
+                "description": g["description"], "owner": {"login": g["owner"]}, "truncated": False,
+                "files": {n: {"filename": n, "raw_url": f"{raw}/{n}", "size": len(t.encode()), "content": t, "truncated": False}
+                          for n, t in g["files"].items()}}
 
     # The suite's GitHub App -------------------------------------------------------------------------
     FULL = {"administration": "write", "contents": "write", "metadata": "read"}
@@ -815,24 +998,57 @@ class FakeGitHubSync(FakeGitHub):
         with open(os.path.join(self._repo_dir(owner, name), "fake.json"), "w") as fh:
             json.dump(self.meta(owner, name), fh)
 
+    LEVELS = ("read", "triage", "write", "maintain", "admin")
+    PERMISSIONS = {"pull": "read", "read": "read", "triage": "triage", "push": "write", "write": "write", "maintain": "maintain", "admin": "admin"}
+
+    def orgs_of(self, login) -> list[str]:
+        return [o for o, people in self.orgs.items() if login in people]
+
+    def level(self, owner, name, login) -> str | None:
+        """A person's level in a repository ("read" … "admin"), None when not in it."""
+        if login is None:
+            return None
+        if login == owner or self.orgs.get(owner, {}).get(login) == "admin":
+            return "admin"
+        m = self.meta(owner, name)
+        if login in m["collaborators"]:
+            return (m.get("levels") or {}).get(login) or "write"
+        return None
+
+    def is_member(self, owner, name, login) -> bool:
+        return self.level(owner, name, login) is not None
+
     def access(self, owner, name, login) -> bool:
-        return login == owner or login in self.meta(owner, name)["collaborators"]
+        return self.is_member(owner, name, login) or not self.meta(owner, name)["private"]
 
     def can_push(self, owner, name, login) -> bool:
-        return self.access(owner, name, login)
+        return self.level(owner, name, login) in ("write", "maintain", "admin")
+
+    def can_manage(self, owner, name, login) -> bool:
+        return self.level(owner, name, login) == "admin"
+
+    def person_view(self, owner, name, login) -> dict:
+        lv = self.level(owner, name, login) or "read"
+        rank = self.LEVELS.index(lv)
+        return {"login": login, "role_name": lv,
+                "permissions": {"pull": True, "triage": rank >= 1, "push": rank >= 2, "maintain": rank >= 3, "admin": rank >= 4}}
 
     def repo_view(self, owner, name, login) -> dict:
         m = self.meta(owner, name)
-        return {"id": self.repo_id(owner, name), "name": name, "full_name": f"{owner}/{name}", "owner": {"login": owner},
+        lv = self.level(owner, name, login)
+        rank = self.LEVELS.index(lv) if lv else -1
+        return {"id": self.repo_id(owner, name), "name": name, "full_name": f"{owner}/{name}",
+                "owner": {"login": owner, "type": "Organization" if owner in self.orgs else "User"},
                 "private": m["private"], "visibility": "private" if m["private"] else "public",
                 "description": m["description"], "html_url": f"{self.web}/{owner}/{name}",
                 "default_branch": m.get("default_branch", "main"), "archived": bool(m.get("archived")), "fork": False,
                 "pushed_at": m.get("pushed_at"), "created_at": m.get("created_at"),
-                "permissions": {"admin": login == owner, "push": self.can_push(owner, name, login), "pull": True}}
+                "permissions": {"admin": rank >= 4, "maintain": rank >= 3, "push": rank >= 2, "triage": rank >= 1, "pull": rank >= 0 or not m["private"]}}
 
     def invitation_view(self, inv) -> dict:
+        level = inv.get("level") or "write"
         return {"id": inv["id"], "invitee": {"login": inv["invitee"]}, "inviter": {"login": inv["inviter"]},
-                "repository": self.repo_view(inv["owner"], inv["repo"], inv["owner"])}
+                "permissions": level, "repository": self.repo_view(inv["owner"], inv["repo"], inv["owner"])}
 
     def git_app(self):
         if self._app is None:

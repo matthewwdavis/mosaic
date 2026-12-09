@@ -62,7 +62,7 @@ export function tipOf(el, label = keyLabel) {
   const d = el.dataset || {};
   const text = el.querySelector && el.querySelector("svg") && !clean(el.textContent) ? "" : el.textContent;
   return tipFrom({ title: d.tipTitle ?? el.getAttribute("title") ?? "", name: d.tipName || "", keys: d.tipKeys || "",
-    desc: d.tipDesc ?? null, aria: el.getAttribute("aria-label") || "", text }, label);
+    desc: d.tipDesc ?? null, aria: el.getAttribute("aria-label") || "", text }, label);   // i18n-ignore (an attribute's name)
 }
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));

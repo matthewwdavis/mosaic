@@ -30,6 +30,7 @@ import secrets
 import time
 
 from .. import oslock
+from ..i18n import _
 
 STATES = ("waiting", "applied", "dismissed")
 KEEP_DONE = 200          # applied and dismissed proposals kept (the oldest beyond this are removed)
@@ -56,7 +57,7 @@ def locked(folder: str, wait: float = 10.0):
         end = time.time() + wait
         while not oslock.try_lock(fd):
             if time.time() > end:
-                raise TimeoutError("Another program is changing the proposals; try again in a moment")
+                raise TimeoutError(_("Another program is changing the proposals; try again in a moment"))
             time.sleep(0.02)
         try:
             yield
@@ -149,7 +150,7 @@ class Proposals:
         with locked(self.folder):
             p = self.get(pid)
             if p is None:
-                raise KeyError("That proposal isn't here any more")
+                raise KeyError(_("That proposal isn't here any more"))
             fn(p)
             _write(self._path(pid), p)
             return p
@@ -158,7 +159,7 @@ class Proposals:
         """Tick or untick groups ({key: bool}) and items ({"key/ref": bool}), rename new groups ({key: name})."""
         def fn(p):
             if p.get("state") != "waiting":
-                raise ValueError("That proposal was applied or dismissed already")
+                raise ValueError(_("That proposal was applied or dismissed already"))
             for g in p.get("groups") or []:
                 if groups and g["key"] in groups:
                     g["ticked"] = bool(groups[g["key"]])
@@ -181,7 +182,7 @@ class Proposals:
     def dismiss(self, pid: str) -> dict:
         def fn(p):
             if p.get("state") == "applied":
-                raise ValueError("That proposal was applied: undo it in History instead")
+                raise ValueError(_("That proposal was applied: undo it in History instead"))
             p["state"] = "dismissed"
             p["dismissed"] = now()
         return self._change(pid, fn)

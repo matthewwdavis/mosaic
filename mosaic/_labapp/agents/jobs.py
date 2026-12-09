@@ -17,6 +17,7 @@ from __future__ import annotations
 import threading
 import time
 
+from ..i18n import _
 from .assistant import AssistantError
 
 FATAL = ("missing", "auth", "model")
@@ -31,7 +32,7 @@ class Run:
         self.batch_no = 0
         self.failed: list[dict] = []
         self.fatal: str | None = None
-        self.words = "Starting"
+        self.words = _("Starting")
         self.state = "running"
         self._stop = threading.Event()
         self._sleep = sleep
@@ -44,7 +45,7 @@ class Run:
 
     def stop(self) -> None:
         self._stop.set()
-        self.words = "Stopping after this batch…"
+        self.words = _("Stopping after this batch…")
 
     def step(self, words: str) -> None:
         self.words = words
@@ -71,7 +72,7 @@ class Run:
         if self.stopped:
             return None
         self.batch_no += 1
-        self.words = f"Batch {self.batch_no} of {self.batches}" if self.batches else f"Batch {self.batch_no}"
+        self.words = _("Batch {n} of {total}", n=self.batch_no, total=self.batches) if self.batches else _("Batch {n}", n=self.batch_no)
         tries = 0
         while True:
             tries += 1
@@ -82,7 +83,7 @@ class Run:
                 return got
             except AssistantError as exc:
                 if exc.kind == "rate" and tries == 1 and not self._stop.is_set():
-                    self.words = "Waiting: the assistant asked to slow down"
+                    self.words = _("Waiting: the assistant asked to slow down")
                     self._sleep(min(RATE_WAIT, exc.retry_after or 10.0))
                     continue
                 if exc.kind in FATAL:
@@ -93,7 +94,7 @@ class Run:
 
     def finish(self) -> None:
         self.state = "stopped" if self._stop.is_set() else "failed" if self.fatal else "done"
-        self.words = {"stopped": "Stopped", "failed": self.fatal or "Failed", "done": "Done"}[self.state]
+        self.words = {"stopped": _("Stopped"), "failed": self.fatal or _("Failed"), "done": _("Done")}[self.state]
 
     def progress(self) -> dict:
         return {"state": self.state, "words": self.words, "done": self.done, "total": self.total, "batch": self.batch_no,

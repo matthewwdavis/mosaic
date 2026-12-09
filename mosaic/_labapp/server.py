@@ -54,9 +54,9 @@ class Handler(BaseHTTPRequestHandler):
     def send(self, code: int, body: bytes, ctype: str, cache: bool = False, headers: dict | None = None) -> bool:
         try:
             self.send_response(code)
-            self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "max-age=31536000, immutable" if cache else "no-store")
+            self.send_header("Content-Type", ctype)   # i18n-ignore (HTTP headers)
+            self.send_header("Content-Length", str(len(body)))   # i18n-ignore (HTTP headers)
+            self.send_header("Cache-Control", "max-age=31536000, immutable" if cache else "no-store")   # i18n-ignore (HTTP headers)
             self.send_header("X-Content-Type-Options", "nosniff")
             for k, v in (headers or {}).items():
                 self.send_header(k, v)
@@ -172,8 +172,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         api = self.server.api
         caller = getattr(api, "_caller", None)   # the window asking (each request has its own thread)
+        method = None
         try:
-            length = int(self.headers.get("Content-Length", "0"))
+            length = int(self.headers.get("Content-Length", "0"))   # i18n-ignore (HTTP headers)
             if not 0 <= length <= MAX_BODY:
                 raise ValueError("the request is too large")
             req = json.loads(self.rfile.read(length) or b"{}")
@@ -188,10 +189,24 @@ class Handler(BaseHTTPRequestHandler):
             body = json.dumps({"result": result}).encode("utf-8")
         except Exception as exc:   # noqa: BLE001 (the editor shows the message)
             body = json.dumps({"error": self.error_text(exc), "trace": traceback.format_exc()[-2000:]}).encode("utf-8")
+            self.log_failed_call(method, exc)
         finally:
             if caller is not None:
                 caller.win = None
         self.send(200, body, "application/json")
+
+
+    def log_failed_call(self, method, exc: Exception) -> None:
+        """A call from the editor that failed, written to the log (stderr, which the app's
+        Diagnostics keeps) in one piece: the method's name, the error and where it happened. Not
+        the call's arguments, which may hold the document's text; the error's message cut short."""
+        name = method if isinstance(method, str) else repr(method)
+        text = (f"---- the editor's call {name[:80]} failed: {self.error_text(exc)[:300]}\n"
+                + "".join(traceback.format_tb(exc.__traceback__))[-3000:])
+        try:
+            sys.stderr.write(text if text.endswith("\n") else text + "\n")
+        except Exception:   # noqa: BLE001 (nowhere to write it)
+            pass
 
 
 class AppServer(ThreadingHTTPServer):

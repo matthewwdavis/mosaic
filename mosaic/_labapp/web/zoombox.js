@@ -15,6 +15,8 @@
 // typed, entries have a value, and with filter: true typing narrows the list to the lines with
 // what's typed in them; the ▾ always shows the whole list, the current line ticked and in view.
 
+import { t } from "./i18n.js";
+
 // A typed zoom as a percentage, or null when it isn't one ("", "abc", "-5")
 export function parseZoom(text) {
   const t = String(text ?? "").replace(/\s+/g, "").replace(/%$/, "").replace(",", ".");
@@ -85,9 +87,9 @@ let boxes = 0;
 // field, arrow, open(), close(), listEl() (the list while it's open), editing()}.
 export function makeZoomBox(doc = document, { zoom, get = zoom, set, min, max, entries = [], done = () => {}, format = pct,
   parse = (text) => typedZoom(text, min, max), same = sameValue, filter = false,
-  title = "Zoom: click to type a zoom; ▾ for set zooms", label = "Zoom", choicesTip = "Set zooms to choose from" } = {}) {
+  title = t("Zoom: click to type a zoom; ▾ for set zooms"), label = t("Zoom"), choicesTip = t("Set zooms to choose from") } = {}) {
   const win = doc.defaultView || window;
-  const id = `labapp-zoombox-list-${++boxes}`;
+  const id = `labapp-zoombox-list-${++boxes}`;   // i18n-ignore (an id)
   const el = doc.createElement("span");
   el.className = "labapp-zoombox";
   // (typed exactly as typed: no automatic capitals, corrections or spelling marks, as the apps' one-line fields)
@@ -99,8 +101,8 @@ export function makeZoomBox(doc = document, { zoom, get = zoom, set, min, max, e
   const field = el.querySelector("input"), arrow = el.querySelector("button");
   field.setAttribute("aria-label", label);
   field.title = title;
-  arrow.setAttribute("aria-label", `${label} choices`);
-  arrow.dataset.tipName = `${label} choices`;
+  arrow.setAttribute("aria-label", t("{label} choices", { label }));
+  arrow.dataset.tipName = t("{label} choices", { label });
   arrow.dataset.tipDesc = choicesTip;
 
   let typing = false, list = null, lit = -1, choices = [];

@@ -24,6 +24,8 @@ from __future__ import annotations
 import json
 import os
 
+from ..i18n import _
+
 # Who the app is (configure): its name and version, its editor's global object, the items its own
 # menu has after About (title, command), and a function to call before a text action (paste…)
 cfg: dict = {"name": "app", "version": "", "js": "APP", "app_items": [], "before_edit": None}
@@ -228,30 +230,30 @@ def build(window, api, spec: list, recent: list[str]) -> None:
     _watch_front()
     _state.update(api=api, items={}, recent=None)
     cmd, opt = 1 << 20, 1 << 19
-    main = AppKit.NSMenu.alloc().initWithTitle_("Main menu")
+    main = AppKit.NSMenu.alloc().initWithTitle_("Main menu")   # i18n-ignore (never shown)
     app = _submenu(main, cfg["name"])
-    app.addItem_(_item(f"About {cfg["name"]}", "about"))
+    app.addItem_(_item(_("About {name}", name=cfg["name"]), "about"))
     for title, command in cfg["app_items"]:
-        app.addItem_(_item(title, command))
+        app.addItem_(_item(_(title), command))   # (the app marks its titles with N_)
     app.addItem_(AppKit.NSMenuItem.separatorItem())
-    app.addItem_(_item("Settings…", "preferences", (",", cmd)))
+    app.addItem_(_item(_("Settings…"), "preferences", (",", cmd)))
     app.addItem_(AppKit.NSMenuItem.separatorItem())
-    AppKit.NSApp.setServicesMenu_(_submenu(app, "Services"))
+    AppKit.NSApp.setServicesMenu_(_submenu(app, _("Services")))
     app.addItem_(AppKit.NSMenuItem.separatorItem())
-    app.addItem_(_item(f"Hide {cfg["name"]}", keys=("h", cmd), selector="hide:"))
-    app.addItem_(_item("Hide Others", keys=("h", cmd | opt), selector="hideOtherApplications:"))
-    app.addItem_(_item("Show All", selector="unhideAllApplications:"))
+    app.addItem_(_item(_("Hide {name}", name=cfg["name"]), keys=("h", cmd), selector="hide:"))
+    app.addItem_(_item(_("Hide Others"), keys=("h", cmd | opt), selector="hideOtherApplications:"))
+    app.addItem_(_item(_("Show All"), selector="unhideAllApplications:"))
     app.addItem_(AppKit.NSMenuItem.separatorItem())
-    app.addItem_(_item(f"Quit {cfg["name"]}", keys=("q", cmd), selector="terminate:"))
+    app.addItem_(_item(_("Quit {name}", name=cfg["name"]), keys=("q", cmd), selector="terminate:"))
     for m in spec:
         menu = _submenu(main, m["title"])
         _fill(menu, m.get("items", []))
         if m.get("window"):
             # AppKit adds the window list (and Fill, Centre, Move & Resize) below these
-            menu.addItem_(_item("Minimize", keys=("m", cmd), selector="performMiniaturize:"))
-            menu.addItem_(_item("Zoom", selector="performZoom:"))
+            menu.addItem_(_item(_("Minimize"), keys=("m", cmd), selector="performMiniaturize:"))
+            menu.addItem_(_item(_("Zoom"), selector="performZoom:"))
             menu.addItem_(AppKit.NSMenuItem.separatorItem())
-            menu.addItem_(_item("Bring All to Front", selector="arrangeInFront:"))
+            menu.addItem_(_item(_("Bring All to Front"), selector="arrangeInFront:"))
             AppKit.NSApp.setWindowsMenu_(menu)
         if m.get("help"):
             AppKit.NSApp.setHelpMenu_(menu)
@@ -283,7 +285,7 @@ def set_recent(paths: list[str]) -> None:
         menu.addItem_(item)
     if paths:
         menu.addItem_(AppKit.NSMenuItem.separatorItem())
-    clear = _item("Clear Menu", "clearRecent")
+    clear = _item(_("Clear Menu"), "clearRecent")
     clear.setEnabled_(bool(paths))
     menu.addItem_(clear)
 

@@ -30,13 +30,15 @@ section each app copies into its THIRD_PARTY_NOTICES.md.
 """
 from __future__ import annotations
 
+from .i18n import N_, _
+
 # The suite's base colours, in this order in every theme
 BASE = ("bg", "panel", "panel2", "text", "muted", "line", "accent", "accent_text", "focus", "sel",
         "warn", "ok", "danger", "hover", "pressed")
 
 # The groups, in order; "own" is each app's own (Light, Dark, High contrast), shown under its name
 GROUPS = ["own", "RStudio", "Crops", "Science"]
-GROUP_TITLES = {"own": None, "RStudio": "RStudio favourites", "Crops": "Crops", "Science": "Science"}
+GROUP_TITLES = {"own": None, "RStudio": N_("RStudio favourites"), "Crops": N_("Crops"), "Science": N_("Science")}   # (shown through _())
 
 
 def _t(id, name, group, dark, **c):
@@ -47,15 +49,15 @@ def _t(id, name, group, dark, **c):
 # (The colours are mosaic's, as it has had them since 11-2026: an app adopting this list looks as it did.)
 THEMES = [
     # The app's own
-    _t("light", "Light", "own", False,
+    _t("light", N_("Light"), "own", False,
        bg="#f1f1ee", panel="#ffffff", panel2="#f7f7f5", text="#1b1b19", muted="#55554f", line="#d6d6d0",
        accent="#0b5fcc", accent_text="#ffffff", focus="#0b5fcc", sel="#0a63d6", warn="#8a4b00",
        ok="#1f6d2c", danger="#b3261e", hover="#ececea", pressed="#dbe7fa"),
-    _t("dark", "Dark", "own", True,
+    _t("dark", N_("Dark"), "own", True,
        bg="#1d1e20", panel="#26272a", panel2="#2d2e31", text="#ececea", muted="#b4b4ae", line="#43444a",
        accent="#5b9dff", accent_text="#0b0c0e", focus="#8fbaff", sel="#3d86e8", warn="#ffbf66",
        ok="#7fd18b", danger="#ff8a80", hover="#34353a", pressed="#23344f"),
-    _t("contrast", "High contrast", "own", True,
+    _t("contrast", N_("High contrast"), "own", True,
        bg="#000000", panel="#000000", panel2="#000000", text="#ffffff", muted="#ffffff", line="#ffffff",
        accent="#ffd400", accent_text="#000000", focus="#ffd400", sel="#d4007f", warn="#ffd400",
        ok="#7dff8a", danger="#ff7070", hover="#333333", pressed="#4a4100"),
@@ -69,7 +71,7 @@ THEMES = [
        bg="#efefef", panel="#ffffff", panel2="#f6f6f6", text="#4d4d4c", muted="#686a66", line="#d6d6d6",
        accent="#4271ae", accent_text="#ffffff", focus="#8959a8", sel="#4271ae", warn="#9a5a00",
        ok="#5a7000", danger="#c82829", hover="#efefef", pressed="#dfe7f2"),
-    _t("solarized-light", "Solarized Light", "RStudio", False,
+    _t("solarized-light", "Solarized Light", "RStudio", False,   # i18n-ignore (the editor theme\'s own name)
        bg="#eee8d5", panel="#fdf6e3", panel2="#f6f0dc", text="#073642", muted="#4f646b", line="#ddd6c1",
        accent="#1f6fae", accent_text="#fdf6e3", focus="#6c71c4", sel="#2482c5", warn="#7e5f00",
        ok="#5c6a00", danger="#c42b28", hover="#f2ebd6", pressed="#e4e4d9"),
@@ -83,11 +85,11 @@ THEMES = [
        ok="#007a00", danger="#d00002", hover="#eeeeee", pressed="#f3dcef"),
 
     # RStudio favourites, dark
-    _t("tomorrow-night", "Tomorrow Night", "RStudio", True,
+    _t("tomorrow-night", "Tomorrow Night", "RStudio", True,   # i18n-ignore (the editor theme\'s own name)
        bg="#17181a", panel="#1d1f21", panel2="#282a2e", text="#c5c8c6", muted="#a0a3a1", line="#373b41",
        accent="#81a2be", accent_text="#1d1f21", focus="#b294bb", sel="#628ab3", warn="#f0c674",
        ok="#b5bd68", danger="#d97a7a", hover="#282a2e", pressed="#2f3b48"),
-    _t("solarized-dark", "Solarized Dark", "RStudio", True,
+    _t("solarized-dark", "Solarized Dark", "RStudio", True,   # i18n-ignore (the editor theme\'s own name)
        bg="#00212b", panel="#002b36", panel2="#073642", text="#d5d9d4", muted="#9fadad", line="#164552",
        accent="#268bd2", accent_text="#001b23", focus="#6c71c4", sel="#368ccd", warn="#c9a227",
        ok="#a3b200", danger="#ec6a67", hover="#073642", pressed="#0b4256"),
@@ -113,33 +115,33 @@ THEMES = [
        ok="#a2b06e", danger="#e0805f", hover="#242424", pressed="#3a3226"),
 
     # Originals: crops
-    _t("pistachio", "Pistachio", "Crops", False,
+    _t("pistachio", N_("Pistachio"), "Crops", False,
        bg="#e8eed8", panel="#fbfaf2", panel2="#f2f5e6", text="#25331b", muted="#4f5f3c", line="#cfdbb6",
        accent="#4f7a2e", accent_text="#ffffff", focus="#8b4a6b", sel="#4f7a2e", warn="#855700",
        ok="#33702a", danger="#a3343b", hover="#eef3e2", pressed="#dcebc9"),
-    _t("walnut", "Walnut", "Crops", True,
+    _t("walnut", N_("Walnut"), "Crops", True,
        bg="#2a1d14", panel="#3a2a1e", panel2="#46332a", text="#f3e6d3", muted="#cdb89e", line="#5a4231",
        accent="#d9a066", accent_text="#2a1d14", focus="#e8c39e", sel="#b5793f", warn="#e8b04b",
        ok="#b1cc85", danger="#f08a72", hover="#46332a", pressed="#5a4231"),
-    _t("alfalfa", "Alfalfa", "Crops", False,
+    _t("alfalfa", N_("Alfalfa"), "Crops", False,
        bg="#ebe5f4", panel="#fbf9fd", panel2="#f3eff9", text="#2b2140", muted="#584c70", line="#d8cee8",
        accent="#6b3fa0", accent_text="#ffffff", focus="#3f7f3a", sel="#6b3fa0", warn="#855700",
        ok="#3a7535", danger="#a3343b", hover="#f0ebf8", pressed="#e4d8f5"),
 
     # Originals: science
-    _t("lab-notebook", "Lab notebook", "Science", False,
+    _t("lab-notebook", N_("Lab notebook"), "Science", False,
        bg="#efeadb", panel="#fdfcf6", panel2="#f7f4ea", text="#14235a", muted="#435189", line="#c9d3ea",
        accent="#1b3fa0", accent_text="#ffffff", focus="#c0392b", sel="#1b3fa0", warn="#855700",
        ok="#2e6b30", danger="#b03224", hover="#f3f0e5", pressed="#dfe6f7"),
-    _t("blueprint", "Blueprint", "Science", True,
+    _t("blueprint", N_("Blueprint"), "Science", True,
        bg="#12335f", panel="#163c6f", panel2="#1b477f", text="#ffffff", muted="#d5e4f7", line="#5c8fd0",
        accent="#ffffff", accent_text="#1d4f91", focus="#ffe066", sel="#e8590c", warn="#ffe066",
        ok="#c3f7d3", danger="#ffc9c9", hover="#22528f", pressed="#2a5c9c"),
-    _t("chalkboard", "Chalkboard", "Science", True,
+    _t("chalkboard", N_("Chalkboard"), "Science", True,
        bg="#26302b", panel="#2f3b35", panel2="#36443d", text="#f2f2ea", muted="#c3cbc0", line="#4a5a51",
        accent="#f7e27c", accent_text="#26302b", focus="#9fd6f5", sel="#b39023", warn="#f7e27c",
        ok="#b5e3a1", danger="#f4a3a3", hover="#36443d", pressed="#4a5a51"),
-    _t("terminal", "Terminal", "Science", True,
+    _t("terminal", N_("Terminal"), "Science", True,
        bg="#000000", panel="#0b0f0b", panel2="#101810", text="#33ff66", muted="#2fd65a", line="#145c2a",
        accent="#33ff66", accent_text="#000000", focus="#ffcc00", sel="#22a03a", warn="#ffcc00",
        ok="#33ff66", danger="#ff5c5c", hover="#0d1f12", pressed="#0f3d1c"),
@@ -168,9 +170,10 @@ def groups(own_group: str = "own") -> list[str]:
 
 
 def catalog(app_themes: list[dict], keys=None) -> list[dict]:
-    """The themes for the Settings gallery (labapp web/themes.js): id, name, group, dark, colours
-    (all of them, or only keys)."""
-    return [{"id": t["id"], "name": t["name"], "group": t["group"], "dark": t["dark"],
+    """The themes for the Settings gallery (labapp web/themes.js): id, name (in the language in use:
+    the names of the editor themes they follow stay as they are), group, dark, colours (all of them,
+    or only keys)."""
+    return [{"id": t["id"], "name": _(t["name"]), "group": t["group"], "dark": t["dark"],
              "colors": dict(t["colors"]) if keys is None else {k: t["colors"][k] for k in keys}} for t in app_themes]
 
 

@@ -31,6 +31,8 @@ import urllib.parse
 import urllib.request
 import zipfile
 
+from .i18n import _
+
 # What the app says of itself (configure), once, before anything here is used:
 #   app           its name, as releases and the installer's notes (etc/<app>) have it
 #   env           the prefix of its environment variables ("MOSAIC": MOSAIC_UPDATE_API…), which its
@@ -136,18 +138,18 @@ def verify_manifest(signed) -> dict:
     from cryptography.exceptions import InvalidSignature
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
     if not isinstance(signed, dict) or signed.get("format") != 1:
-        raise UpdateError(f"the release's description is in a form this {cfg['app']} doesn't know")
+        raise UpdateError(_("the release's description is in a form this {app} doesn't know", app=cfg["app"]))
     public = trusted_keys().get(signed.get("key"))
     if public is None:
-        raise UpdateError(f"the release isn't signed with a key this {cfg['app']} trusts")
+        raise UpdateError(_("the release isn't signed with a key this {app} trusts", app=cfg["app"]))
     try:
         payload = base64.b64decode(signed["payload"], validate=True)
         Ed25519PublicKey.from_public_bytes(public).verify(base64.b64decode(signed["signature"], validate=True), payload)
         manifest = json.loads(payload)
     except (InvalidSignature, ValueError, KeyError, TypeError):
-        raise UpdateError("the release's signature doesn't match, so it may have been changed") from None
+        raise UpdateError(_("the release's signature doesn't match, so it may have been changed")) from None
     if not isinstance(manifest, dict) or manifest.get("app") != cfg["app"] or not parse_version(manifest.get("version")):
-        raise UpdateError(f"the release's description isn't for {cfg['app']}")
+        raise UpdateError(_("the release's description isn't for {app}", app=cfg["app"]))
     return manifest
 
 
@@ -208,9 +210,9 @@ class Keystore:
         data = Foundation.NSData.dataWithBytes_length_(raw, len(raw))
         status = Security.SecItemUpdate(query, {Security.kSecValueData: data})
         if status == -25300:   # errSecItemNotFound: the first time
-            status, _ = Security.SecItemAdd({**query, Security.kSecValueData: data}, None)
+            status, _item = Security.SecItemAdd({**query, Security.kSecValueData: data}, None)
         if status != 0:
-            raise OSError(f"the Keychain didn't keep it (error {status})")
+            raise OSError(_("the Keychain didn't keep it (error {code})", code=str(status)))
         return None
 
     def _windows(self, op: str, value: str | None = None):
@@ -250,7 +252,7 @@ class Keystore:
         cred = CREDENTIAL(Type=generic, TargetName=target, CredentialBlobSize=len(raw), Persist=2,   # this computer
                           CredentialBlob=ctypes.cast(blob, ctypes.POINTER(ctypes.c_ubyte)), UserName=self.account)
         if not adv.CredWriteW(ctypes.byref(cred), 0):
-            raise OSError(f"Windows' Credential Manager didn't keep it (error {ctypes.get_last_error()})")
+            raise OSError(_("Windows' Credential Manager didn't keep it (error {code})", code=str(ctypes.get_last_error())))
         return None
 
 
@@ -271,7 +273,7 @@ def http(url: str, token: str | None = None, accept: str = "application/vnd.gith
     200. UpdateError when there's no connection."""
     data = urllib.parse.urlencode(form).encode("ascii") if form is not None else None
     host = urllib.parse.urlsplit(url).netloc
-    for _ in range(8):
+    for _attempt in range(8):
         same = urllib.parse.urlsplit(url).netloc == host
         headers = {"User-Agent": f"{cfg['app']}/{cfg['version']} ({sys.platform})", "Accept": accept}
         if same:
@@ -288,7 +290,7 @@ def http(url: str, token: str | None = None, accept: str = "application/vnd.gith
                 url = urllib.parse.urljoin(url, location)
                 to = urllib.parse.urlsplit(url)
                 if to.scheme != "https" and not (to.scheme == "http" and to.hostname in ("127.0.0.1", "localhost", "::1")):
-                    raise UpdateError(f"GitHub sent {cfg['app']} somewhere that isn't a secure web address") from None
+                    raise UpdateError(_("GitHub sent {app} somewhere that isn't a secure web address", app=cfg["app"])) from None
                 if err.code == 303:
                     data = None
                 continue
@@ -297,12 +299,12 @@ def http(url: str, token: str | None = None, accept: str = "application/vnd.gith
             return err.code, err.headers, body
         except (urllib.error.URLError, OSError) as err:   # offline, no name lookup, timed out, refused
             reason = getattr(err, "reason", err)
-            raise UpdateError(f"GitHub couldn't be reached ({reason}); check the internet connection") from None
+            raise UpdateError(_("GitHub couldn't be reached ({why}); check the internet connection", why=str(reason))) from None
         if stream:
             return resp.status, resp.headers, resp
         with resp:
             return resp.status, resp.headers, resp.read()
-    raise UpdateError(f"GitHub kept sending {cfg['app']} somewhere else (too many redirects)")
+    raise UpdateError(_("GitHub kept sending {app} somewhere else (too many redirects)", app=cfg["app"]))
 
 
 def _json(body: bytes) -> dict | list:
@@ -446,7 +448,7 @@ def wait_for_install(timeout: float = 900) -> None:
     lock = install_running()
     if not lock:
         return
-    close = _waiting_notice(lock.get("version") or "a new version")
+    close = _waiting_notice(lock.get("version") or _("a new version"))
     t0 = time.time()
     while install_running() and time.time() - t0 < timeout:
         time.sleep(0.5)
@@ -456,16 +458,17 @@ def wait_for_install(timeout: float = 900) -> None:
 def _waiting_notice(version: str):
     """A small notice that the app opens once the update is in; returns how to close it."""
     version = "".join(c for c in str(version) if c.isalnum() or c in ". -")[:40]   # (it goes into a script: plain words only)
-    text = f"{cfg['app']} is finishing its update to {version}. It opens when the update is in, in a minute or so."
+    text = _("{app} is finishing its update to {version}. It opens when the update is in, in a minute or so.", app=cfg["app"], version=version)
     try:
         if sys.platform == "darwin":
-            proc = subprocess.Popen(["osascript", "-e", f'display dialog "{text}" with title "{cfg["app"]}" '
+            said = text.replace("\\", "\\\\").replace('"', '\\"')   # (a translation's quotes kept inside the script's)
+            proc = subprocess.Popen(["osascript", "-e", f'display dialog "{said}" with title "{cfg["app"]}" '
                                      'buttons {"OK"} default button 1 giving up after 900'],
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             return proc.terminate
         if os.name == "nt":
             import ctypes
-            title = f"{cfg['app']} update"
+            title = _("{app} update", app=cfg["app"])
             threading.Thread(target=lambda: ctypes.windll.user32.MessageBoxW(None, text, title, 0x40 | 0x40000),
                              daemon=True).start()
 
@@ -489,12 +492,12 @@ def extract(zip_path: str, dest: str) -> str:
         for name in z.namelist():
             target = os.path.realpath(os.path.join(dest, name))
             if target != root and not target.startswith(root + os.sep):
-                raise UpdateError("the release ZIP has a file outside its folder")
+                raise UpdateError(_("the release ZIP has a file outside its folder"))
         z.extractall(dest)
     entries = [e for e in os.listdir(dest) if not e.startswith((".", "__MACOSX"))]
     top = os.path.join(dest, entries[0]) if len(entries) == 1 and os.path.isdir(os.path.join(dest, entries[0])) else dest
     if not INSTALLER or not os.path.isfile(os.path.join(top, INSTALLER)):
-        raise UpdateError("the release has no installer for this computer")
+        raise UpdateError(_("the release has no installer for this computer"))
     return top
 
 
@@ -558,7 +561,7 @@ class Updater:
         tmp = f"{path}.{os.getpid()}.tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(self.state, fh, indent=1)
-        for _ in range(25):
+        for _attempt in range(25):
             try:
                 os.replace(tmp, path)
                 return
@@ -603,9 +606,9 @@ class Updater:
                 self._tidy()
             else:
                 why = (result.partition(":")[2].strip() if result.startswith("failed") else
-                       f"it installed, but this {cfg['app']} is still {self.version}" if result.startswith("ok") else
-                       "the installer stopped before it finished")
-                self.state["failed"] = {"version": version, "error": why or "the installer stopped", "at": time.time()}
+                       _("it installed, but this {app} is still {version}", app=cfg["app"], version=self.version) if result.startswith("ok") else
+                       _("the installer stopped before it finished"))
+                self.state["failed"] = {"version": version, "error": why or _("the installer stopped"), "at": time.time()}
                 tries = self.state.setdefault("tries", {})
                 tries[version] = tries.get(version, 0) + 1
             self.state["installing"] = None
@@ -713,8 +716,8 @@ class Updater:
         """Download the update (Update now) or the version before (Go back), to install at once."""
         release = self.state.get(which)
         if not release:
-            raise UpdateError("there's no newer version to install" if which == "update" else
-                              "there's no earlier version to go back to")
+            raise UpdateError(_("there's no newer version to install") if which == "update" else
+                              _("there's no earlier version to go back to"))
         if not self.work.acquire(timeout=120):
             raise UpdateError(f"{cfg['app']} is busy with another download; try again in a moment")
         try:
@@ -740,13 +743,13 @@ class Updater:
         signed = _json(self._fetch(release, MANIFEST, limit=1 << 20))
         manifest = verify_manifest(signed)
         if parse_version(manifest["version"]) != parse_version(release["version"]):
-            raise UpdateError("the release's signed version isn't the one it's named as")
+            raise UpdateError(_("the release's signed version isn't the one it's named as"))
         z = manifest.get("zip") or {}
         name = str(z.get("name") or "")
         if not name or name != os.path.basename(name) or name not in release["assets"]:
-            raise UpdateError("the release's ZIP is missing")
+            raise UpdateError(_("the release's ZIP is missing"))
         if not isinstance(z.get("size"), int) or len(str(z.get("sha256") or "")) != 64:
-            raise UpdateError("the release's description doesn't say how to check its ZIP")
+            raise UpdateError(_("the release's description doesn't say how to check its ZIP"))
         folder = os.path.join(updates_dir(), "downloads")
         os.makedirs(folder, exist_ok=True)
         path = os.path.join(folder, name)
@@ -773,7 +776,7 @@ class Updater:
         url = asset["url"] if token or not asset.get("download") else asset["download"]
         status, headers, resp = http(url, token, accept="application/octet-stream", stream=True, timeout=60)
         if status != 200:
-            raise UpdateError(f"GitHub didn't hand over {name} ({status})")
+            raise UpdateError(_("GitHub didn't hand over {name} ({status})", name=name, status=str(status)))
         digest, got, chunks = hashlib.sha256(), 0, []
         out = open(dest + ".part", "wb") if dest else None
         try:
@@ -793,7 +796,7 @@ class Updater:
                     if size:
                         self.progress = got / size
         except OSError as exc:
-            raise UpdateError(f"the download of {name} broke off ({exc})") from None
+            raise UpdateError(_("the download of {name} broke off ({why})", name=name, why=str(exc))) from None
         finally:
             if out:
                 out.close()
@@ -823,9 +826,11 @@ class Updater:
         if status == 404:
             self.access = "no_access" if token else "sign_in"
             raise _NeedsSignIn()
-        if status in (403, 429) and (headers.get("X-RateLimit-Remaining") == "0" or headers.get("Retry-After")):
-            raise UpdateError(f"GitHub asks {cfg['app']} to wait before looking again; it will look later")
-        raise UpdateError(f"GitHub answered {status} ({(_json(body) or {}).get('message', 'no reason given')})")
+        if status in (403, 429) and (headers.get("X-RateLimit-Remaining") == "0" or headers.get("Retry-After")):   # i18n-ignore (an HTTP header)
+            raise UpdateError(_("GitHub asks {app} to wait before looking again; it will look later", app=cfg["app"]))
+        said = (_json(body) or {}).get("message")
+        raise UpdateError(_("GitHub answered {status} ({why})", status=str(status), why=str(said)) if "message" in (_json(body) or {})
+                          else _("GitHub answered {status} (no reason given)", status=str(status)))
 
     # Installing ------------------------------------------------------------------------------
 
@@ -964,7 +969,7 @@ class Updater:
             creds["refresh_token"] = data["refresh_token"]
             creds["refresh_expires_at"] = now + int(data.get("refresh_token_expires_in") or 15897600) - 120
         if not login:
-            status, _, body = http(f"{api_base()}/user", creds["access_token"])
+            status, _headers, body = http(f"{api_base()}/user", creds["access_token"])
             creds["login"] = (_json(body) or {}).get("login") if status == 200 else None
         self.keystore.set(json.dumps(creds))
         self._creds = creds
@@ -979,7 +984,7 @@ class Updater:
             if not refresh and time.time() < creds.get("expires_at", float("inf")):
                 return creds["access_token"]
             if creds.get("refresh_token") and time.time() < creds.get("refresh_expires_at", 0):
-                status, _, body = http(f"{web_base()}/login/oauth/access_token", accept="application/json",
+                status, _headers, body = http(f"{web_base()}/login/oauth/access_token", accept="application/json",
                                        form={"client_id": settings().get("github_app_client_id", ""),
                                              "grant_type": "refresh_token", "refresh_token": creds["refresh_token"]})
                 data = _json(body) if status == 200 else {}
@@ -998,11 +1003,11 @@ class Updater:
             return dict(self.signin)
         client = settings().get("github_app_client_id")
         if not client:
-            raise UpdateError(f"signing in isn't set up yet (the {cfg['app']} updates app has no client ID)")
-        status, _, body = http(f"{web_base()}/login/device/code", accept="application/json", form={"client_id": client})
+            raise UpdateError(_("signing in isn't set up yet (the {app} updates app has no client ID)", app=cfg["app"]))
+        status, _headers, body = http(f"{web_base()}/login/device/code", accept="application/json", form={"client_id": client})
         data = _json(body) if status == 200 else {}
         if not isinstance(data, dict) or not data.get("device_code"):
-            raise UpdateError(f"GitHub didn't start the sign-in ({(data or {}).get('error_description') or status})")
+            raise UpdateError(_("GitHub didn't start the sign-in ({why})", why=str((data or {}).get("error_description") or status)))
         s = {"user_code": data["user_code"], "uri": data.get("verification_uri") or "https://github.com/login/device",
              "device_code": data["device_code"], "expires": time.time() + float(data.get("expires_in") or 900),
              "interval": float(data.get("interval") or 5), "state": "waiting", "error": None, "login": None}
@@ -1019,7 +1024,7 @@ class Updater:
                 s["state"] = "expired"
                 break
             try:
-                status, _, body = http(f"{web_base()}/login/oauth/access_token", accept="application/json",
+                status, _headers, body = http(f"{web_base()}/login/oauth/access_token", accept="application/json",
                                        form={"client_id": client, "device_code": s["device_code"],
                                              "grant_type": "urn:ietf:params:oauth:grant-type:device_code"})
             except UpdateError:
@@ -1032,14 +1037,14 @@ class Updater:
                     s["login"] = self._keep_creds(data).get("login")
                     s["state"] = "done"
                 except (OSError, UpdateError) as exc:
-                    s["state"], s["error"] = "error", f"the sign-in couldn't be kept ({exc})"
+                    s["state"], s["error"] = "error", _("the sign-in couldn't be kept ({why})", why=str(exc))
             elif err == "authorization_pending":
                 continue
             elif err == "slow_down":
                 s["interval"] = float(data.get("interval") or s["interval"] + 5)
             else:
                 s["state"] = {"expired_token": "expired", "token_expired": "expired", "access_denied": "denied"}.get(err, "error")
-                s["error"] = data.get("error_description") or err or f"GitHub answered {status}"
+                s["error"] = data.get("error_description") or err or _("GitHub answered {status}", status=str(status))
         if s["state"] == "done":
             self.check(manual=True)
 

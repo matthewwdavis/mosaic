@@ -39,6 +39,7 @@ from __future__ import annotations
 import copy
 import os
 
+from ..i18n import _
 from . import duplicates
 from . import format as fmt
 from . import health as rules
@@ -74,7 +75,7 @@ def server(csl: dict) -> str:
     if arxiv_id(csl) or "arxiv" in where:
         return "arXiv"
     if doi.startswith("10.21203/rs.") or "research square" in where:
-        return "Research Square"
+        return "Research Square"   # i18n-ignore (a server's name)
     if doi.startswith("10.2139/ssrn") or "ssrn" in where:
         return "SSRN"
     if doi.startswith("10.20944/preprints") or "preprints.org" in where:
@@ -218,10 +219,10 @@ def link(lib, preprint_id: str, paper: dict | None = None, csl: dict | None = No
     with lib.lock():
         pre = lib.get(preprint_id)
         if pre is None:
-            raise LibraryError("That preprint isn't in the library any more")
+            raise LibraryError(_("That preprint isn't in the library any more"))
         if paper is None:
             if not csl:
-                raise LibraryError("The published paper's details are needed to add it")
+                raise LibraryError(_("The published paper's details are needed to add it"))
             have = find_paper(lib, csl.get("DOI"))
             paper = have
         if paper is None:
@@ -234,7 +235,7 @@ def link(lib, preprint_id: str, paper: dict | None = None, csl: dict | None = No
             if folders != (paper.get("folders") or []) or labels != (paper.get("labels") or []):
                 lib.change(paper["id"], folders=folders, labels=labels)
         if paper["id"] == preprint_id:
-            raise LibraryError("A preprint can't be its own published paper")
+            raise LibraryError(_("A preprint can't be its own published paper"))
         lib.change(paper["id"], related={"preprint_of": preprint_id})
         lib.change(preprint_id, related={"published_as": paper["id"]})
         return lib.get(paper["id"])
@@ -251,13 +252,13 @@ def fold(lib, preprint_id: str, paper_id: str, by: str = "", when: str | None = 
     with lib.lock():
         pre, paper = lib.get(preprint_id), lib.get(paper_id)
         if pre is None:
-            raise LibraryError("That preprint isn't in the library any more")
+            raise LibraryError(_("That preprint isn't in the library any more"))
         if paper is None or paper.get("deleted"):
-            raise LibraryError("The published paper isn't in the library (or is in the Trash)")
+            raise LibraryError(_("The published paper isn't in the library (or is in the Trash)"))
         if preprint_id == paper_id:
-            raise LibraryError("A preprint can't be folded into itself")
+            raise LibraryError(_("A preprint can't be folded into itself"))
         if folded(pre):
-            raise LibraryError("That reference has preprints folded into it itself: separate them first")
+            raise LibraryError(_("That reference has preprints folded into it itself: separate them first"))
         merged = duplicates.combine([paper, pre], paper_id)
         for a in merged["attachments"]:   # (the preprint's PDF a second file, whether or not the paper has one yet)
             if a.get("id") not in {x.get("id") for x in paper.get("attachments") or []} and a.get("role") == "main":
@@ -289,7 +290,6 @@ def fold(lib, preprint_id: str, paper_id: str, by: str = "", when: str | None = 
             other = lib.get(rel[k]) if rel.get(k) and rel.get(k) != paper_id else None
             if other is not None and (other.get("related") or {}).get(back) == preprint_id:
                 lib.change(other["id"], related={back: paper_id})
-        lib.purge(preprint_id)
         if moved:
             ann_paper["annotations"] = list(ann_paper.get("annotations") or []) + copy.deepcopy(moved)
             lib.write_annotations(paper_id, ann_paper)
@@ -297,7 +297,8 @@ def fold(lib, preprint_id: str, paper_id: str, by: str = "", when: str | None = 
         for k in ("aliases", "folders", "labels", "notes", "attachments", "flags"):
             out[k] = merged[k]
         out["related"] = related
-        lib._save_ref(out)
+        lib._save_ref(out)   # (before the preprint goes: in format 2 its notes are on the paper first, so they stay)
+        lib.purge(preprint_id)
         lib._forget_keys()
         return lib.get(paper_id)
 
@@ -310,12 +311,12 @@ def separate(lib, paper_id: str, key_or_id: str, by: str = "") -> dict:
     with lib.lock():
         paper = lib.get(paper_id)
         if paper is None:
-            raise LibraryError("That paper isn't in the library any more")
+            raise LibraryError(_("That paper isn't in the library any more"))
         entry = folded_entry(paper, key_or_id)
         if entry is None:
-            raise LibraryError("That preprint isn't folded into this paper")
+            raise LibraryError(_("That preprint isn't folded into this paper"))
         if lib.get(entry["id"]) is not None:
-            raise LibraryError("There's a reference with the preprint's id already")
+            raise LibraryError(_("There's a reference with the preprint's id already"))
         kept = copy.deepcopy(entry.get("ref") or {})
         gave = entry.get("gave") or {}
         g = {k: set(gave.get(k) or []) for k in ("aliases", "folders", "labels", "notes", "attachments", "annotations")}
@@ -334,7 +335,9 @@ def separate(lib, paper_id: str, key_or_id: str, by: str = "") -> dict:
         paper["aliases"] = [a for a in paper.get("aliases") or [] if a not in g["aliases"]]
         paper["folders"] = [f for f in paper.get("folders") or [] if f not in g["folders"]]
         paper["labels"] = [x for x in paper.get("labels") or [] if x not in g["labels"]]
-        paper["notes"] = [n for n in paper.get("notes") or [] if n.get("id") not in g["notes"]]
+        # (its notes stay on the paper until the preprint has them again: taken off their last
+        # reference in between, they would go to the Trash and come back changed)
+        paper_notes = [n for n in paper.get("notes") or [] if n.get("id") not in g["notes"]]
         paper["attachments"] = [a for a in paper.get("attachments") or [] if a.get("id") not in g["attachments"]]
         flags = dict(paper.get("flags") or {})
         before, theirs = gave.get("flags") or {}, kept.get("flags") or {}
@@ -365,6 +368,10 @@ def separate(lib, paper_id: str, key_or_id: str, by: str = "") -> dict:
         pre["related"] = {**(pre.get("related") or {}), "published_as": paper_id}
         lib._save_ref(pre)
         lib._forget_keys()
+        if g["notes"]:
+            paper = lib.get(paper_id)
+            paper["notes"] = paper_notes
+            lib._save_ref(paper, touch=False)
         # Its highlights back
         if g["annotations"]:
             ann = lib.annotations(paper_id)

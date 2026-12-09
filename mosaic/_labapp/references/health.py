@@ -39,7 +39,7 @@ NEEDS = {"article-journal": ("title", "author", "issued", "container-title"),
          "thesis": ("title", "author", "issued"),
          "report": ("title", "author", "issued"),
          "article": ("title", "author", "issued")}
-FIELD_WORDS = {"title": "title", "author": "authors", "author|editor": "authors or editors", "issued": "year",
+FIELD_WORDS = {"title": "title", "author": "authors", "author|editor": "authors or editors", "issued": "year",   # i18n-ignore (English: the page translates them (ui-src/health/words.js))
                "container-title": "journal", "publisher": "publisher"}
 KINDS = ("retracted", "concern", "published", "doi", "incomplete")
 
@@ -97,7 +97,7 @@ def parse_retractions(text: str) -> dict:
     dois: dict = {}
     for row in csv.DictReader(io.StringIO(text)):
         nature = (row.get("RetractionNature") or "").strip()
-        if nature not in ("Retraction", "Expression of concern"):
+        if nature not in ("Retraction", "Expression of concern"):   # i18n-ignore (Retraction Watch's words: data)
             continue
         doi = idmod.norm_doi(row.get("OriginalPaperDOI"))
         if not doi or doi in ("unavailable", "0"):
@@ -120,7 +120,7 @@ def crossref_retraction(work: dict) -> dict | None:
         if kind in ("retraction", "expression-of-concern", "withdrawal", "removal"):
             parts = ((u.get("updated") or {}).get("date-parts") or [[None]])[0]
             date = "-".join(f"{p:02d}" if i else str(p) for i, p in enumerate(parts) if p) if parts and parts[0] else ""
-            return {"nature": "Expression of concern" if kind == "expression-of-concern" else "Retraction", "date": date,
+            return {"nature": "Expression of concern" if kind == "expression-of-concern" else "Retraction", "date": date,   # i18n-ignore (the same words as data)
                     "notice": idmod.norm_doi(u.get("DOI"))}
     return None
 

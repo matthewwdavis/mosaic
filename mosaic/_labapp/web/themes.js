@@ -20,6 +20,8 @@
 // The tiles keep the class names mosaic has always had (.theme-gallery, .theme-tile[data-theme-id],
 // #pref-theme-day, #pref-theme-night), so its own styles and self-test keep working.
 
+import { t } from "./i18n.js";
+
 const NS = "http://www.w3.org/2000/svg";
 
 export function svg(tag, attrs = {}) {
@@ -60,7 +62,12 @@ export function themeInUse(prefs, systemDark) {
   return systemDark ? prefs?.theme_night || "dark" : prefs?.theme_day || "light";
 }
 
-export function themeGallery({ themes = [], groups = {}, prefs, save, preview = defaultPreview, overlay = null, announce = null, hint = "" } = {}) {
+export function themeGallery({ themes: given = [], groups: titles = {}, prefs, save, preview = defaultPreview, overlay = null, announce = null, hint = "" } = {}) {
+  // (names and group titles in the language in use, drawn each time: an app that got them in English
+  // before the language was chosen still shows them translated; a name already translated, or an
+  // editor theme's own name, stays as it is)
+  const themes = given.map((x) => ({ ...x, name: t(x.name) }));
+  const groups = Object.fromEntries(Object.entries(titles).map(([k, v]) => [k, t(v)]));
   const byId = Object.fromEntries(themes.map((t) => [t.id, t]));
   const now = () => (typeof prefs === "function" ? prefs() : prefs) || {};
   const order = Object.keys(groups);
@@ -86,8 +93,8 @@ export function themeGallery({ themes = [], groups = {}, prefs, save, preview = 
     sel.addEventListener("change", () => { Promise.resolve(save({ [key]: sel.value })).then(() => mark()); });
   }
   const dayNight = el("div", { class: "theme-daynight" },
-    el("div", { class: "field" }, el("label", { for: "pref-theme-day" }, "By day"), day),
-    el("div", { class: "field" }, el("label", { for: "pref-theme-night" }, "At night"), night));
+    el("div", { class: "field" }, el("label", { for: "pref-theme-day" }, t("By day")), day),
+    el("div", { class: "field" }, el("label", { for: "pref-theme-night" }, t("At night")), night));
   const systemPreview = () => {
     const d = byId[day.value] || byId.light, n = byId[night.value] || byId.dark;
     if (!d || !n) return [];
@@ -110,14 +117,14 @@ export function themeGallery({ themes = [], groups = {}, prefs, save, preview = 
   const choose = (id, focus = false) => {
     Promise.resolve(save({ theme: id })).then(() => mark());
     if (focus) tiles.find((b) => b.dataset.themeId === id)?.focus();
-    announce?.(`Theme: ${id === "system" ? "match the system" : byId[id]?.name}`);
+    announce?.(id === "system" ? t("Theme: match the system") : t("Theme: {name}", { name: String(byId[id]?.name) }));
   };
-  const gallery = el("div", { class: "theme-gallery", role: "radiogroup", "aria-label": "Theme" });
+  const gallery = el("div", { class: "theme-gallery", role: "radiogroup", "aria-label": t("Theme") });
   order.forEach((g, i) => {
     const own = themes.filter((t) => t.group === g);
     if (!own.length) return;
     const grid = el("div", { class: "theme-grid" });
-    if (i === 0) grid.append(tile("system", "Match the system", systemPreview()));
+    if (i === 0) grid.append(tile("system", t("Match the system"), systemPreview()));
     grid.append(...own.map((t) => tile(t.id, t.name, whole(t.colors))));
     gallery.append(el("h3", { class: "theme-group" }, groups[g]), grid);
   });

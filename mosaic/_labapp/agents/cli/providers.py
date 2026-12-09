@@ -24,21 +24,23 @@ import json
 import os
 import shlex
 
+from ...i18n import N_, _
 from . import levels
 
 INSTALL = {
-    "claude": {"name": "Claude Code", "program": "claude", "url": "https://code.claude.com/docs/en/setup",
-               "how": "Install Claude Code, then run “claude” once in a terminal to sign in.",
-               "signin": "Claude Code isn't signed in here: open a terminal, run “claude” and sign in, then try again."},
+    "claude": {"name": "Claude Code", "program": "claude", "url": "https://code.claude.com/docs/en/setup",   # i18n-ignore (a product's name)
+               "how": N_("Install Claude Code, then run “claude” once in a terminal to sign in."),
+               "signin": N_("Claude Code isn't signed in here: open a terminal, run “claude” and sign in, then try again.")},
     "codex": {"name": "Codex", "program": "codex", "url": "https://developers.openai.com/codex/cli",
-              "how": "Install Codex (npm install -g @openai/codex, or brew install codex), then run “codex” once in a terminal to sign in.",
-              "signin": "Codex isn't signed in here: open a terminal, run “codex” and sign in, then try again."},
-    "gemini": {"name": "Gemini CLI", "program": "gemini", "url": "https://github.com/google-gemini/gemini-cli",
-               "how": "Install Gemini CLI (npm install -g @google/gemini-cli, or brew install gemini-cli), then run “gemini” once in a terminal to sign in.",
-               "signin": "Gemini CLI isn't signed in here: open a terminal, run “gemini” and sign in, then try again."},
-}
+              "how": N_("Install Codex (npm install -g @openai/codex, or brew install codex), then run “codex” once in a terminal to sign in."),
+              "signin": N_("Codex isn't signed in here: open a terminal, run “codex” and sign in, then try again.")},
+    "gemini": {"name": "Gemini CLI", "program": "gemini", "url": "https://github.com/google-gemini/gemini-cli",   # i18n-ignore (a product's name)
+               "how": N_("Install Gemini CLI (npm install -g @google/gemini-cli, or brew install gemini-cli), then run “gemini” once in a terminal to sign in."),
+               "signin": N_("Gemini CLI isn't signed in here: open a terminal, run “gemini” and sign in, then try again.")},
+}   # (how / signin shown through _())
 ORDER = ("claude", "codex", "gemini", "custom")
-SIGNIN_WORDS = ("not logged in", "please log in", "login required", "/login", "authenticat", "unauthorized", "api key", "sign in")
+SIGNIN_WORDS = (   # i18n-ignore (what the programs print)
+    "not logged in", "please log in", "login required", "/login", "authenticat", "unauthorized", "api key", "sign in")
 
 
 class Command:
@@ -94,7 +96,7 @@ class Provider:
 
     def info(self) -> dict:
         i = INSTALL.get(self.id, {})
-        return {"id": self.id, "name": self.name, "program": self.program, "url": i.get("url", ""), "how": i.get("how", "")}
+        return {"id": self.id, "name": self.name, "program": self.program, "url": i.get("url", ""), "how": _(i["how"]) if i.get("how") else ""}
 
     def command(self, exe: str, *, level: str, session: str | None, prompt: str) -> Command:
         raise NotImplementedError
@@ -110,9 +112,10 @@ class Provider:
         """A failed run in plain words."""
         low = (stderr or "").lower()
         if any(w in low for w in SIGNIN_WORDS):
-            return INSTALL.get(self.id, {}).get("signin") or f"{self.name} isn't signed in here."
+            signin = INSTALL.get(self.id, {}).get("signin")
+            return _(signin) if signin else _("{name} isn't signed in here.", name=self.name)
         tail = "\n".join(ln for ln in (stderr or "").strip().splitlines()[-6:])
-        return f"{self.name} stopped with an error (exit code {code})." + (f"\n{_short(tail, 800)}" if tail else "")
+        return _("{name} stopped with an error (exit code {code}).", name=self.name, code=str(code)) + (f"\n{_short(tail, 800)}" if tail else "")
 
 
 # Claude Code -------------------------------------------------------------------------------------------
@@ -122,26 +125,26 @@ def tool_words(name: str, inp: dict, cwd: str = "") -> tuple[str, str]:
     inp = inp if isinstance(inp, dict) else {}
     path = _rel(str(inp.get("file_path") or inp.get("notebook_path") or inp.get("path") or ""), cwd)
     if name == "Read":
-        return f"Reading {path or 'a file'}", ""
+        return (_("Reading {path}", path=path) if path else _("Reading a file")), ""
     if name == "Write":
-        return f"Writing {path or 'a file'}", ""
+        return (_("Writing {path}", path=path) if path else _("Writing a file")), ""
     if name in ("Edit", "MultiEdit"):
-        return f"Editing {path or 'a file'}", ""
+        return (_("Editing {path}", path=path) if path else _("Editing a file")), ""
     if name == "NotebookEdit":
-        return f"Editing the notebook {path}", ""
+        return _("Editing the notebook {path}", path=path), ""
     if name in ("Bash", "PowerShell"):
-        return "Running a command", _short(inp.get("command", ""))
+        return _("Running a command"), _short(inp.get("command", ""))
     if name in ("Glob", "Grep"):
-        return "Searching files", _short(inp.get("pattern", ""))
+        return _("Searching files"), _short(inp.get("pattern", ""))
     if name == "WebSearch":
-        return "Searching the web", _short(inp.get("query", ""))
+        return _("Searching the web"), _short(inp.get("query", ""))
     if name == "WebFetch":
-        return "Reading a web page", _short(inp.get("url", ""))
+        return _("Reading a web page"), _short(inp.get("url", ""))
     if name in ("Task", "Agent"):
-        return "Starting a helper agent", _short(inp.get("description", ""))
+        return _("Starting a helper agent"), _short(inp.get("description", ""))
     if name == "TodoWrite":
-        return "Updating its to-do list", ""
-    return f"Using {name}", ""
+        return _("Updating its to-do list"), ""
+    return _("Using {tool}", tool=name), ""
 
 
 def ask_words(agent: str, name: str, inp: dict, cwd: str = "") -> tuple[str, str]:
@@ -149,20 +152,22 @@ def ask_words(agent: str, name: str, inp: dict, cwd: str = "") -> tuple[str, str
     inp = inp if isinstance(inp, dict) else {}
     path = _rel(str(inp.get("file_path") or inp.get("notebook_path") or ""), cwd)
     if name == "Write":
-        return f"{agent} wants to write {path or 'a file'}", _short(inp.get("content", ""), 600)
+        return (_("{agent} wants to write {path}", agent=agent, path=path) if path else _("{agent} wants to write a file", agent=agent)), \
+            _short(inp.get("content", ""), 600)
     if name in ("Edit", "MultiEdit", "NotebookEdit"):
-        return f"{agent} wants to edit {path or 'a file'}", _short(inp.get("new_string", "") or inp.get("new_source", ""), 600)
+        return (_("{agent} wants to edit {path}", agent=agent, path=path) if path else _("{agent} wants to edit a file", agent=agent)), \
+            _short(inp.get("new_string", "") or inp.get("new_source", ""), 600)
     if name in ("Bash", "PowerShell"):
-        return f"{agent} wants to run a command", _short(inp.get("command", ""), 600)
+        return _("{agent} wants to run a command", agent=agent), _short(inp.get("command", ""), 600)
     if name == "WebFetch":
-        return f"{agent} wants to read a web page", _short(inp.get("url", ""))
+        return _("{agent} wants to read a web page", agent=agent), _short(inp.get("url", ""))
     if name == "WebSearch":
-        return f"{agent} wants to search the web", _short(inp.get("query", ""))
-    return f"{agent} wants to use {name}", _short(json.dumps(inp, ensure_ascii=False), 600) if inp else ""
+        return _("{agent} wants to search the web", agent=agent), _short(inp.get("query", ""))
+    return _("{agent} wants to use {tool}", agent=agent, tool=name), _short(json.dumps(inp, ensure_ascii=False), 600) if inp else ""
 
 
 class Claude(Provider):
-    id, name, program, can_ask = "claude", "Claude Code", "claude", True
+    id, name, program, can_ask = "claude", "Claude Code", "claude", True   # i18n-ignore (a product's name)
     BASE = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
             "--disallowed-tools", "AskUserQuestion"]
 
@@ -233,17 +238,18 @@ class Claude(Provider):
                             "input": req.get("input") or {}})
             else:   # (nothing else is expected: no hooks or MCP servers of the app's own are given)
                 out.append({"kind": "reply", "line": json.dumps({"type": "control_response", "response": {
-                    "subtype": "error", "request_id": rid, "error": f"The app doesn't handle {req.get('subtype')!r}"}})})
+                    "subtype": "error", "request_id": rid, "error": f"The app doesn't handle {req.get('subtype')!r}"}})})   # i18n-ignore (to the program)
         elif t == "system" and ev.get("subtype") == "api_retry":
-            out.append({"kind": "note", "words": f"{self.name} is trying again ({ev.get('error') or 'the service was busy'})."})
+            out.append({"kind": "note", "words": _("{name} is trying again ({why}).", name=self.name, why=str(ev["error"])) if ev.get("error")
+                        else _("{name} is trying again (the service was busy).", name=self.name)})
         elif t == "result":
             if ev.get("is_error") or (ev.get("subtype") and ev.get("subtype") != "success"):
                 words = ev.get("result") if isinstance(ev.get("result"), str) and ev.get("result") else {
-                    "error_max_turns": "It stopped: it reached its limit of steps.",
-                    "error_during_execution": "It stopped because of an error.",
-                }.get(ev.get("subtype"), "It stopped because of an error.")
+                    "error_max_turns": _("It stopped: it reached its limit of steps."),
+                    "error_during_execution": _("It stopped because of an error."),
+                }.get(ev.get("subtype"), _("It stopped because of an error."))
                 if any(w in str(words).lower() for w in SIGNIN_WORDS):
-                    words = INSTALL["claude"]["signin"]
+                    words = _(INSTALL["claude"]["signin"])
                 turn.failed = str(words)
                 out.append({"kind": "error", "words": _short(words, 1200)})
             elif not turn.any_text and isinstance(ev.get("result"), str) and ev["result"]:
@@ -257,7 +263,7 @@ class Claude(Provider):
         if allow:
             resp = {"behavior": "allow", "updatedInput": ask.get("input") or {}}
         else:
-            resp = {"behavior": "deny", "message": "The person said no in the app. Don't try another way to do this; ask them instead."}
+            resp = {"behavior": "deny", "message": "The person said no in the app. Don't try another way to do this; ask them instead."}   # i18n-ignore (to the agent)
         return json.dumps({"type": "control_response", "response": {"subtype": "success", "request_id": ask["id"], "response": resp}})
 
 
@@ -306,29 +312,30 @@ class Codex(Provider):
                 detail = _short(it.get("command", ""))
                 if done and state == "failed" and it.get("aggregated_output"):
                     detail += "\n" + _short(it["aggregated_output"], 600)
-                out.append({"kind": "activity", "id": iid, "words": "Running a command", "detail": detail, "state": state})
+                out.append({"kind": "activity", "id": iid, "words": _("Running a command"), "detail": detail, "state": state})
             elif kind == "file_change":
                 changes = it.get("changes") or []
                 if done:
                     turn.counts["changes"] += len(changes)
-                verbs = {"add": "added", "delete": "deleted", "update": "changed"}
-                detail = "\n".join(f"{_rel(c.get('path', ''), turn.cwd)} ({verbs.get(str((c.get('kind') or {}).get('type') if isinstance(c.get('kind'), dict) else c.get('kind')), 'changed')})"
+                verbs = {"add": N_("{path} (added)"), "delete": N_("{path} (deleted)"), "update": N_("{path} (changed)")}
+                detail = "\n".join(_(verbs.get(str((c.get('kind') or {}).get('type') if isinstance(c.get('kind'), dict) else c.get('kind')), verbs["update"]),
+                                      path=_rel(c.get('path', ''), turn.cwd))
                                    for c in changes if isinstance(c, dict))
-                out.append({"kind": "activity", "id": iid, "words": "Changing files", "detail": detail, "state": state})
+                out.append({"kind": "activity", "id": iid, "words": _("Changing files"), "detail": detail, "state": state})
             elif kind == "mcp_tool_call":
-                out.append({"kind": "activity", "id": iid, "words": f"Using {it.get('tool', 'a tool')}", "detail": it.get("server", ""), "state": state})
+                out.append({"kind": "activity", "id": iid, "words": _("Using {tool}", tool=it["tool"]) if "tool" in it else _("Using a tool"), "detail": it.get("server", ""), "state": state})
             elif kind == "web_search":
-                out.append({"kind": "activity", "id": iid, "words": "Searching the web", "detail": _short(it.get("query", "")), "state": state})
+                out.append({"kind": "activity", "id": iid, "words": _("Searching the web"), "detail": _short(it.get("query", "")), "state": state})
             elif kind == "todo_list":
                 items = it.get("items") or []
                 detail = "\n".join(("✓ " if x.get("completed") else "• ") + str(x.get("text", "")) for x in items if isinstance(x, dict))
-                out.append({"kind": "activity", "id": iid, "words": "Its plan", "detail": detail, "state": "done" if done else "running"})
+                out.append({"kind": "activity", "id": iid, "words": _("Its plan"), "detail": detail, "state": "done" if done else "running"})
             elif kind == "error" and it.get("message"):
                 out.append({"kind": "note", "words": _short(it["message"])})
         elif t == "turn.failed":
-            words = ((ev.get("error") or {}).get("message")) or "The turn failed."
+            words = ((ev.get("error") or {}).get("message")) or _("The turn failed.")
             if any(w in words.lower() for w in SIGNIN_WORDS):
-                words = INSTALL["codex"]["signin"]
+                words = _(INSTALL["codex"]["signin"])
             turn.failed = words
             out.append({"kind": "error", "words": _short(words, 1200)})
             turn.ended = True
@@ -343,14 +350,16 @@ class Codex(Provider):
 
 # Gemini CLI --------------------------------------------------------------------------------------------
 
-GEMINI_TOOLS = {"read_file": "Reading", "read_many_files": "Reading files", "write_file": "Writing", "replace": "Editing",
-                "run_shell_command": "Running a command", "glob": "Searching files", "search_file_content": "Searching files",
-                "grep": "Searching files", "list_directory": "Listing a folder", "google_web_search": "Searching the web",
-                "web_fetch": "Reading a web page"}
+GEMINI_TOOLS = {"read_file": N_("Reading"), "read_many_files": N_("Reading files"), "write_file": N_("Writing"), "replace": N_("Editing"),
+                "run_shell_command": N_("Running a command"), "glob": N_("Searching files"), "search_file_content": N_("Searching files"),
+                "grep": N_("Searching files"), "list_directory": N_("Listing a folder"), "google_web_search": N_("Searching the web"),
+                "web_fetch": N_("Reading a web page")}   # (shown through _())
+# A Gemini CLI tool on a file, said with the file's path
+GEMINI_PATH_WORDS = {"Reading": N_("Reading {path}"), "Writing": N_("Writing {path}"), "Editing": N_("Editing {path}")}
 
 
 class Gemini(Provider):
-    id, name, program = "gemini", "Gemini CLI", "gemini"
+    id, name, program = "gemini", "Gemini CLI", "gemini"   # i18n-ignore (a product's name)
 
     def command(self, exe, *, level, session, prompt):
         args = [exe, "--output-format", "stream-json", *levels.plan(self.id, level)["args"], *self.extra_args]
@@ -380,13 +389,18 @@ class Gemini(Provider):
         elif t == "tool_use":
             name = ev.get("tool_name", "")
             params = ev.get("parameters") or {}
-            verb = GEMINI_TOOLS.get(name, f"Using {name}")
+            verb = GEMINI_TOOLS.get(name)
             path = _rel(str(params.get("file_path") or params.get("absolute_path") or params.get("path") or ""), turn.cwd)
             if name == "run_shell_command":
                 turn.counts["commands"] += 1
             if name in ("write_file", "replace"):
                 turn.counts["changes"] += 1
-            words = f"{verb} {path}".strip() if verb in ("Reading", "Writing", "Editing") else verb
+            if verb is None:
+                words = _("Using {tool}", tool=name)
+            elif verb in GEMINI_PATH_WORDS and path:
+                words = _(GEMINI_PATH_WORDS[verb], path=path)
+            else:
+                words = _(verb)
             detail = _short(params.get("command") or params.get("query") or params.get("pattern") or params.get("url") or "")
             out.append({"kind": "activity", "id": ev.get("tool_id", ""), "words": words, "detail": detail, "state": "running"})
         elif t == "tool_result":
@@ -398,9 +412,9 @@ class Gemini(Provider):
             out.append({"kind": "error" if ev.get("severity") == "error" else "note", "words": words})
         elif t == "result":
             if ev.get("status") == "error":
-                words = ((ev.get("error") or {}).get("message")) or "It stopped because of an error."
+                words = ((ev.get("error") or {}).get("message")) or _("It stopped because of an error.")
                 if any(w in words.lower() for w in SIGNIN_WORDS):
-                    words = INSTALL["gemini"]["signin"]
+                    words = _(INSTALL["gemini"]["signin"])
                 turn.failed = words
                 out.append({"kind": "error", "words": _short(words, 1200)})
             turn.ended = True
@@ -409,6 +423,17 @@ class Gemini(Provider):
 
 
 # A custom command --------------------------------------------------------------------------------------
+
+# The contract as the panel shows it (Custom's docstring, in words to translate: "{prompt}" written '{'prompt'}')
+CUSTOM_CONTRACT = N_(
+    "- The command line is split as a shell would (quotes kept together), but no shell runs it.\n"
+    "    - Where an argument holds '{'prompt'}', the message is put there; otherwise the message is sent on\n"
+    "      the program's stdin, which is then closed.\n"
+    "    - Whatever it prints on stdout is shown as its reply, as it comes. A non-zero exit is shown as an\n"
+    "      error, with the last lines it printed on stderr.\n"
+    "    - It runs in the conversation's folder, with LABAPP_AGENT_LEVEL (look, ask, edit, auto),\n"
+    "      LABAPP_AGENT_APP and LABAPP_AGENT_FOLDER set. Each message is a run of its own: the app keeps\n"
+    "      no memory between them (a program can keep its own, by folder).")
 
 class Custom(Provider):
     """Any other agent, from Settings ▸ AI agents ▸ Custom command. The contract (also in the panel):
@@ -425,12 +450,12 @@ class Custom(Provider):
     id, program = "custom", ""
 
     def __init__(self, name: str = "", command: str = ""):
-        self.name = (name or "").strip() or "Custom agent"
+        self.name = (name or "").strip() or _("Custom agent")
         self.line = (command or "").strip()
         self.program = split(self.line)[0] if self.line else ""
 
     def info(self):
-        return {"id": "custom", "name": self.name, "program": self.program, "url": "", "how": "Settings ▸ AI agents ▸ Custom command."}
+        return {"id": "custom", "name": self.name, "program": self.program, "url": "", "how": _("Settings ▸ AI agents ▸ Custom command.")}
 
     def command(self, exe, *, level, session, prompt):
         parts = split(self.line)

@@ -264,13 +264,13 @@ def verify_pdf(path: str, content_type: str = "") -> None:
             fh.seek(max(0, size - TAIL))
             tail = fh.read()
     except OSError as exc:
-        raise NotPdf(f"the download couldn't be read: {exc}") from exc
+        raise NotPdf(f"the download couldn't be read: {exc}") from exc   # i18n-ignore (LookupFailed stays English: archive matches its words)
     if not re.match(rb"^(?:\xef\xbb\xbf)?\s{0,16}%PDF-\d", head):
         looks = head.lstrip()[:200].lower()
         page = looks.startswith((b"<!doctype html", b"<html", b"<?xml", b"<head", b"{")) or (content_type or "").startswith("text/html")
-        raise NotPdf("gave a web page, not a PDF (it may want a login)" if page else "gave something that isn't a PDF")
+        raise NotPdf("gave a web page, not a PDF (it may want a login)" if page else "gave something that isn't a PDF")   # i18n-ignore (LookupFailed stays English: archive matches its words)
     if b"%%EOF" not in tail:
-        raise NotPdf("gave a PDF that was cut short")
+        raise NotPdf("gave a PDF that was cut short")   # i18n-ignore (LookupFailed stays English: archive matches its words)
 
 
 def fetch(http: Http, loc: Location, folder: str) -> str:
@@ -283,7 +283,7 @@ def fetch(http: Http, loc: Location, folder: str) -> str:
         try:
             verify_pdf(path, ans.content_type)
         except NotPdf as exc:
-            raise NotPdf(f"{urllib.parse.urlparse(ans.url or loc.url).netloc} {exc}") from exc
+            raise NotPdf(f"{urllib.parse.urlparse(ans.url or loc.url).netloc} {exc}") from exc   # i18n-ignore (LookupFailed stays English: archive matches its words)
         return path
     except Exception:
         if os.path.exists(path):

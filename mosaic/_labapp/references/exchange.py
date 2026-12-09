@@ -4,8 +4,16 @@
   RIS       .ris   EndNote, Zotero, Mendeley, Papers and most others
   CSL JSON  .json  Zotero, and the tools that format citations with CSL (citeproc), losslessly
 
+  BibLaTeX  .bib   biber and biblatex (LaTeX), written only (read through from_bibtex)
+  CSV       .csv   spreadsheets (Excel, Numbers, LibreOffice), written only
+  EndNote   .xml   EndNote's XML (File ▸ Import), written only (archive reads it: importers/endnote.py)
+
     to_bibtex(refs) / to_ris(refs) / to_csljson(refs)       refs: library references (their csl, cited
                                                             by their key) or plain CSL items (by "id")
+    to_biblatex(refs) / to_csv(refs, columns, excel=…) / to_endnote_xml(refs)
+    with_aliases(refs)                                      each library reference once more under each
+                                                            of its aliases (for an export that keeps old
+                                                            keys working)
     from_bibtex(text) / from_ris(text) / from_csljson(text) -> [CSL item], each with "id" = the key or
                                                             id it had in the file (an alias to keep)
     from_file(path) -> [CSL item]                           by its extension, else by its content
@@ -252,6 +260,14 @@ def to_csljson(refs: list) -> str:
 
 
 def render(refs: list, fmt: str) -> str:
+    """refs as text in a format: "bib" (BibTeX, also when unknown), "ris", "json", "biblatex", "csv"
+    (the default columns, plain UTF-8) or "endnote" (EndNote XML)."""
+    if fmt == "biblatex":
+        return to_biblatex(refs)
+    if fmt == "csv":
+        return to_csv(refs)
+    if fmt in ("endnote", "xml"):
+        return to_endnote_xml(refs)
     return to_ris(refs) if fmt == "ris" else to_csljson(refs) if fmt == "json" else to_bibtex(refs)
 
 
@@ -263,6 +279,298 @@ def write(refs: list, fmt: str, path: str) -> int:
         fh.write(text)
     os.replace(tmp, path)
     return len(items_of(refs))
+
+
+def with_aliases(refs: list) -> list:
+    """Library references, each followed by a copy of itself under each of its aliases (an export
+    whose old keys still find the paper in a LaTeX document); plain CSL items as they are."""
+    out = []
+    for r in refs or []:
+        out.append(r)
+        if isinstance(r, dict) and isinstance(r.get("csl"), dict) and "key" in r:
+            for a in r.get("aliases") or []:
+                if a and a != r.get("key") and ":" not in str(a):   # (endnote:12 and the like aren't citation keys)
+                    out.append({**r, "key": a})
+    return out
+
+
+# 3b. BibLaTeX out -------------------------------------------------------------------------------
+
+# CSL type -> BibLaTeX entry type (biblatex's manual, section 2.1: the regular types and the ones it
+# defines without styles). A CSL type that the entry type doesn't read back as (BIB_TO_CSL) is also
+# written as entrysubtype, so archive reads the exact type back; magazines and newspapers use
+# biblatex's own entrysubtype words.
+BIBLATEX_TYPES = {
+    "article": "misc", "article-journal": "article", "article-magazine": "article", "article-newspaper": "article",
+    "bill": "legislation", "book": "book", "broadcast": "video", "chapter": "incollection", "classic": "book",
+    "collection": "collection", "dataset": "dataset", "document": "misc", "entry": "inreference",
+    "entry-dictionary": "inreference", "entry-encyclopedia": "inreference", "event": "misc", "figure": "image",
+    "graphic": "image", "hearing": "misc", "interview": "misc", "legal_case": "jurisdiction", "legislation": "legislation",
+    "manuscript": "unpublished", "map": "misc", "motion_picture": "movie", "musical_score": "music", "pamphlet": "booklet",
+    "paper-conference": "inproceedings", "patent": "patent", "performance": "performance", "periodical": "periodical",
+    "personal_communication": "letter", "post": "online", "post-weblog": "online", "regulation": "legislation",
+    "report": "report", "review": "review", "review-book": "review", "software": "software", "song": "music",
+    "speech": "unpublished", "standard": "standard", "thesis": "thesis", "treaty": "misc", "webpage": "online",
+}
+_SUBTYPE_WORDS = {"article-magazine": "magazine", "article-newspaper": "newspaper"}
+_IN_BOOK = ("incollection", "inproceedings", "inreference")
+
+
+def _iso_date(d) -> str:
+    """A CSL date as biblatex's ISO 8601 form ("2022-01-12", "2022-01", "2022"; a range with "/")."""
+    if not isinstance(d, dict):
+        return ""
+    parts = d.get("date-parts")
+    if isinstance(parts, list) and parts and isinstance(parts[0], list) and parts[0]:
+        def one(p):
+            p = [x for x in p if x not in (None, "")]
+            if not p or not str(p[0]).lstrip("-").isdigit():
+                return ""
+            out = f"{int(p[0]):04d}"
+            for x in p[1:3]:
+                if not str(x).isdigit():
+                    break
+                out += f"-{int(x):02d}"
+            return out
+        first = one(parts[0])
+        last = one(parts[1]) if len(parts) > 1 and isinstance(parts[1], list) else ""
+        return f"{first}/{last}" if first and last and last != first else first
+    lit = str(d.get("literal") or d.get("raw") or "")
+    m = re.search(r"\b(1[5-9]\d\d|20\d\d)\b", lit)
+    return m.group(1) if m else ""
+
+
+def biblatex_entry(r: dict, n: int = 1) -> str:
+    ctype = r.get("type", "")
+    kind = BIBLATEX_TYPES.get(ctype, "misc")
+    fields: list[tuple[str, str]] = []
+
+    def add(k: str, v, raw: bool = False) -> None:
+        text = str(v if v is not None else "").strip()
+        if text:
+            fields.append((k, text if raw else _tex(text)))
+    sub = _SUBTYPE_WORDS.get(ctype) or (ctype if ctype and BIB_TO_CSL.get(kind, "article") != ctype else "")
+    add("entrysubtype", sub, raw=True)
+    for role, field in (("author", "author"), ("editor", "editor"), ("translator", "translator")):
+        if r.get(role):
+            fields.append((field, _bib_names(r[role])))
+    if r.get("title"):
+        fields.append(("title", "{" + _tex(r["title"]) + "}"))
+    add("shorttitle", r.get("title-short") or r.get("shortTitle"))
+    container = r.get("container-title")
+    if container and kind in _IN_BOOK:
+        fields.append(("booktitle", "{" + _tex(container) + "}"))
+    elif container:
+        add("journaltitle", container)
+    add("shortjournal", r.get("container-title-short") or r.get("journalAbbreviation"))
+    add("series", r.get("collection-title"))
+    add("date", _iso_date(r.get("issued")), raw=True)
+    add("volume", r.get("volume"))
+    add("number", r.get("issue") if kind not in ("report", "patent", "standard") else r.get("number"))
+    if kind in ("report", "patent", "standard") and r.get("issue"):
+        add("issue", r.get("issue"))
+    first, last = _pages(r.get("page"))
+    add("pages", f"{first}--{last}" if last else first)
+    add("pagetotal", r.get("number-of-pages"))
+    if kind in ("thesis", "report"):
+        add("institution", r.get("publisher"))
+        add("type", r.get("genre"))
+    else:
+        add("publisher", r.get("publisher"))
+    add("location", r.get("publisher-place"))
+    add("edition", r.get("edition"))
+    add("version", r.get("version"))
+    add("eventtitle", r.get("event-title") or (r.get("event") if isinstance(r.get("event"), str) else None))
+    add("venue", r.get("event-place"))
+    add("isbn", r.get("ISBN"))
+    add("issn", r.get("ISSN"))
+    add("doi", r.get("DOI"), raw=True)
+    if r.get("PMID"):
+        add("eprint", r.get("PMID"), raw=True)
+        add("eprinttype", "pubmed", raw=True)
+    add("pmcid", r.get("PMCID"), raw=True)
+    add("url", r.get("URL"), raw=True)
+    add("urldate", _iso_date(r.get("accessed")), raw=True)
+    add("abstract", r.get("abstract"))
+    add("keywords", r.get("keyword"))
+    add("language", r.get("language"))
+    add("note", r.get("note"))
+    body = ",\n".join(f"  {k} = {{{v}}}" for k, v in fields)
+    return f"@{kind}{{{_bib_key(r, n)},\n{body}\n}}\n"
+
+
+def to_biblatex(refs: list) -> str:
+    return "\n".join(biblatex_entry(r, i + 1) for i, r in enumerate(items_of(refs)))
+
+
+# 3c. CSV out ------------------------------------------------------------------------------------
+
+def _names_text(names) -> str:
+    return "; ".join(_name(a, False) for a in names or [] if isinstance(a, dict))
+
+
+def _csv_date(r: dict) -> str:
+    return _iso_date(r.get("issued")).split("/")[0]
+
+
+# The columns a CSV can have, in the order offered: id -> (heading, the value from a CSL item)
+CSV_COLUMNS = {
+    "key": ("Key", lambda r: r.get("id")),
+    "type": ("Type", lambda r: r.get("type")),
+    "authors": ("Authors", lambda r: _names_text(r.get("author"))),
+    "title": ("Title", lambda r: _plain(r.get("title"))),
+    "year": ("Year", lambda r: (_date_parts(r) or [""])[0]),
+    "date": ("Date", _csv_date),
+    "journal": ("Journal", lambda r: _plain(r.get("container-title"))),
+    "journal-short": ("Journal abbreviation", lambda r: _plain(r.get("container-title-short"))),   # i18n-ignore (the file's own English: callers pass translated headings)
+    "volume": ("Volume", lambda r: r.get("volume")),
+    "issue": ("Issue", lambda r: r.get("issue")),
+    "pages": ("Pages", lambda r: r.get("page")),
+    "publisher": ("Publisher", lambda r: r.get("publisher")),
+    "place": ("Place", lambda r: r.get("publisher-place")),
+    "editors": ("Editors", lambda r: _names_text(r.get("editor"))),
+    "edition": ("Edition", lambda r: r.get("edition")),
+    "doi": ("DOI", lambda r: r.get("DOI")),
+    "pmid": ("PMID", lambda r: r.get("PMID")),
+    "pmcid": ("PMCID", lambda r: r.get("PMCID")),
+    "isbn": ("ISBN", lambda r: r.get("ISBN")),
+    "issn": ("ISSN", lambda r: r.get("ISSN")),
+    "url": ("URL", lambda r: r.get("URL")),
+    "abstract": ("Abstract", lambda r: _plain(r.get("abstract"))),
+    "keywords": ("Keywords", lambda r: r.get("keyword")),
+    "language": ("Language", lambda r: r.get("language")),
+    "note": ("Extra", lambda r: r.get("note")),
+}
+CSV_DEFAULT = ["key", "authors", "title", "year", "journal", "volume", "issue", "pages", "doi", "url"]
+_FORMULA = re.compile(r"^(?:[=+@\t\r]|-(?![\d.\s]|$))")
+
+
+def to_csv(refs: list, columns: list | None = None, excel: bool = False, headings: dict | None = None,
+           extra: dict | None = None) -> str:
+    """refs as CSV (RFC 4180: commas, "…" around a value that needs it, "" for a quote, CRLF line
+    ends; a value's own line breaks kept inside its quotes). columns: CSV_COLUMNS ids in order (the
+    default CSV_DEFAULT), or ids of extra columns: extra = {id: (heading, fn(ref) -> value)}, where
+    ref is what was passed in (a library reference's folders, labels…). headings: other words for
+    the headings (a translation). excel: a byte-order mark first (so Excel reads it as UTF-8) and a
+    value that Excel would run as a formula ("=…", "+…", "@…") written with a ' before it."""
+    import csv
+    import io
+    extra = extra or {}
+    cols = [c for c in (columns or CSV_DEFAULT) if c in CSV_COLUMNS or c in extra]
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\r\n")
+    w.writerow([(headings or {}).get(c) or (extra[c][0] if c in extra else CSV_COLUMNS[c][0]) for c in cols])
+    originals = [r for r in refs or [] if isinstance(r, dict)]
+    for orig, item in zip(originals, items_of(originals)):
+        row = []
+        for c in cols:
+            try:
+                v = extra[c][1](orig) if c in extra else CSV_COLUMNS[c][1](item)
+            except Exception:   # noqa: BLE001 (a value that can't be made is left empty)
+                v = ""
+            text = "" if v is None else str(v)
+            if excel and _FORMULA.match(text):
+                text = "'" + text
+            row.append(text)
+        w.writerow(row)
+    return ("﻿" if excel else "") + buf.getvalue()
+
+
+# 3d. EndNote XML out ----------------------------------------------------------------------------
+
+# CSL type -> EndNote's reference type (name, number). The numbers are EndNote's own (as its XML
+# export writes them); types without a sure number go as Generic.
+ENDNOTE_TYPES = {
+    "article-journal": ("Journal Article", 17), "review": ("Journal Article", 17), "review-book": ("Journal Article", 17),   # i18n-ignore (EndNote's own type names)
+    "article-magazine": ("Magazine Article", 19), "article-newspaper": ("Newspaper Article", 23),   # i18n-ignore (EndNote's own type names)
+    "book": ("Book", 6), "classic": ("Book", 6), "collection": ("Book", 6), "chapter": ("Book Section", 5),   # i18n-ignore (EndNote's own type names)
+    "paper-conference": ("Conference Proceedings", 10), "speech": ("Conference Paper", 47), "thesis": ("Thesis", 32),   # i18n-ignore (EndNote's own type names)
+    "report": ("Report", 27), "webpage": ("Web Page", 12), "post": ("Web Page", 12), "post-weblog": ("Blog", 56),   # i18n-ignore (EndNote's own type names)
+    "manuscript": ("Manuscript", 36), "patent": ("Patent", 25), "software": ("Computer Program", 9),   # i18n-ignore (EndNote's own type names)
+    "map": ("Map", 20), "motion_picture": ("Film or Broadcast", 21), "broadcast": ("Film or Broadcast", 21),   # i18n-ignore (EndNote's own type names)
+    "graphic": ("Artwork", 2), "bill": ("Bill", 4), "legislation": ("Statute", 31),   # i18n-ignore (EndNote's own type names)
+    "hearing": ("Hearing", 14), "personal_communication": ("Personal Communication", 26),   # i18n-ignore (EndNote's own type names)
+    "interview": ("Personal Communication", 26), "entry-dictionary": ("Dictionary", 52),   # i18n-ignore (EndNote's own type names)
+    "entry-encyclopedia": ("Encyclopedia", 53), "song": ("Music", 61), "musical_score": ("Music", 61),   # i18n-ignore (EndNote's own type names)
+}
+GENERIC = ("Generic", 13)
+
+
+_NOT_XML = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
+
+
+def endnote_record(r: dict, n: int, ET) -> object:
+    rec = ET.Element("record")
+    ET.SubElement(rec, "database", name="archive.enl", path="archive.enl").text = "archive.enl"
+    ET.SubElement(rec, "source-app", name="archive", version="1").text = "archive"
+    ET.SubElement(rec, "rec-number").text = str(n)
+    name, num = ENDNOTE_TYPES.get(r.get("type", ""), GENERIC)
+    ET.SubElement(rec, "ref-type", name=name).text = str(num)
+
+    def text(parent, tag: str, v) -> None:
+        t = re.sub(r"\s+", " ", _plain(v)) if tag not in ("abstract", "notes") else _plain(v)
+        t = _NOT_XML.sub("", t)
+        if t:
+            ET.SubElement(parent, tag).text = t
+    people = [(role, tag) for role, tag in (("author", "authors"), ("editor", "secondary-authors"),
+                                            ("translator", "translated-authors")) if r.get(role)]
+    if people:
+        contributors = ET.SubElement(rec, "contributors")
+        for role, tag in people:
+            group = ET.SubElement(contributors, tag)
+            for a in r[role]:
+                if isinstance(a, dict) and _name(a, False):
+                    ET.SubElement(group, "author").text = _NOT_XML.sub("", _name(a, False))
+    titles = ET.SubElement(rec, "titles")
+    text(titles, "title", r.get("title"))
+    text(titles, "secondary-title", r.get("container-title"))
+    text(titles, "tertiary-title", r.get("collection-title"))
+    text(titles, "alt-title", r.get("container-title-short"))
+    text(titles, "short-title", r.get("title-short"))
+    if r.get("container-title") and name in ("Journal Article", "Magazine Article", "Newspaper Article"):   # i18n-ignore (EndNote's own type names)
+        per = ET.SubElement(rec, "periodical")
+        text(per, "full-title", r.get("container-title"))
+        text(per, "abbr-1", r.get("container-title-short"))
+    first, last = _pages(r.get("page"))
+    text(rec, "pages", f"{first}-{last}" if last else first)
+    text(rec, "volume", r.get("volume"))
+    text(rec, "number", r.get("issue") or r.get("number"))
+    text(rec, "edition", r.get("edition"))
+    if r.get("keyword"):
+        kws = ET.SubElement(rec, "keywords")
+        for kw in re.split(r"[;,]\s*", str(r["keyword"])):
+            text(kws, "keyword", kw)
+    parts = _date_parts(r)
+    if parts:
+        dates = ET.SubElement(rec, "dates")
+        ET.SubElement(dates, "year").text = str(parts[0])
+        if len(parts) > 1:
+            ET.SubElement(ET.SubElement(dates, "pub-dates"), "date").text = _iso_date(r.get("issued")).split("/")[0]
+    text(rec, "pub-location", r.get("publisher-place"))
+    text(rec, "publisher", r.get("publisher"))
+    text(rec, "isbn", r.get("ISBN") or r.get("ISSN"))
+    text(rec, "accession-num", r.get("PMID"))
+    text(rec, "label", r.get("id"))
+    text(rec, "work-type", r.get("genre"))
+    text(rec, "abstract", r.get("abstract"))
+    text(rec, "notes", r.get("note"))
+    if r.get("URL"):
+        ET.SubElement(ET.SubElement(ET.SubElement(rec, "urls"), "related-urls"), "url").text = _NOT_XML.sub("", str(r["URL"]))
+    text(rec, "electronic-resource-num", r.get("DOI"))
+    text(rec, "language", r.get("language"))
+    return rec
+
+
+def to_endnote_xml(refs: list) -> str:
+    """EndNote's XML: <xml><records><record>…, as EndNote's File ▸ Export… ▸ XML writes it (plain
+    text in each field; EndNote's <style> wrappers are optional on import)."""
+    import xml.etree.ElementTree as ET
+    root = ET.Element("xml")
+    records = ET.SubElement(root, "records")
+    for i, r in enumerate(items_of(refs)):
+        records.append(endnote_record(r, i + 1, ET))
+    ET.indent(root, space="  ")
+    return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="unicode") + "\n"
 
 
 # 4. BibTeX in ----------------------------------------------------------------------------------
@@ -448,6 +756,20 @@ BIB_TO_CSL = {"article": "article-journal", "book": "book", "inbook": "chapter",
               "unpublished": "manuscript", "manual": "report", "misc": "article", "online": "webpage", "electronic": "webpage",
               "www": "webpage", "dataset": "dataset", "software": "software", "patent": "patent", "booklet": "book",
               "preprint": "article"}
+# BibLaTeX's other entry types (biblatex's manual, 2.1)
+BIB_TO_CSL.update({"inreference": "entry-encyclopedia", "reference": "book", "mvreference": "book", "collection": "book",
+                   "mvcollection": "book", "mvbook": "book", "mvproceedings": "book", "bookinbook": "chapter",
+                   "suppbook": "chapter", "suppcollection": "chapter", "suppperiodical": "article-journal",
+                   "periodical": "periodical", "movie": "motion_picture", "video": "motion_picture", "audio": "song",
+                   "music": "song", "image": "graphic", "artwork": "graphic", "letter": "personal_communication",
+                   "legislation": "legislation", "jurisdiction": "legal_case", "standard": "standard", "review": "review",
+                   "performance": "performance", "commentary": "book"})
+CSL_TYPES = ("article", "article-journal", "article-magazine", "article-newspaper", "bill", "book", "broadcast", "chapter",
+             "classic", "collection", "dataset", "document", "entry", "entry-dictionary", "entry-encyclopedia", "event",
+             "figure", "graphic", "hearing", "interview", "legal_case", "legislation", "manuscript", "map", "motion_picture",
+             "musical_score", "pamphlet", "paper-conference", "patent", "performance", "periodical",
+             "personal_communication", "post", "post-weblog", "regulation", "report", "review", "review-book", "software",
+             "song", "speech", "standard", "thesis", "treaty", "webpage")
 
 
 def _bib_entries(text: str):
@@ -573,7 +895,12 @@ def from_bibtex(text: str) -> list[dict]:
             item["type"] = "article"
         if f.get("title"):
             item["title"] = t("title")
-        for role in ("author", "editor"):
+        sub = t("entrysubtype").strip().lower()
+        if sub in CSL_TYPES:   # (BibLaTeX written by archive: the exact CSL type)
+            item["type"] = sub
+        elif item["type"] == "article-journal" and sub in ("magazine", "newspaper"):
+            item["type"] = f"article-{sub}"
+        for role in ("author", "editor", "translator"):
             if f.get(role):
                 item[role] = [parse_name(n) for n in _split_top(f[role], " and ") if n.strip()]
         container = t("journal") or t("journaltitle") or t("booktitle")
@@ -596,13 +923,33 @@ def from_bibtex(text: str) -> list[dict]:
                          ("note", "note"), ("language", "language"), ("keywords", "keyword"), ("isbn", "ISBN"), ("issn", "ISSN")):
             if f.get(src) and dst not in item:
                 item[dst] = t(src)
+        if item["type"] in ("report", "patent", "standard") and f.get("number"):
+            item["number"] = t("number")   # (a report's number, not an issue)
+            item.pop("issue", None)
+            if f.get("issue"):
+                item["issue"] = t("issue")
+        # BibLaTeX's fields
+        for src, dst in (("shorttitle", "title-short"), ("series", "collection-title"), ("pagetotal", "number-of-pages"),
+                         ("version", "version"), ("eventtitle", "event-title"), ("venue", "event-place")):
+            if f.get(src) and dst not in item:
+                item[dst] = t(src)
+        if f.get("urldate"):
+            d = _date(f["urldate"])
+            if d:
+                item["accessed"] = {"date-parts": [d]}
+        if f.get("eprint") and str(f.get("eprinttype", "")).strip().lower() in ("pubmed", "pmid"):
+            item["PMID"] = re.sub(r"\s+", "", f["eprint"])
         if f.get("pages"):
             item["page"] = latex_to_text(f["pages"]).replace("–", "-")
         publisher = t("publisher") or t("school") or t("institution") or t("organization")
         if publisher:
             item["publisher"] = publisher
         if kind in ("phdthesis", "mastersthesis"):
-            item["genre"] = "PhD thesis" if kind == "phdthesis" else "Master's thesis"
+            item["genre"] = "PhD thesis" if kind == "phdthesis" else "Master's thesis"   # i18n-ignore (written into the library (CSL genre))
+        elif f.get("type") and item["type"] in ("thesis", "report"):
+            kind_word = t("type")
+            item["genre"] = {"phdthesis": "PhD thesis", "mathesis": "Master's thesis", "mastersthesis": "Master's thesis",   # i18n-ignore (written into the library (CSL genre))
+                             "techreport": "Technical report"}.get(kind_word.strip().lower(), kind_word)   # i18n-ignore (written into the library (CSL genre))
         for src, dst in (("doi", "DOI"), ("pmid", "PMID"), ("pmcid", "PMCID"), ("url", "URL")):
             if f.get(src):
                 v = re.sub(r"\s+", "", f[src].replace("\\_", "_").replace("{", "").replace("}", ""))

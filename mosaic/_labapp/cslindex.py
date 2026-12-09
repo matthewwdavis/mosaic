@@ -28,6 +28,8 @@ import sys
 import tarfile
 import xml.etree.ElementTree as ET
 
+from .i18n import _
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 INDEX_PATH = os.path.join(HERE, "csl_index.json.gz")
 NS = "{http://purl.org/net/xbiblio/csl}"
@@ -37,34 +39,34 @@ REPOSITORY = "https://github.com/citation-style-language/styles"
 # Publishers named by the folder the CSL project's generator read a dependent style from ("Generated
 # with .../generate_dependent_styles/data/<folder>"), else by the parent style's name.
 PUBLISHERS = {
-    "springer": "Springer", "springer-nature": "Springer Nature", "nature": "Springer Nature", "bmc": "BioMed Central",
-    "biomed-central": "BioMed Central", "elsevier": "Elsevier", "cell": "Cell Press", "taylor-and-francis": "Taylor & Francis",
-    "sage": "SAGE", "wiley": "Wiley", "frontiers": "Frontiers", "mdpi": "MDPI", "multidisciplinary-digital-publishing-institute": "MDPI",
-    "american-chemical-society": "American Chemical Society", "acs": "American Chemical Society", "ieee": "IEEE",
-    "institute-of-physics": "IOP Publishing", "iop": "IOP Publishing", "royal-society-of-chemistry": "Royal Society of Chemistry",
-    "rsc": "Royal Society of Chemistry", "cambridge-university-press": "Cambridge University Press", "oxford-university-press": "Oxford University Press",
-    "oup": "Oxford University Press", "plos": "PLOS", "copernicus-publications": "Copernicus", "copernicus": "Copernicus", "karger": "Karger",
-    "thieme": "Thieme", "pensoft": "Pensoft", "hindawi": "Hindawi", "aims": "AIMS Press", "american-physical-society": "American Physical Society",
-    "aps": "American Physical Society", "american-meteorological-society": "American Meteorological Society", "inter-research": "Inter-Research",
-    "mary-ann-liebert": "Mary Ann Liebert", "spandidos": "Spandidos", "dove-medical-press": "Dove Medical Press", "bmj": "BMJ",
-    "american-medical-association": "American Medical Association", "ama": "American Medical Association", "edp-sciences": "EDP Sciences",
-    "wolters-kluwer": "Wolters Kluwer", "lippincott": "Wolters Kluwer", "de-gruyter": "De Gruyter", "brill": "Brill", "emerald": "Emerald",
-    "american-society-for-microbiology": "American Society for Microbiology", "asm": "American Society for Microbiology",
-    "the-company-of-biologists": "The Company of Biologists", "american-physiological-society": "American Physiological Society",
-    "american-society-of-agronomy": "American Society of Agronomy", "american-phytopathological-society": "American Phytopathological Society",
-    "iucr": "International Union of Crystallography", "international-union-of-crystallography": "International Union of Crystallography",
-    "scielo": "SciELO", "trends": "Cell Press", "the-lancet": "Elsevier", "annual-reviews": "Annual Reviews", "emboj": "EMBO Press",
+    "springer": "Springer", "springer-nature": "Springer Nature", "nature": "Springer Nature", "bmc": "BioMed Central",   # i18n-ignore (publishers' names: data)
+    "biomed-central": "BioMed Central", "elsevier": "Elsevier", "cell": "Cell Press", "taylor-and-francis": "Taylor & Francis",   # i18n-ignore (publishers' names: data)
+    "sage": "SAGE", "wiley": "Wiley", "frontiers": "Frontiers", "mdpi": "MDPI", "multidisciplinary-digital-publishing-institute": "MDPI",   # i18n-ignore (publishers' names: data)
+    "american-chemical-society": "American Chemical Society", "acs": "American Chemical Society", "ieee": "IEEE",   # i18n-ignore (publishers' names: data)
+    "institute-of-physics": "IOP Publishing", "iop": "IOP Publishing", "royal-society-of-chemistry": "Royal Society of Chemistry",   # i18n-ignore (publishers' names: data)
+    "rsc": "Royal Society of Chemistry", "cambridge-university-press": "Cambridge University Press", "oxford-university-press": "Oxford University Press",   # i18n-ignore (publishers' names: data)
+    "oup": "Oxford University Press", "plos": "PLOS", "copernicus-publications": "Copernicus", "copernicus": "Copernicus", "karger": "Karger",   # i18n-ignore (publishers' names: data)
+    "thieme": "Thieme", "pensoft": "Pensoft", "hindawi": "Hindawi", "aims": "AIMS Press", "american-physical-society": "American Physical Society",   # i18n-ignore (publishers' names: data)
+    "aps": "American Physical Society", "american-meteorological-society": "American Meteorological Society", "inter-research": "Inter-Research",   # i18n-ignore (publishers' names: data)
+    "mary-ann-liebert": "Mary Ann Liebert", "spandidos": "Spandidos", "dove-medical-press": "Dove Medical Press", "bmj": "BMJ",   # i18n-ignore (publishers' names: data)
+    "american-medical-association": "American Medical Association", "ama": "American Medical Association", "edp-sciences": "EDP Sciences",   # i18n-ignore (publishers' names: data)
+    "wolters-kluwer": "Wolters Kluwer", "lippincott": "Wolters Kluwer", "de-gruyter": "De Gruyter", "brill": "Brill", "emerald": "Emerald",   # i18n-ignore (publishers' names: data)
+    "american-society-for-microbiology": "American Society for Microbiology", "asm": "American Society for Microbiology",   # i18n-ignore (publishers' names: data)
+    "the-company-of-biologists": "The Company of Biologists", "american-physiological-society": "American Physiological Society",   # i18n-ignore (publishers' names: data)
+    "american-society-of-agronomy": "American Society of Agronomy", "american-phytopathological-society": "American Phytopathological Society",   # i18n-ignore (publishers' names: data)
+    "iucr": "International Union of Crystallography", "international-union-of-crystallography": "International Union of Crystallography",   # i18n-ignore (publishers' names: data)
+    "scielo": "SciELO", "trends": "Cell Press", "the-lancet": "Elsevier", "annual-reviews": "Annual Reviews", "emboj": "EMBO Press",   # i18n-ignore (publishers' names: data)
 }
-_PARENT_PUBLISHER = (("springer", "Springer"), ("elsevier", "Elsevier"), ("taylor-and-francis", "Taylor & Francis"),
-                     ("bmc-", "BioMed Central"), ("biomed-central", "BioMed Central"), ("sage-", "SAGE"), ("frontiers", "Frontiers"),
-                     ("multidisciplinary-digital-publishing-institute", "MDPI"), ("american-chemical-society", "American Chemical Society"),
-                     ("ieee", "IEEE"), ("institute-of-physics", "IOP Publishing"), ("royal-society-of-chemistry", "Royal Society of Chemistry"),
-                     ("cambridge-university-press", "Cambridge University Press"), ("oxford-university-press", "Oxford University Press"),
-                     ("copernicus", "Copernicus"), ("karger", "Karger"), ("thieme", "Thieme"), ("plos", "PLOS"), ("pensoft", "Pensoft"),
-                     ("american-medical-association", "American Medical Association"), ("cell", "Cell Press"), ("nature", "Springer Nature"),
-                     ("wiley", "Wiley"), ("american-society-for-microbiology", "American Society for Microbiology"),
-                     ("american-physiological-society", "American Physiological Society"), ("annual-reviews", "Annual Reviews"),
-                     ("mary-ann-liebert", "Mary Ann Liebert"), ("american-society-of-plant-biologists", "American Society of Plant Biologists"))
+_PARENT_PUBLISHER = (("springer", "Springer"), ("elsevier", "Elsevier"), ("taylor-and-francis", "Taylor & Francis"),   # i18n-ignore (publishers' names: data)
+                     ("bmc-", "BioMed Central"), ("biomed-central", "BioMed Central"), ("sage-", "SAGE"), ("frontiers", "Frontiers"),   # i18n-ignore (publishers' names: data)
+                     ("multidisciplinary-digital-publishing-institute", "MDPI"), ("american-chemical-society", "American Chemical Society"),   # i18n-ignore (publishers' names: data)
+                     ("ieee", "IEEE"), ("institute-of-physics", "IOP Publishing"), ("royal-society-of-chemistry", "Royal Society of Chemistry"),   # i18n-ignore (publishers' names: data)
+                     ("cambridge-university-press", "Cambridge University Press"), ("oxford-university-press", "Oxford University Press"),   # i18n-ignore (publishers' names: data)
+                     ("copernicus", "Copernicus"), ("karger", "Karger"), ("thieme", "Thieme"), ("plos", "PLOS"), ("pensoft", "Pensoft"),   # i18n-ignore (publishers' names: data)
+                     ("american-medical-association", "American Medical Association"), ("cell", "Cell Press"), ("nature", "Springer Nature"),   # i18n-ignore (publishers' names: data)
+                     ("wiley", "Wiley"), ("american-society-for-microbiology", "American Society for Microbiology"),   # i18n-ignore (publishers' names: data)
+                     ("american-physiological-society", "American Physiological Society"), ("annual-reviews", "Annual Reviews"),   # i18n-ignore (publishers' names: data)
+                     ("mary-ann-liebert", "Mary Ann Liebert"), ("american-society-of-plant-biologists", "American Society of Plant Biologists"))   # i18n-ignore (publishers' names: data)
 
 
 def _name_of(url: str | None) -> str:
@@ -79,12 +81,12 @@ def info(csl_text: str, name: str | None = None) -> dict:
     try:
         root = ET.fromstring(csl_text.encode("utf-8") if isinstance(csl_text, str) else csl_text)
     except ET.ParseError as exc:
-        raise ValueError(f"That isn't a reference style (a .csl file): {exc}") from None
+        raise ValueError(_("That isn't a reference style (a .csl file): {why}", why=str(exc))) from None
     if root.tag != NS + "style":
-        raise ValueError("That isn't a reference style (a .csl file).")
+        raise ValueError(_("That isn't a reference style (a .csl file)."))
     inf = root.find(NS + "info")
     if inf is None:
-        raise ValueError("That reference style has no <info> about its journal.")
+        raise ValueError(_("That reference style has no <info> about its journal."))
     text = lambda tag: " ".join((inf.findtext(NS + tag) or "").split())   # noqa: E731
     links = [(ln.get("rel"), ln.get("href")) for ln in inf.findall(NS + "link")]
     self_url = next((h for r, h in links if r == "self"), None) or text("id")
@@ -230,7 +232,7 @@ def build(tar_path: str, commit: str, sha256: str, out: str = INDEX_PATH, date: 
 
 def main(argv: list[str] | None = None) -> int:
     import argparse
-    ap = argparse.ArgumentParser(prog="python -m labapp.cslindex", description="The reference styles' list (CSL): build or search it.")
+    ap = argparse.ArgumentParser(prog="python -m labapp.cslindex", description="The reference styles' list (CSL): build or search it.")   # i18n-ignore (a terminal tool)
     sub = ap.add_subparsers(dest="cmd", required=True)
     b = sub.add_parser("build")
     b.add_argument("tarball")

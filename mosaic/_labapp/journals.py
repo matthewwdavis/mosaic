@@ -67,6 +67,7 @@ MM = 72.0 / 25.4
 
 
 from . import journalfile as _files   # noqa: E402
+from .i18n import _   # noqa: E402
 
 # The table, made from the built-in journal files (builtin_journals/: each journal's "figures"), sorted
 # by name; RULES: each journal's rules by its name (the same dicts as in its entry)
@@ -144,7 +145,7 @@ def clean(entry: dict, kept: bool = False) -> dict:
         if isinstance(legacy.get("manuscript"), dict) and legacy["manuscript"] != shown["manuscript"]:
             j = _files.apply_form(j, legacy["manuscript"], shown["manuscript"])
     j["id"] = legacy["id"]
-    errors, _ = _files.validate(j)
+    errors, _warnings = _files.validate(j)
     if errors:
         raise ValueError(f"{legacy['name']}: {errors[0]}.")
     return {**_files.legacy_view(j), "journal": j}
@@ -153,41 +154,44 @@ def clean(entry: dict, kept: bool = False) -> dict:
 def _clean_legacy(entry: dict) -> dict:
     """The older keys of an entry, checked (as kept before journal files)."""
     if not isinstance(entry, dict):
-        raise ValueError("A journal needs a name and its figure sizes.")
+        raise ValueError(_("A journal needs a name and its figure sizes."))
     if isinstance(entry.get("journal"), dict) and entry["journal"].get("format"):
         entry = {**_files.legacy_view(entry["journal"]), **{k: v for k, v in entry.items() if k != "journal"}}
     name = " ".join(str(entry.get("name") or "").split())[:80]
     if not name:
-        raise ValueError("Give the journal a name.")
+        raise ValueError(_("Give the journal a name."))
     if name.lower() in {n.lower() for n in BUILT_IN}:
-        raise ValueError(f"{name} is one of the journals already listed; give yours another name.")
+        raise ValueError(_("{name} is one of the journals already listed; give yours another name.", name=name))
 
-    def mm(value, what: str) -> float:
+    def mm(value, width_of: str | None = None) -> float:
+        """Millimetres: a figure width's (width_of: its name) or, without one, the greatest depth."""
         try:
             v = float(value)
         except (TypeError, ValueError):
-            raise ValueError(f"{what} needs a number of millimetres.") from None
+            raise ValueError(_("The width of {name} needs a number of millimetres.", name=width_of) if width_of is not None
+                             else _("The greatest depth needs a number of millimetres.")) from None
         if not 1.0 <= v <= MAX_MM:
-            raise ValueError(f"{what} has to be between 1 and {MAX_MM:g} mm.")
+            raise ValueError(_("The width of {name} has to be between 1 and {max} mm.", name=width_of, max=f"{MAX_MM:g}") if width_of is not None
+                             else _("The greatest depth has to be between 1 and {max} mm.", max=f"{MAX_MM:g}"))
         return round(v, 3)
     types, seen = [], set()
     for t in entry.get("types") or []:
         if not isinstance(t, dict):
             continue
-        tname = " ".join(str(t.get("name") or "").split())[:60] or f"Width {len(types) + 1}"
+        tname = " ".join(str(t.get("name") or "").split())[:60] or f"Width {len(types) + 1}"   # i18n-ignore (a name kept in the journal)
         if tname.lower() in seen:
-            raise ValueError(f"Two widths are called {tname}; give each its own name.")
+            raise ValueError(_("Two widths are called {name}; give each its own name.", name=tname))
         seen.add(tname.lower())
-        types.append({"name": tname, "width_mm": mm(t.get("width_mm"), f"The width of {tname}")})
+        types.append({"name": tname, "width_mm": mm(t.get("width_mm"), tname)})
     if not types:
-        raise ValueError("Give at least one figure width.")
+        raise ValueError(_("Give at least one figure width."))
     if len(types) > 12:
-        raise ValueError("A journal can have up to 12 figure widths.")
+        raise ValueError(_("A journal can have up to 12 figure widths."))
     ident = str(entry.get("id") or "")
     if not re.fullmatch(r"[a-z0-9_]{1,40}", ident):
         ident = slug(name)
-    out = {"id": ident, "name": name, "depth_mm": mm(entry.get("depth_mm"), "The greatest depth"), "types": types,
-           "note": str(entry.get("note") or "")[:400], "source": str(entry.get("source") or "")[:400] or "added by you",
+    out = {"id": ident, "name": name, "depth_mm": mm(entry.get("depth_mm")), "types": types,
+           "note": str(entry.get("note") or "")[:400], "source": str(entry.get("source") or "")[:400] or "added by you",   # i18n-ignore (kept in the journal)
            "user": True}
     for key in ("labels", "text", "lines", "pictures", "export", *APP_PARTS):   # (rules, and each app's own part)
         if isinstance(entry.get(key), dict):
@@ -230,7 +234,7 @@ def write_user(path: str, journals: list[dict]) -> list[dict]:
             entry = {**entry, "journal": before[entry["id"]]}
         j = clean(entry)
         if j["name"].lower() in names:
-            raise ValueError(f"Two of your journals are called {j['name']}; give each its own name.")
+            raise ValueError(_("Two of your journals are called {name}; give each its own name.", name=j["name"]))
         base, n = j["id"], 2
         while j["id"] in ids:   # (two names that come to the same id)
             j["id"] = f"{base[:37]}_{n}"

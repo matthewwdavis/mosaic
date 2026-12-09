@@ -29,17 +29,22 @@ from __future__ import annotations
 import importlib.util
 import json
 
+from ..i18n import N_, _
+
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 PROVIDERS = {
     "anthropic": {
-        "name": "Anthropic (Claude)",
+        "name": "Anthropic (Claude)",   # i18n-ignore (a product)
         "package": "anthropic",
         "default": "claude-opus-5-5",
         "models": [
-            {"id": "claude-opus-5-5", "name": "Claude Opus 5.5", "note": "the most careful grouping (the default)", "fallbacks": True},
-            {"id": "claude-sonnet-5-5", "name": "Claude Sonnet 5.5", "note": "quicker, about half the price", "fallbacks": True},
-            {"id": "claude-haiku-5-5", "name": "Claude Haiku 5.5", "note": "quickest and cheapest; rougher groups", "fallbacks": False},
+            {"id": "claude-opus-5-5", "name": "Claude Opus 5.5", "note": N_("the most careful grouping (the default)"),   # i18n-ignore (names)
+             "fallbacks": True},
+            {"id": "claude-sonnet-5-5", "name": "Claude Sonnet 5.5", "note": N_("quicker, about half the price"),   # i18n-ignore (names)
+             "fallbacks": True},
+            {"id": "claude-haiku-5-5", "name": "Claude Haiku 5.5", "note": N_("quickest and cheapest; rougher groups"),   # i18n-ignore (names)
+             "fallbacks": False},
         ],
         "key_page": "https://platform.claude.com/settings/keys",
         "key_shape": "sk-ant-",
@@ -58,8 +63,13 @@ class AssistantError(Exception):
 
 def provider_info(provider: str) -> dict:
     if provider not in PROVIDERS:
-        raise AssistantError("other", f"No provider called {provider}")
+        raise AssistantError("other", _("No provider called {name}", name=provider))
     return PROVIDERS[provider]
+
+
+def models_shown(provider: str) -> list[dict]:
+    """The provider's models for the window: as PROVIDERS lists them, each note in the language in use."""
+    return [{**m, "note": _(m["note"]) if m.get("note") else ""} for m in provider_info(provider)["models"]]
 
 
 def model_name(provider: str, model: str) -> str:
@@ -81,16 +91,16 @@ def available(provider: str = "anthropic") -> tuple[bool, str]:
         found = importlib.util.find_spec(info["package"]) is not None
     except (ImportError, ValueError):
         found = False
-    return (True, "") if found else (False, f"The assistant needs the Python package “{info['package']}”, which isn't installed. "
-                                            f"Installing archive again adds it, or: pip install {info['package']}")
+    return (True, "") if found else (False, _("The assistant needs the Python package “{package}”, which isn't installed. "
+                                              "Installing archive again adds it, or: pip install {package}", package=info["package"]))
 
 
 def make(provider: str, key: str, base_url: str | None = None, timeout: float = 300.0):
     if not key:
-        raise AssistantError("auth", "There's no key for the assistant yet: paste one in Settings ▸ AI agents")
+        raise AssistantError("auth", _("There's no key for the assistant yet: paste one in Settings ▸ AI agents"))
     if provider == "anthropic":
         return AnthropicAssistant(key, base_url=base_url, timeout=timeout)
-    raise AssistantError("other", f"No provider called {provider}")
+    raise AssistantError("other", _("No provider called {name}", name=provider))
 
 
 def parse_json(text: str) -> dict:
@@ -108,7 +118,7 @@ def parse_json(text: str) -> dict:
         except ValueError:
             data = None
     if not isinstance(data, dict):
-        raise AssistantError("malformed", "The assistant's answer wasn't in the form asked for")
+        raise AssistantError("malformed", _("The assistant's answer wasn't in the form asked for"))
     return data
 
 
@@ -122,7 +132,7 @@ class AnthropicAssistant:
         try:
             import anthropic
         except Exception as exc:   # noqa: BLE001 (a broken install: said, the app goes on)
-            raise AssistantError("missing", f"The Python package “anthropic” couldn't be loaded ({type(exc).__name__})") from None
+            raise AssistantError("missing", _("The Python package “anthropic” couldn't be loaded ({why})", why=type(exc).__name__)) from None
         self._sdk = anthropic
         kw = {"api_key": key, "max_retries": 2, "timeout": timeout}
         if base_url:
@@ -143,30 +153,30 @@ class AnthropicAssistant:
             else:
                 msg = self.client.messages.create(**req)
         except sdk.AuthenticationError:
-            raise AssistantError("auth", "Anthropic didn't accept the key: check it in Settings ▸ AI agents") from None
+            raise AssistantError("auth", _("Anthropic didn't accept the key: check it in Settings ▸ AI agents")) from None
         except sdk.PermissionDeniedError:
-            raise AssistantError("auth", "This key isn't allowed to use that model or service") from None
+            raise AssistantError("auth", _("This key isn't allowed to use that model or service")) from None
         except sdk.NotFoundError:
-            raise AssistantError("model", f"The model {model} isn't available to this key: choose another in Settings ▸ AI agents") from None
+            raise AssistantError("model", _("The model {model} isn't available to this key: choose another in Settings ▸ AI agents", model=model)) from None
         except sdk.RateLimitError as exc:
             try:
                 after = float(exc.response.headers.get("retry-after") or 0) or None
             except (TypeError, ValueError, AttributeError):
                 after = None
-            raise AssistantError("rate", "Anthropic asked to slow down (too many requests); try again in a minute", retry_after=after) from None
+            raise AssistantError("rate", _("Anthropic asked to slow down (too many requests); try again in a minute"), retry_after=after) from None
         except sdk.BadRequestError as exc:
-            raise AssistantError("other", f"Anthropic didn't take the request: {getattr(exc, 'message', '') or exc}"[:300]) from None
+            raise AssistantError("other", _("Anthropic didn't take the request: {why}", why=str(getattr(exc, "message", "") or exc))[:300]) from None
         except sdk.APIStatusError as exc:
             kind = "server" if getattr(exc, "status_code", 500) >= 500 else "other"
-            raise AssistantError(kind, f"Anthropic had a problem answering (error {getattr(exc, 'status_code', '?')}); try again later") from None
+            raise AssistantError(kind, _("Anthropic had a problem answering (error {code}); try again later", code=str(getattr(exc, "status_code", "?")))) from None
         except sdk.APIConnectionError:
-            raise AssistantError("network", "Anthropic couldn't be reached: check the connection") from None
+            raise AssistantError("network", _("Anthropic couldn't be reached: check the connection")) from None
         stop = getattr(msg, "stop_reason", None)
         if stop == "refusal":
-            raise AssistantError("refused", "The model declined to answer this batch")
+            raise AssistantError("refused", _("The model declined to answer this batch"))
         text = "".join(getattr(b, "text", "") or "" for b in (getattr(msg, "content", None) or []) if getattr(b, "type", "") == "text")
         if stop == "max_tokens":
-            raise AssistantError("cut", "The answer was cut off before the end")
+            raise AssistantError("cut", _("The answer was cut off before the end"))
         usage = getattr(msg, "usage", None)
         return {"data": parse_json(text), "model": getattr(msg, "model", model) or model,
                 "usage": {"input_tokens": getattr(usage, "input_tokens", 0) or 0, "output_tokens": getattr(usage, "output_tokens", 0) or 0}}

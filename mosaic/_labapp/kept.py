@@ -48,6 +48,22 @@ def replace(src: str, dest: str, wait: float = REPLACE_WAIT) -> None:
             time.sleep(0.02)
 
 
+def remove(path: str, wait: float = REPLACE_WAIT) -> None:
+    """os.remove, tried again for up to `wait` seconds when Windows refuses it because someone has
+    the file open just then (as replace); a file already gone is no trouble."""
+    deadline = time.monotonic() + wait
+    while True:
+        try:
+            os.remove(path)
+            return
+        except FileNotFoundError:
+            return
+        except PermissionError:
+            if os.name != "nt" or time.monotonic() > deadline:
+                raise
+            time.sleep(0.02)
+
+
 def write_json(path: str, data, indent: int | None = None, fsync: bool = False) -> None:
     """A JSON file written beside itself first, then moved into place (never half a file).
     fsync: on the disk before it takes the old one's place (so a power cut can't leave it empty)."""

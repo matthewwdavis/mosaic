@@ -9,7 +9,9 @@ with archive closed or open).
     store      a library on disk: add, change, trash, folders, labels, files, checkpoints, undo
     keys       citation keys (FamilyYear-xx) and the keys a reference was cited by before
     index      the SQLite index beside a library: the list, search, (full text: filled by the PDF reader)
-    merge      three-way merge of a reference (and of folders, labels and annotations) by field
+    merge      three-way merge of a reference (and of folders, labels and annotations) by field;
+               a note's body by line
+    upgrade    a format-1 library brought to format 2 (deterministic, backed up, one checkpoint)
     exchange   BibTeX, RIS and CSL JSON in and out
     duplicates the same paper twice
     documents  references inside documents (prose's references.json): what they carry, merged by paper

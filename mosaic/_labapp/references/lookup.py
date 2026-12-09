@@ -101,7 +101,7 @@ class Http:
 
     def __init__(self, user_agent: str, standin=None, gaps: dict | None = None):
         if "@" in user_agent:
-            raise ValueError("The User-Agent names the app, never a person")
+            raise ValueError("The User-Agent names the app, never a person")   # i18n-ignore (a programming error)
         self.user_agent = user_agent
         self.standin = standin
         self.gaps = {**GAPS, **(gaps or {})}
@@ -125,7 +125,7 @@ class Http:
         the service left alone for REFUSAL_PAUSE); other failures: LookupFailed. to_file: the body
         written there (a PDF), not kept in memory."""
         if self.refused(service):
-            raise Refused(f"{service} asked to be left alone for a while")
+            raise Refused(f"{service} asked to be left alone for a while")   # i18n-ignore (LookupFailed stays English: archive matches its words)
         with self._lock(service):
             gap = self.gaps.get(service.split(":")[0], DEFAULT_GAP)
             wait = self._last.get(service, 0) + gap - time.monotonic()
@@ -138,11 +138,11 @@ class Http:
                 self._last[service] = time.monotonic()
         if ans.status in (401, 403, 429):
             self._refused[service] = time.monotonic() + REFUSAL_PAUSE
-            raise Refused(f"{service} said no ({ans.status})")
+            raise Refused(f"{service} said no ({ans.status})")   # i18n-ignore (LookupFailed stays English: archive matches its words)
         if ans.status == 404 or ans.status == 410:
-            raise LookupFailed("Not found")
+            raise LookupFailed("Not found")   # i18n-ignore (LookupFailed stays English: archive matches its words)
         if ans.status >= 400:
-            raise LookupFailed(f"{service} said no ({ans.status})")
+            raise LookupFailed(f"{service} said no ({ans.status})")   # i18n-ignore (LookupFailed stays English: archive matches its words)
         if to_file is not None and self.standin is not None:
             with open(to_file, "wb") as fh:
                 fh.write(ans.body)
@@ -158,7 +158,7 @@ class Http:
         headers = dict(got.get("headers") or {})
         if "json" in got:
             body = json.dumps(got["json"]).encode()
-            headers.setdefault("Content-Type", "application/json")
+            headers.setdefault("Content-Type", "application/json")   # i18n-ignore (an HTTP header)
         elif "file" in got:
             with open(got["file"], "rb") as fh:
                 body = fh.read()
@@ -182,7 +182,7 @@ class Http:
                                 break
                             size += len(chunk)
                             if max_bytes and size > max_bytes:
-                                raise LookupFailed("The file is larger than archive takes")
+                                raise LookupFailed("The file is larger than archive takes")   # i18n-ignore (LookupFailed stays English: archive matches its words)
                             fh.write(chunk)
                     return Answer(r.status, b"", headers, r.geturl())
                 body = r.read(max_bytes + 1) if max_bytes else r.read()
@@ -190,7 +190,7 @@ class Http:
         except urllib.error.HTTPError as exc:
             return Answer(exc.code, b"", dict(exc.headers.items()) if exc.headers else {}, url)
         except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
-            raise Unreachable(f"Couldn't reach {urllib.parse.urlparse(url).netloc}: {getattr(exc, 'reason', exc)}") from exc
+            raise Unreachable(f"Couldn't reach {urllib.parse.urlparse(url).netloc}: {getattr(exc, 'reason', exc)}") from exc   # i18n-ignore (LookupFailed stays English: archive matches its words)
 
 
 # CSL from each service's records -------------------------------------------------------------------
@@ -341,7 +341,8 @@ def arxiv_published_doi(entry: ET.Element) -> str:
 def biorxiv_csl(rec: dict, server: str) -> dict:
     """A bioRxiv / medRxiv API record (details) as CSL."""
     item: dict = {"type": "article", "title": rec.get("title", ""), "container-title": "medRxiv" if server == "medrxiv" else "bioRxiv",
-                  "DOI": rec.get("doi", ""), "publisher": "Cold Spring Harbor Laboratory", "abstract": rec.get("abstract", "")}
+                  "DOI": rec.get("doi", ""), "publisher": "Cold Spring Harbor Laboratory",   # i18n-ignore (data)
+                  "abstract": rec.get("abstract", "")}
     people = [_person(p.strip()) for p in str(rec.get("authors") or "").split(";") if p.strip()]
     if people:
         item["author"] = people
@@ -382,7 +383,7 @@ def crossref_work(http: Http, doi: str) -> dict:
     ans = http.get("crossref", f"{CROSSREF}/works/{urllib.parse.quote(idmod.norm_doi(doi), safe='/:;()')}")
     msg = ans.json().get("message") if isinstance(ans.json(), dict) else None
     if not isinstance(msg, dict):
-        raise LookupFailed("Crossref's answer wasn't a record")
+        raise LookupFailed("Crossref's answer wasn't a record")   # i18n-ignore (LookupFailed stays English: archive matches its words)
     return msg
 
 
@@ -394,7 +395,7 @@ def by_doi(http: Http, doi: str) -> dict:
     except Refused:
         pass
     except LookupFailed as exc:
-        if str(exc) != "Not found":
+        if str(exc) != "Not found":   # i18n-ignore (the word for a 404)
             raise
     try:
         ans = http.get("datacite", f"{DATACITE}/application/vnd.citationstyles.csl+json/{urllib.parse.quote(doi, safe='/:;()')}", accept=CSL_JSON)
@@ -410,7 +411,7 @@ def by_doi(http: Http, doi: str) -> dict:
             recs = got.get("collection") or []
             if recs:
                 return biorxiv_csl(recs[-1], server)
-    raise LookupFailed("Neither Crossref nor DataCite knows that DOI.")
+    raise LookupFailed("Neither Crossref nor DataCite knows that DOI.")   # i18n-ignore (LookupFailed stays English: archive matches its words)
 
 
 def by_pubmed(http: Http, kind: str, ident: str) -> dict:
@@ -431,7 +432,7 @@ def by_pubmed(http: Http, kind: str, ident: str) -> dict:
     q = f"EXT_ID:{ident} AND SRC:MED" if kind == "pmid" else f"PMCID:{ident}"
     rec = europepmc_record(http, q)
     if rec is None:
-        raise LookupFailed(f"PubMed doesn't know that {'PMID' if kind == 'pmid' else 'PMCID'}.")
+        raise LookupFailed(f"PubMed doesn't know that {'PMID' if kind == 'pmid' else 'PMCID'}.")   # i18n-ignore (LookupFailed stays English: archive matches its words)
     return europepmc_csl(rec)
 
 
@@ -451,11 +452,11 @@ def arxiv_entry(http: Http, aid: str) -> ET.Element:
     try:
         root = ET.fromstring(ans.body)
     except ET.ParseError as exc:
-        raise LookupFailed("arXiv's answer couldn't be read") from exc
+        raise LookupFailed("arXiv's answer couldn't be read") from exc   # i18n-ignore (LookupFailed stays English: archive matches its words)
     entry = root.find("{http://www.w3.org/2005/Atom}entry")
     if entry is None or not entry.findtext("{http://www.w3.org/2005/Atom}title") or \
             "error" in (entry.findtext("{http://www.w3.org/2005/Atom}title") or "").lower()[:6]:
-        raise LookupFailed("arXiv doesn't know that id.")
+        raise LookupFailed("arXiv doesn't know that id.")   # i18n-ignore (LookupFailed stays English: archive matches its words)
     return entry
 
 
@@ -482,7 +483,7 @@ def by_isbn(http: Http, isbn: str) -> dict:
         got = {}
     rec = got.get(f"ISBN:{isbn}") if isinstance(got, dict) else None
     if not rec:
-        raise LookupFailed("Neither Crossref nor Open Library knows that ISBN.")
+        raise LookupFailed("Neither Crossref nor Open Library knows that ISBN.")   # i18n-ignore (LookupFailed stays English: archive matches its words)
     return openlibrary_csl(rec, isbn)
 
 
@@ -549,7 +550,7 @@ def by_url(http: Http, url: str) -> dict:
     host = urllib.parse.urlparse(url).netloc.lower()
     ans = http.get(f"web:{host}", url, accept="text/html,application/xhtml+xml", max_bytes=MAX_PAGE)
     if ans.content_type and "html" not in ans.content_type:
-        raise LookupFailed("That address isn't a web page archive can read.")
+        raise LookupFailed("That address isn't a web page archive can read.")   # i18n-ignore (LookupFailed stays English: archive matches its words)
     meta = page_meta(ans.text())
     found = meta_ident(meta)
     if found:
@@ -559,7 +560,7 @@ def by_url(http: Http, url: str) -> dict:
             pass
     csl = meta_csl(meta, ans.url or url)
     if not csl.get("title"):
-        raise LookupFailed("That page doesn't say what it is.")
+        raise LookupFailed("That page doesn't say what it is.")   # i18n-ignore (LookupFailed stays English: archive matches its words)
     return csl
 
 
@@ -612,5 +613,5 @@ def by_ident(http: Http, ident: tuple[str, str]) -> dict:
         hits = search_title(http, value)
         if hits and hits[0][0] >= SAME_TITLE:
             return hits[0][1]
-        raise LookupFailed("No paper has exactly that title.")
-    raise LookupFailed(f"archive can't look up {kind}")
+        raise LookupFailed("No paper has exactly that title.")   # i18n-ignore (LookupFailed stays English: archive matches its words)
+    raise LookupFailed(f"archive can't look up {kind}")   # i18n-ignore (LookupFailed stays English: archive matches its words)

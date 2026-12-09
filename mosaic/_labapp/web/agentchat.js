@@ -1,8 +1,8 @@
 // The AI agents tab's panel: a chat with the agent program on this computer (Claude Code, Codex,
 // Gemini CLI or a custom command), run by the app in the background. Shared by prose, mosaic and
 // archive (labapp/web, served to each page as labapp/agentchat.js and agentchat.css; Python:
-// labapp/agentchat.py and labapp/agents/cli). Self-contained: no imports, so it works imported
-// straight from the page (mosaic) and bundled by esbuild (prose, archive).
+// labapp/agentchat.py and labapp/agents/cli). Imports only labapp's i18n.js (served beside it), so it
+// works imported straight from the page (mosaic) and bundled by esbuild (prose, archive).
 //
 // Optional, on by default (8 Dec 2026): the app mounts it only while its setting "agents" is on
 // (Settings ▸ AI agents) and unmounts it (destroy()) when it goes off. Nothing here runs until made.
@@ -33,6 +33,8 @@
 // "summary"}. Every control drawn from one controller shows every change at once.
 //
 // The words are plain ones: what the agent may do, not the programs' own names for their modes.
+
+import { t } from "./i18n.js";
 
 export const POLL_MS = 250;
 
@@ -70,7 +72,7 @@ export function applyEvent(m, ev) {
         changed.push(had);
       } else {
         m.open = null;
-        m.byActivity[ev.id || `a${ev.seq}`] = add({ type: "activity", id: ev.id, words: ev.words || "Working", detail: ev.detail || "", state: ev.state || "running" });
+        m.byActivity[ev.id || `a${ev.seq}`] = add({ type: "activity", id: ev.id, words: ev.words || t("Working"), detail: ev.detail || "", state: ev.state || "running" });
       }
       break;
     }
@@ -80,7 +82,7 @@ export function applyEvent(m, ev) {
       break;
     case "answer": {
       const a = m.asks[ev.id];
-      if (a) { a.answer = ev.words || (ev.allow ? "Allowed" : "Denied"); delete m.asks[ev.id]; changed.push(a); }
+      if (a) { a.answer = ev.words || (ev.allow ? t("Allowed") : t("Denied")); delete m.asks[ev.id]; changed.push(a); }
       break;
     }
     case "note":
@@ -93,7 +95,7 @@ export function applyEvent(m, ev) {
       break;
     case "done":
       m.open = null;
-      for (const id of Object.keys(m.asks)) { m.asks[id].answer = "Not answered"; changed.push(m.asks[id]); delete m.asks[id]; }
+      for (const id of Object.keys(m.asks)) { m.asks[id].answer = t("Not answered"); changed.push(m.asks[id]); delete m.asks[id]; }
       for (const it of Object.values(m.byActivity)) if (it.state === "running") { it.state = ev.outcome === "done" ? "done" : "stopped"; changed.push(it); }
       break;
     default:
@@ -130,8 +132,11 @@ export function skipUnavailable(levels = [], to, from = to) {
 }
 
 // What the state line under the messages says
-export function statusWords(state, agentName = "The agent") {
-  return { running: `${agentName} is working…`, asking: `${agentName} is waiting for your answer`, stopping: "Stopping…" }[state] || "";
+export function statusWords(state, agentName = t("The agent")) {
+  if (state === "running") return t("{name} is working…", { name: agentName });
+  if (state === "asking") return t("{name} is waiting for your answer", { name: agentName });
+  if (state === "stopping") return t("Stopping…");
+  return "";
 }
 
 const STATE_MARK = { running: "…", done: "✓", failed: "✕", stopped: "–" };
@@ -258,7 +263,7 @@ export function createAgentChat(opts = {}) {
     try {
       const got = await call(action, payload);
       if (gone) return;
-      if (got && got.on === false) { fail(got.error || "AI agents are off."); return; }
+      if (got && got.on === false) { fail(got.error || t("AI agents are off.")); return; }
       if (got && got.error) { fail(got.error); return; }
       st = got;
       error = "";
@@ -304,7 +309,7 @@ export function createAgentChat(opts = {}) {
       if (!lv || lv.unavailable || lv.id === st.level) { emit("settings"); return; }
       let got = await call("settings", { level: lv.id });
       if (got && got.needsConfirm) {
-        const yes = await confirmBox(`Let the agent work on its own?`, got.words);
+        const yes = await confirmBox(t("Let the agent work on its own?"), got.words);
         got = yes ? await call("settings", { level: lv.id, confirm: true }) : null;
       }
       if (gone) return;
@@ -338,7 +343,7 @@ export function createAgentChat(opts = {}) {
 
     async answer(it, allow) {
       if (!conv || it.answer) return;
-      it.answer = allow ? "Allowed" : "Denied";
+      it.answer = allow ? t("Allowed") : t("Denied");
       emit("items", [it]);
       try { take(await call("answer", { conversation: conv, ask: it.id, allow, after: model.seq })); } catch (e) { fail(String(e && e.message || e)); }
     },
@@ -382,15 +387,15 @@ export function createAgentChat(opts = {}) {
 //   const p = agentPicker(ctl, { doc });   p.el (a <select>), p.destroy()
 export function agentPicker(ctl, opts = {}) {
   const doc = docOf(opts);
-  const sel = h(doc, "select", { class: `agentchat-picker${opts.class ? ` ${opts.class}` : ""}`, "aria-label": "Agent",
-    "data-tip-name": "Agent", "data-tip-desc": "Which agent program on this computer you talk to", title: "Which agent program on this computer you talk to" });
+  const sel = h(doc, "select", { class: `agentchat-picker${opts.class ? ` ${opts.class}` : ""}`, "aria-label": t("Agent"),
+    "data-tip-name": t("Agent"), "data-tip-desc": t("Which agent program on this computer you talk to"), title: t("Which agent program on this computer you talk to") });
   let key = "";
   function draw() {
     const s = ctl.snapshot();
     const st = s.settings;
     // (while Python looks, and when none is found: one line saying so, nothing to choose)
-    const options = !st ? [["", "…", true]] : s.detecting && !s.found.length ? [["", "Looking for agents…", true]]
-      : !s.found.length ? [["", "No agent found", true]] : s.found.map((a) => [a.id, a.name, false]);
+    const options = !st ? [["", "…", true]] : s.detecting && !s.found.length ? [["", t("Looking for agents…"), true]]
+      : !s.found.length ? [["", t("No agent found"), true]] : s.found.map((a) => [a.id, a.name, false]);
     const k = JSON.stringify(options);
     if (k !== key) {
       key = k;
@@ -416,7 +421,7 @@ let mounted = 0;   // (each slider's own ids)
 export function levelControl(ctl, opts = {}) {
   const doc = docOf(opts);
   const ribbon = opts.variant === "ribbon";
-  const slider = h(doc, "input", { type: "range", min: "0", max: "3", step: "1", value: "1", class: "agentchat-slider", "aria-label": "What the agent may do" });
+  const slider = h(doc, "input", { type: "range", min: "0", max: "3", step: "1", value: "1", class: "agentchat-slider", "aria-label": t("What the agent may do") });
   const levelName = h(doc, "span", { class: "agentchat-level-name" });
   const ticks = h(doc, "div", { class: "agentchat-ticks", "aria-hidden": "true" });
   // (the stops this agent can't honour, and why: read with the slider, shown over the greyed stop on hover or focus)
@@ -426,8 +431,8 @@ export function levelControl(ctl, opts = {}) {
   const note = ribbon ? null : h(doc, "div", { class: "agentchat-level-note", role: "note", hidden: true });
   // (the level moved down when the agent chosen can't honour it: said once, until the level changes again)
   const dropped = ribbon ? null : h(doc, "div", { class: "agentchat-level-dropped", role: "status", hidden: true });
-  const el = h(doc, "div", { class: `agentchat-level${ribbon ? " agentchat-level-ribbon" : ""}`, role: ribbon ? "group" : undefined, "aria-label": ribbon ? "What the agent may do" : undefined },
-    h(doc, "div", { class: "agentchat-level-top" }, h(doc, "span", { class: "agentchat-level-label" }, "It may: "), levelName),
+  const el = h(doc, "div", { class: `agentchat-level${ribbon ? " agentchat-level-ribbon" : ""}`, role: ribbon ? "group" : undefined, "aria-label": ribbon ? t("What the agent may do") : undefined },
+    h(doc, "div", { class: "agentchat-level-top" }, h(doc, "span", { class: "agentchat-level-label" }, `${t("It may:")} `), levelName),
     slider, ticks, offWords, levelDesc, note, dropped);
   let shown = 1;
 
@@ -441,7 +446,7 @@ export function levelControl(ctl, opts = {}) {
   function tipFor(lv, off) {
     if (!ribbon) return;
     const desc = [lv ? `${lv.name}: ${lv.desc}` : "", ...off].filter(Boolean).join(" ");
-    slider.setAttribute("data-tip-name", "What the agent may do");
+    slider.setAttribute("data-tip-name", t("What the agent may do"));
     slider.setAttribute("data-tip-desc", desc);
     slider.setAttribute("title", desc);
   }
@@ -450,7 +455,7 @@ export function levelControl(ctl, opts = {}) {
     if (!lv) return;
     levelName.textContent = lv.name;
     if (levelDesc) levelDesc.textContent = lv.desc;
-    slider.setAttribute("aria-valuetext", lv.name);
+    slider.setAttribute("aria-valuetext", lv.name);   // i18n-ignore (Python's words, translated there)
   }
 
   function draw() {
@@ -468,7 +473,7 @@ export function levelControl(ctl, opts = {}) {
     const top = Math.max(1, st.levels.length - 1);
     ticks.replaceChildren(...st.levels.map((l, i) => h(doc, "span", { text: l.short || l.name, style: `--agentchat-tick: ${(i / top).toFixed(4)}`,
       class: l.unavailable ? "agentchat-tick-off" : undefined, title: l.unavailable || undefined, "data-off": l.unavailable || undefined })));
-    const off = st.levels.filter((l) => l.unavailable).map((l) => `${l.name}: not available. ${l.unavailable}.`);
+    const off = st.levels.filter((l) => l.unavailable).map((l) => t("{level}: not available. {why}.", { level: l.name, why: l.unavailable }));
     offWords.textContent = off.join(" ");
     offWords.hidden = !off.length;
     if (off.length) slider.setAttribute("aria-describedby", offId);
@@ -520,22 +525,22 @@ export function mountAgentChat(container, opts = {}) {
     sumLevel = h(doc, "span", { class: "agentchat-summary-level" });
     sumNote = h(doc, "div", { class: "agentchat-level-note", role: "note", hidden: true });
     sumDropped = h(doc, "div", { class: "agentchat-level-dropped", role: "status", hidden: true });
-    const change = opts.showControls ? button(doc, "Change…", opts.showControlsDesc || "Choose the agent and what it may do", () => opts.showControls(), "agentchat-change") : null;
+    const change = opts.showControls ? button(doc, t("Change…"), opts.showControlsDesc || t("Choose the agent and what it may do"), () => opts.showControls(), "agentchat-change") : null;
     head = h(doc, "div", { class: "agentchat-summary" },
       h(doc, "div", { class: "agentchat-summary-line" }, h(doc, "span", { class: "agentchat-summary-words" }, sumAgent, h(doc, "span", { class: "agentchat-summary-sep", "aria-hidden": "true" }, " · "),
-        h(doc, "span", { class: "agentchat-level-label" }, "It may: "), sumLevel), change),
+        h(doc, "span", { class: "agentchat-level-label" }, `${t("It may:")} `), sumLevel), change),
       sumNote, sumDropped);
   } else {
     picker = agentPicker(ctl, { doc });
-    newBtn = button(doc, "New conversation", "Start afresh: the agent forgets this conversation", () => ctl.newConversation({ focus: true }), "agentchat-new");
-    head = h(doc, "div", { class: "agentchat-head" }, h(doc, "label", { class: "agentchat-agent-label" }, "Agent ", picker.el), newBtn);
+    newBtn = button(doc, t("New conversation"), t("Start afresh: the agent forgets this conversation"), () => ctl.newConversation({ focus: true }), "agentchat-new");
+    head = h(doc, "div", { class: "agentchat-head" }, h(doc, "label", { class: "agentchat-agent-label" }, `${t("Agent")} `, picker.el), newBtn);
     level = levelControl(ctl, { doc, variant: "panel" });
   }
-  const log = h(doc, "div", { class: "agentchat-log", role: "log", "aria-live": "polite", "aria-label": "Conversation", tabindex: "0" });
+  const log = h(doc, "div", { class: "agentchat-log", role: "log", "aria-live": "polite", "aria-label": t("Conversation"), tabindex: "0" });
   const status = h(doc, "div", { class: "agentchat-status", "aria-live": "polite" });
-  const input = h(doc, "textarea", { class: "agentchat-input", rows: "3", "aria-label": "Message", placeholder: "Message the agent…" });
-  const sendBtn = button(doc, "Send", "Send the message (Return; Shift-Return for a new line)", () => send(), "agentchat-send");
-  const stopBtn = button(doc, "Stop", "Stop the agent now (Esc)", () => ctl.stop(), "agentchat-stop");
+  const input = h(doc, "textarea", { class: "agentchat-input", rows: "3", "aria-label": t("Message"), placeholder: t("Message the agent…") });
+  const sendBtn = button(doc, t("Send"), t("Send the message (Return; Shift-Return for a new line)"), () => send(), "agentchat-send");
+  const stopBtn = button(doc, t("Stop"), t("Stop the agent now (Esc)"), () => ctl.stop(), "agentchat-stop");
   stopBtn.hidden = true;
   const where = h(doc, "div", { class: "agentchat-where" });
   const blockedNote = h(doc, "div", { class: "agentchat-blocked", role: "note", hidden: true });
@@ -556,11 +561,11 @@ export function mountAgentChat(container, opts = {}) {
       } else if (it.type === "ask") {
         const words = h(doc, "div", { class: "agentchat-ask-words" });
         const pre = h(doc, "pre", { class: "agentchat-detail" });
-        const allow = button(doc, "Allow", "Let it do this, this once", () => ctl.answer(it, true), "agentchat-allow");
-        const deny = button(doc, "Deny", "Don't let it; it carries on without", () => ctl.answer(it, false), "agentchat-deny");
+        const allow = button(doc, t("Allow"), t("Let it do this, this once"), () => ctl.answer(it, true), "agentchat-allow");
+        const deny = button(doc, t("Deny"), t("Don't let it; it carries on without"), () => ctl.answer(it, false), "agentchat-deny");
         const answered = h(doc, "div", { class: "agentchat-answered" });
         const btns = h(doc, "div", { class: "agentchat-ask-buttons" }, deny, allow);
-        v = { el: h(doc, "div", { class: "agentchat-ask", role: "group", "aria-label": "The agent asks" }, words, pre, btns, answered), words, pre, btns, answered, allow, deny };
+        v = { el: h(doc, "div", { class: "agentchat-ask", role: "group", "aria-label": t("The agent asks") }, words, pre, btns, answered), words, pre, btns, answered, allow, deny };
       } else {
         v = { el: h(doc, "div", { class: `agentchat-msg agentchat-${it.type}` }) };
       }
@@ -580,7 +585,7 @@ export function mountAgentChat(container, opts = {}) {
       v.answered.textContent = it.answer || "";
       v.answered.hidden = !it.answer;
     } else if (it.type === "start") {
-      v.el.textContent = `${it.agentName} · working in ${shortFolder(it.cwd)}`;
+      v.el.textContent = t("{agent} · working in {folder}", { agent: it.agentName, folder: shortFolder(it.cwd) });
       v.el.setAttribute("title", it.cwd);
     } else {
       v.el.textContent = it.text;
@@ -592,7 +597,7 @@ export function mountAgentChat(container, opts = {}) {
     stopBtn.hidden = !s.running;
     sendBtn.disabled = s.running || s.busy || !!s.blocked;
     status.className = "agentchat-status";
-    status.textContent = statusWords(s.state, s.agentName || "The agent");
+    status.textContent = statusWords(s.state, s.agentName || t("The agent"));
     root.classList.toggle("agentchat-running", s.running);
     drawBlocked(s.blocked);
   }
@@ -607,22 +612,22 @@ export function mountAgentChat(container, opts = {}) {
     if (!found.length) {
       // (still looking: say so, not "none found")
       if (s.detecting) {
-        empty.replaceChildren(h(doc, "p", { class: "agentchat-empty-title agentchat-looking" }, "Looking for the agent programs on this computer…"));
+        empty.replaceChildren(h(doc, "p", { class: "agentchat-empty-title agentchat-looking" }, t("Looking for the agent programs on this computer…")));
         return;
       }
       empty.replaceChildren(
-        h(doc, "p", { class: "agentchat-empty-title" }, "No agent program was found on this computer."),
-        h(doc, "p", {}, "The tab talks to an agent you already have, with your own sign-in. Install one, then look again:"),
+        h(doc, "p", { class: "agentchat-empty-title" }, t("No agent program was found on this computer.")),
+        h(doc, "p", {}, t("The tab talks to an agent you already have, with your own sign-in. Install one, then look again:")),
         h(doc, "ul", {}, ...missing(st.agents).map((a) => h(doc, "li", {}, h(doc, "strong", {}, a.name), " — ", a.how,
-          a.url ? h(doc, "span", {}, " ", opts.openUrl ? button(doc, "Install page", `Open ${a.name}'s page`, () => opts.openUrl(a.url), "agentchat-link") : a.url) : null))),
-        h(doc, "p", {}, "Already installed somewhere the app can't see, or another agent? Settings ▸ AI agents takes its path or a custom command."),
+          a.url ? h(doc, "span", {}, " ", opts.openUrl ? button(doc, t("Install page"), t("Open {name}'s page", { name: a.name }), () => opts.openUrl(a.url), "agentchat-link") : a.url) : null))),
+        h(doc, "p", {}, t("Already installed somewhere the app can't see, or another agent? Settings ▸ AI agents takes its path or a custom command.")),
         h(doc, "div", { class: "agentchat-empty-buttons" },
-          button(doc, "Look again", "Look for the agent programs again", () => ctl.refresh(), "agentchat-again"),
-          opts.openSettings ? button(doc, "Settings…", "Settings ▸ AI agents", () => opts.openSettings(), "") : null));
+          button(doc, t("Look again"), t("Look for the agent programs again"), () => ctl.refresh(), "agentchat-again"),
+          opts.openSettings ? button(doc, t("Settings…"), t("Settings ▸ AI agents"), () => opts.openSettings(), "") : null));
       return;
     }
     const name = (found.find((a) => a.id === st.agent) || found[0]).name;
-    input.setAttribute("placeholder", `Message ${name}…`);
+    input.setAttribute("placeholder", t("Message {name}…", { name }));
     if (summary) {
       sumAgent.textContent = name;
       sumLevel.textContent = s.levelName;
@@ -638,7 +643,7 @@ export function mountAgentChat(container, opts = {}) {
   // Where the next message's agent works: the open document's folder (none: no message goes; the
   // app's blocked() says why)
   function drawWhere(ctx = ctl.context()) {
-    where.textContent = ctx.folder || ctx.path ? `In ${shortFolder(ctx.folder || dirname(ctx.path))}` : "";
+    where.textContent = ctx.folder || ctx.path ? t("In {folder}", { folder: shortFolder(ctx.folder || dirname(ctx.path)) }) : "";
   }
 
   // Why no message can go now (the app's blocked option): the words above the box, Send off
@@ -689,7 +694,7 @@ export function mountAgentChat(container, opts = {}) {
     state: () => { const s = ctl.snapshot(); return { state: s.state, conversation: s.conversation, seq: ctl.model().seq, settings: s.settings }; },
     // (for the app's self-test: what the conversation shows, as text)
     text: () => ctl.model().items.map((it) => (it.type === "activity" ? `[${it.words}]` : it.type === "ask" ? `? ${it.words}`
-      : it.type === "start" ? `${it.agentName} · working in ${shortFolder(it.cwd)}` : it.text || "")).join("\n"),
+      : it.type === "start" ? t("{agent} · working in {folder}", { agent: it.agentName, folder: shortFolder(it.cwd) }) : it.text || "")).join("\n"),
     destroy() {
       gone = true;
       unsub();

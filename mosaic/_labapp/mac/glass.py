@@ -357,20 +357,20 @@ def smoke(window, level_now: str = "standard") -> dict:
         apply(window, "standard", [240, 240, 242, 0.6])
         d = describe(window)
         check(d["effect"] == ("NSGlassEffectView" if material() == "glass" else "NSVisualEffectView") and d["behind"] and d["fills"],
-              "Glass: the system's glass fills the window behind the page")
-        check(not d["opaque"] and not d["drawsBackground"], "Glass: the window and the page are see-through where the page paints nothing")
-        check(d["titlebarTint"] == [240, 240, 242, 0.6] and d["tintPlaced"], "Glass: the title bar takes the ribbon's tint")
+              "Glass: the system's glass fills the window behind the page")   # i18n-ignore (self-test)
+        check(not d["opaque"] and not d["drawsBackground"], "Glass: the window and the page are see-through where the page paints nothing")   # i18n-ignore (self-test)
+        check(d["titlebarTint"] == [240, 240, 242, 0.6] and d["tintPlaced"], "Glass: the title bar takes the ribbon's tint")   # i18n-ignore (self-test)
         check(d["titlebar"] and d["frameUntouched"] and d["webBelowTitlebar"],
-              "Glass: the title bar stays AppKit's own (its double-click, drag and buttons), the page just below it")
+              "Glass: the title bar stays AppKit's own (its double-click, drag and buttons), the page just below it")   # i18n-ignore (self-test)
         apply(window, "clear", [30, 30, 33, 0.5])
         d2 = describe(window)
-        check(d2["effect"] == d["effect"] and d2["titlebarTint"] == [30, 30, 33, 0.5], "Glass: changing the level keeps one glass view, with the new tint")
+        check(d2["effect"] == d["effect"] and d2["titlebarTint"] == [30, 30, 33, 0.5], "Glass: changing the level keeps one glass view, with the new tint")   # i18n-ignore (self-test)
         check(d["titlebarAppearance"] == "light" and d2["titlebarAppearance"] == "dark",
-              "Glass: the title's text is dark over a light theme's tint, light over a dark one's")
+              "Glass: the title's text is dark over a light theme's tint, light over a dark one's")   # i18n-ignore (self-test)
         apply(window, "off")
         d = describe(window)
         check(d["effect"] is None and d["opaque"] and d["drawsBackground"] and d["titlebar"] and d["webBelowTitlebar"],
-              "Glass: Off takes the glass out and the window is solid again")
+              "Glass: Off takes the glass out and the window is solid again")   # i18n-ignore (self-test)
     finally:
         try:
             if level_now != "off":

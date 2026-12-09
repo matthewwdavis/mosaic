@@ -22,9 +22,11 @@ from __future__ import annotations
 import os
 import sys
 
+from .i18n import N_
+
 LEVELS = ("off", "subtle", "standard", "clear")
 DEFAULT = "standard"
-NAMES = {"off": "Off", "subtle": "Subtle", "standard": "Standard", "clear": "Clear"}
+NAMES = {"off": N_("Off"), "subtle": N_("Subtle"), "standard": N_("Standard"), "clear": N_("Clear")}   # (shown through _())
 
 # What the glass alone shows (sRGB grey) over the worst backdrop, by material and appearance
 WORST = {("glass", "light"): 154, ("glass", "dark"): 141,

@@ -13,10 +13,12 @@ configured it, or a test double):
 """
 from __future__ import annotations
 
+from ..i18n import _
+
 
 class KeyKeeper:
     def __init__(self, make_store, app: str, provider: str):
-        self.service = f"{app} assistant key ({provider})"
+        self.service = f"{app} assistant key ({provider})"   # i18n-ignore (the credential's name: found by it)
         self._make = make_store
 
     @property
@@ -36,12 +38,12 @@ class KeyKeeper:
 
     def hint(self) -> str | None:
         key = self.get()
-        return f"…{key[-4:]}" if key and len(key) > 8 else ("kept" if key else None)
+        return f"…{key[-4:]}" if key and len(key) > 8 else (_("kept", ctx="key hint") if key else None)
 
     def set(self, key: str) -> None:
         key = "".join(str(key or "").split())
         if len(key) < 8:
-            raise ValueError("That doesn't look like a key: paste the whole key")
+            raise ValueError(_("That doesn't look like a key: paste the whole key"))
         self.store.set(key)
 
     def forget(self) -> None:

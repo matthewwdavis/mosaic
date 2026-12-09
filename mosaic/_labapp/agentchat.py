@@ -35,6 +35,8 @@ from __future__ import annotations
 import os
 import threading
 
+from .i18n import N_, _
+
 KEY = "agents"
 CHOSEN = "agentsChosen"
 # The settings the tab uses, with their defaults (the app adds them to its own defaults)
@@ -47,7 +49,7 @@ PREFS = {
     "agentChatCustom": {"name": "", "command": ""},
     "agentChatPaths": {},              # {"claude": "/path/to/claude", ...}: where Settings says each is
 }
-OFF_WORDS = "AI agents are off. They can be turned on in Settings ▸ AI agents."
+OFF_WORDS = N_("AI agents are off. They can be turned on in Settings ▸ AI agents.")   # (shown through _())
 
 
 def is_on(prefs: dict | None) -> bool:
@@ -132,7 +134,7 @@ class Gate:
     def handle(self, action: str, payload: dict | None = None) -> dict:
         if not self.on():
             self.shutdown()
-            return {"on": False} if action == "state" else {"on": False, "error": OFF_WORDS}
+            return {"on": False} if action == "state" else {"on": False, "error": _(OFF_WORDS)}
         return self.service.handle(action, payload)
 
     def start(self) -> bool:
@@ -174,5 +176,5 @@ class AgentChatApi:
     def agentchat(self, action: str, payload: dict | None = None) -> dict:
         gate = getattr(self, "_agentchat_gate", None)
         if gate is None:
-            return {"on": False} if action == "state" else {"on": False, "error": OFF_WORDS}
+            return {"on": False} if action == "state" else {"on": False, "error": _(OFF_WORDS)}
         return gate.handle(action, payload)

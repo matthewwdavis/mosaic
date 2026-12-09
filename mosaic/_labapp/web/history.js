@@ -37,21 +37,26 @@
 // Restore and Open as Copy; naming, deleting and changing drafts wait for History to be on (the
 // service refuses them too).
 
+import { formatDate, intlLanguage, t } from "./i18n.js";
+
 const DAY = 86400;
 
 // Day headings: Today, Yesterday, the weekday within a week, else the date ("1 Dec 2026")
-export function dayLabel(t, now = Date.now() / 1000) {
-  const d = new Date(t * 1000), n = new Date(now * 1000);
+// (dates in the language in use; English as British English writes them, as History always has)
+const dateLanguage = () => (intlLanguage().split("-")[0] === "en" ? "en-GB" : intlLanguage());
+
+export function dayLabel(at, now = Date.now() / 1000) {
+  const d = new Date(at * 1000), n = new Date(now * 1000);
   const start = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime() / 1000;
   const days = Math.round((start(n) - start(d)) / DAY);
-  if (days === 0) return "Today";
-  if (days === 1) return "Yesterday";
-  if (days > 1 && days < 7) return d.toLocaleDateString("en-GB", { weekday: "long" });
-  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  if (days === 0) return t("Today");
+  if (days === 1) return t("Yesterday");
+  if (days > 1 && days < 7) return formatDate(d, { weekday: "long" }, dateLanguage());
+  return formatDate(d, { day: "numeric", month: "short", year: "numeric" }, dateLanguage());
 }
 
-export function clock(t) {
-  return new Date(t * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+export function clock(at) {
+  return formatDate(new Date(at * 1000), { hour: "2-digit", minute: "2-digit" }, dateLanguage());
 }
 
 // A checkpoint's line: its name if it has one, else what made it
