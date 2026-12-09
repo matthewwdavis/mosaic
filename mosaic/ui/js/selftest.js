@@ -4598,15 +4598,25 @@ async function historyTransferChecks(app, out) {
     "backups not set up in this copy: Settings ▸ History says so, offers no backups and no sign-in",
     acct()?.textContent);
     closeAll();
-    // Set up, not signed in: no backups offered, only Sign In to GitHub…
+    // Set up, not signed in: no backups offered, only Sign In to GitHub… (and, once the GitHub app's
+    // name there is known, its install page: Install on GitHub…)
     await rpc("selftest_github", { set_up: true });
     await app.run("preferences");
     dlg = top();
     await until(() => acct()?.querySelector("button[data-act=signin]"));
     check(!dlg.querySelector(".labapp-history-settings [data-key=backup]")
-      && acct()?.querySelector("button[data-act=signin]")?.textContent === "Sign In to GitHub…",
+      && acct()?.querySelector("button[data-act=signin]")?.textContent === "Sign In to GitHub…" && !acct()?.querySelector("button[data-act=install]"),
     "not signed in to GitHub: Settings ▸ History offers no backups, only Sign In to GitHub…",
     acct()?.textContent);
+    closeAll();
+    await rpc("selftest_github", { set_up: true, slug: "lab-apps-backup" });
+    await app.run("preferences");
+    dlg = top();
+    await until(() => acct()?.querySelector("button[data-act=install]"));
+    const install = acct()?.querySelector("button[data-act=install]");
+    check(install?.textContent === "Install on GitHub…" && /install Lab Apps Backup on your GitHub account/.test(install?.title || ""),
+    "the GitHub app's name on GitHub known: Settings ▸ History offers its install page, Install on GitHub…",
+    `${install?.textContent} ${install?.title}`);
     // Sign In to GitHub…: a code to type on GitHub (the stand-in takes it), then signed in, and backups offered
     acct().querySelector("button[data-act=signin]").click();
     await until(() => acct()?.querySelector("button[data-act=cancel]"));

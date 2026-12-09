@@ -2420,9 +2420,10 @@ class Api(SpellingApi, agentchat.AgentChatApi):
     def selftest_github(self, spec: dict | None) -> dict:
         """Point backups' GitHub sign-in at a stand-in GitHub on this computer (labapp's
         fakegithub) for the editor self-test (only while testing, with MOSAIC_FAKE_CLIPBOARD):
-        spec {"set_up": bool} says whether this copy has a GitHub app to sign in with; the
-        sign-in is kept in a file in the settings folder, never the Keychain. None stops the
-        stand-in and puts everything back."""
+        spec {"set_up": bool} says whether this copy has a GitHub app to sign in with, and
+        {"slug": name} (optional) the App's name on GitHub, as githubapp.json gives it (its install
+        link); the sign-in is kept in a file in the settings folder, never the Keychain. None stops
+        the stand-in and puts everything back."""
         if not os.environ.get("MOSAIC_FAKE_CLIPBOARD"):
             raise PermissionError("only for the editor self-test")
         names = ("MOSAIC_GITHUB_API", "MOSAIC_GITHUB_WEB", "MOSAIC_BACKUP_CLIENT_ID", "MOSAIC_KEYSTORE")
@@ -2434,7 +2435,11 @@ class Api(SpellingApi, agentchat.AgentChatApi):
             while time.time() < end and self.backups.handle("status", {}).get("state") == "waiting":
                 time.sleep(0.05)
             return self.backups.handle("status", {})
+        from .._labapp import githubaccount
         if spec is None:
+            if getattr(self, "_selftest_github_config", None):
+                githubaccount.CONFIG = self._selftest_github_config
+                self._selftest_github_config = None
             if stand_in is not None:
                 gh, saved = stand_in
                 gh.stop()
@@ -2461,6 +2466,13 @@ class Api(SpellingApi, agentchat.AgentChatApi):
             os.environ["MOSAIC_BACKUP_CLIENT_ID"] = gh.client_id
         else:
             os.environ.pop("MOSAIC_BACKUP_CLIENT_ID", None)
+        if "slug" in spec:
+            if not getattr(self, "_selftest_github_config", None):
+                self._selftest_github_config = githubaccount.CONFIG
+            config = os.path.join(config_dir(), "selftest-github", "githubapp.json")
+            with open(config, "w", encoding="utf-8") as fh:
+                json.dump({"client_id": "", "slug": spec["slug"] or "", "name": "Lab Apps Backup"}, fh)
+            githubaccount.CONFIG = config
         self._backups = None   # (a new sign-in, made with the above)
         return self.backups.handle("status", {})
 
