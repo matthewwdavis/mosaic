@@ -163,7 +163,11 @@ event queue, with the hidden window put on screen unseen for them: one on the ti
 zoom), and one beside it that must zoom the window and another that puts it back (or whatever
 System Settings ▸ Desktop & Dock says a double-click does): `SMOKE title bar: 8 of 8 passed`
 (also with `titlecheck=1` in a self-test's
-`MOSAIC_SMOKE_QUERY`, without the real key presses). Last, documents and windows (`mosaic/app/macopen.py`):
+`MOSAIC_SMOKE_QUERY`, without the real key presses). Then a window coming back on screen
+(`_labapp/mac/redraw.py`: the page paints itself again, the log's line, the page's own picture, which
+the check once the window has settled compares it with): `SMOKE return redraw: 4 of 4 passed`; with
+`MOSAIC_SMOKE_QUERY="returncheck=1"` that runs on its own, without the real key presses (or after a
+self-test, with `selftest=1&returncheck=1`). Last, documents and windows (`mosaic/app/macopen.py`):
 documents sent as the Finder sends them, as real "open documents" Apple events to the app
 itself, opening in the blank window, then in windows of their own, or bringing one open already
 to the front; File > New; a menu command going to the window in front; closing a window; a deck;

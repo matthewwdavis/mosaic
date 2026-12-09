@@ -158,8 +158,10 @@ def run_app(document: str | None = None, browser: bool = False, port: int = 0) -
                         writinghelp.prepare(inst.webview, False)
                 except Exception as exc:   # noqa: BLE001 (the Mac's own then)
                     print(f"Couldn't turn off the Mac's writing help in a window: {exc}", file=sys.stderr, flush=True)
-                try:   # a window back on screen (another space left, uncovered) redraws all of itself, checks
-                    # it did and says so in the log, with its captures in logs/returns (_labapp/mac/redraw.py)
+                try:   # a window back on screen (another space left, uncovered) redraws all of itself; once it
+                    # has settled it's checked against the page's own picture, anything missing cured step by
+                    # step, and the log says what was found and what cured it, with its captures in
+                    # logs/returns (_labapp/mac/redraw.py)
                     from .. import diagnostics
                     from .._labapp.mac import redraw
                     redraw.install(window, os.path.dirname(diagnostics.log_path()))
@@ -247,6 +249,18 @@ def run_app(document: str | None = None, browser: bool = False, port: int = 0) -
         print(f"SMOKE title bar: {got['passed']} of {got['total']} passed"
               + (f"; failed: {json.dumps(got['failed'])}" if got["failed"] else ""), flush=True)
 
+    def return_smoke(window):
+        """A window back on screen: the page paints itself again, the window is checked once it has
+        settled (a hidden one isn't: it's off screen), the log's line, the page's own picture
+        (_labapp/mac/redraw.py)."""
+        import tempfile
+
+        from .._labapp.mac import redraw
+        with tempfile.TemporaryDirectory() as scratch:
+            back = redraw.smoke(window, scratch)
+        print(f"SMOKE return redraw: {back['passed']} of {back['total']} passed"
+              + (f"; failed: {json.dumps(back['failed'])}" if back["failed"] else ""), flush=True)
+
     def drop_smoke():
         """The window stays on the editor: a quick drop, and being sent to a file or a web address (macnav.py)."""
         import tempfile
@@ -272,9 +286,13 @@ def run_app(document: str | None = None, browser: bool = False, port: int = 0) -
                 title_smoke(window)
             if sys.platform == "darwin" and "dropcheck" in extra:   # (also in the full run below)
                 drop_smoke()
+            if sys.platform == "darwin" and "returncheck" in extra:   # (also in the full run below)
+                return_smoke(window)
+        elif ready and sys.platform == "darwin" and "returncheck" in (extra or ""):
+            return_smoke(window)   # (on its own: no self-test, and none of the real key presses below)
         errors = window.evaluate_js("JSON.stringify(window.__faErrors || [])") if ready is not None else "[]"
         print(f"SMOKE {'ready' if ready else 'NOT READY'} errors={errors}", flush=True)
-        if ready and "selftest" not in (extra or ""):
+        if ready and "selftest" not in (extra or "") and "returncheck" not in (extra or ""):
             # An edit must switch on the close confirmation (and saving would switch it off)
             before = window.confirm_close
             window.evaluate_js("window.FA.app.run('addPage')")
@@ -325,14 +343,8 @@ def run_app(document: str | None = None, browser: bool = False, port: int = 0) -
                 print(f"SMOKE glass: {got['passed']} of {got['total']} passed"
                       + (f"; failed: {json.dumps(got['failed'])}" if got["failed"] else ""), flush=True)
                 window.evaluate_js("window.FA.glass.apply()")   # (the page's own tint back on the title bar)
-                # A window back on screen redraws itself and says so in the log (_labapp/mac/redraw.py)
-                import tempfile
-
-                from .._labapp.mac import redraw
-                with tempfile.TemporaryDirectory() as scratch:
-                    back = redraw.smoke(window, scratch)
-                print(f"SMOKE return redraw: {back['passed']} of {back['total']} passed"
-                      + (f"; failed: {json.dumps(back['failed'])}" if back["failed"] else ""), flush=True)
+                # A window back on screen redraws itself, is checked once settled, and says so in the log
+                return_smoke(window)
                 # Documents from the Finder and windows: New, Open, menus, closing, dropping a mosaic document
                 import tempfile
 
