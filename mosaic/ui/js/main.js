@@ -35,7 +35,7 @@ import { splitters } from "./splitters.js";
 import { findItem, store } from "./store.js";
 import { applyStyle, styleOf } from "./styles.js";
 import { SAME, sameAs, sameCommand } from "./selectsame.js";
-import { barFrame, barPreview, drawnBar, drawnDirection, measuredText, niceLength, pageScale, pageToSource, parseLength, pxPerPt, scaleText } from "./scalebar.js";
+import { barPlace, barPreview, drawnBar, drawnDirection, measuredText, niceLength, pageScale, pageToSource, parseLength, pxPerPt, scaleText } from "./scalebar.js";
 import { ZOOM_ROUNDING, zoomShape } from "./zoom.js";
 import { dropLost, hiddenOf, liftedFrom, lostAfterUpdate, putBack } from "./liftedtext.js";
 import { followPValues, pStyle, stackLevels, upgradeDoc } from "./brackets.js";
@@ -1682,15 +1682,17 @@ const app = {
     announce("Removed the picture's scale: type a pixel's size or measure a known length to give it one again");
   },
   // A bar a round length long, just inside the picture's bottom right corner, white on a
-  // photograph or micrograph and black on a plot
+  // photograph or micrograph and black on a plot; along its bottom edge, a turned or flipped
+  // picture's own (scalebar.barPlace)
   addScaleBar(picId = store.selected().find((it) => it.type === "picture")?.id) {
     const pic = picId && store.item(picId), asset = pic && store.doc.assets[pic.asset];
     if (!pic) { announce("Select a picture to add a scale bar to"); return; }
     if (!pic.scale?.per_pt) { announce("Give the picture a scale first, in its Picture tab: type a pixel's size or measure a known length"); return; }
     const unit = pic.scale.unit, length = niceLength(pic, asset, unit);
     const inset = Math.min(pic.frame[2], pic.frame[3]) * 0.05;
-    const bar = { ...this.newBar(pic, asset, length, unit), anchor: { corner: "br", dx: -inset, dy: -inset }, frame: [0, 0, 1, 1] };
-    bar.frame = barFrame(bar, pic, asset);
+    const bar = { ...this.newBar(pic, asset, length, unit), anchor: { corner: "br", dx: -inset, dy: -inset, turn: 0 }, frame: [0, 0, 1, 1] };
+    const placed = barPlace(bar, pic, asset);
+    Object.assign(bar, { frame: placed.frame, label: placed.label }, placed.rot ? { rot: placed.rot } : {});
     this.putScaleBar(bar, pic);
   },
   // A new bar's own settings: white on a photograph or micrograph, black on a plot

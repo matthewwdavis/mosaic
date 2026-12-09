@@ -1100,7 +1100,7 @@ export const inspector = {
     }
     // The label's side: the bar keeps its length and its outline its corner, the bar moving over
     kids.push(radioField("Label", it.label || "above", [["above", "Above"], ["below", "Below"], ["left", "Left"], ["right", "Right"],
-      ["none", "None"]], (v) => set("Scale bar label", (o) => setLabelSide(o, v)), { mixed: mx("label") }));
+      ["none", "None"]], (v) => set("Scale bar label", (o) => setLabelSide(o, v, store.item(o.picture))), { mixed: mx("label") }));
     kids.push(row(colorField("Colour", it.color || "#ffffff", (v, sw) => set("Scale bar colour", (o) => { linked(o, sw).color = v; }),
       mx("swatch") ? null : it.swatch, { mixed: mx("color") }),
     numField("Thickness", it.thickness ?? 2, "pt", (v) => set("Scale bar thickness", (o) => { o.thickness = Math.max(v, 0.1); }),

@@ -8,7 +8,7 @@ import { panels } from "./panels.js";
 import { rulers } from "./rulers.js";
 import { store } from "./store.js";
 import { convertLength, niceLength, pageScale, parseLength } from "./scalebar.js";
-import { apply, clone, fmt, frameMatrix, h, isMac, itemBBox, itemsBBox, lengthText, lineMidpoints, luminance, parseHex, shapeCatalog, toUnit } from "./util.js";
+import { apply, clone, fmt, frameMatrix, h, invert, isMac, itemBBox, itemsBBox, lengthText, lineMidpoints, luminance, parseHex, shapeCatalog, toUnit } from "./util.js";
 import { restyle } from "./textstyles.js";
 import { sameCommand } from "./selectsame.js";
 import { glass, rgba } from "./glass.js";
@@ -5109,8 +5109,108 @@ async function scaleBarDrawChecks(app) {
   "typed lengths take imperial units (in, \", feet, mi), and a conversion there and back comes back exact", JSON.stringify(said));
 }
 
-async function scaleBarChecks(app) {
+// A turned or flipped picture's scale bar (2026-12-09): it turns and flips with its picture, staying
+// at its place on it (its own space: as if it weren't turned or flipped), its label on the same side
+// there and its text the right way up; in the exports too (SVG and PNG read back here, every format in
+// tests/test_scalebars.py); undone, it's back as it was
+async function turnedPictureBarChecks(app, out) {
+  store.setDoc(await rpc("new_document"));
+  canvas.fit();
+  await settle();
+  const plot = btoa('<svg xmlns="http://www.w3.org/2000/svg" width="200pt" height="120pt" viewBox="0 0 200 120">'
+    + '<rect x="0" y="0" width="200" height="120" fill="#223344"/></svg>');
+  await app.placeFiles([await rpc("selftest_scratch", "scalebar_turned.svg", plot)], [60, 80], false);
+  const picId = store.items().find((it) => it.type === "picture")?.id, pic = () => store.item(picId);
+  if (!picId) return log(false, "a picture is placed for the turned scale bars");
+  app.setPictureScale(picId, 0.5, "µm", "typed");
+  app.addScaleBar(picId);
+  const barId = store.selected()[0]?.id, bar = () => store.item(barId);
+  store.update("A green bar", (doc) => { findItem(doc, barId).color = "#00ff00"; });
+  await settle();
+  // The bar's middle on the page, and in the picture's own space with the way to its label there
+  const pageMid = () => {
+    const b = bar(), [, , w, h] = b.frame, t = b.thickness ?? 2;
+    return apply(frameMatrix(b.frame, b.rot || 0), w / 2, b.label === "above" ? h - t / 2 : t / 2);
+  };
+  const own = () => {
+    const p = pic(), b = bar(), [, , w, h] = b.frame, bm = frameMatrix(b.frame, b.rot || 0);
+    const inv = invert(frameMatrix(p.frame, p.rot || 0, p.flip_h, p.flip_v));
+    const mid = apply(inv, ...pageMid()), lab = apply(inv, ...apply(bm, w / 2, b.label === "above" ? 0 : h));
+    return { mid: [mid[0] + p.frame[0], mid[1] + p.frame[1]], toLabel: [lab[0] - mid[0], lab[1] - mid[1]] };
+  };
+  const readable = () => { const r = (((bar().rot || 0) % 360) + 360) % 360; return Math.cos((r * Math.PI) / 180) > 1e-6 || near(r, 270, 1e-6); };
+  const start = clone(bar()), own0 = own();
+  check(!(start.rot % 360 || 0) && start.label === "above" && own0.toLabel[1] < 0 && near(own0.toLabel[0], 0, 1e-6),
+    "(a level bar above its label at the picture's bottom right to start)", JSON.stringify(start));
+  const follows = (what) => {
+    const o = own(), drawn = canvas.els.get(barId)?.bbox, [mx, my] = pageMid();
+    check(near(o.mid[0], own0.mid[0], 1e-6) && near(o.mid[1], own0.mid[1], 1e-6) && Math.abs(o.toLabel[0]) < 1e-6 && o.toLabel[1] < 0 && readable()
+      && drawn && drawn[0] <= mx && mx <= drawn[2] && drawn[1] <= my && my <= drawn[3],
+    `${what}: its scale bar goes with it, at its place on the picture, the label on the same side, the text the right way up`,
+    JSON.stringify([own0, o, bar().rot, bar().label, drawn, [mx, my]]));
+  };
+  store.select([picId]);
+  app.run("rotateRight90");
+  await settle();
+  const drawn90 = canvas.els.get(barId)?.bbox;
+  follows("a picture turned right 90°");
+  check(drawn90 && drawn90[3] - drawn90[1] > drawn90[2] - drawn90[0], "and the bar stands upright with it", JSON.stringify(drawn90));
+  app.run("rotateRight90");
+  await settle();
+  follows("turned 180°");
+  app.run("flipHorizontal");
+  await settle();
+  follows("flipped as well");
+  const typeIn = (label, v) => { const f = fieldByLabel(label); if (!f) return false; f.value = v; f.dispatchEvent(new Event("change", { bubbles: true })); return true; };
+  inspector.render();
+  typeIn("Rotation", "30");
+  await settle();
+  check(near(pic().rot, 30, 1e-9), "(the picture's Rotation typed: 30°)", `${pic().rot}`);
+  follows("turned to 30°");
+
+  // Exported, the bar is where the editor shows it (the green bar's pixels in the SVG and PNG)
+  if (out) {
+    const page = store.page(), [mx, my] = pageMid();
+    const res = await rpc("export", store.doc, { base: `${out}/turned_scalebar`, formats: ["svg", "png", "pdf", "pptx"], dpi: 144,
+      transparent: false, pages: [0], doc_path: null });
+    check(res.files?.length === 4, "a turned picture with its bar exports as PDF, SVG, PNG and PowerPoint", JSON.stringify(res.files));
+    const greenMiddle = async (file, type) => {
+      const img = new Image();
+      img.src = `data:${type};base64,${await rpc("selftest_read", file)}`;
+      await img.decode();
+      const c = document.createElement("canvas");
+      c.width = img.naturalWidth;
+      c.height = img.naturalHeight;
+      const g = c.getContext("2d");
+      g.drawImage(img, 0, 0);
+      const px = g.getImageData(0, 0, c.width, c.height).data, k = c.width / page.width;
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (let i = 0; i < px.length; i += 4) {
+        if (px[i + 1] > 180 && px[i] < 90 && px[i + 2] < 90 && px[i + 3] > 200) {
+          const x = (i / 4) % c.width, y = Math.floor(i / 4 / c.width);
+          x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+        }
+      }
+      return x1 < 0 ? null : [(x0 + x1 + 1) / 2 / k, (y0 + y1 + 1) / 2 / k];
+    };
+    for (const [ext, type] of [["svg", "image/svg+xml"], ["png", "image/png"]]) {
+      const file = res.files?.find((f) => f.endsWith(`.${ext}`)), got = file && await greenMiddle(file, type);
+      // (the bar's middle: the label's letters are green too, off to one side, so within its height of the middle)
+      check(got && Math.hypot(got[0] - mx, got[1] - my) < (bar().size ?? 6) * 1.2,
+        `the ${ext.toUpperCase()} export draws the turned picture's bar where the editor shows it`, JSON.stringify([got, [mx, my]]));
+    }
+  }
+
+  // Undone, the bar is back as it was
+  for (let i = 0; i < 4; i++) await app.run("undo");
+  await settle();
+  check(!(pic().rot || 0) && !pic().flip_h && start.frame.every((v, i) => near(v, bar().frame[i], 1e-6)) && !(bar().rot % 360 || 0)
+    && bar().label === start.label, "undone, the picture and its bar are back as they were", JSON.stringify([pic(), bar()]));
+}
+
+async function scaleBarChecks(app, out = null) {
   await scaleBarDrawChecks(app);
+  await turnedPictureBarChecks(app, out);
   store.setDoc(await rpc("new_document"));
   canvas.fit();
   await settle();
@@ -7690,7 +7790,7 @@ export async function run(app, params) {
     if (params.get("only") === "guides") { await rulerGuideChecks(app); throw ONLY; }
     if (params.get("only") === "pictures") { await pictureMenuChecks(app); throw ONLY; }
     if (params.get("only") === "zoomshapes") { await zoomShapeChecks(app); throw ONLY; }
-    if (params.get("only") === "scalebars") { await scaleBarChecks(app); throw ONLY; }
+    if (params.get("only") === "scalebars") { await scaleBarChecks(app, out); throw ONLY; }
     if (params.get("only") === "figurelooks") { await figureLookChecks(app); throw ONLY; }
     if (params.get("only") === "pvalues") { await pValueChecks(app); throw ONLY; }
     if (params.get("only") === "pasteboard") { await pasteboardChecks(app); throw ONLY; }
@@ -9011,7 +9111,7 @@ export async function run(app, params) {
     await rulerGuideChecks(app);
     await pictureMenuChecks(app);
     await zoomShapeChecks(app);
-    await scaleBarChecks(app);
+    await scaleBarChecks(app, out);
     await figureLookChecks(app);
     await pValueChecks(app);
     await pasteboardChecks(app);

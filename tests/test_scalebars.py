@@ -1,8 +1,14 @@
 """Scale bars: a picture's scale read from microscope TIFFs, and the bar the engine draws."""
+import os
+
+import pytest
 from PIL import Image, TiffImagePlugin
 
 from mosaic.assets import probe
 from mosaic.resolve import DrawText, Resolver
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
 
 
 def tiff(path, description=None, resolution=None):
@@ -167,3 +173,146 @@ def test_the_length_written_left_or_right_of_the_bar():
     bx0, by0, bx1, by1 = turned.prims[0].path.bbox()
     tx0, ty0, tx1, ty1 = turned.prims[1].bbox()
     assert abs(bx1 - bx0 - 2) < 1e-9 and abs(by1 - by0 - 40) < 1e-9 and ty0 > by1 - 1e-9   # upright, the label below its end
+
+
+# A turned or flipped picture's scale bars (2026-12-09): the editor keeps each bar in its picture's
+# own space (ui/js/scalebar.js, run in Node: skipped where there's none), and every export draws it there
+
+def _node():
+    import shutil
+    import sys
+    node = shutil.which("node") or os.path.join(os.path.dirname(sys.executable), "node")
+    return node if os.path.isfile(node) else None
+
+
+def _scalebar_js(*args):
+    import json
+    import pathlib
+    import subprocess
+    node = _node()
+    if not node:
+        pytest.skip("no Node here")
+    js = pathlib.Path(ROOT, "mosaic", "ui", "js")
+    out = subprocess.run([node, os.path.join(HERE, "scalebar_checks.mjs"), (js / "scalebar.js").as_uri(), (js / "util.js").as_uri(), *args],
+                         capture_output=True, text=True, encoding="utf-8", check=True).stdout
+    return json.loads(out)
+
+
+def test_bars_turn_and_flip_with_their_picture_in_the_editor():
+    got = _scalebar_js()
+    failed = {k: v for k, v in got.items() if v is not True}
+    assert len(got) >= 80 and not failed, failed
+
+
+def _own_to_page(pic, q):
+    """A point of the picture's own space (its frame as if it weren't turned or flipped) on the page."""
+    import math
+    x, y, w, h = pic["frame"]
+    cx, cy = x + w / 2, y + h / 2
+    u, v = q[0] - cx, q[1] - cy
+    if pic.get("flip_h"):
+        u = -u
+    if pic.get("flip_v"):
+        v = -v
+    r = math.radians(pic.get("rot", 0))
+    return cx + u * math.cos(r) - v * math.sin(r), cy + u * math.sin(r) + v * math.cos(r)
+
+
+@pytest.mark.parametrize("turn", [{"rot": 90}, {"rot": 180}, {"rot": 270}, {"rot": 35}, {"flip_h": True},
+                                  {"rot": 90, "flip_v": True}])
+def test_a_bar_on_a_turned_picture_exports_where_the_editor_puts_it(turn, tmp_path, fixtures, cache):
+    import io
+    import json
+    import subprocess
+    import zipfile
+
+    import pypdfium2
+    from lxml import etree
+
+    from mosaic import assets, model
+    from mosaic.export.run import export_document
+    doc = model.new_document("turned")
+    page = doc["pages"][0]
+    page["width"], page["height"], page["background"] = 400.0, 400.0, "#ffffff"
+    aid, asset, _ = assets.new_asset(fixtures["png"], cache)   # (a red picture, 100 x 50 pt)
+    doc["assets"][aid] = asset
+    pic = model.picture_item(aid, asset, 100, 150) | {"id": "pic", "frame": [100.0, 150.0, 200.0, 100.0],
+                                                     "scale": {"per_pt": 0.5, "unit": "µm", "how": "typed"}}
+    # Placed on the level picture as Add scale bar places it (80 pt long: 20 µm at 0.5 µm a point, the
+    # picture at twice its size; 6 pt in from its bottom right corner), then the picture turned or
+    # flipped: the editor follows
+    bar = {"id": "bar", "type": "scalebar", "picture": "pic", "length": 20, "unit": "µm", "thickness": 4, "size": 6, "label": "none",
+           "color": "#00ff00", "frame": [214.0, 240.0, 80.0, 4.0],
+           "anchor": {"corner": "br", "dx": -6, "dy": -6, "turn": 0, "seen": [100, 150, 200, 100, 0, 0, 0, 0, 0, 0, 0]}}
+    page["items"] = [pic, bar]
+    level = _scalebar_js("follow", _write(tmp_path / "level.json", doc))
+    assert level["pages"][0]["items"][1]["frame"] == bar["frame"]
+    pic.update(turn)
+    doc = _scalebar_js("follow", _write(tmp_path / "turned.json", doc))
+    pic, bar = doc["pages"][0]["items"]
+    # Where it should be: the bar's middle 6 pt in from the picture's own bottom right corner
+    want = _own_to_page(pic, (300 - 6 - 40, 250 - 6 - 2))
+    upright = round(pic.get("rot", 0)) % 180 == 90
+
+    def green_middle(png_bytes, px_per_pt):
+        from PIL import Image
+        im = Image.open(io.BytesIO(png_bytes)).convert("RGBA")
+        xs, ys = [], []
+        for i, (r, g, b, a) in enumerate(im.get_flattened_data() if hasattr(im, "get_flattened_data") else im.getdata()):
+            if g > 180 and r < 90 and b < 90 and a > 200:
+                xs.append(i % im.width)
+                ys.append(i // im.width)
+        assert xs, "no bar drawn"
+        return ((min(xs) + max(xs) + 1) / 2 / px_per_pt, (min(ys) + max(ys) + 1) / 2 / px_per_pt,
+                (max(xs) - min(xs) + 1) / px_per_pt, (max(ys) - min(ys) + 1) / px_per_pt)
+
+    def at_place(got, what):
+        mx, my, w, h = got
+        assert abs(mx - want[0]) < 1.5 and abs(my - want[1]) < 1.5, (what, got, want)
+        if upright:
+            assert h > 70 and w < 10, (what, got)
+        elif not pic.get("rot"):
+            assert w > 70 and h < 10, (what, got)
+
+    res = export_document(doc, str(tmp_path / "out"), formats=("pdf", "svg", "png", "pptx"), dpi=144, transparent=False, cache=cache)
+    files = {os.path.splitext(f)[1]: f for f in res["files"]}
+    at_place(green_middle(open(files[".png"], "rb").read(), 2), "png")
+    pdf = pypdfium2.PdfDocument(files[".pdf"])
+    buf = io.BytesIO()
+    pdf[0].render(scale=2).to_pil().save(buf, "PNG")
+    at_place(green_middle(buf.getvalue(), 2), "pdf")
+    svg_png = subprocess.run([_rsvg(), "-d", "144", "-p", "144", files[".svg"]], capture_output=True, check=True).stdout
+    at_place(green_middle(svg_png, 2), "svg")
+    # PowerPoint: the bar goes in as an exact picture of itself, where it is on the page
+    with zipfile.ZipFile(files[".pptx"]) as z:
+        slide = etree.fromstring(z.read("ppt/slides/slide1.xml"))
+        ns = {"p": "http://schemas.openxmlformats.org/presentationml/2006/main", "a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
+        boxes = []
+        for xfrm in slide.iterfind(".//p:pic/p:spPr/a:xfrm", ns):
+            off, ext = xfrm.find("a:off", ns), xfrm.find("a:ext", ns)
+            x, y, w, h = (int(off.get("x")) / 12700, int(off.get("y")) / 12700, int(ext.get("cx")) / 12700, int(ext.get("cy")) / 12700)
+            boxes.append((x, y, w, h, int(xfrm.get("rot", "0")) / 60000))
+    near = [b for b in boxes if abs(b[0] + b[2] / 2 - want[0]) < 2 and abs(b[1] + b[3] / 2 - want[1]) < 2 and max(b[2], b[3]) < 100]
+    assert near, (boxes, want)
+    # Copied out to another app (picture and bar): the picture cropped to them both, the bar in its place
+    from mosaic.export.selection import Selection
+    copy = Selection(doc, 0, ["pic", "bar"], cache)
+    corners = [_own_to_page(pic, q) for q in ((100, 150), (300, 150), (300, 250), (100, 250))]
+    x0, y0 = min(c[0] for c in corners), min(c[1] for c in corners)
+    mx, my, w, h = green_middle(copy.get("png"), copy.png_dpi() / 72)
+    at_place((mx + x0, my + y0, w, h), "copy")
+
+
+def _write(path, doc):
+    import json
+    path.write_text(json.dumps(doc), encoding="utf-8")
+    return str(path)
+
+
+def _rsvg():
+    import shutil
+    import sys
+    found = shutil.which("rsvg-convert") or os.path.join(os.path.dirname(sys.executable), "rsvg-convert")
+    if not os.path.isfile(found):
+        pytest.skip("no rsvg-convert here")
+    return found
