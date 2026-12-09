@@ -122,7 +122,10 @@ search (⌘⇧P and ⌘/, labapp's cmdsearch.js), `--only colourtools` the colou
 Recent rows and the eyedropper (its buttons, ⇧I, Escape; colourtools.js; `tests/test_colour_tools.py` has the
 engine side: the settings' recent colours and the colour drawn at a point), `--only objectstyles` object styles' tick boxes for
 what each sets (made, applied, matched, edited, undone, saved and opened; the same rules run in
-Node by `tests/test_object_styles.py` where Node is installed), and `--only agents` AI agents
+Node by `tests/test_object_styles.py` where Node is installed), `--only themes` every theme's words as drawn, with the glass
+off and on (the ribbon with its AI Agents tab, the panels, the chat, the status bar and History's
+panel: 4.5:1 to what's behind them, over the glass at its worst; `tests/test_themes.py` has the colours
+themselves), and `--only agents` AI agents
 (on by default: the ribbon's AI Agents tab, View ▸ AI Agents, command search, the chat beside
 Properties in step with the ribbon; a turn with stand-in agents from `tests/data/fake_agent.py`,
 never a real one, and the figure's file changed on disk taken in; switched off in Preferences:

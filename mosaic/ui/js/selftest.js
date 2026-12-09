@@ -3930,6 +3930,118 @@ async function glassChecks(app) {
   }
 }
 
+// Every theme readable where it's used (2026-12-09, the shared themes): in each of the 22 themes,
+// with the glass off and on (Standard), every visible piece of text in the ribbon (with the AI
+// Agents tab showing), the side panels, the tool bar, the properties panel (with the AI agents chat
+// beside it), the status bar and History's panel keeps 4.5:1 to what's behind it (3:1 for large
+// text; WCAG 2.1 1.4.3). What's behind is each box's background laid over its parents' down to a
+// solid one; over the glass, what the glass shows at worst (labapp glass.py WORST: grey 154 or 213
+// for a light look, 141 or 105 for a dark one). Greyed-out controls are left out, as WCAG does.
+// Each theme's colours are checked on their own by tests/test_themes.py; this is them as drawn
+async function themeReadabilityChecks(app, out) {
+  const root = document.documentElement, keep = { theme: app.prefs.theme, glass: app.prefs.glass };
+  const top = () => [...document.querySelectorAll("dialog[open]")].pop();
+  const closeAll = () => { for (const d of document.querySelectorAll("dialog[open]")) d.close(); };
+  closeAll();
+  // History on, a figure saved with two checkpoints (one named), and its panel open
+  const askText = panels.askText;
+  await app.historyCall("set_settings", { changes: { enabled: true } });
+  for (let i = 0; i < 300 && (await app.historyCall("import")).running; i++) await wait(100);
+  store.setDoc(await rpc("new_document"));
+  store.update("A box", (doc) => doc.pages[0].items.push(gRectFor("thR", 10, 10, 30, 20)));
+  const path = `${out || "."}/selftest-themes-${Date.now().toString(36)}.mff`;
+  if (out) {
+    const saved = await app.saveTo(path);
+    store.markSaved(saved.path);
+    panels.askText = async () => "Sent to the journal";
+    await app.run("saveCheckpoint");
+    panels.askText = askText;
+  }
+  // The AI Agents tab showing on the ribbon, and its chat beside Properties
+  await until(() => window.FA.agentsTab?.()?.ctl && document.getElementById("rpanel-agents"), 8000);
+  panels.showTab("agents");
+  if (!window.FA.agentsTab()?.showing) app.run("toggleAgents");
+  await app.run("history");
+  await until(() => top()?.classList.contains("history-dialog") && (!out || top().querySelector(".labapp-history-row")), 8000);
+  const regions = [".topbar", ".sidebar.left", "#toolbox", "#inspector", ".statusbar", "dialog.history-dialog"];
+  const lum = (c) => { const f = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  const over = (top, under) => top.slice(0, 3).map((v, i) => v * top[3] + under[i] * (1 - top[3]));
+  // What's behind an element: its own background and its parents' (dialogs over the window), the
+  // first solid one, or the glass's worst under them all
+  const behind = (el, backstop) => {
+    const layers = [];
+    for (let e = el; e && e.nodeType === 1; e = e.parentElement) {
+      const c = rgba(getComputedStyle(e).backgroundColor);
+      if (c && c[3] > 0) { layers.push(c); if (c[3] >= 0.999) break; }
+    }
+    let colour = layers.length && layers.at(-1)[3] >= 0.999 ? layers.pop().slice(0, 3) : backstop;
+    for (const c of layers.reverse()) colour = over(c, colour);
+    return colour;
+  };
+  const shown = (el) => {
+    if (!el.getClientRects().length) return false;
+    let alpha = 1;
+    for (let e = el; e && e.nodeType === 1; e = e.parentElement) {
+      const cs = getComputedStyle(e);
+      if (cs.visibility === "hidden" || cs.display === "none" || e.hidden) return false;
+      alpha *= parseFloat(cs.opacity);
+      if (e.matches(":disabled, [aria-disabled=true], .visually-hidden")) return false;
+    }
+    return alpha > 0.95;
+  };
+  const name = (el) => `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ""}${el.classList.length ? `.${[...el.classList].join(".")}` : ""} “${el.textContent.trim().slice(0, 24)}”`;
+  const problems = [], counted = new Set();
+  try {
+    for (const theme of app.info.themes) {
+      for (const level of ["off", "standard"]) {
+        await app.savePrefs({ theme: theme.id, glass: level });
+        await until(() => getComputedStyle(root).getPropertyValue("--panel").trim() === theme.colors.panel
+          && root.dataset.glass === (theme.id === "contrast" ? "off" : level), 4000);
+        await wait(30);
+        const glassy = root.dataset.glass !== "off";
+        const backstops = glassy ? (theme.dark ? [[141, 141, 141], [105, 105, 105]] : [[154, 154, 154], [213, 213, 213]])
+          : [rgba(getComputedStyle(document.body).backgroundColor)?.slice(0, 3) || [1, 3, 5].map((i) => parseInt(theme.colors.bg.slice(i, i + 2), 16))];
+        const n = {};
+        for (const sel of regions) {
+          for (const region of document.querySelectorAll(sel)) {
+            for (const el of [region, ...region.querySelectorAll("*")]) {
+              if (el.closest("svg") || ![...el.childNodes].some((c) => c.nodeType === 3 && c.textContent.trim()) || !shown(el)) continue;
+              const cs = getComputedStyle(el), fg = rgba(cs.color);
+              if (!fg) continue;
+              const size = parseFloat(cs.fontSize), large = size >= 24 || (size >= 18.66 && +cs.fontWeight >= 700);
+              n[sel] = (n[sel] || 0) + 1;
+              for (const b of backstops) {
+                const bg = behind(el, b), r = ratio(over(fg, bg), bg);
+                if (r < (large ? 3 : 4.5) - 0.01) {
+                  const key = `${theme.id} ${level} ${name(el)}`;
+                  if (!counted.has(key)) { counted.add(key); problems.push(`${key}: ${r.toFixed(2)}:1`); }
+                }
+              }
+            }
+          }
+        }
+        if (theme.id === "light" && level === "off") {
+          const chat = document.querySelector("#ipane-agents .labapp-agentchat, #ipane-agents [class*=agentchat]");
+          check(regions.every((r) => n[r] > 0) && document.querySelector("#rpanel-agents:not([hidden])") && chat && shown(chat)
+            && (!out || document.querySelector("dialog.history-dialog .labapp-history-row")),
+          "(the readability check reads the ribbon with its AI Agents tab, the panels, the chat beside Properties, the status bar and History's checkpoints)",
+          JSON.stringify(n));
+        }
+      }
+    }
+  } finally {
+    closeAll();
+    panels.askText = askText;
+    await app.historyCall("set_settings", { changes: { enabled: false } });
+    await app.savePrefs({ theme: keep.theme || "system", glass: keep.glass || "standard" });
+    if (window.FA.agentsTab()?.showing) app.run("toggleAgents");   // (Properties showing again)
+    panels.showTab("home");
+  }
+  check(problems.length === 0, "every theme, glass off and on: the words in the ribbon (AI Agents tab too), panels, the chat, the status bar and History keep 4.5:1",
+    `${problems.length} below: ${problems.slice(0, 40).join("; ")}`);
+}
+
 async function offPageChecks(app) {
   await app.savePrefs({ show_rulers: true, show_guides: true, show_grid: true, snap: true, show_page_edge: true, dim_off_page: true });
   store.setDoc(await rpc("new_document"));
@@ -7796,6 +7908,7 @@ export async function run(app, params) {
     if (params.get("only") === "pasteboard") { await pasteboardChecks(app); throw ONLY; }
     if (params.get("only") === "offpage") { await offPageChecks(app); throw ONLY; }
     if (params.get("only") === "glass") { await glassChecks(app); throw ONLY; }
+    if (params.get("only") === "themes") { await themeReadabilityChecks(app, out); throw ONLY; }
     if (params.get("only") === "tips") { await tipsChecks(app); throw ONLY; }
     if (params.get("only") === "zoombox") { await zoomBoxChecks(app); throw ONLY; }
     if (params.get("only") === "resizefit") { await resizeFitChecks(app); throw ONLY; }
@@ -9127,6 +9240,7 @@ export async function run(app, params) {
     if (out) await renameChecks(app, out);
     if (out) await keepingChecks(app, out);
     if (out) await historyChecks(app, out);
+    await themeReadabilityChecks(app, out);   // (after History's: it turns History on, which keeps its folder)
     if (out) await historyTransferChecks(app, out);
     if (out) await combineChecks(app, out);
     if (out) await compareChecks(app, out);

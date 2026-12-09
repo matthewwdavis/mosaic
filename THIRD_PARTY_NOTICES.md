@@ -118,7 +118,8 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ## Interface themes after code-editor themes
 
-Twelve of the interface themes (`mosaic/themes.py`, "RStudio favourites") take their
+Twelve of the interface themes (`mosaic/themes.py`, from the suite's shared list in
+`mosaic/_labapp/themes.py`, "RStudio favourites") take their
 colours, and their names, from code-editor themes of the same names, as RStudio ships them.
 Only colour values were taken, applied to mosaic's own interface; no theme files are
 included. Thanks to their authors:
