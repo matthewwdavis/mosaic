@@ -4391,12 +4391,19 @@ async function historyChecks(app, out) {
     master.checked = true;
     master.dispatchEvent(new Event("change", { bubbles: true }));
     await until(() => app.historyOn() && !dlg.querySelector(".labapp-history-settings fieldset")?.disabled, 5000);
-    check(app.historyOn() && dlg.querySelector(".labapp-history-settings [data-key=enabled]")?.checked
-      && !fileMenu().includes("Browse Versions…") && app.commands.browseVersions.hidden?.() === true,
-    "ticking Keep a history turns History on, and Browse Versions goes from the File menu and command search", fileMenu().join());
+    check(app.historyOn() && dlg.querySelector(".labapp-history-settings [data-key=enabled]")?.checked,
+    "ticking Keep a history turns History on", fileMenu().join());
     closeAll();
     // (the copies mosaic kept before History, from the parts before, brought in first)
     for (let i = 0; i < 300 && (await app.historyCall("import")).running; i++) await wait(100);
+    // Browse Versions stays while copies kept before History wait to be brought in (they can
+    // always be read), and goes once History has them all
+    app.keptWaiting = 2;
+    const whileWaiting = fileMenu().includes("Browse Versions…") && app.commands.browseVersions.hidden?.() === false;
+    const left = await app.checkKeptWaiting();
+    check(whileWaiting && left === 0 && !fileMenu().includes("Browse Versions…") && app.commands.browseVersions.hidden?.() === true,
+    "History on: Browse Versions stays while copies kept before it wait to be brought in, and goes from the File menu and command search once they're in",
+    `${whileWaiting} ${left} ${fileMenu().join()}`);
 
     // Saving keeps checkpoints; Save Checkpoint names one
     store.setDoc(await rpc("new_document"));

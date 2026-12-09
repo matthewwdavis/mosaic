@@ -1079,8 +1079,8 @@ class Api(SpellingApi, agentchat.AgentChatApi):
             return
         except Exception as exc:   # noqa: BLE001 (the save goes ahead, the file kept the other way)
             self._history_note("keeping a file changed outside mosaic", exc)
-        try:
-            kept.keep_version(path, False, os.path.basename(path))
+        try:   # (History on: nothing kept before it is tidied away to make room)
+            kept.keep_version(path, False, os.path.basename(path), tidy=False)
         except OSError as exc:
             print(f"Couldn't keep the version of {path} changed outside mosaic: {exc}", file=sys.stderr, flush=True)
 
@@ -1239,7 +1239,9 @@ class Api(SpellingApi, agentchat.AgentChatApi):
 
     def delete_autosaves(self, paths: list[str], exclude_key: str | None = None) -> list[dict]:
         """Delete recovery copies (only ever files in mosaic's own autosave folder), with their
-        histories; returns the ones left."""
+        histories while History is off (on: the copies kept while editing before History stay,
+        for its import and Browse Versions); returns the ones left."""
+        history = self._history_on()
         d = os.path.realpath(os.path.join(config_dir(), "autosave"))
         for p in paths or []:
             real = os.path.realpath(p)
@@ -1248,7 +1250,8 @@ class Api(SpellingApi, agentchat.AgentChatApi):
                     and not self._kept_elsewhere(key):
                 os.remove(real)   # mosaic's own autosave file
                 self._forget_doc_path(key)
-                kept.forget_history(key)
+                if not history:
+                    kept.forget_history(key)
         return self.autosaved(exclude_key)
 
     def discard_autosave(self, key: str) -> bool:
@@ -1276,8 +1279,16 @@ class Api(SpellingApi, agentchat.AgentChatApi):
 
     def kept_copies(self, doc_path: str | None = None, key: str | None = None) -> dict:
         """What's kept of a document (File > Browse Versions): its file's earlier versions and
-        the recovery copies kept while editing it (kept.listing)."""
+        the recovery copies kept while editing it (kept.listing). With History off, and with it on
+        while its import hasn't brought them all in (kept_waiting)."""
         return kept.listing(doc_path, key)
+
+    def kept_waiting(self) -> int:
+        """History on: how many of the copies mosaic kept before History its import hasn't brought
+        in yet (File ▸ Browse Versions stays while there are some); History off: 0."""
+        if not self._history_on():
+            return 0
+        return self._history_service().waiting()
 
     def recovery_history(self, key: str) -> list[dict]:
         """Earlier recovery copies of one session's unsaved work (the Recover dialog)."""

@@ -603,3 +603,133 @@ def test_quitting_closes_history_once_its_background_work_is_done(api, on, docs)
     on.save_document(d, path)
     assert on.close_history() is True and on._history._store is None
     assert len(on.history("list", {"doc": ident})["entries"]) == 2
+
+
+# Phase 7 (Matthew, 2026-12-09): while History is on it's the one way; the copies mosaic kept
+# before it are brought in whenever found, read until then, and never removed ---------------------
+
+V020 = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "v020_kept")
+
+
+def v020_home(tmp_path):
+    """What mosaic 0.2.0 kept (tests/data/v020_kept, made by its own code: make_v020_kept.py),
+    copied into this test's settings folder, and its figure files copied into v020docs/, the paths
+    inside pointing at them (and each file's versions folder named for where it is now, as mosaic
+    names them). Copies, never links."""
+    home, docs = tmp_path / "home", tmp_path / "v020docs"
+    shutil.copytree(os.path.join(V020, "home"), home, dirs_exist_ok=True)
+    shutil.copytree(os.path.join(V020, "docs"), docs)
+    for info in [*home.glob("versions/*/info.json"), *home.glob("autosave/history/*/info.json"), *home.glob("autosave/*.json")]:
+        got = json.loads(info.read_text())
+        if got.get("path"):
+            got["path"] = str(docs / os.path.basename(got["path"]))
+            info.write_text(json.dumps(got))
+            if info.parent.parent.name == "versions":
+                os.rename(info.parent, info.parent.parent / kept.file_key(got["path"]))
+    return home, docs
+
+
+def kept_tree(home):
+    """{path: bytes} of everything mosaic kept before History (versions, editing copies, pictures)."""
+    out = {}
+    for part in ("versions", "autosave/history", "kept-assets"):
+        for folder, _, names in os.walk(home / part):
+            for n in names:
+                p = os.path.join(folder, n)
+                with open(p, "rb") as fh:
+                    out[os.path.relpath(p, home)] = fh.read()
+    return out
+
+
+def test_mosaic_0_2_0s_kept_copies_come_in_whole_and_stay_where_they_were(api, tmp_path):
+    home, docs = v020_home(tmp_path)
+    a = str(docs / "Figure A.mff")
+    before = kept_tree(home)
+    assert api.history_offer() == {"offer": True, "copies": 9} and api.kept_waiting() == 0   # (off: nothing waits)
+    api.history("set_settings", {"changes": {"enabled": True}})
+    assert wait(lambda: api._history.importing["done"])
+    rep = api._history.importing["report"]
+    assert rep["documents"] == 2 and rep["checkpoints"] == 7 and rep["unsaved_left"] == 2 and not rep["skipped"]
+    assert rep["missing_figures"] == 0 and api.kept_waiting() == 0
+    assert kept_tree(home) == before   # (read only: nothing there changed or removed)
+    [ident] = [d for d, p in rep["paths"].items() if p == a]
+    es = entries(api, ident)
+    assert [e["kind"] for e in es] == ["editing", "editing", "save", "save", "save", "save"]
+    pic = next(k for k in before if k.startswith("kept-assets/"))
+    assert api._history.store.read(ident, es[-1]["id"], "assets/" + os.path.basename(pic)) == before[pic]
+    # (still read the old way too: Browse Versions, while anything waits)
+    listed = api.kept_copies(a)
+    assert len(listed["versions"]) == 4 and api.read_kept(listed["versions"][-1]["path"])["doc"]["pages"]
+    assert api.history_status(None, a) == "adopt"
+    assert api.save_document(docfile.load(a), a)["document_id"] == ident and len(entries(api, ident)) == 7
+
+
+@pytest.mark.parametrize("when", ["before", "after"])
+def test_a_figure_renamed_in_the_finder_before_its_first_save_with_history_keeps_what_was_brought_in(api, tmp_path, when):
+    """A figure saved before History (no id in its file) renamed outside mosaic, before History was
+    turned on (its file gone from where its earlier versions say) or after the import, then saved:
+    it takes up the history brought in for it rather than starting an empty one."""
+    home, docs = v020_home(tmp_path)
+    a, renamed = str(docs / "Figure A.mff"), str(docs / "Figure A final.mff")
+    if when == "before":
+        os.rename(a, renamed)
+    api.history("set_settings", {"changes": {"enabled": True}})
+    assert wait(lambda: api._history.importing["done"])
+    [ident] = [d for d, p in api._history.importing["report"]["paths"].items() if p == a]
+    if when == "after":
+        os.rename(a, renamed)
+    assert api.history_status(None, renamed) == "adopt"
+    got = api.save_document(docfile.load(renamed), renamed)["document_id"]
+    assert got == ident and len(entries(api, ident)) == 7
+    assert figurehistory.same(api._history.store.record(ident)["path"], renamed)
+    b = str(docs / "Figure B.mff")   # (another figure isn't taken for it)
+    assert api.save_document(docfile.load(b), b)["document_id"] != ident
+
+
+def test_copies_kept_while_history_was_off_come_in_at_the_next_start(api, tmp_path):
+    home, docs = v020_home(tmp_path)
+    b = str(docs / "Figure B.mff")
+    api.history("set_settings", {"changes": {"enabled": True}})
+    assert wait(lambda: api._history.importing["done"])
+    # Off for a while: mosaic keeps earlier versions the old way again
+    api.history("set_settings", {"changes": {"enabled": False}})
+    d = docfile.load(b)
+    d["pages"][0]["items"].append(model.text_item("while off", 10, 40))
+    api.save_document(d, b)
+    assert len(kept.listing(b)["versions"]) == 2
+    # On again, the setting changed with mosaic quit (another window): brought in at the next start
+    api.prefs_set({"history": {**api.prefs_get()["history"], "enabled": True}})
+    assert api.kept_waiting() == 1
+    later = Api()
+    later.app_info()
+    assert wait(lambda: later._history.importing["done"])
+    assert later._history.importing["report"]["checkpoints"] == 1 and later.kept_waiting() == 0
+    later._history.close()
+
+
+def test_with_history_on_nothing_kept_before_it_is_removed(on, tmp_path, docs):
+    """Deleting a recovery copy keeps the copies kept while editing it before History; a file changed
+    outside mosaic that History can't take is kept as an earlier version without tidying anything
+    away (before: copies older than 14 days, and past the last 10, went)."""
+    api = on
+    home, _ = v020_home(tmp_path)
+    for p in (home / "autosave" / "history" / "w2").glob("*.mff"):
+        t = time.time() - 30 * 86400
+        os.utime(p, (t, t))
+    api.history("set_settings", {"changes": {"enabled": False}})   # (and on again: brought in)
+    api.history("set_settings", {"changes": {"enabled": True}})
+    assert wait(lambda: api._history.importing["done"])
+    before = kept_tree(home)
+    left = api.delete_autosaves([str(home / "autosave" / "w2.mff")])
+    assert "w2" not in [c["key"] for c in left] and not (home / "autosave" / "w2.mff").exists()
+    path = str(docs / "fig.mff")
+    api.save_document(figure(boxes=1), path)
+    with open(path, "wb") as fh:
+        fh.write(b"not a figure any more")   # (another program wrote it)
+    t = time.time() + 5
+    os.utime(path, (t, t))
+    got = api.save_document(figure(boxes=2), path)
+    assert got.get("outside")
+    after = kept_tree(home)
+    assert all(after.get(k) == v for k, v in before.items())   # (nothing removed or changed)
+    assert [k for k in after if k not in before and k.startswith("versions/")]   # (the outside version kept)
