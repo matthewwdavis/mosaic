@@ -122,9 +122,12 @@ search (⌘⇧P and ⌘/, labapp's cmdsearch.js), `--only colourtools` the colou
 Recent rows and the eyedropper (its buttons, ⇧I, Escape; colourtools.js; `tests/test_colour_tools.py` has the
 engine side: the settings' recent colours and the colour drawn at a point), `--only objectstyles` object styles' tick boxes for
 what each sets (made, applied, matched, edited, undone, saved and opened; the same rules run in
-Node by `tests/test_object_styles.py` where Node is installed), and `--only agents` the optional AI agents tab
-(off: nothing of it anywhere; on: the tab, a turn with stand-in agents from `tests/data/fake_agent.py`,
-never a real one, and the figure's file changed on disk taken in). To run it in
+Node by `tests/test_object_styles.py` where Node is installed), and `--only agents` AI agents
+(on by default: the ribbon's AI Agents tab, View ▸ AI Agents, command search, the chat beside
+Properties in step with the ribbon; a turn with stand-in agents from `tests/data/fake_agent.py`,
+never a real one, and the figure's file changed on disk taken in; switched off in Preferences:
+nothing of it anywhere). The self-tests (`MOSAIC_SMOKETEST`, and `MOSAIC_SELFTEST`, which
+`ui_selftest.py` sets) look for no agent program of their own: only the stand-ins whose paths they give. To run it in
 the app's own window (WebKit on a Mac):
 
 ```sh

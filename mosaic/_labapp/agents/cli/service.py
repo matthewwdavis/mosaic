@@ -4,8 +4,11 @@ Only labapp.agentchat.Gate makes one, and only while the switch is on.
 
 Actions (payload keys in brackets; every answer is a dict, {"error": "plain words"} when refused):
 
-    state      the panel's start: the agents found, the chosen one, the level, the levels' words,
-               the note for that agent at that level, the custom command, the folder overrides
+    state      [wait] the panel's start: the agents found, the chosen one, the level, the levels' words,
+               the note for that agent at that level, the custom command, the folder overrides.
+               wait=False (the panel's own first look, 8 Dec 2026): never waits for the programs to
+               be found; until they are, the answer says "detecting": true with none found yet
+               (and the look is started in the background if it wasn't). Without it: waits, as before
     detect     [refresh] look for the programs again (Settings' "Look again")
     settings   [agent, level, confirm, custom {name, command}, paths {id: path}] changes; the top
                level needs confirm=true the first time ({"needsConfirm": true, "words"} until then)
@@ -57,6 +60,7 @@ class ChatService:
         self.conversations: dict[str, Conversation] = {}
         self._found: dict[str, dict] | None = None
         self._lock = threading.Lock()
+        self._detect_lock = threading.Lock()   # (one look for the programs at a time: another waits for its answer)
 
     # Settings ----------------------------------------------------------------------------------------
 
@@ -78,10 +82,20 @@ class ChatService:
         return {"name": str(c.get("name") or "").strip(), "command": str(c.get("command") or "").strip()}
 
     def detect(self, refresh: bool = False) -> dict[str, dict]:
-        """{id: {id, name, found, path, version, url, how}} for every agent, custom included."""
+        """{id: {id, name, found, path, version, url, how}} for every agent, custom included. The
+        login shell's PATH (once, 6 s at most) and each program's `--version`: run it off the app's
+        own thread (start_detect), as the Gate does at the app's start."""
         with self._lock:
             if self._found is not None and not refresh:
                 return self._found
+        with self._detect_lock:
+            # (another look finished while this one waited: its answer, unless asked to look again)
+            with self._lock:
+                if self._found is not None and not refresh:
+                    return self._found
+            return self._look()
+
+    def _look(self) -> dict[str, dict]:
         paths = self.prefs()["agentChatPaths"]
         found: dict[str, dict] = {}
         for pid in providers.ORDER:
@@ -103,6 +117,38 @@ class ChatService:
             self._found = found
         return found
 
+    def detecting(self) -> bool:
+        """Whether the programs haven't been found yet (none looked for, or a look under way)."""
+        with self._lock:
+            return self._found is None
+
+    def start_detect(self, wait: bool = False) -> None:
+        """Look for the programs in a thread of its own, unless they're found or being looked for
+        (wait=True: in this thread, the caller's own background one)."""
+        if not self.detecting() or self._detect_lock.locked():
+            return
+        if wait:
+            self.detect()
+        else:
+            threading.Thread(target=self._detect_quietly, name="agentchat-detect", daemon=True).start()
+
+    def _detect_quietly(self) -> None:
+        try:
+            self.detect()
+        except Exception:   # noqa: BLE001 (asked again by the panel)
+            pass
+
+    def _looking(self) -> dict:
+        """The state while the programs are still being looked for: none found yet, "detecting"."""
+        p = self.prefs()
+        agents = [{**(providers.Custom().info() if pid == "custom" else providers.make(pid).info()), "found": False, "path": "", "version": ""}
+                  for pid in providers.ORDER]
+        level = levels.valid(p["agentChatLevel"])
+        return {"on": True, "app": self.app, "detecting": True, "agents": agents, "agent": "", "level": level,
+                "levels": levels.describe(None), "confirmed": bool(p["agentChatConfirmed"]), "confirmWords": levels.CONFIRM_WORDS,
+                "note": "", "effective": level, "asks": False, "custom": self._custom(),
+                "customContract": providers.Custom.__doc__.split("\n\n", 1)[1].strip(), "paths": p["agentChatPaths"]}
+
     def _chosen(self, found: dict) -> str:
         want = self.prefs()["agentChatAgent"]
         if want in found and found[want]["found"]:
@@ -120,7 +166,7 @@ class ChatService:
         level = levels.usable(agent, p["agentChatLevel"])
         plan = levels.plan(agent, level) if agent else {"note": "", "effective": level, "asks": False}
         dropped = self._dropped(agent, p["agentChatLevel"], found)
-        return {"on": True, "app": self.app, "agents": [found[k] for k in providers.ORDER], "agent": agent, "level": level,
+        return {"on": True, "app": self.app, "detecting": False, "agents": [found[k] for k in providers.ORDER], "agent": agent, "level": level,
                 "levels": levels.describe(agent), "confirmed": bool(p["agentChatConfirmed"]), "confirmWords": levels.CONFIRM_WORDS,
                 "note": plan["note"], "effective": plan["effective"], "asks": plan["asks"], **({"dropped": dropped} if dropped else {}),
                 "custom": self._custom(), "customContract": providers.Custom.__doc__.split("\n\n", 1)[1].strip(),
@@ -309,6 +355,9 @@ class ChatService:
         payload = payload if isinstance(payload, dict) else {}
         try:
             if action == "state":
+                if payload.get("wait") is False and self.detecting():
+                    self.start_detect()
+                    return self._looking()
                 return self.state()
             if action == "detect":
                 self.detect(refresh=bool(payload.get("refresh", True)))

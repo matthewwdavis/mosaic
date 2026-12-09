@@ -710,11 +710,7 @@ export const panels = {
   buildRibbon() {
     const root = document.getElementById("ribbon");
     const t = (cmd, ic) => this.toolButton(cmd, ic);
-    const group = (label, ...items) => {
-      const id = `rgroup-${label.toLowerCase().replace(/\W+/g, "-")}`;
-      return h("div", { class: "rgroup", role: "group", "aria-labelledby": id },
-        h("div", { class: "rgroup-items" }, ...items), h("div", { class: "rgroup-label", id }, label));
-    };
+    const group = (label, ...items) => this.ribbonGroup(label, ...items);
     const tabs = [
       ["home", "Home", [
         group("File", t("new", "new"), t("open", "open"), t("save", "save"), t("refreshAll", "refresh")),
@@ -759,18 +755,11 @@ export const panels = {
     ];
     this.dangerButton.setAttribute("aria-pressed", "false");
     this.previewButton.setAttribute("aria-pressed", "false");
-    const tabRow = h("div", { class: "ribbon-tabs", role: "tablist", "aria-label": "Command tabs" });
+    const tabRow = this.ribbonTabRow = h("div", { class: "ribbon-tabs", role: "tablist", "aria-label": "Command tabs" });
     this.ribbonTabs = {};
     const panelEls = tabs.map(([key, title, groups]) => {
-      const tab = h("button", { type: "button", role: "tab", class: "rtab", id: `rtab-${key}`, "aria-controls": `rpanel-${key}`,
-        "aria-selected": "false", tabindex: -1 }, title);
-      tab.addEventListener("click", () => this.showTab(key));
+      const { tab, panel } = this.ribbonTabParts(key, title, groups);
       tabRow.append(tab);
-      const panel = h("div", { class: "ribbon-panel", role: "tabpanel", id: `rpanel-${key}`, "aria-labelledby": `rtab-${key}`,
-        hidden: true }, ...groups);
-      const first = panel.querySelector("button.tool, select");
-      if (first) first.tabIndex = 0;
-      roving(panel, "button.tool, select");
       this.ribbonTabs[key] = { tab, panel };
       return panel;
     });
@@ -792,8 +781,52 @@ export const panels = {
     roving(quick, "button.tool");
     // (the tabs' panels share one place, as tall as the tallest, so the page stays put as they change)
     root.append(h("div", { class: "ribbon-bar" }, tabRow, h("div", { class: "spacer" }), quick),
-      h("div", { class: "ribbon-panels" }, ...panelEls));
+      this.ribbonPanelsEl = h("div", { class: "ribbon-panels" }, ...panelEls));
     this.showTab(this.ribbonTabs[this.app.prefs.ribbon_tab] ? this.app.prefs.ribbon_tab : "home", false);
+  },
+  // One of the ribbon's labelled groups
+  ribbonGroup(label, ...items) {
+    const id = `rgroup-${label.toLowerCase().replace(/\W+/g, "-")}`;
+    return h("div", { class: "rgroup", role: "group", "aria-labelledby": id },
+      h("div", { class: "rgroup-items" }, ...items), h("div", { class: "rgroup-label", id }, label));
+  },
+  // A tab and its panel: arrows move between its buttons and lists (a slider keeps its own arrows)
+  ribbonTabParts(key, title, groups) {
+    const tab = h("button", { type: "button", role: "tab", class: "rtab", id: `rtab-${key}`, "aria-controls": `rpanel-${key}`,
+      "aria-selected": "false", tabindex: -1 }, title);
+    tab.addEventListener("click", () => this.showTab(key));
+    const panel = h("div", { class: "ribbon-panel", role: "tabpanel", id: `rpanel-${key}`, "aria-labelledby": `rtab-${key}`,
+      hidden: true }, ...groups);
+    const first = panel.querySelector("button.tool, select");
+    if (first) first.tabIndex = 0;
+    roving(panel, "button.tool, select");
+    return { tab, panel };
+  },
+  // A tab that comes and goes (AI Agents, while Preferences ▸ AI agents is on: agents.js), after the
+  // tab `after`; shown if it was the tab last shown. Returns its panel
+  addRibbonTab(key, title, groups, after = null) {
+    this.removeRibbonTab(key);
+    const { tab, panel } = this.ribbonTabParts(key, title, groups);
+    const prev = this.ribbonTabs[after]?.tab;
+    if (prev) prev.after(tab);
+    else this.ribbonTabRow.append(tab);
+    this.ribbonPanelsEl.append(panel);
+    // (in the row's order: the arrow keys go through them in it)
+    const all = { ...this.ribbonTabs, [key]: { tab, panel } };
+    this.ribbonTabs = Object.fromEntries([...this.ribbonTabRow.children].map((el) => {
+      const k = Object.keys(all).find((n) => all[n].tab === el);
+      return [k, all[k]];
+    }));
+    if (this.app.prefs.ribbon_tab === key && this.ribbonTab !== key) this.showTab(key, false);
+    return panel;
+  },
+  removeRibbonTab(key) {
+    const got = this.ribbonTabs?.[key];
+    if (!got) return;
+    if (this.ribbonTab === key) this.showTab("home", false);
+    got.tab.remove();
+    got.panel.remove();
+    delete this.ribbonTabs[key];
   },
   arrangeGroups(group, t) {
     return [
@@ -2069,16 +2102,17 @@ export const panels = {
     };
     box.addEventListener("change", async () => {
       await app.savePrefs({ agents: box.checked });
-      announce(box.checked ? "AI agents on: the AI agents tab is beside Properties" : "AI agents off");
+      announce(box.checked ? "AI agents on: the ribbon's AI Agents tab, and a chat beside Properties" : "AI agents off");
       fill().catch(() => {});
     });
     fill().catch(() => {});
     return h("fieldset", { class: "agents-fieldset", id: "pref-agents-set" }, h("legend", {}, "AI agents"),
       h("label", { class: "check-line", for: "pref-agents" }, box,
-        h("span", {}, "Show the AI agents tab, beside Properties: a chat with an agent program you already have on this computer "
-          + "(Claude Code, Codex, Gemini CLI or your own), which works in the figure's folder")),
-      h("p", { class: "hint" }, "The agent runs with your own sign-in and settings; how much it may do is set in the tab, from "
-        + "looking only to working on its own. Off, mosaic shows none of this and runs nothing."),
+        h("span", {}, "AI agents: the ribbon's AI Agents tab and a chat beside Properties, with an agent program you already "
+          + "have on this computer (Claude Code, Codex, Gemini CLI or your own), which works in the figure's folder")),
+      h("p", { class: "hint" }, "The agent runs with your own sign-in and settings; how much it may do is set on the ribbon's tab, "
+        + "from looking only to working on its own (Ask me first until you change it). Nothing is sent until you send a message. "
+        + "Off, mosaic shows none of this and runs nothing."),
       more);
   },
 

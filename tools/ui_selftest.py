@@ -64,7 +64,13 @@ def run_selftest(files: list[str], chrome: str, shot: str, out: str, budget: int
     os.makedirs(out, exist_ok=True)
     fake_before = os.environ.get("MOSAIC_FAKE_CLIPBOARD")
     os.environ["MOSAIC_FAKE_CLIPBOARD"] = "1"
+    selftest_before = os.environ.get("MOSAIC_SELFTEST")
+    os.environ["MOSAIC_SELFTEST"] = "1"   # (AI agents: no agent program looked for, only the stand-ins: api.py)
     srv = start_server(Api())
+    if selftest_before is None:
+        os.environ.pop("MOSAIC_SELFTEST", None)
+    else:
+        os.environ["MOSAIC_SELFTEST"] = selftest_before
     agents = stand_in_agents(os.path.join(os.path.abspath(out), "agents-bin"))
     query = urllib.parse.urlencode({"selftest": 1, "files": ",".join(os.path.abspath(f) for f in files),
                                     "out": os.path.abspath(out), "finalSelect": "curve", **({"only": only} if only else {}),

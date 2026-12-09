@@ -4,8 +4,8 @@
 // labapp/agentchat.py and labapp/agents/cli). Self-contained: no imports, so it works imported
 // straight from the page (mosaic) and bundled by esbuild (prose, archive).
 //
-// Optional, off by default: the app mounts it only while its setting "agents" is on (Settings ▸ AI
-// agents) and unmounts it (destroy()) when it goes off. Nothing here runs until mounted.
+// Optional, on by default (8 Dec 2026): the app mounts it only while its setting "agents" is on
+// (Settings ▸ AI agents) and unmounts it (destroy()) when it goes off. Nothing here runs until made.
 //
 //   const chat = mountAgentChat(container, {
 //     call: (action, payload) => rpc("agentchat", action, payload),   // → a Promise of the answer
@@ -17,10 +17,20 @@
 //     confirm: (title, text) => Promise<boolean>,                     // optional (the app's own dialog)
 //     openUrl: (url) => …,                                            // optional (install pages)
 //     openSettings: () => …,                                          // optional (Settings ▸ AI agents)
+//     controller,                                                     // optional: createAgentChat(...) shared
+//                      with the app's ribbon (the panel then never ends it: the app does)
+//     controls: "full" | "summary",                                   // optional: "summary" when the ribbon
+//                      has the picker, slider and New conversation; showControls() its "Change…" button
 //   });
 //   chat.refresh()   look for the agents again;   chat.focus()   the message box;   chat.destroy()
 //   chat.update()    the open document changed (saved somewhere, another opened): "In <folder>" follows,
 //                    and blocked() is asked again
+//
+// An app's ribbon tab (8 Dec 2026): createAgentChat(opts) is the one source of truth (settings,
+// conversation, running or not), agentPicker(ctl) and levelControl(ctl, {variant: "ribbon"}) the
+// controls drawn from it, ctl.newConversation() and ctl.stop() its buttons' actions,
+// ctl.subscribe(fn) to keep their enabled state; the panel then mounted with {controller, controls:
+// "summary"}. Every control drawn from one controller shows every change at once.
 //
 // The words are plain ones: what the agent may do, not the programs' own names for their modes.
 
@@ -132,7 +142,7 @@ export function shortFolder(p = "") {
   return parts.length > 2 ? `…/${parts.slice(-2).join("/")}` : String(p);
 }
 
-// The panel --------------------------------------------------------------------------------------------------
+// The parts' maker -------------------------------------------------------------------------------------------
 
 function h(doc, tag, props = {}, ...kids) {
   const e = doc.createElement(tag);
@@ -153,52 +163,387 @@ function button(doc, label, desc, onclick, cls = "") {
   return h(doc, "button", { type: "button", class: cls, "data-tip-name": label, "data-tip-desc": desc, "aria-label": label, onclick }, label);
 }
 
-let mounted = 0;   // (each panel's own ids)
+const docOf = (opts = {}) => opts.doc || (typeof document !== "undefined" ? document : null);
 
-export function mountAgentChat(container, opts = {}) {
-  const doc = opts.doc || container.ownerDocument || document;
+// The controller: one conversation and its settings, the one source of truth -------------------------------------
+//
+// The panel draws from it, and an app that puts the controls on its ribbon (the agent picker, the
+// slider, New conversation, Stop) draws them from the same one, so a change in either place shows
+// in both at once. createAgentChat(opts) takes mountAgentChat's options (call, context, blocked,
+// confirm; setTimeout and clearTimeout for tests) and gives:
+//
+//   ctl.start()             the first look (state, without waiting for the agents to be found: while
+//                           Python looks, the answer says detecting and the controller asks again)
+//   ctl.snapshot()          {ready, detecting, settings, state, running, busy, blocked, conversation, error,
+//                            agent, agentName, found, level, levelName, levelDesc, canStop, canNew}
+//   ctl.subscribe(fn)       fn(what, detail) on each change; what: "settings" (agents, level), "state"
+//                           (running, busy, blocked), "items" (detail: the conversation's items changed),
+//                           "reset" (a new conversation; detail {focus}), "context" (detail: what is open),
+//                           "error" (detail: the words). Returns the unsubscribe function
+//   ctl.setAgent(id)  ctl.setLevel(index or id)  ctl.newConversation({focus})  ctl.stop()  ctl.send(text)
+//   ctl.answer(item, allow)  ctl.refresh()  ctl.reload()  ctl.update()  ctl.destroy()
+//
+// Off (the app's switch): never made. destroy() stops its polling; Python stops the agent itself.
+
+export const LOOK_MS = 400;   // (while Python is still looking for the agent programs: how often to ask again)
+const RUNNING = ["running", "asking", "stopping"];
+
+export function createAgentChat(opts = {}) {
   const call = opts.call;
   const context = opts.context || (() => ({}));
   const blockedBy = opts.blocked || (() => "");
-  const win = doc.defaultView || (typeof window !== "undefined" ? window : null);
+  const doc = docOf(opts);
+  const win = (doc && doc.defaultView) || (typeof window !== "undefined" ? window : null);
   const setT = opts.setTimeout || ((f, ms) => setTimeout(f, ms));
   const clearT = opts.clearTimeout || ((t) => clearTimeout(t));
   const confirmBox = opts.confirm || ((title, text) => Promise.resolve(win && win.confirm ? win.confirm(`${title}\n\n${text}`) : false));
-  let st = null, conv = opts.conversation || null, model = newModel(), state = "idle", timer = null, gone = false, busy = false, blocked = "", shown = 1;
-  const views = new Map();
+  let st = null, conv = opts.conversation || null, model = newModel(), state = "idle", timer = null, lookTimer = null;
+  let gone = false, busy = false, blocked = "", error = "", started = null;
+  const subs = new Set();
+  const emit = (what, detail) => {
+    for (const f of [...subs]) {
+      try { f(what, detail); } catch (e) { if (typeof console !== "undefined") console.error(e); }
+    }
+  };
+  const running = () => RUNNING.includes(state);
+  const fail = (words) => { error = String(words || ""); emit("error", error); };
 
-  // The parts
-  const root = h(doc, "div", { class: "labapp-agentchat" });
-  const agentSel = h(doc, "select", { class: "agentchat-picker", "aria-label": "Agent", "data-tip-name": "Agent", "data-tip-desc": "Which agent program on this computer you talk to" });
-  const newBtn = button(doc, "New conversation", "Start afresh: the agent forgets this conversation", () => startNew(), "agentchat-new");
-  const head = h(doc, "div", { class: "agentchat-head" }, h(doc, "label", { class: "agentchat-agent-label" }, "Agent ", agentSel), newBtn);
+  function safeContext() {
+    try { return context() || {}; } catch { return {}; }
+  }
+
+  // Why no message can go now, from the app (blocked option)
+  function readBlocked() {
+    let words = "";
+    try { words = String(blockedBy() || ""); } catch { words = ""; }
+    blocked = words;
+    return words;
+  }
+
+  function snapshot() {
+    const found = st ? pickable(st.agents) : [];
+    const lv = st && st.levels ? st.levels[levelIndex(st.levels, st.level)] || null : null;
+    const agent = st ? st.agent || "" : "";
+    return {
+      ready: !!st, detecting: !!(st && st.detecting), settings: st, state, running: running(), busy, blocked, conversation: conv, error,
+      agent, agentName: (found.find((a) => a.id === agent) || {}).name || "", found,
+      level: st ? st.level : "", levelName: lv ? lv.name : "", levelDesc: lv ? lv.desc : "",
+      canStop: running(), canNew: !!conv || model.items.length > 0,
+    };
+  }
+
+  function take(p) {
+    if (!p || gone) return;
+    if (p.error) { fail(p.error); if (p.gone) { conv = null; emit("state"); } return; }
+    if (p.conversation) conv = p.conversation;
+    const changed = [];
+    for (const ev of p.events || []) changed.push(...applyEvent(model, ev));
+    if (p.state) state = p.state;
+    error = "";
+    if ((p.events || []).length) emit("items", changed);
+    emit("state");
+    if (p.more || running()) schedule(p.more ? 0 : POLL_MS);
+  }
+
+  function schedule(ms) {
+    if (timer || gone) return;
+    timer = setT(async () => {
+      timer = null;
+      if (!conv || gone) return;
+      try { take(await call("progress", { conversation: conv, after: model.seq })); } catch (e) { fail(String(e && e.message || e)); schedule(POLL_MS * 4); }
+    }, ms);
+  }
+
+  async function load(action = "state", payload = {}) {
+    try {
+      const got = await call(action, payload);
+      if (gone) return;
+      if (got && got.on === false) { fail(got.error || "AI agents are off."); return; }
+      if (got && got.error) { fail(got.error); return; }
+      st = got;
+      error = "";
+      emit("settings");
+      emit("state");
+      // (Python still looking for the programs: ask again shortly, never waiting on it)
+      if (st && st.detecting && !lookTimer) {
+        lookTimer = setT(() => { lookTimer = null; if (!gone) load("state", { wait: false }); }, LOOK_MS);
+      }
+    } catch (e) { fail(String(e && e.message || e)); }
+  }
+
+  const ctl = {
+    snapshot,
+    model: () => model,
+    context: safeContext,
+    blockedWords: () => blocked,
+    subscribe(fn) { subs.add(fn); return () => subs.delete(fn); },
+
+    // The first look (once): the settings, then the conversation's events if one is given
+    start() {
+      if (!started) started = load("state", { wait: false }).then(() => { if (conv) schedule(0); });
+      return started;
+    },
+
+    async refresh() { await load("detect", { refresh: true }); },
+
+    // The settings changed elsewhere (the app's Settings ▸ AI agents: a path, the custom command):
+    // read again, without looking for the programs again
+    async reload() { await load("state", { wait: false }); },
+
+    async setAgent(id) {
+      if (!st || running() || id === st.agent) return;
+      await load("settings", { agent: id });
+    },
+
+    // A level by its place on the slider (or its id). One the agent can't honour is never asked for;
+    // the top one asks the person first (once: Python keeps the yes)
+    async setLevel(to) {
+      if (!st) return;
+      const i = typeof to === "number" ? to : levelIndex(st.levels, to);
+      const lv = st.levels[i];
+      if (!lv || lv.unavailable || lv.id === st.level) { emit("settings"); return; }
+      let got = await call("settings", { level: lv.id });
+      if (got && got.needsConfirm) {
+        const yes = await confirmBox(`Let the agent work on its own?`, got.words);
+        got = yes ? await call("settings", { level: lv.id, confirm: true }) : null;
+      }
+      if (gone) return;
+      if (got && !got.error && got.on !== false) st = got;
+      emit("settings");
+    },
+
+    async send(text) {
+      text = String(text || "").trim();
+      readBlocked();
+      if (!text || busy || blocked || running()) { emit("state"); return null; }
+      busy = true;
+      emit("state");
+      const ctx = safeContext();
+      emit("context", ctx);
+      let got = null;
+      try {
+        got = await call("send", { conversation: conv, text, context: ctx, after: model.seq });
+        if (got && got.conversation && got.conversation !== conv) conv = got.conversation;
+        take(got);
+      } catch (e) { fail(String(e && e.message || e)); }
+      busy = false;
+      emit("state");
+      return got;
+    },
+
+    async stop() {
+      if (!conv || !running()) return;
+      try { take(await call("stop", { conversation: conv, after: model.seq })); } catch (e) { fail(String(e && e.message || e)); }
+    },
+
+    async answer(it, allow) {
+      if (!conv || it.answer) return;
+      it.answer = allow ? "Allowed" : "Denied";
+      emit("items", [it]);
+      try { take(await call("answer", { conversation: conv, ask: it.id, allow, after: model.seq })); } catch (e) { fail(String(e && e.message || e)); }
+    },
+
+    // Start afresh: the agent forgets this conversation (a turn at work is stopped by Python)
+    async newConversation({ focus = false } = {}) {
+      if (conv) { try { await call("new", { conversation: conv }); } catch { /* (gone already) */ } }
+      if (gone) return;
+      conv = null;
+      model = newModel();
+      state = "idle";
+      error = "";
+      emit("reset", { focus });
+      emit("state");
+    },
+
+    // The open document changed (saved somewhere, another opened): blocked() asked again, the
+    // folder line follows
+    update() {
+      if (gone) return;
+      readBlocked();
+      emit("context", safeContext());
+      emit("state");
+    },
+
+    destroy() {
+      gone = true;
+      if (timer) clearT(timer);
+      if (lookTimer) clearT(lookTimer);
+      timer = lookTimer = null;
+      emit("destroyed");
+      subs.clear();
+    },
+  };
+  readBlocked();
+  return ctl;
+}
+
+// The agent picker: the agents found (and the custom command once set and found), the chosen one
+// selected; off while the agent works. For the panel's head or an app's ribbon:
+//   const p = agentPicker(ctl, { doc });   p.el (a <select>), p.destroy()
+export function agentPicker(ctl, opts = {}) {
+  const doc = docOf(opts);
+  const sel = h(doc, "select", { class: `agentchat-picker${opts.class ? ` ${opts.class}` : ""}`, "aria-label": "Agent",
+    "data-tip-name": "Agent", "data-tip-desc": "Which agent program on this computer you talk to", title: "Which agent program on this computer you talk to" });
+  let key = "";
+  function draw() {
+    const s = ctl.snapshot();
+    const st = s.settings;
+    // (while Python looks, and when none is found: one line saying so, nothing to choose)
+    const options = !st ? [["", "…", true]] : s.detecting && !s.found.length ? [["", "Looking for agents…", true]]
+      : !s.found.length ? [["", "No agent found", true]] : s.found.map((a) => [a.id, a.name, false]);
+    const k = JSON.stringify(options);
+    if (k !== key) {
+      key = k;
+      sel.replaceChildren(...options.map(([v, label, off]) => h(doc, "option", { value: v, disabled: off || undefined }, label)));
+    }
+    sel.value = s.found.length ? s.agent : "";
+    sel.disabled = !s.found.length || s.running;
+  }
+  sel.addEventListener("change", () => ctl.setAgent(sel.value));
+  const off = ctl.subscribe((what) => { if (what === "settings" || what === "state") draw(); });
+  draw();
+  return { el: sel, select: sel, draw, destroy() { off(); sel.remove(); } };
+}
+
+let mounted = 0;   // (each slider's own ids)
+
+// The level slider: four stops in plain words, a round knob on a pill-shaped bar, a stop the agent
+// can't honour greyed (struck through, a hollow ring) and skipped both ways, the top one asked once.
+// variant "panel": its name and what it means above and under it, the note for this agent and the
+// "moved down" words (the panel's level box); "ribbon": narrower, its name over it, what it means
+// and why a stop is greyed in its callout (tips.js) and tooltip, the stops' short names under it.
+//   const s = levelControl(ctl, { doc, variant });   s.el, s.slider, s.destroy()
+export function levelControl(ctl, opts = {}) {
+  const doc = docOf(opts);
+  const ribbon = opts.variant === "ribbon";
   const slider = h(doc, "input", { type: "range", min: "0", max: "3", step: "1", value: "1", class: "agentchat-slider", "aria-label": "What the agent may do" });
   const levelName = h(doc, "span", { class: "agentchat-level-name" });
-  const levelDesc = h(doc, "div", { class: "agentchat-level-desc" });
-  const note = h(doc, "div", { class: "agentchat-level-note", role: "note", hidden: true });
   const ticks = h(doc, "div", { class: "agentchat-ticks", "aria-hidden": "true" });
   // (the stops this agent can't honour, and why: read with the slider, shown over the greyed stop on hover or focus)
   const offId = `agentchat-off-${++mounted}`;
   const offWords = h(doc, "div", { class: "agentchat-level-off", id: offId });
+  const levelDesc = ribbon ? null : h(doc, "div", { class: "agentchat-level-desc" });
+  const note = ribbon ? null : h(doc, "div", { class: "agentchat-level-note", role: "note", hidden: true });
   // (the level moved down when the agent chosen can't honour it: said once, until the level changes again)
-  const dropped = h(doc, "div", { class: "agentchat-level-dropped", role: "status", hidden: true });
-  const level = h(doc, "div", { class: "agentchat-level" },
-    h(doc, "div", { class: "agentchat-level-top" }, h(doc, "span", { class: "agentchat-level-label" }, "It may: "), levelName), slider, ticks, offWords, levelDesc, note, dropped);
+  const dropped = ribbon ? null : h(doc, "div", { class: "agentchat-level-dropped", role: "status", hidden: true });
+  const el = h(doc, "div", { class: `agentchat-level${ribbon ? " agentchat-level-ribbon" : ""}`, role: ribbon ? "group" : undefined, "aria-label": ribbon ? "What the agent may do" : undefined },
+    h(doc, "div", { class: "agentchat-level-top" }, h(doc, "span", { class: "agentchat-level-label" }, "It may: "), levelName),
+    slider, ticks, offWords, levelDesc, note, dropped);
+  let shown = 1;
+
+  // How far along the slider is, for agentchat.css to fill the bar up to the knob (0 to 1)
+  function showFill() {
+    const top = Number(slider.max) || 1;
+    if (slider.style && slider.style.setProperty) slider.style.setProperty("--agentchat-fill", String(Math.min(1, Math.max(0, Number(slider.value) / top))));
+  }
+
+  // (the ribbon's slider: what the level means, and why a stop is greyed, in its callout and tooltip)
+  function tipFor(lv, off) {
+    if (!ribbon) return;
+    const desc = [lv ? `${lv.name}: ${lv.desc}` : "", ...off].filter(Boolean).join(" ");
+    slider.setAttribute("data-tip-name", "What the agent may do");
+    slider.setAttribute("data-tip-desc", desc);
+    slider.setAttribute("title", desc);
+  }
+
+  function preview(lv) {
+    if (!lv) return;
+    levelName.textContent = lv.name;
+    if (levelDesc) levelDesc.textContent = lv.desc;
+    slider.setAttribute("aria-valuetext", lv.name);
+  }
+
+  function draw() {
+    const st = ctl.snapshot().settings;
+    slider.disabled = !st || !st.levels;
+    if (!st || !st.levels) { levelName.textContent = ""; showFill(); return; }
+    const lv = st.levels[levelIndex(st.levels, st.level)] || st.levels[1];
+    slider.max = String(st.levels.length - 1);
+    slider.value = String(levelIndex(st.levels, st.level));
+    shown = Number(slider.value);
+    preview(lv);
+    showFill();
+    if (note) { note.textContent = st.note || ""; note.hidden = !st.note; }
+    // (each stop's name under it; one the agent can't honour greyed, with why: the agent can change)
+    const top = Math.max(1, st.levels.length - 1);
+    ticks.replaceChildren(...st.levels.map((l, i) => h(doc, "span", { text: l.short || l.name, style: `--agentchat-tick: ${(i / top).toFixed(4)}`,
+      class: l.unavailable ? "agentchat-tick-off" : undefined, title: l.unavailable || undefined, "data-off": l.unavailable || undefined })));
+    const off = st.levels.filter((l) => l.unavailable).map((l) => `${l.name}: not available. ${l.unavailable}.`);
+    offWords.textContent = off.join(" ");
+    offWords.hidden = !off.length;
+    if (off.length) slider.setAttribute("aria-describedby", offId);
+    else slider.removeAttribute("aria-describedby");
+    el.classList.toggle("agentchat-has-off", off.length > 0);
+    if (dropped) { dropped.textContent = st.dropped || ""; dropped.hidden = !st.dropped; }
+    tipFor(lv, off);
+  }
+
+  slider.addEventListener("input", () => {
+    const st = ctl.snapshot().settings;
+    // (onto a stop the agent can't honour: on to the next one the same way, by drag, click or arrow key)
+    if (st && st.levels) {
+      const to = skipUnavailable(st.levels, Number(slider.value), shown);
+      if (to !== Number(slider.value)) slider.value = String(to);
+      shown = to;
+    }
+    preview(st && st.levels[Number(slider.value)]);
+    showFill();
+  });
+  slider.addEventListener("change", () => ctl.setLevel(Number(slider.value)));
+  const unsub = ctl.subscribe((what) => { if (what === "settings") draw(); });
+  showFill();
+  draw();
+  return { el, slider, draw, destroy() { unsub(); el.remove(); } };
+}
+
+// The panel ------------------------------------------------------------------------------------------------
+//
+// controls (option): "full" (the default) has the agent picker, New conversation and the level slider
+// at its top; "summary" a single line instead (the agent and the level, and the note for this agent
+// at this level), for an app whose ribbon has the controls (opts.showControls(): its "Change…"
+// button, e.g. the ribbon's AI Agents tab). controller (option): the app's own createAgentChat(),
+// shared with its ribbon; without one the panel makes its own and destroy() ends it.
+
+export function mountAgentChat(container, opts = {}) {
+  const doc = opts.doc || container.ownerDocument || document;
+  const own = !opts.controller;
+  const ctl = opts.controller || createAgentChat({ ...opts, doc });
+  const summary = opts.controls === "summary";
+  const views = new Map();
+  let gone = false;
+
+  // The parts
+  const root = h(doc, "div", { class: `labapp-agentchat${summary ? " agentchat-compact" : ""}` });
+  let head, level = null, picker = null, newBtn = null, sumAgent = null, sumLevel = null, sumNote = null, sumDropped = null;
+  if (summary) {
+    sumAgent = h(doc, "span", { class: "agentchat-summary-agent" });
+    sumLevel = h(doc, "span", { class: "agentchat-summary-level" });
+    sumNote = h(doc, "div", { class: "agentchat-level-note", role: "note", hidden: true });
+    sumDropped = h(doc, "div", { class: "agentchat-level-dropped", role: "status", hidden: true });
+    const change = opts.showControls ? button(doc, "Change…", opts.showControlsDesc || "Choose the agent and what it may do", () => opts.showControls(), "agentchat-change") : null;
+    head = h(doc, "div", { class: "agentchat-summary" },
+      h(doc, "div", { class: "agentchat-summary-line" }, h(doc, "span", { class: "agentchat-summary-words" }, sumAgent, h(doc, "span", { class: "agentchat-summary-sep", "aria-hidden": "true" }, " · "),
+        h(doc, "span", { class: "agentchat-level-label" }, "It may: "), sumLevel), change),
+      sumNote, sumDropped);
+  } else {
+    picker = agentPicker(ctl, { doc });
+    newBtn = button(doc, "New conversation", "Start afresh: the agent forgets this conversation", () => ctl.newConversation({ focus: true }), "agentchat-new");
+    head = h(doc, "div", { class: "agentchat-head" }, h(doc, "label", { class: "agentchat-agent-label" }, "Agent ", picker.el), newBtn);
+    level = levelControl(ctl, { doc, variant: "panel" });
+  }
   const log = h(doc, "div", { class: "agentchat-log", role: "log", "aria-live": "polite", "aria-label": "Conversation", tabindex: "0" });
   const status = h(doc, "div", { class: "agentchat-status", "aria-live": "polite" });
   const input = h(doc, "textarea", { class: "agentchat-input", rows: "3", "aria-label": "Message", placeholder: "Message the agent…" });
   const sendBtn = button(doc, "Send", "Send the message (Return; Shift-Return for a new line)", () => send(), "agentchat-send");
-  const stopBtn = button(doc, "Stop", "Stop the agent now (Esc)", () => stop(), "agentchat-stop");
+  const stopBtn = button(doc, "Stop", "Stop the agent now (Esc)", () => ctl.stop(), "agentchat-stop");
   stopBtn.hidden = true;
   const where = h(doc, "div", { class: "agentchat-where" });
   const blockedNote = h(doc, "div", { class: "agentchat-blocked", role: "note", hidden: true });
   const foot = h(doc, "div", { class: "agentchat-foot" }, blockedNote, input, h(doc, "div", { class: "agentchat-buttons" }, where, stopBtn, sendBtn));
   const empty = h(doc, "div", { class: "agentchat-empty", hidden: true });
-  const chat = h(doc, "div", { class: "agentchat-main" }, head, level, log, status, foot);
+  const chat = h(doc, "div", { class: "agentchat-main" }, head, level ? level.el : null, log, status, foot);
   root.append(chat, empty);
   container.appendChild(root);
-
-  const fail = (words) => { status.textContent = words; status.className = "agentchat-status agentchat-failed"; };
 
   // Drawing ------------------------------------------------------------------------------------------------
   function drawItem(it) {
@@ -211,8 +556,8 @@ export function mountAgentChat(container, opts = {}) {
       } else if (it.type === "ask") {
         const words = h(doc, "div", { class: "agentchat-ask-words" });
         const pre = h(doc, "pre", { class: "agentchat-detail" });
-        const allow = button(doc, "Allow", "Let it do this, this once", () => answer(it, true), "agentchat-allow");
-        const deny = button(doc, "Deny", "Don't let it; it carries on without", () => answer(it, false), "agentchat-deny");
+        const allow = button(doc, "Allow", "Let it do this, this once", () => ctl.answer(it, true), "agentchat-allow");
+        const deny = button(doc, "Deny", "Don't let it; it carries on without", () => ctl.answer(it, false), "agentchat-deny");
         const answered = h(doc, "div", { class: "agentchat-answered" });
         const btns = h(doc, "div", { class: "agentchat-ask-buttons" }, deny, allow);
         v = { el: h(doc, "div", { class: "agentchat-ask", role: "group", "aria-label": "The agent asks" }, words, pre, btns, answered), words, pre, btns, answered, allow, deny };
@@ -243,52 +588,28 @@ export function mountAgentChat(container, opts = {}) {
   }
 
   function drawState() {
-    const running = ["running", "asking", "stopping"].includes(state);
-    stopBtn.hidden = !running;
-    sendBtn.disabled = running || busy || !!blocked;
-    agentSel.disabled = running;
-    const name = st && st.agents ? (st.agents.find((a) => a.id === st.agent) || {}).name : "";
+    const s = ctl.snapshot();
+    stopBtn.hidden = !s.running;
+    sendBtn.disabled = s.running || s.busy || !!s.blocked;
     status.className = "agentchat-status";
-    status.textContent = statusWords(state, name || "The agent");
-    root.classList.toggle("agentchat-running", running);
-  }
-
-  function drawLevel() {
-    const lv = st.levels[levelIndex(st.levels, st.level)] || st.levels[1];
-    slider.max = String(st.levels.length - 1);
-    slider.value = String(levelIndex(st.levels, st.level));
-    shown = Number(slider.value);
-    slider.setAttribute("aria-valuetext", lv.name);
-    showFill();
-    levelName.textContent = lv.name;
-    levelDesc.textContent = lv.desc;
-    note.textContent = st.note || "";
-    note.hidden = !st.note;
-    // (each stop's name under it; one the agent can't honour greyed, with why: the agent can change)
-    const top = Math.max(1, st.levels.length - 1);
-    ticks.replaceChildren(...st.levels.map((l, i) => h(doc, "span", { text: l.short || l.name, style: `--agentchat-tick: ${(i / top).toFixed(4)}`,
-      class: l.unavailable ? "agentchat-tick-off" : undefined, title: l.unavailable || undefined, "data-off": l.unavailable || undefined })));
-    const off = st.levels.filter((l) => l.unavailable).map((l) => `${l.name}: not available. ${l.unavailable}.`);
-    offWords.textContent = off.join(" ");
-    offWords.hidden = !off.length;
-    if (off.length) slider.setAttribute("aria-describedby", offId);
-    else slider.removeAttribute("aria-describedby");
-    root.classList.toggle("agentchat-has-off", off.length > 0);
-    dropped.textContent = st.dropped || "";
-    dropped.hidden = !st.dropped;
-  }
-
-  // How far along the slider is, for agentchat.css to fill the bar up to the knob (0 to 1)
-  function showFill() {
-    const top = Number(slider.max) || 1;
-    if (slider.style && slider.style.setProperty) slider.style.setProperty("--agentchat-fill", String(Math.min(1, Math.max(0, Number(slider.value) / top))));
+    status.textContent = statusWords(s.state, s.agentName || "The agent");
+    root.classList.toggle("agentchat-running", s.running);
+    drawBlocked(s.blocked);
   }
 
   function drawSettings() {
-    const found = pickable(st.agents);
+    const s = ctl.snapshot();
+    const st = s.settings;
+    if (!st) return;
+    const found = s.found;
     empty.hidden = found.length > 0;
     chat.hidden = found.length === 0;
     if (!found.length) {
+      // (still looking: say so, not "none found")
+      if (s.detecting) {
+        empty.replaceChildren(h(doc, "p", { class: "agentchat-empty-title agentchat-looking" }, "Looking for the agent programs on this computer…"));
+        return;
+      }
       empty.replaceChildren(
         h(doc, "p", { class: "agentchat-empty-title" }, "No agent program was found on this computer."),
         h(doc, "p", {}, "The tab talks to an agent you already have, with your own sign-in. Install one, then look again:"),
@@ -296,167 +617,85 @@ export function mountAgentChat(container, opts = {}) {
           a.url ? h(doc, "span", {}, " ", opts.openUrl ? button(doc, "Install page", `Open ${a.name}'s page`, () => opts.openUrl(a.url), "agentchat-link") : a.url) : null))),
         h(doc, "p", {}, "Already installed somewhere the app can't see, or another agent? Settings ▸ AI agents takes its path or a custom command."),
         h(doc, "div", { class: "agentchat-empty-buttons" },
-          button(doc, "Look again", "Look for the agent programs again", () => refresh(), "agentchat-again"),
+          button(doc, "Look again", "Look for the agent programs again", () => ctl.refresh(), "agentchat-again"),
           opts.openSettings ? button(doc, "Settings…", "Settings ▸ AI agents", () => opts.openSettings(), "") : null));
       return;
     }
-    agentSel.replaceChildren(...found.map((a) => h(doc, "option", { value: a.id, selected: a.id === st.agent }, a.version ? `${a.name}` : a.name)));
-    agentSel.value = st.agent;
     const name = (found.find((a) => a.id === st.agent) || found[0]).name;
     input.setAttribute("placeholder", `Message ${name}…`);
+    if (summary) {
+      sumAgent.textContent = name;
+      sumLevel.textContent = s.levelName;
+      head.setAttribute("title", s.levelDesc || "");
+      sumNote.textContent = st.note || "";
+      sumNote.hidden = !st.note;
+      sumDropped.textContent = st.dropped || "";
+      sumDropped.hidden = !st.dropped;
+    }
     drawWhere();
-    drawLevel();
   }
 
   // Where the next message's agent works: the open document's folder (none: no message goes; the
   // app's blocked() says why)
-  function drawWhere(ctx = safeContext()) {
+  function drawWhere(ctx = ctl.context()) {
     where.textContent = ctx.folder || ctx.path ? `In ${shortFolder(ctx.folder || dirname(ctx.path))}` : "";
   }
 
-  // Why no message can go now, from the app (blocked option): the words above the box, Send off
-  function drawBlocked() {
-    let words = "";
-    try { words = String(blockedBy() || ""); } catch { words = ""; }
-    blocked = words;
+  // Why no message can go now (the app's blocked option): the words above the box, Send off
+  function drawBlocked(words = ctl.blockedWords()) {
     blockedNote.textContent = words;
     blockedNote.hidden = !words;
     root.classList.toggle("agentchat-is-blocked", !!words);
   }
 
-  function safeContext() {
-    try { return context() || {}; } catch { return {}; }
-  }
-
-  function take(p) {
-    if (!p || gone) return;
-    if (p.error) { fail(p.error); if (p.gone) { conv = null; } return; }
-    if (p.conversation) conv = p.conversation;
-    for (const ev of p.events || []) for (const it of applyEvent(model, ev)) drawItem(it);
-    if (p.state) state = p.state;
-    drawState();
-    if ((p.events || []).length) log.scrollTop = log.scrollHeight;
-    if (p.more || ["running", "asking", "stopping"].includes(state)) schedule(p.more ? 0 : POLL_MS);
-  }
-
-  function schedule(ms) {
-    if (timer || gone) return;
-    timer = setT(async () => {
-      timer = null;
-      if (!conv || gone) return;
-      try { take(await call("progress", { conversation: conv, after: model.seq })); } catch (e) { fail(String(e && e.message || e)); schedule(POLL_MS * 4); }
-    }, ms);
-  }
-
-  // Actions ------------------------------------------------------------------------------------------------
-  async function load(action = "state", payload = {}) {
-    try {
-      const got = await call(action, payload);
-      if (gone) return;
-      if (got && got.on === false) { fail(got.error || "AI agents are off."); return; }
-      if (got && got.error) { fail(got.error); return; }
-      st = got;
-      drawSettings();
-      drawState();
-    } catch (e) { fail(String(e && e.message || e)); }
-  }
-
-  async function refresh() { await load("detect", { refresh: true }); }
-
   async function send() {
-    const text = input.value.trim();
-    drawBlocked();
-    if (!text || busy || blocked || ["running", "asking", "stopping"].includes(state)) { drawState(); return; }
-    busy = true;
-    drawState();
-    const ctx = safeContext();
-    drawWhere(ctx);
-    try {
-      const got = await call("send", { conversation: conv, text, context: ctx, after: model.seq });
-      if (got && !got.error) input.value = "";
-      if (got && got.conversation && got.conversation !== conv) { conv = got.conversation; }
-      take(got);
-    } catch (e) { fail(String(e && e.message || e)); }
-    busy = false;
-    drawState();
+    const got = await ctl.send(input.value);
+    if (got && !got.error) input.value = "";
   }
 
-  async function stop() {
-    if (!conv) return;
-    try { take(await call("stop", { conversation: conv, after: model.seq })); } catch (e) { fail(String(e && e.message || e)); }
-  }
-
-  async function answer(it, allow) {
-    if (!conv || it.answer) return;
-    it.answer = allow ? "Allowed" : "Denied";
-    drawItem(it);
-    try { take(await call("answer", { conversation: conv, ask: it.id, allow, after: model.seq })); } catch (e) { fail(String(e && e.message || e)); }
-  }
-
-  async function startNew() {
-    if (conv) { try { await call("new", { conversation: conv }); } catch { /* (gone already) */ } }
-    conv = null;
-    model = newModel();
-    views.clear();
-    log.replaceChildren();
-    state = "idle";
-    drawState();
-    input.focus();
-  }
-
-  async function setLevel(i) {
-    const lv = st.levels[i];
-    if (lv && lv.unavailable) { drawLevel(); return; }   // (never asked for: the slider skips it)
-    if (!lv || lv.id === st.level) return;
-    let got = await call("settings", { level: lv.id });
-    if (got && got.needsConfirm) {
-      const yes = await confirmBox(`Let the agent work on its own?`, got.words);
-      got = yes ? await call("settings", { level: lv.id, confirm: true }) : null;
-    }
-    if (got && !got.error && got.on !== false) st = got;
-    drawLevel();
-  }
+  const unsub = ctl.subscribe((what, detail) => {
+    if (gone) return;
+    if (what === "settings") drawSettings();
+    else if (what === "state") drawState();
+    else if (what === "items") { for (const it of detail || []) drawItem(it); log.scrollTop = log.scrollHeight; }
+    else if (what === "reset") { views.clear(); log.replaceChildren(); if (detail && detail.focus) input.focus(); }
+    else if (what === "context") { if (ctl.snapshot().settings) drawWhere(detail); }
+    else if (what === "error") { status.textContent = detail; status.className = "agentchat-status agentchat-failed"; }
+  });
 
   // Events -------------------------------------------------------------------------------------------------
-  agentSel.addEventListener("change", () => load("settings", { agent: agentSel.value }));
-  slider.addEventListener("input", () => {
-    // (onto a stop the agent can't honour: on to the next one the same way, by drag, click or arrow key)
-    if (st && st.levels) {
-      const to = skipUnavailable(st.levels, Number(slider.value), shown);
-      if (to !== Number(slider.value)) slider.value = String(to);
-      shown = to;
-    }
-    const lv = st && st.levels[Number(slider.value)];
-    if (lv) { levelName.textContent = lv.name; levelDesc.textContent = lv.desc; slider.setAttribute("aria-valuetext", lv.name); }
-    showFill();
-  });
-  slider.addEventListener("change", () => setLevel(Number(slider.value)));
-  showFill();
-  drawBlocked();
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
-    else if (e.key === "Escape" && ["running", "asking"].includes(state)) { e.preventDefault(); stop(); }
+    else if (e.key === "Escape" && ["running", "asking"].includes(ctl.snapshot().state)) { e.preventDefault(); ctl.stop(); }
   });
   root.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && e.target !== input && ["running", "asking"].includes(state)) { e.preventDefault(); stop(); }
+    if (e.key === "Escape" && e.target !== input && ["running", "asking"].includes(ctl.snapshot().state)) { e.preventDefault(); ctl.stop(); }
   });
 
-  load().then(() => { if (conv) schedule(0); });
+  // (a shared controller may have its conversation already: drawn as it stands)
+  for (const it of ctl.model().items) drawItem(it);
+  drawBlocked();
+  drawState();
+  drawSettings();
+  ctl.start();
 
   return {
     el: root,
-    refresh,
-    update: () => { if (gone) return; drawBlocked(); drawState(); if (st) drawWhere(); },
+    controller: ctl,
+    refresh: () => ctl.refresh(),
+    update: () => ctl.update(),
     focus: () => input.focus(),
-    conversation: () => conv,
-    state: () => ({ state, conversation: conv, seq: model.seq, settings: st }),
+    conversation: () => ctl.snapshot().conversation,
+    state: () => { const s = ctl.snapshot(); return { state: s.state, conversation: s.conversation, seq: ctl.model().seq, settings: s.settings }; },
     // (for the app's self-test: what the conversation shows, as text)
-    text: () => model.items.map((it) => (it.type === "activity" ? `[${it.words}]` : it.type === "ask" ? `? ${it.words}`
+    text: () => ctl.model().items.map((it) => (it.type === "activity" ? `[${it.words}]` : it.type === "ask" ? `? ${it.words}`
       : it.type === "start" ? `${it.agentName} · working in ${shortFolder(it.cwd)}` : it.text || "")).join("\n"),
     destroy() {
       gone = true;
-      if (timer) clearT(timer);
-      timer = null;
+      unsub();
+      if (picker) picker.destroy();
+      if (level) level.destroy();
+      if (own) ctl.destroy();
       root.remove();
     },
   };

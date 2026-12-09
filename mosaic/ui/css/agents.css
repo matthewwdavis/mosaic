@@ -15,6 +15,18 @@
 .pane-tab:hover { color: var(--text); background: var(--hover); }
 .pane-tab[aria-selected="true"] { color: var(--text); background: var(--panel); border-color: var(--line); }
 
+/* The ribbon's AI Agents tab (after View): Chat and the agent picker, the slider, New conversation
+   and Stop (greyed while they'd do nothing), Settings; as tall as the ribbon's other tabs */
+#rpanel-agents { --agentchat-ink: var(--text); --agentchat-ink-2: var(--muted); --agentchat-line: var(--line);
+  --agentchat-accent: var(--accent); --agentchat-panel: var(--panel); }
+#rpanel-agents .rgroup-items { align-items: center; }
+#rpanel-agents .agents-ribbon-pick { display: flex; align-items: center; }
+#rpanel-agents .agentchat-picker { width: 9.5rem; min-height: 1.9rem; padding: 0.15rem 0.3rem; font-size: 0.8rem;
+  border: 1px solid var(--line); border-radius: 0.3rem; background: var(--panel); color: var(--text); }
+#rpanel-agents .agentchat-level-ribbon { font-size: 0.72rem; line-height: 1.2; }
+#rpanel-agents .tool:disabled { opacity: 0.4; cursor: default; }
+#rpanel-agents .tool:disabled:hover { background: transparent; }
+
 /* The chat, in the theme's colours (and over the glass, its see-through ones) */
 .agents-pane { flex: 1; min-height: 0; display: flex; flex-direction: column;
   --agentchat-ink: var(--text); --agentchat-ink-2: var(--muted); --agentchat-line: var(--line);

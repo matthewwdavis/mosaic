@@ -90,6 +90,27 @@
 .agentchat-level-desc { margin-top: 4px; font-size: .9em; }
 .agentchat-level-note { margin-top: 4px; font-size: .88em; padding: 4px 6px; border-radius: 4px;
   background: var(--agentchat-note-bg, rgba(214, 150, 0, .14)); }
+/* The panel whose controls are on the app's ribbon (mountAgentChat controls: "summary"): one line
+   saying which agent and what it may do, with a "Change…" button, and this agent's note under it */
+.agentchat-summary { display: flex; flex-direction: column; gap: 4px; }
+.agentchat-summary-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.agentchat-summary-words { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .92em; }
+.agentchat-summary-agent, .agentchat-summary-level { font-weight: 600; }
+.agentchat-summary-sep { color: var(--agentchat-ink-2, var(--ink-2, var(--muted, #5c5c66))); }
+.agentchat-summary .agentchat-level-note, .agentchat-summary .agentchat-level-dropped { margin-top: 0; }
+.agentchat-change { flex: none; white-space: nowrap; }
+.agentchat-looking { font-weight: 400; color: var(--agentchat-ink-2, var(--ink-2, var(--muted, #5c5c66))); }
+/* The slider on an app's ribbon (levelControl variant "ribbon"): the same knob and bar, no box round
+   it, its name over it and the stops' short names under it, small enough for a ribbon two buttons
+   high. Why a stop is greyed is in the slider's callout (tips.js) and tooltip there, not the panel's
+   own callout under the stop (a ribbon would cut it off) */
+.agentchat-level.agentchat-level-ribbon { width: var(--agentchat-ribbon-width, 248px); padding: 0 2px; background: none; border-radius: 0;
+  font-size: 11.5px; line-height: 1.15; }
+.agentchat-level-ribbon .agentchat-level-top { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.agentchat-level-ribbon .agentchat-slider { margin: 1px 0 2px; }
+.agentchat-level-ribbon .agentchat-slider:disabled { cursor: default; opacity: .5; }
+.agentchat-level-ribbon .agentchat-ticks { font-size: 10px; height: 12px; }
+.agentchat-level-ribbon .agentchat-tick-off::after { display: none !important; }
 .agentchat-log { flex: 1; min-height: 80px; overflow: auto; display: flex; flex-direction: column; gap: 6px; padding: 2px; outline: none; }
 .agentchat-log:focus-visible { outline: 2px solid var(--agentchat-accent, var(--accent, var(--sel, #2b5fc7))); outline-offset: 1px; }
 .agentchat-msg { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.4; user-select: text; -webkit-user-select: text; }

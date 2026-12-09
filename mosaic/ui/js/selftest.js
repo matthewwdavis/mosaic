@@ -6499,60 +6499,112 @@ async function textComboChecks(app) {
 // Command search (labapp's web/cmdsearch.js, shared with prose; Matthew, 2 Dec 2026): ⌘⇧P opens
 // it as prose's does, ⌘/ still does; every command with its shortcut and menu; letters in order
 // find one; the ones used lately on top; Return runs, Escape closes; Help ▸ Search Commands… shows ⌘⇧P
-// The AI agents tab (Preferences ▸ AI agents, agents.js): off, nothing of it anywhere; on, a tab
-// beside Properties with its command, button and menu item, a turn with a stand-in agent (agentbin:
-// a folder of stand-ins named claude, codex, gemini and myagent, never a real agent), the figure's
-// file changed on disk taken in as one undo step; off again, the panel as it was
+// AI agents (Preferences ▸ AI agents, agents.js): on by default, the ribbon's AI Agents tab after
+// View (Chat, the agent picker, the slider, New conversation, Stop, Settings), View ▸ AI Agents,
+// command search, and the chat beside Properties, compact and in step with the ribbon; a turn with a
+// stand-in agent (agentbin: a folder of stand-ins named claude, codex, gemini and myagent, never a
+// real agent), the figure's file changed on disk taken in as one undo step; switched off, nothing
+// of it anywhere (the panel as it was) and kept off as a choice; on again, back
 async function agentsChecks(app, params) {
   if (!store.doc) { store.setDoc(await rpc("new_document")); await settle(); }
   for (const d of document.querySelectorAll("dialog[open]")) d.close();
   const loaded = () => performance.getEntriesByType("resource").map((r) => r.name).filter((n) => /agentchat|agents\.(js|css)/.test(n));
-  const viewMenu = () => app.menuSpec().find((m) => m.title === "View").items.map((i) => i?.title).filter(Boolean);
+  const viewMenu = () => app.menuSpec().find((m) => m.title === "View").items.filter(Boolean);
+  const agentsMenu = () => viewMenu().find((i) => i.title === "AI Agents");
   const aside = document.getElementById("inspector");
-  const noTrace = () => !app.prefs.agents && !document.querySelector(".pane-tabs, #ipane-agents, .labapp-agentchat, [data-cmd=toggleAgents], link[data-agents]")
-    && !app.commands.toggleAgents && !viewMenu().includes("AI Agents") && !window.FA.agentsTab() && inspector.root === aside;
-  check(noTrace() && !loaded().length, "AI agents off (the default): no tab, button, command or menu item, and none of its code loaded",
-    `${JSON.stringify(loaded())} ${!!app.commands.toggleAgents}`);
+  const ribbonTabs = () => [...document.querySelectorAll(".ribbon-tabs [role=tab]")].map((t) => t.textContent);
+  const rpanel = () => document.getElementById("rpanel-agents");
+  const rb = (cmd) => rpanel()?.querySelector(`[data-cmd="${cmd}"]`);
+  const searchIds = () => { const box = panels.commandSearch(); const ids = box ? box.shown().map((it) => it.id) : []; box?.close(); return ids; };
+  const noTrace = () => !app.prefs.agents && !document.querySelector(".pane-tabs, #ipane-agents, .labapp-agentchat, #rtab-agents, #rpanel-agents, [data-cmd=toggleAgents], link[data-agents]")
+    && !["toggleAgents", "agentsNew", "agentsStop", "agentsSettings"].some((c) => app.commands[c]) && !agentsMenu() && !window.FA.agentsTab() && inspector.root === aside;
+  // On by default: the ribbon's tab after View, the commands, the menu, the chat's code loaded at the start
+  await until(() => window.FA.agentsTab()?.ctl && rpanel(), 8000);
+  const tab = window.FA.agentsTab();
+  const tabs = ribbonTabs();
+  const ids0 = searchIds();
+  const level0 = rpanel()?.querySelector(".agentchat-level-ribbon .agentchat-slider");
+  check(app.prefs.agents === true && app.prefs.agentsChosen === false && tabs.indexOf("AI Agents") === tabs.indexOf("View") + 1
+    && rb("toggleAgents") && rpanel().querySelector("select.agentchat-picker") && level0 && rb("agentsNew")?.disabled && rb("agentsStop")?.disabled && rb("agentsSettings")
+    && [...rpanel().querySelectorAll(".rgroup-label")].map((l) => l.textContent).join("|") === "Agent|What it may do|Conversation|Settings"
+    && !document.querySelector(".quick [data-cmd=toggleAgents]") && loaded().length > 0
+    && JSON.stringify(agentsMenu()?.items.map((i) => i?.title || i)) === JSON.stringify(["Chat", "New Agent Conversation", "Stop the Agent", "-", "AI Agents Settings…"])
+    && ids0.includes("toggleAgents") && ids0.includes("agentsSettings") && !ids0.includes("agentsStop") && !ids0.includes("agentsNew"),
+  "AI agents on by default: the ribbon's AI Agents tab after View (Chat, the agent picker, the slider, New conversation and Stop greyed, Settings), "
+    + "View ▸ AI Agents and command search have it (Stop and New only while they'd do something), the chat's code loaded at the start, the old ribbon button gone",
+    `${app.prefs.agents} ${app.prefs.agentsChosen} ${tabs} ${JSON.stringify(agentsMenu()?.items.map((i) => i?.title || i))} ${ids0.filter((i) => /gent/.test(i))} ${loaded().length}`);
+  // The panel: Properties and AI agents tabs, Properties showing
+  inspector.render();
+  const ptabs = [...document.querySelectorAll("#inspector > .pane-tabs [role=tab]")];
+  check(ptabs.map((t) => t.textContent).join("|") === "Properties|AI agents" && ptabs[0].getAttribute("aria-selected") === "true"
+    && inspector.root === document.getElementById("ipane-properties") && document.querySelector("#ipane-properties .insp-kind, #ipane-properties .section")
+    && document.getElementById("ipane-agents").hidden,
+  "and the properties panel has Properties and AI agents tabs over it (Properties showing)",
+    `${ptabs.map((t) => `${t.textContent}:${t.getAttribute("aria-selected")}`)} root ${inspector.root?.id}`);
   const bin = params.get("agentbin");
-  if (!bin) { log(true, "AI agents: the tab itself not tried (no stand-in agents given: agentbin)", ""); return; }
+  if (!bin) { log(true, "AI agents: the chat itself not tried (no stand-in agents given: agentbin)", ""); return; }
   // Only the stand-ins: Claude Code, Codex and Gemini CLI's paths and the custom command are theirs
+  // (the self-test looks for no program itself: api.py)
   const sep = bin.includes("\\") ? "\\" : "/";
-  await rpc("prefs_set", { agentChatAgent: "custom", agentChatLevel: "ask",
-    agentChatCustom: { name: "Echo", command: `${bin}${sep}myagent` },
-    agentChatPaths: { claude: `${bin}${sep}claude`, codex: `${bin}${sep}codex`, gemini: `${bin}${sep}gemini` } });
+  await rpc("agentchat", "settings", { agent: "custom", level: "ask",
+    custom: { name: "Echo", command: `${bin}${sep}myagent` },
+    paths: { claude: `${bin}${sep}claude`, codex: `${bin}${sep}codex`, gemini: `${bin}${sep}gemini` } });
+  await rpc("agentchat", "detect", { refresh: true });
+  await tab.ctl.reload();
   await app.refreshPrefs();
-  // Preferences ▸ AI agents: the switch, off; turned on there
+  // Preferences ▸ AI agents: the switch on, each agent program found (here the stand-ins)
   panels.preferencesDialog("agents");
   const box = document.getElementById("pref-agents");
-  const wasOff = box && !box.checked && !document.querySelector(".agents-settings")?.children.length;
-  box.click();
-  await until(() => window.FA.agentsTab()?.chat && document.querySelector(".agents-settings .agent-row"), 8000);
+  await until(() => document.querySelector(".agents-settings .agent-row"), 8000);
   const rows = [...document.querySelectorAll(".agents-settings .agent-row")].map((r) => r.textContent);
-  check(wasOff && rows.length === 3 && rows.every((r) => !/not found/.test(r) && r.includes(bin)) && document.getElementById("pref-agent-custom-command")?.value.endsWith("myagent")
+  check(box?.checked && rows.length === 3 && rows.every((r) => !/not found/.test(r) && r.includes(bin)) && document.getElementById("pref-agent-custom-command")?.value.endsWith("myagent")
     && document.querySelector(".agents-contract-text")?.textContent.includes("{prompt}"),
-  "Preferences ▸ AI agents: off at first; on, each agent program found (here the stand-ins) with a path box, the custom command and what it must do",
-    `${wasOff} ${JSON.stringify(rows)}`);
+  "Preferences ▸ AI agents: on, each agent program found (here the stand-ins) with a path box, the custom command and what it must do",
+    `${box?.checked} ${JSON.stringify(rows)}`);
   for (const d of document.querySelectorAll("dialog[open]")) d.close();
-  // On: two tabs over the properties panel, Properties showing; the button, command and View menu item
-  inspector.render();
-  const tabs = [...document.querySelectorAll("#inspector > .pane-tabs [role=tab]")];
-  check(tabs.map((t) => t.textContent).join("|") === "Properties|AI agents" && tabs[0].getAttribute("aria-selected") === "true"
-    && inspector.root === document.getElementById("ipane-properties") && document.querySelector("#ipane-properties .insp-kind, #ipane-properties .section")
-    && document.getElementById("ipane-agents").hidden && document.querySelector(".quick [data-cmd=toggleAgents]")
-    && viewMenu().includes("AI Agents") && !!app.commands.toggleAgents,
-  "AI agents on: Properties and AI agents tabs over the properties panel (Properties showing), with the ribbon's button and View ▸ AI Agents",
-    `${tabs.map((t) => `${t.textContent}:${t.getAttribute("aria-selected")}`)} root ${inspector.root?.id} body ${document.getElementById("ipane-properties")?.innerHTML.slice(0, 120)} `
-    + `agents hidden ${document.getElementById("ipane-agents")?.hidden} button ${!!document.querySelector(".quick [data-cmd=toggleAgents]")}`);
+  // The ribbon's picker lists them; the panel's line follows it and the slider, and its Change… shows the tab
+  panels.showTab("agents", false);
+  const picker = rpanel().querySelector("select.agentchat-picker");
+  await until(() => [...picker.options].some((o) => o.value === "custom" && o.textContent === "Echo") && picker.options.length === 4, 4000);
+  const pickList = [...picker.options].map((o) => o.textContent);
+  app.run("toggleAgents");
+  const pane = document.getElementById("ipane-agents");
+  const words = () => pane.querySelector(".agentchat-summary-words")?.textContent || "";
+  const compact = await until(() => words() === "Echo · It may: Ask me first", 4000)
+    && !pane.querySelector(".agentchat-picker, .agentchat-slider, .agentchat-new") && rb("toggleAgents").getAttribute("aria-pressed") === "true";
+  const slider = rpanel().querySelector(".agentchat-slider");
+  slider.value = "0";
+  slider.dispatchEvent(new Event("input"));
+  slider.dispatchEvent(new Event("change"));
+  const synced = await until(() => words() === "Echo · It may: Look only", 3000) && (await rpc("prefs_get")).agentChatLevel === "look";
+  await tab.ctl.setLevel("ask");
+  const back = await until(() => words() === "Echo · It may: Ask me first" && slider.value === "1", 3000);
+  // Codex can't stop to ask inside the app: its "Edit files" stop greyed on the ribbon's slider, the panel's note says why
+  picker.value = "codex";
+  picker.dispatchEvent(new Event("change"));
+  const greyed = await until(() => rpanel().querySelectorAll(".agentchat-tick-off").length === 1 && /Codex/.test(words())
+    && !pane.querySelector(".agentchat-level-note, .agentchat-summary-note")?.hidden, 3000);
+  if (params.get("agentsShow") === "ribbon") { document.body.dataset.agentsShot = "ready"; return; }   // (left showing, for a screenshot)
+  picker.value = "custom";
+  picker.dispatchEvent(new Event("change"));
+  await until(() => /^Echo/.test(words()), 3000);
+  panels.showTab("home", false);
+  pane.querySelector(".agentchat-change").click();
+  const change = panels.ribbonTab === "agents";
+  app.run("toggleAgents");
+  check(pickList.join("|") === "Claude Code|Codex|Gemini CLI|Echo" && compact && synced && back && greyed && change,
+  "the ribbon's picker lists the agents found; the chat beside Properties is compact (its line: the agent and what it may do), in step with the ribbon's "
+    + "picker and slider both ways; Codex greys “Edit files” and the panel says why; Change… shows the ribbon's tab",
+    `${pickList} compact ${compact} (${words()}) synced ${synced} back ${back} greyed ${greyed} change ${change}`);
   // A figure never saved: no folder for the agent (it would be the home folder), so the tab asks
   // for the figure to be saved first and Send is off
   const doc0 = store.doc;
   store.setDoc(await rpc("new_document"));
   await settle();
-  window.FA.agentsTab().chat.update();
+  window.FA.agentsTab().ctl.update();
   app.run("toggleAgents");
   const chat = window.FA.agentsTab().chat;
   await until(() => chat.state().settings, 4000);
-  const pane = document.getElementById("ipane-agents");
   const panel = pane.querySelector(".labapp-agentchat");
   const saveFirst = pane.querySelector(".agentchat-blocked"), sendButton = pane.querySelector(".agentchat-send");
   check(!pane.hidden && document.getElementById("ipane-properties").hidden && app.menuChecks().toggleAgents === true
@@ -6568,7 +6620,7 @@ async function agentsChecks(app, params) {
     && !chat.conversation() && !/HELLO/.test(chat.text()) && typed.value === "hello unsaved",
   "an unsaved figure: the tab asks for it to be saved first, Send is off and Return sends nothing (the message stays)",
     `${saveFirst?.hidden} ${saveFirst?.textContent} ${sendButton.disabled} ${chat.conversation()} ${typed.value}`);
-  if (params.get("agentsShow") === "unsaved") return;   // (left showing, for a screenshot)
+  if (params.get("agentsShow") === "unsaved") { document.body.dataset.agentsShot = "ready"; return; }   // (left showing, for a screenshot)
   typed.value = "";
   // Saved in a folder of its own: Send on, and the agent works there
   const pathA = await rpc("selftest_scratch", "agents-a.mff", "");
@@ -6613,14 +6665,31 @@ async function agentsChecks(app, params) {
   app.undo();
   await settle();
   check(store.doc.meta.title !== "Changed by the agent", "Undo puts back what the editor had", store.doc.meta.title);
-  // Back to Properties, and off again (Preferences): the panel exactly as it was
+  // From the ribbon: New conversation on once there's one, and it clears it
+  const newOn = rb("agentsNew")?.disabled === false && app.commands.agentsNew && !app.commands.agentsNew.hidden();
+  rb("agentsNew").click();
+  const cleared = await until(() => !chat.conversation() && !/HELLO/.test(chat.text()) && rb("agentsNew").disabled, 3000);
+  check(newOn && cleared && rb("agentsStop").disabled, "the ribbon's New conversation, on after a turn, starts again; Stop stays off while nothing runs",
+    `${newOn} ${cleared} ${rb("agentsStop")?.disabled}`);
+  // Back to Properties, and off (Preferences): the panel exactly as it was, and none of it anywhere
   app.run("toggleAgents");
   check(!document.getElementById("ipane-properties").hidden && app.menuChecks().toggleAgents === false, "the command goes back to Properties");
-  if (params.get("agentsShow")) { app.run("toggleAgents"); return; }   // (left showing, for a screenshot)
-  await app.savePrefs({ agents: false });
-  await until(() => noTrace(), 2000);
+  if (params.get("agentsShow")) { app.run("toggleAgents"); document.body.dataset.agentsShot = "ready"; return; }   // (left showing, for a screenshot)
+  panels.preferencesDialog("agents");
+  document.getElementById("pref-agents").click();
+  await until(() => noTrace(), 4000);
+  for (const d of document.querySelectorAll("dialog[open]")) d.close();
   inspector.render();
-  check(noTrace() && aside.querySelector(":scope > .insp-kind, :scope > .section"), "AI agents off again: the tab, button, command and menu item gone, the properties panel as it was");
+  const ids1 = searchIds();
+  const stored = await rpc("prefs_get");
+  check(noTrace() && aside.querySelector(":scope > .insp-kind, :scope > .section") && !ids1.some((i) => /gents/.test(i))
+    && stored.agents === false && stored.agentsChosen === true && (await rpc("agentchat", "state", { wait: false })).on === false,
+  "switched off in Preferences: the ribbon's tab, the panel's tabs, the commands, View ▸ AI Agents and command search's entries gone, the properties panel as it was; kept as a choice",
+    `${noTrace()} ${ids1.filter((i) => /gents/.test(i))} ${stored.agents} ${stored.agentsChosen}`);
+  // On again: back
+  await app.savePrefs({ agents: true });
+  const again = await until(() => window.FA.agentsTab()?.ctl && rpanel() && ribbonTabs().indexOf("AI Agents") === ribbonTabs().indexOf("View") + 1, 8000);
+  check(again && app.commands.toggleAgents && agentsMenu(), "on again: the ribbon's tab, its commands and View ▸ AI Agents are back");
   store.setDoc(doc0);
   await settle();
 }
@@ -7679,7 +7748,8 @@ export async function run(app, params) {
     });
     openTab.click();
     const toolbox = document.getElementById("toolbox");
-    check(ribbonTabs.length === 5 && tabRows.every((n) => n === 1) && toolbox.scrollHeight <= toolbox.clientHeight + 1
+    // (five, and AI Agents after them while Preferences ▸ AI agents is on, its default)
+    check(ribbonTabs.length === (app.prefs.agents ? 6 : 5) && tabRows.every((n) => n === 1) && toolbox.scrollHeight <= toolbox.clientHeight + 1
       && document.body.scrollWidth <= window.innerWidth + 1, "each ribbon tab fits on one row and the tools fit down the side",
     `rows ${tabRows}; tools ${toolbox.scrollHeight}/${toolbox.clientHeight}; width ${document.body.scrollWidth}`);
     check(near(store.page().width, 210 * MMPT) && near(store.page().height, 297 * MMPT), "new pages are A4", pageSize());

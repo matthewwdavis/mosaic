@@ -134,8 +134,11 @@ const app = {
         { title: "Glass", items: GLASS_LEVELS.map(([k, name]) => tick(name, `glass_${k}`)) },
         { title: "Colour-Vision Preview", items: [...VISION.map(([mode, title]) => tick(title, `vision:${mode}`)), "-",
           c("Side by Side…", "compareVision")] }, "-",
-        // (only while Preferences ▸ AI agents is on: agents.js adds the command)
-        ...(this.commands.toggleAgents ? [tick("AI Agents", "toggleAgents"), "-"] : []),
+        // (only while Preferences ▸ AI agents is on: agents.js adds the commands)
+        ...(this.commands.toggleAgents ? [{ title: "AI Agents", items: [tick("Chat", "toggleAgents"),
+          c("New Agent Conversation", "agentsNew", { enabled: !this.commands.agentsNew.hidden() }),
+          c("Stop the Agent", "agentsStop", { enabled: !this.commands.agentsStop.hidden() }), "-",
+          c("AI Agents Settings…", "agentsSettings")] }, "-"] : []),
         { title: "Enter Full Screen", selector: "toggleFullScreen:", keys: "⌃⌘F" }] },
       { title: "Window", window: true },
       { title: "Help", help: true, items: [c("Keyboard Shortcuts and Help", "shortcuts"), c("Search Commands…", "commandSearch"), "-",

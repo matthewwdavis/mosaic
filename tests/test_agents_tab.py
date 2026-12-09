@@ -1,5 +1,5 @@
-"""The AI agents tab (Preferences ▸ AI agents, off by default; labapp's agentchat.py and agents/cli),
-mosaic's side: the switch, the one call, agents stopped with their window or when it's turned off,
+"""AI agents (Preferences ▸ AI agents, on by default since 8 Dec 2026; labapp's agentchat.py and
+agents/cli), mosaic's side: the switch (a person's own off kept, an old settings file read once), the one call, agents stopped with their window or when it's turned off,
 and a figure's file changed on disk by something else kept before mosaic saves over it. The agent
 programs are stand-ins (tests/data/fake_agent.py, a copy of labapp's): no network, no real agent,
 nobody's usage spent."""
@@ -103,31 +103,77 @@ def gone(*pids_):
         assert not alive(pid), pid
 
 
-# Off: exactly as before ------------------------------------------------------------------------------
+# On by default; off, exactly as before -------------------------------------------------------------
 
-def test_off_by_default_and_nothing_of_the_agents_imported(home):
+def _run(home, code):
+    # (MOSAIC_SELFTEST: no agent program looked for, so nothing real is found)
+    return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=ROOT, check=True,
+                          env={**os.environ, "MOSAIC_HOME": str(home), "MOSAIC_SELFTEST": "1"}).stdout.splitlines()
+
+
+def test_on_by_default_and_nothing_of_the_agents_imported_until_asked(home):
     code = ("import sys, json; from mosaic.app.api import Api; import mosaic.app.server, mosaic.app.window; a = Api(); "
-            "print(json.dumps([a.prefs_get()['agents'], a.agentchat('state'), a.agentchat('send', {'text': 'hi'}), "
-            "a.agentchat('detect', {})])); a.stop_agents(); "
-            "print(json.dumps(sorted(m for m in sys.modules if '.agents' in m)))")
-    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=ROOT, check=True,
-                         env={**os.environ, "MOSAIC_HOME": str(home)}).stdout.splitlines()
-    off, state, send, detect = json.loads(out[0])
-    assert off is False
-    assert state == {"on": False}
-    assert send["on"] is False and "AI agents are off" in send["error"]
-    assert detect["on"] is False
-    assert json.loads(out[1]) == []   # (labapp.agents never imported)
+            "p = a.prefs_get(); print(json.dumps([p['agents'], p['agentsChosen']])); "
+            "print(json.dumps(sorted(m for m in sys.modules if '.agents' in m))); "
+            "st = a.agentchat('state', {'wait': False}); print(json.dumps([st.get('on'), st.get('level'), st.get('app')])); a.stop_agents()")
+    out = _run(home, code)
+    assert json.loads(out[0]) == [True, False]
+    assert json.loads(out[1]) == []   # (labapp.agents imported only by the page's first look)
+    on, level, app = json.loads(out[2])
+    assert on is True and level == "ask" and app == "mosaic"
     # and the settings file holds none of it (only real choices are written)
     Api().prefs_set({"units": "mm"})
     stored = json.load(open(home / "prefs.json"))
-    assert not any(k == "agents" or k.startswith("agentChat") for k in stored)
+    assert not any(k.startswith("agent") for k in stored)
+
+
+def test_off_by_choice_answers_only_that_and_imports_nothing(home):
+    Api().prefs_set({"agents": False})
+    stored = json.load(open(home / "prefs.json"))
+    assert stored["agents"] is False and stored["agentsChosen"] is True   # (the person's own off, kept)
+    code = ("import sys, json; from mosaic.app.api import Api; import mosaic.app.server, mosaic.app.window; a = Api(); "
+            "print(json.dumps([a.prefs_get()['agents'], a.agentchat('state'), a.agentchat('state', {'wait': False}), "
+            "a.agentchat('send', {'text': 'hi'}), a.agentchat('detect', {})])); a.stop_agents(); "
+            "print(json.dumps(sorted(m for m in sys.modules if '.agents' in m)))")
+    out = _run(home, code)
+    off, state, look, send, detect = json.loads(out[0])
+    assert off is False
+    assert state == {"on": False} and look == {"on": False}
+    assert send["on"] is False and "AI agents are off" in send["error"]
+    assert detect["on"] is False
+    assert json.loads(out[1]) == []   # (labapp.agents never imported)
+    # on again: a choice too, and nothing of it left in the file (on is the default)
+    Api().prefs_set({"agents": True})
+    stored = json.load(open(home / "prefs.json"))
+    assert "agents" not in stored and stored["agentsChosen"] is True
+    assert Api().prefs_get()["agents"] is True
+
+
+def test_a_settings_file_from_before_is_read_once(home):
+    """Before version 3 off was the default and never written, so a file without "agents" is read
+    as off: kept off only if the tab was used (one of its settings changed, its activity list);
+    else on. Written down then, so the tab used later doesn't change it."""
+    def old(stored):
+        with open(home / "prefs.json", "w", encoding="utf-8") as fh:
+            json.dump({"prefs_version": 2, **stored}, fh)
+    old({"units": "pt"})   # (never touched: on; and a version-2 choice of points kept)
+    p = Api().prefs_get()
+    assert p["agents"] is True and p["agentsChosen"] is False and p["units"] == "pt"
+    os.makedirs(home / "agents", exist_ok=True)
+    open(home / "agents" / "activity.jsonl", "w").close()
+    assert Api().prefs_get()["agents"] is True   # (used from now on: still on)
+    old({})   # (turned on, used and off again: off, a choice from now on)
+    p = Api().prefs_get()
+    assert p["agents"] is False and p["agentsChosen"] is True
+    assert json.load(open(home / "prefs.json"))["agentsChosen"] is True
+    old({"agents": True, "agentChatLevel": "look"})   # (on when it was off by default: on)
+    assert Api().prefs_get()["agents"] is True
 
 
 def test_the_defaults_are_the_backbones():
     for k, v in agentchat.PREFS.items():
         assert api_mod.PREFS_DEFAULTS[k] == v
-    assert api_mod.PREFS_DEFAULTS["agents"] is False
+    assert api_mod.PREFS_DEFAULTS["agents"] is True and api_mod.PREFS_DEFAULTS["agentsChosen"] is False
 
 
 def test_the_page_loads_none_of_it_while_off():

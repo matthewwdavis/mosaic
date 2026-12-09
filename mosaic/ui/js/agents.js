@@ -1,12 +1,15 @@
-// The AI agents tab: optional, and off by default (Preferences ▸ AI agents). A chat with the agent
-// program already on this computer (Claude Code, Codex, Gemini CLI or a custom command), run by
-// mosaic in the background in the open figure's folder (labapp's web/agentchat.js and Python
-// agentchat.py, agents/cli). This file is imported only while the switch is on (main.js
-// followAgents); off, mosaic has no tab, no menu item, no command and makes no call.
+// AI agents: on by default, and optional (Preferences ▸ AI agents). A chat with the agent program
+// already on this computer (Claude Code, Codex, Gemini CLI or a custom command), run by mosaic in
+// the background in the open figure's folder (labapp's web/agentchat.js and Python agentchat.py,
+// agents/cli). This file is imported only while the switch is on (main.js followAgents); off,
+// mosaic has no ribbon tab, no panel tab, no menu item, no command and makes no call.
 //
-// The tab sits in the properties panel, beside Properties: the panel keeps its place and width (its
-// splitter widens both), and the canvas keeps its room. The panel's own content moves into a box
-// of its own under the two tabs while the tab is there, and back when it goes.
+// Two places, one controller (labapp's createAgentChat): the ribbon's AI Agents tab (after View)
+// holds the controls (Chat, the agent picker, the slider for what it may do, New conversation,
+// Stop, Settings); the chat sits in the properties panel, beside Properties, compact (one line
+// says the agent and its level, Change… shows the ribbon tab; Send and Stop stay under the box).
+// The panel keeps its place and width, and the canvas its room: the panel's own content moves
+// into a box of its own under the two tabs while the tab is there, and back when it goes.
 
 import { rpc } from "./api.js";
 import { store } from "./store.js";
@@ -15,7 +18,13 @@ import { announce, h, itemLabel, pathIcon } from "./util.js";
 const RUNNING = ["running", "asking", "stopping"];
 // A speech bubble with three dots: the ribbon's button and its callout
 const BUBBLE = "M4 5h16v11H10l-4 4v-4H4zM8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01";
+// A bubble with a plus (New conversation), a square in a circle (Stop)
+const BUBBLE_NEW = "M4 5h10M4 5v11h2v4l4-4h10v-6M18 3v6M15 6h6";
+const STOP = "M12 3a9 9 0 110 18 9 9 0 010-18zM9.5 9.5h5v5h-5z";
 const CMD = "toggleAgents";
+export const TAB = "agents";
+// The commands it adds (ribbon, View ▸ AI Agents, command search), taken away again when it goes
+export const COMMANDS = [CMD, "agentsNew", "agentsStop", "agentsSettings"];
 
 const dirOf = (p) => { const i = Math.max(String(p || "").lastIndexOf("/"), String(p || "").lastIndexOf("\\")); return i > 0 ? p.slice(0, i) : ""; };
 const baseName = (p) => String(p || "").split(/[\\/]/).pop();
@@ -48,7 +57,7 @@ export async function agentsSettings(box) {
     const rows = st.agents.filter((a) => a.id !== "custom").map((a) => {
       const id = `pref-agent-${a.id}`;
       const path = h("input", { type: "text", id, value: st.paths?.[a.id] || "", placeholder: a.found ? a.path : `Where ${a.program} is, if mosaic can't find it` });
-      path.addEventListener("change", async () => draw(await call("settings", { paths: { [a.id]: path.value } })));
+      path.addEventListener("change", async () => { draw(await call("settings", { paths: { [a.id]: path.value } })); agents.ctl?.reload(); });
       return h("div", { class: "agent-row" },
         h("div", { class: "agent-found" }, h("b", {}, a.name), " ",
           h("span", { class: "hint" }, a.found ? `${a.version ? `${a.version}, ` : ""}${a.path}` : `not found. ${a.how || ""}`),
@@ -58,11 +67,11 @@ export async function agentsSettings(box) {
     });
     const again = h("button", { type: "button", class: "btn", "data-tip-name": "Look again",
       "data-tip-desc": "Look for the agent programs on this computer again" }, "Look Again");
-    again.addEventListener("click", async () => { again.disabled = true; draw(await call("detect", { refresh: true })); });
+    again.addEventListener("click", async () => { again.disabled = true; draw(await call("detect", { refresh: true })); agents.ctl?.reload(); });
     const name = h("input", { type: "text", id: "pref-agent-custom-name", value: st.custom?.name || "", placeholder: "My agent" });
     const line = h("input", { type: "text", id: "pref-agent-custom-command", value: st.custom?.command || "",
       placeholder: "/path/to/program --flag {prompt}" });
-    const saveCustom = async () => draw(await call("settings", { custom: { name: name.value, command: line.value } }));
+    const saveCustom = async () => { draw(await call("settings", { custom: { name: name.value, command: line.value } })); agents.ctl?.reload(); };
     name.addEventListener("change", saveCustom);
     line.addEventListener("change", saveCustom);
     const custom = st.agents.find((a) => a.id === "custom");
@@ -93,50 +102,75 @@ export async function agentsSettings(box) {
 export const agents = {
   app: null,
   chat: null,
+  ctl: null,
   showing: false,
 
-  // The switch on: the stylesheets, the tab, its command (ribbon, View menu, command search)
+  // The switch on: the stylesheets, the controller, the ribbon's tab, the panel's tab and their
+  // commands (ribbon, View menu, command search); the agent programs looked for straight away, in
+  // the background (the first look answers at once; nothing is sent until a message is)
   async start(app, { inspector, panels }) {
     if (this.app) return;
     this.app = app;
     this.inspector = inspector;
     this.panels = panels;
-    const { mountAgentChat } = await import("../../labapp/agentchat.js");
+    const lib = await import("../../labapp/agentchat.js");
     if (!this.app) return;   // (switched off again meanwhile)
     for (const href of ["../labapp/agentchat.css", "css/agents.css"]) {
       if (!document.querySelector(`link[data-agents][href="${href}"]`)) {
         document.head.append(h("link", { rel: "stylesheet", href, "data-agents": "" }));
       }
     }
-    this.buildTabs();
-    this.chat = mountAgentChat(this.pane, {
+    this.ctl = lib.createAgentChat({
       call: (action, payload) => this.call(action, payload),
       context: agentContext,
       blocked: agentBlocked,
       confirm: (title, text) => panels.confirm(title, text, "Let It Work on Its Own"),
-      openUrl: (url) => rpc("open_url", url),
-      openSettings: () => panels.preferencesDialog("agents"),
     });
+    this.addCommands();
+    this.buildTabs();
+    this.chat = lib.mountAgentChat(this.pane, {
+      controller: this.ctl,
+      controls: "summary",
+      showControls: () => this.panels.showTab(TAB),
+      showControlsDesc: "Choose the agent and what it may do, on the ribbon's AI Agents tab",
+      openUrl: (url) => rpc("open_url", url),
+      openSettings: () => this.openSettings(),
+    });
+    this.addRibbonTab(lib);
     // (the figure saved somewhere, or another opened: the line under the message box says where it works)
     let path = store.path;
     this.unwatch = store.on((what) => {
-      if ((what === "saved" || what === "doc") && store.path !== path) { path = store.path; this.chat?.update(); }
+      if ((what === "saved" || what === "doc") && store.path !== path) { path = store.path; this.ctl?.update(); }
     });
-    app.commands[CMD] = { label: "AI agents: chat with the agent program on this computer, in the figure's folder",
-      run: () => this.toggle(), keys: null, match: null, short: "AI agents" };
-    this.addButton();
+    let was = "";
+    this.unsub = this.ctl.subscribe(() => {
+      const s = this.ctl.snapshot();
+      for (const [cmd, on] of [["agentsNew", s.canNew], ["agentsStop", s.canStop]]) {
+        const b = this.ribbonPanel?.querySelector(`[data-cmd="${cmd}"]`);
+        if (b) b.disabled = !on;
+      }
+      const now = `${s.canNew}|${s.canStop}`;   // (the Mac menu bar's New and Stop greyed as they are)
+      if (now !== was) { was = now; if (this.app.macMenus) rpc("set_menus", this.app.menuSpec()).catch(() => {}); }
+    });
+    this.ctl.start();
   },
 
   // The switch off: everything above taken away, the panel as it was
   stop() {
     if (!this.app) return;
+    this.unsub?.();
+    this.unsub = null;
     this.chat?.destroy();
     this.chat = null;
+    for (const part of this.ribbonParts || []) part.destroy();
+    this.ribbonParts = null;
+    this.ctl?.destroy();
+    this.ctl = null;
     this.unwatch?.();
     this.unwatch = null;
-    this.button?.remove();
-    this.button = null;
-    delete this.app.commands[CMD];
+    this.panels.removeRibbonTab(TAB);
+    this.ribbonPanel = null;
+    for (const cmd of COMMANDS) delete this.app.commands[cmd];
     const aside = this.aside;
     if (aside && this.body) {
       aside.classList.remove("has-pane-tabs");
@@ -148,6 +182,56 @@ export const agents = {
     for (const l of document.querySelectorAll("link[data-agents]")) l.remove();
     this.showing = false;
     this.app = null;
+  },
+
+  addCommands() {
+    const c = (label, run, short, extra = {}) => ({ label, run, keys: null, match: null, short, ...extra });
+    const snap = () => this.ctl?.snapshot() || {};
+    Object.assign(this.app.commands, {
+      [CMD]: c("AI agents chat: show the chat with the agent program on this computer (beside Properties); it works in the figure's folder",
+        () => this.toggle(), "Chat"),
+      agentsNew: c("New agent conversation: start again with the agent, the conversation so far cleared",
+        () => this.newConversation(), "New conversation", { hidden: () => !snap().canNew }),
+      agentsStop: c("Stop the agent: stop what it is doing now (Escape in the chat too)",
+        () => this.ctl?.stop(), "Stop", { hidden: () => !snap().canStop }),
+      agentsSettings: c("AI agents settings: the agent programs found and their paths, a custom command, the activity list, and the switch",
+        () => this.openSettings(), "Settings"),
+    });
+  },
+
+  newConversation() {
+    if (!this.ctl?.snapshot().canNew) return;
+    this.ctl.newConversation();
+    this.show(true);
+  },
+
+  openSettings() {
+    this.panels.preferencesDialog("agents");
+  },
+
+  // The ribbon's AI Agents tab, after View: Agent (Chat, the picker), What it may do (the slider),
+  // Conversation (New conversation, Stop), Settings
+  addRibbonTab(lib) {
+    const p = this.panels, group = (label, ...items) => p.ribbonGroup(label, ...items);
+    const t = (cmd, d) => {
+      const b = p.toolButton(cmd, "none");
+      b.replaceChild(pathIcon(d), b.querySelector("svg"));
+      return b;
+    };
+    const chatButton = t(CMD, BUBBLE);
+    chatButton.setAttribute("aria-pressed", this.showing ? "true" : "false");
+    const picker = lib.agentPicker(this.ctl, { class: "agents-ribbon-picker" });
+    picker.el.tabIndex = -1;
+    const level = lib.levelControl(this.ctl, { variant: "ribbon" });
+    const settings = p.toolButton("agentsSettings", "gear");
+    this.ribbonParts = [picker, level];
+    this.ribbonPanel = p.addRibbonTab(TAB, "AI Agents", [
+      group("Agent", chatButton, h("div", { class: "agents-ribbon-pick" }, picker.el)),
+      group("What it may do", level.el),
+      group("Conversation", t("agentsNew", BUBBLE_NEW), t("agentsStop", STOP)),
+      group("Settings", settings),
+    ], "view");
+    for (const cmd of ["agentsNew", "agentsStop"]) this.ribbonPanel.querySelector(`[data-cmd="${cmd}"]`).disabled = true;
   },
 
   // Properties | AI agents over the properties panel
@@ -190,26 +274,14 @@ export const agents = {
       b.tabIndex = mine ? 0 : -1;
       el.hidden = !mine;
     }
-    this.button?.setAttribute("aria-pressed", this.showing ? "true" : "false");
+    this.ribbonPanel?.querySelector(`[data-cmd="${CMD}"]`)?.setAttribute("aria-pressed", this.showing ? "true" : "false");
     this.app.syncMenus();
     if (this.showing && focus) this.chat?.focus();
   },
 
   toggle() {
     this.show(!this.showing);
-    announce(this.showing ? "AI agents tab shown" : "Properties shown");
-  },
-
-  // The ribbon's button, on the right with Settings (in view whatever the tab)
-  addButton() {
-    const quick = document.querySelector(".ribbon-bar .quick");
-    if (!quick) return;
-    const b = this.button = this.panels.toolButton(CMD, "none");
-    b.replaceChild(pathIcon(BUBBLE), b.querySelector("svg"));
-    b.setAttribute("aria-pressed", this.showing ? "true" : "false");
-    b.dataset.tipDesc = "Chat with the agent program on this computer (Claude Code, Codex, Gemini CLI or your own): "
-      + "it works in the figure's folder. Preferences ▸ AI agents turns this off";
-    quick.insertBefore(b, quick.querySelector('[data-cmd="preferences"]'));
+    announce(this.showing ? "AI agents chat shown" : "Properties shown");
   },
 
   // The chat's calls, watching for a turn's end: the figure's file changed meanwhile is offered

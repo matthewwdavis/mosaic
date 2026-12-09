@@ -84,14 +84,15 @@ PREFS_DEFAULTS = {
     # History (figurehistory.py, Settings ▸ History): its settings, as the shared History has them
     # (None: never set, so History is off), and whether the one-time offer to turn it on was made
     "history": None, "history_offered": False,
-    # The AI agents tab (Preferences ▸ AI agents; labapp's agentchat.py): "agents" is its one switch,
-    # off by default, and the agentChat* keys its own settings. Nothing else reads them
+    # AI agents (Preferences ▸ AI agents; labapp's agentchat.py): "agents" is its one switch, on by
+    # default since 8 Dec 2026, "agentsChosen" whether the person set it, and the agentChat* keys its
+    # own settings. Nothing else reads them
     **agentchat.PREFS,
     # Spelling (_labapp/spelling.py, ui/js/spelling.js): misspelled words underlined while a text box
     # is typed in (Edit > Check Spelling While Typing), in this English
     "spelling": True, "spelling_language": "en-US",
 }
-PREFS_VERSION = 2
+PREFS_VERSION = 3   # (3, 8 Dec 2026: AI agents on by default; a file from before is read once, _prefs)
 
 
 RECENT_COLOURS = 10
@@ -128,7 +129,7 @@ def _write_prefs_file(stored: dict) -> None:
     """Written whole to a temporary file that then takes the file's place, so nothing ever reads
     it half written, and a crash can't leave it empty."""
     path = _prefs_path()
-    tmp = f"{path}.{os.getpid()}.tmp"
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"   # (one per thread: two writing at once each have their own)
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(stored, fh, indent=1)
     for _ in range(25):
@@ -241,11 +242,15 @@ class Api(SpellingApi, agentchat.AgentChatApi):
         # changed since by something else (another program, an AI agent) is kept before mosaic saves
         # over it (save_document)
         self._disk: dict[str, dict] = {}
-        # The AI agents tab (Preferences ▸ AI agents, off by default): agentchat(action, payload)
-        # answers only {"on": false} while it's off, and its chat (labapp.agents.cli) is imported
-        # only on the first call made while it's on. The conversations each window started, to
-        # stop with the window
-        self._agentchat_gate = agentchat.Gate(self.prefs_get, self.prefs_set, app="mosaic", folder=config_dir())
+        # AI agents (Preferences ▸ AI agents, on by default): agentchat(action, payload) answers
+        # only {"on": false} while it's off, and its chat (labapp.agents.cli) is imported only on the
+        # first call made while it's on (the page's first look, at the start: it answers at once and
+        # the programs are looked for in the background). The self-tests look for none (only the
+        # stand-ins they give the paths of). The conversations each window started, to stop with
+        # the window
+        testing = bool(os.environ.get("MOSAIC_SMOKETEST") or os.environ.get("MOSAIC_SELFTEST"))
+        self._agentchat_gate = agentchat.Gate(self.prefs_get, self.prefs_set, app="mosaic", folder=config_dir(),
+                                              **({"search": False, "shell": False} if testing else {}))
         self._agent_talks: dict[str, set] = {}
         self._sides = None                    # figuresides.Sessions: states of a figure held to compare or combine
         self._backups = None                  # historybackup.Backups, made when first needed
@@ -628,17 +633,28 @@ class Api(SpellingApi, agentchat.AgentChatApi):
     def _prefs(self) -> dict:
         stored = _read_prefs_file()
         if stored and stored.get("prefs_version") != PREFS_VERSION:
-            # Version 1 saved every default alongside real choices, which froze positions in
-            # points; keep only real choices so the centimetre default applies
-            stored = {k: v for k, v in stored.items() if not (k == "units" and v == "pt")}
+            if stored.get("prefs_version") in (None, 1):
+                # Version 1 saved every default alongside real choices, which froze positions in
+                # points; keep only real choices so the centimetre default applies
+                stored = {k: v for k, v in stored.items() if not (k == "units" and v == "pt")}
+            if stored.get("prefs_version") in (None, 1, 2) and "agents" not in stored and agentchat.CHOSEN not in stored:
+                # AI agents were off by default before version 3, so an off was never written (only
+                # what differs from the defaults is): a file without "agents" is read as off, and
+                # agentchat.settle keeps that only if the tab was used (an agentChat* setting, its
+                # activity list); else it's on now. Written down, so it's read this way only once
+                was = agentchat.settle({}, {**stored, "agents": False}, config_dir())
+                if not was["agents"]:
+                    stored.update({"agents": False, agentchat.CHOSEN: True})
             stored = _choices_only(stored)
             stored["prefs_version"] = PREFS_VERSION
             _write_prefs_file(stored)
         prefs = dict(PREFS_DEFAULTS)
         prefs.update({k: v for k, v in stored.items() if k != "prefs_version"})
-        return prefs
+        # (on unless the person turned it off: labapp's agentchat.settle)
+        return agentchat.settle(prefs, stored, config_dir())
 
     def prefs_set(self, prefs: dict) -> dict:
+        prefs = agentchat.chosen(prefs or {})   # (Preferences ▸ AI agents' switch: the person's own, kept)
         with self._lock:
             self._prefs()   # brings an older settings file up to date first
             stored = _read_prefs_file()
@@ -646,8 +662,9 @@ class Api(SpellingApi, agentchat.AgentChatApi):
             stored["prefs_version"] = PREFS_VERSION
             _write_prefs_file(_choices_only(stored))
             got = self._prefs()
-        if "agents" in (prefs or {}) and not prefs["agents"]:
-            self._agentchat_gate.switched(False)   # AI agents turned off: any still working stop now
+        if "agents" in prefs:
+            # (AI agents off: any still working stop now; on: the programs looked for, in the background)
+            self._agentchat_gate.switched(bool(prefs["agents"]))
         return got
 
     # The AI agents tab (labapp's agentchat.py and web/agentchat.js; Preferences ▸ AI agents) -----------
