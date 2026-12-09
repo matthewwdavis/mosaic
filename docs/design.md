@@ -371,7 +371,21 @@ pre-export check says so.
     mosaic's side is `mosaic/app/figurehistory.py`). Off until turned on in Settings ▸ History
     (every rule a setting there); while it's on, kept.py's earlier versions and editing history
     stop (their folders stay as they are) and Browse Versions gives way to File > History…
-    (⇧⌘H) and Save Checkpoint… (⌥⌘S). All figures' checkpoints are in one store in the settings
+    (⇧⌘H) and Save Checkpoint… (⌥⌘S). *(Phase 7, 2026-12-09, Matthew's decisions:)* History is
+    the one way while it's on: nothing in versions/, autosave/history/ or kept-assets/ is written
+    or removed then (deleting a recovery copy leaves the copies kept while editing it before
+    History; a file changed outside mosaic that History can't take is kept as an earlier version,
+    `keep_version(tidy=False)`, nothing trimmed or pruned). The import (`historyimport.import_mosaic`,
+    read only) runs at the switch-on and at each start while copies wait
+    (`historyimport.mosaic_waiting` through HistoryService's `waiting`: copies of saved figures not
+    in imports.json, less those it couldn't read), and Browse Versions stays (`kept_waiting`,
+    `app.browseVersionsShown`, looked at every 20 s) until none waits. A figure with no id renamed
+    or moved outside mosaic before its first save with History still takes up its imported history
+    (`Store.adoptable`: the same file by device, inode, size and time; else, its old file gone,
+    `figurehistory.kin`: the same `meta.created`, or most of the same page ids). kept.py's keeping
+    and Browse Versions stay for History off: they're the only earlier versions a figure has then,
+    and History is off until the person turns it on, so retiring them waits on what replaces them
+    (labapp's docs/versioning_plan.md). All figures' checkpoints are in one store in the settings
     folder (`history/`), outside the files, so a picture used by many checkpoints or figures is
     kept once. A figure is known by `meta.document_id`, given at its first save with History on
     (none is added while it's off, so a figure saved before History takes up the history its

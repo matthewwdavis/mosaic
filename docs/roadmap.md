@@ -347,7 +347,14 @@ Matthew's choices are in brackets.
 - [x] AI agents: a ribbon tab (AI Agents) with a chat beside Properties, using an agent program
       already on the computer (Claude Code, Codex, Gemini CLI or a custom command), with a slider
       for what it may do; on by default, and off in Settings ▸ AI agents leaves no trace
-- [ ] Retire the older Browse Versions copies once History has been checked on real figures
+- [x] History the one way while it's on: nothing of the older copies (Browse Versions) is kept or
+      removed then; those kept before are brought in when History is turned on and at each start
+      while some wait (someone turning it on later, or copies kept with it off for a while), stay
+      where they are, and Browse Versions reads them until they're all in. A figure renamed in the
+      Finder before its first save with History still takes up what was brought in for it
+- [ ] Retire the older Browse Versions copies altogether: while History is off they're the only
+      earlier versions a figure has (History is off until turned on), so they stay until what
+      replaces them then is decided
 - [ ] Release the above as the next version
 
 ## Acceptance test (test slide)

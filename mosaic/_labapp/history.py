@@ -173,7 +173,16 @@ def new_document_id() -> str:
 
 
 class HistoryError(Exception):
-    """Something a person can be told: a checkpoint or version that isn't there, a name taken."""
+    """Something a person can be told: a checkpoint or version that isn't there, a name taken.
+    Its words are the person's; `detail`, when there is one, is the technical reason behind them
+    (git's or a server's own text, scrubbed of tokens and addresses), for the app's log only."""
+
+    detail: str | None = None
+
+    def __init__(self, *args, detail: str | None = None):
+        super().__init__(*args)
+        if detail:
+            self.detail = detail
 
 
 class Stopped(HistoryError):
@@ -220,10 +229,12 @@ class Store:
                     from dulwich.repo import Repo
                     path = os.path.join(self.root, "store.git")
                     if os.path.isdir(os.path.join(path, "objects")):
-                        self._repo = Repo(path)
+                        repo = Repo(path)
                     else:
                         os.makedirs(self.root, exist_ok=True)
-                        self._repo = Repo.init_bare(path, mkdir=True)
+                        repo = Repo.init_bare(path, mkdir=True)
+                    _steady_reads(repo.object_store)
+                    self._repo = repo
         return self._repo
 
     @contextmanager
@@ -531,14 +542,77 @@ class Store:
     def adopt(self, doc: str, path: str, imported: set[str] | None = None) -> bool:
         """An imported history to be taken up by the file at `path` when it's next saved (mosaic's
         figures carry no id until then): only while the document has no checkpoints of its own
-        (those not in `imported`). Whether it was set."""
+        (those not in `imported`). The file as it is now is noted too (`adopt_file`), so it's still
+        known if it's renamed or moved outside the app before then. Whether it was set."""
         with self._locked():
             rec = self.record(doc)
             if rec is None or any(e["id"] not in (imported or set()) for e in self.entries(doc)):
                 return False
             rec["adopt_path"] = os.path.abspath(path)
+            who = _file_identity(path)
+            if who:
+                rec["adopt_file"] = who
+            else:
+                rec.pop("adopt_file", None)
             self._save_record(rec)
             return True
+
+    def adoptable(self, path: str, here=None, kin=None) -> str | None:
+        """The imported history (`adopt`) the file at `path`, which carries no id yet, is to take
+        up, changing nothing: the one waiting at that path; else one waiting for a file since
+        renamed or moved outside the app — the very same file (its device, inode, size and time as
+        the import saw it: `adopt_file`), or, when the app gives `kin(here, there)` (each a
+        `read(name) -> bytes`: the file being saved, from `here()`'s checkpoint files, and the
+        waiting history's newest) and its waiting file is gone, the one history alone that kin
+        says this file is. None: the file starts a history of its own."""
+        by_path = self.find_by_path(path)
+        rec = self.record(by_path) if by_path else None
+        if rec and rec.get("adopt_path") and _kept.same_path(rec["adopt_path"]) == _kept.same_path(path):
+            return by_path
+        waiting = []
+        for d in self.documents():
+            try:
+                r = self.record(d["id"], wait=0.5)
+            except HistoryError:
+                continue
+            if r and r.get("adopt_path") and _kept.same_path(r["adopt_path"]) != _kept.same_path(path):
+                waiting.append(r)
+        if not waiting:
+            return None
+        who = _file_identity(path)
+        if who:
+            for r in waiting:
+                if r.get("adopt_file") == who and _file_identity(r["adopt_path"]) != who:
+                    return r["id"]
+        if kin is None or here is None:
+            return None
+        gone = [r for r in waiting if not os.path.exists(r["adopt_path"])]
+        if not gone:
+            return None
+        try:
+            files = here()
+        except Exception:   # noqa: BLE001 (the file can't be read: nothing to tell it by)
+            return None
+        if not files:
+            return None
+
+        def read_here(name: str) -> bytes:
+            v = files[name]
+            if isinstance(v, (bytes, bytearray)):
+                return bytes(v)
+            with open(v, "rb") as fh:
+                return fh.read()
+        fits = []
+        for r in gone:
+            newest = self.latest(r["id"])
+            if newest is None:
+                continue
+            try:
+                if kin(read_here, lambda name, doc=r["id"], cid=newest["id"]: self.read(doc, cid, name)):
+                    fits.append(r["id"])
+            except Exception:   # noqa: BLE001 (one it can't tell: not that one)
+                continue
+        return fits[0] if len(fits) == 1 else None
 
     def claim(self, doc: str, path: str, id_at=None) -> str:
         """A document about to be saved at `path`: whether the store knows it ("new"), it's where
@@ -859,6 +933,7 @@ class Store:
                 raise HistoryError("The history changed meanwhile; try again.")
             if not (info or {}).get("imported"):
                 rec.pop("adopt_path", None)   # (the app's own checkpoint: the file carries the id now)
+                rec.pop("adopt_file", None)
             if path:
                 rec["path"], rec["name"] = os.path.abspath(path), name or os.path.basename(path)
             self._save_record(rec)
@@ -1365,19 +1440,28 @@ class Store:
             return new_doc
 
     def place(self, doc: str | None, path: str, id_at=None, rules: dict | None = None, choice: str | None = None,
-              files: dict | None = None) -> dict:
+              files: dict | None = None, *, here=None, kin=None) -> dict:
         """A document about to be saved at `path` (its id `doc`, or None: it has none yet): which
         history its checkpoints go to, by the person's rule for Finder duplicates (settings'
         "duplicates", or `choice` once they've been asked). {"doc": the id the file should carry
         (new when it changed), "status": "new" | "same" | "moved" | "duplicate", "ask": True when
         the app should ask first ("own", "share" or "empty"), "changed": whether the id changed}.
         `files`: the document's checkpoint files, to start a duplicate's history at the checkpoint
-        it's a copy of (else the original's newest)."""
+        it's a copy of (else the original's newest). A file without an id takes up the imported
+        history waiting for it (`adoptable`; here, kin: see there), followed to where it is now
+        when it was renamed or moved outside the app ("moved")."""
         if not doc:
-            adopted = self.find_by_path(path)
-            rec = self.record(adopted) if adopted else None
-            if rec and rec.get("adopt_path") and _kept.same_path(rec["adopt_path"]) == _kept.same_path(path):
-                return {"doc": adopted, "status": "same", "ask": False, "changed": True}
+            adopted = self.adoptable(path, here, kin)
+            if adopted:
+                with self._locked():
+                    rec = self.record(adopted)
+                    if rec is not None and rec.get("adopt_path"):
+                        if _kept.same_path(rec["adopt_path"]) == _kept.same_path(path):
+                            return {"doc": adopted, "status": "same", "ask": False, "changed": True}
+                        rec["adopt_path"] = rec["path"] = os.path.abspath(path)
+                        rec["name"] = os.path.basename(path)
+                        self._save_record(rec)
+                        return {"doc": adopted, "status": "moved", "ask": False, "changed": True}
             return {"doc": new_document_id(), "status": "new", "ask": False, "changed": True}
         status = self.claim(doc, path, id_at)
         if status != "duplicate":
@@ -1847,13 +1931,17 @@ class Store:
                    if (name.hex().encode() if len(name) == 20 else name) not in live)
         if len(small) < 64 and len(old) <= 1 and not dead:
             return 0
-        objs = {sha: store[sha] for sha in small}   # (each once: one can be both loose and packed)
+        names, have = list(small), set(small)   # (each once: one can be both loose and packed)
         for pack in old:
-            for o in pack.iterobjects():
-                if o.id in live:
-                    objs.setdefault(o.id, o)
-        objs = list(objs.values())
-        new = store.add_objects([(o, None) for o in objs]) if objs else None
+            for name, _, _ in pack.index.iterentries():
+                sha = _hex(name)
+                if sha in live and sha not in have:
+                    have.add(sha)
+                    names.append(sha)
+        new = None
+        if names:   # (counted first, then each read as it's written: one object in memory at a time)
+            from dulwich.pack import full_unpacked_object
+            new = store.add_pack_data(len(names), (full_unpacked_object(store[sha]) for sha in names))
         for pack in old:
             if new is not None and pack.name() == new.name():
                 continue
@@ -1864,7 +1952,63 @@ class Store:
                 store.delete_loose_object(sha)
             except OSError:
                 pass
-        return len(objs)
+        return len(names)
+
+
+_GONE_WAITS = (0.002, 0.01, 0.05, 0.2)   # s between a read's tries when its pack was swapped out under it
+
+
+def _pack_gone(exc: BaseException) -> bool:
+    """Whether a read failed because the pack it was in was swapped out just then (its mapping
+    closed and its files removed by packing in another thread: its objects are in the new pack)."""
+    from dulwich.pack import PackFileDisappeared
+    if isinstance(exc, (PackFileDisappeared, FileNotFoundError)):
+        return True
+    if isinstance(exc, ValueError):
+        text = str(exc)
+        return "closed" in text or "mmap" in text
+    return isinstance(exc, OSError) and exc.errno == 9   # (EBADF: its file closed)
+
+
+def _steady_reads(objects) -> None:
+    """A repository's object store whose reads go on when packing swaps a pack out from under them:
+    `_close_pack` never closes a pack while a read is inside it, but a reader that has found its
+    object in a pack and not yet started reading it can meet the pack closed and gone a moment
+    later. dulwich copes when it's the pack's index; here it copes when it's the data: the read is
+    tried again (the old pack forgotten, the new one found), a few times over a fraction of a second."""
+    def steady(fn):
+        def call(*a, **k):
+            for wait in (*_GONE_WAITS, None):
+                try:
+                    return fn(*a, **k)
+                except Exception as exc:   # noqa: BLE001 (only a swapped pack's go round again: _pack_gone)
+                    if wait is None or not _pack_gone(exc):
+                        raise
+                time.sleep(wait)
+                try:
+                    objects._update_pack_cache()   # (forgets packs whose files are gone, finds the new one)
+                except (BufferError, OSError):
+                    pass   # (another reader is inside a pack just then: the next try finds its way anyway)
+        call.__wrapped__ = fn
+        return call
+    for name in ("get_raw", "contains_packed"):
+        if hasattr(objects, name) and not hasattr(getattr(objects, name), "__wrapped__"):
+            setattr(objects, name, steady(getattr(objects, name)))
+
+
+def _file_identity(path: str | None) -> list | None:
+    """Which file this is, whatever its name or folder (a rename or a move on the same disk keeps
+    it; a copy, or the file saved again, doesn't): [device, inode, size, modified (ns)], or None
+    when there's no file there."""
+    if not path:
+        return None
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    if not st.st_ino:   # (a file system that gives files no numbers: nothing to know it by)
+        return None
+    return [int(st.st_dev), int(st.st_ino), int(st.st_size), int(st.st_mtime_ns)]
 
 
 def _hex(name) -> bytes:

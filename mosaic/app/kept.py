@@ -20,6 +20,14 @@ be writable this way, the whole document is kept instead.
 
 The parts any app's kept copies need (files kept once as hard links, sweeping, small JSON files, a
 file's key) are the shared library's (_labapp/kept.py).
+
+**With History** (figurehistory.py; phase 7 of labapp's docs/versioning_plan.md): these are kept only
+while History is off, which it is until the person turns it on: they are then the only earlier
+versions a figure has. While History is on nothing is kept or removed here (the one exception: a
+file changed outside mosaic that History can't take is kept as an earlier version, never tidied
+away: `keep_version(tidy=False)`); what's here stays where it is, read only, until History's import
+has brought it in (historyimport.import_mosaic, at the switch-on and at each start while some
+waits), and Browse Versions reads it meanwhile.
 """
 from __future__ import annotations
 
@@ -220,17 +228,20 @@ def keep_history(recovery: str, key: str, doc_path: str | None, title: str | Non
     return kept
 
 
-def keep_version(path: str, auto: bool = False, title: str | None = None) -> str | None:
+def keep_version(path: str, auto: bool = False, title: str | None = None, tidy: bool = True) -> str | None:
     """A document file about to be saved over: kept as it is first (AutoSave's own saves: at
-    most one every VERSION_AUTO_EVERY seconds). Returns the copy kept, if one was."""
+    most one every VERSION_AUTO_EVERY seconds). Returns the copy kept, if one was. tidy False
+    (History on): nothing else here is removed to make room (the copies kept before History
+    wait, whole, for its import)."""
     if not os.path.isfile(path):
         return None
     folder = os.path.join(versions_root(), file_key(path))
     kept = _keep(path, folder, os.path.getmtime(path), VERSION_AUTO_EVERY if auto else 0)
     if kept:
         _set_info(folder, path=os.path.abspath(path), title=title)
-        _trim(folder, VERSION_KEEP)
-        prune()
+        if tidy:
+            _trim(folder, VERSION_KEEP)
+            prune()
     return kept
 
 

@@ -24,7 +24,11 @@ time is remembered (the "lease", in the document's record, never its token); whe
 holds that, it's updated (thinned checkpoints go from its branches too); when it holds something
 else, it's updated only if every checkpoint there is one this computer has (pushed by an earlier
 run, or brought in from another computer with `restore_backup`); else nothing is sent and the
-person is told to bring the other computer's checkpoints in first. GitHub refuses files over 100
+person is told to bring the other computer's checkpoints in first. What's being sent is held here
+until it's noted (refs/pushed/<doc>/sending/…), so a backup GitHub took just as the app stopped
+still counts as this computer's own next time, whatever thinning and upkeep did meanwhile. When
+something fails, the person is told in plain words (`plain_failure`); git's own text goes to the
+log only (`technical`, HistoryError.detail). GitHub refuses files over 100
 MB: those (over LFS_OVER) go to the repository's large-file storage (Git LFS) and the pushed
 checkpoints hold pointers to them; the store here keeps its own checkpoints (they're rewritten for
 the push only, the same way each time, and kept as refs/pushed/<doc>/…), and a restore puts the
@@ -505,11 +509,16 @@ def _tips(store, refs: dict[bytes, bytes]) -> dict[bytes, str]:
 
 
 def _lease_problem(store, doc: str, there: dict[bytes, bytes], lease: dict | None,
-                   local: dict[bytes, bytes]) -> str | None:
-    """Why the repository mustn't be updated (None: it may). There, as left last time: yes. Else
-    only when everything there is known here and behind (each branch's newest checkpoint is one
-    this document has)."""
-    if lease is not None and {k.decode(): v.decode() for k, v in there.items()} == lease:
+                   local: dict[bytes, bytes], sending: dict | None = None) -> str | None:
+    """Why the repository mustn't be updated (None: it may). There, as left last time: yes. As
+    a backup this computer was sending left it (`sending`: the app stopped, or the connection
+    timed out, after GitHub took it and before it was noted here; each ref as last time or as
+    sent): yes. Else only when everything there is known here and behind (each branch's newest
+    checkpoint is one this document has)."""
+    seen = {k.decode(): v.decode() for k, v in there.items()}
+    if lease is not None and seen == lease:
+        return None
+    if sending and all(seen.get(n) in ((lease or {}).get(n), sending.get(n)) for n in set(seen) | set(sending) | set(lease or {})):
         return None
     if not there:
         return None
@@ -689,7 +698,7 @@ def _lfs_batch(pool, base: str, op: str, objs: list[dict], headers: dict) -> lis
     if r.status in (401, 403):
         raise HistoryError("GitHub didn't accept the backup's sign-in for its large files.")
     if r.status != 200:
-        raise HistoryError(f"GitHub's large-file storage answered {r.status}.")
+        raise HistoryError("GitHub's large-file storage didn't answer as expected.", detail=f"LFS batch {r.status}")
     got = json.loads(r.data.decode("utf-8"))
     return got.get("objects") or []
 
@@ -718,7 +727,8 @@ def lfs_upload(store, url: str, token: str | None, need: dict[str, dict], *, use
                 if obj["error"].get("code") in (402, 413, 507):
                     full.append(o)
                     continue
-                raise HistoryError(f"GitHub's large-file storage refused {o['file']}: {str(obj['error'].get('message'))[:200]}")
+                raise HistoryError(f"GitHub's large-file storage didn't take {o['file']}.",
+                                   detail=f"{obj['error'].get('code')}: {str(obj['error'].get('message'))[:200]}")
             act = obj.get("actions") or {}
             up = act.get("upload")
             if up:
@@ -731,7 +741,7 @@ def lfs_upload(store, url: str, token: str | None, need: dict[str, dict], *, use
                     full.append(o)
                     continue
                 if r.status not in (200, 201):
-                    raise HistoryError(f"GitHub's large-file storage didn't take {o['file']} ({r.status}).")
+                    raise HistoryError(f"GitHub's large-file storage didn't take {o['file']}.", detail=f"LFS upload {r.status}")
                 done += o["size"]
             ver = act.get("verify")
             if ver:
@@ -740,7 +750,7 @@ def lfs_upload(store, url: str, token: str | None, need: dict[str, dict], *, use
                                  headers={**(ver.get("header") or {}), "Accept": _LFS_TYPE, "Content-Type": _LFS_TYPE},
                                  retries=False, redirect=False)
                 if r.status != 200:
-                    raise HistoryError(f"GitHub's large-file storage didn't confirm {o['file']} ({r.status}).")
+                    raise HistoryError(f"GitHub's large-file storage didn't confirm {o['file']}.", detail=f"LFS verify {r.status}")
             sent[o["oid"]] = o["size"]
         cache.save()
     if full:
@@ -800,6 +810,43 @@ def _scrub(text: str, token: str | None) -> str:
     if token:
         text = text.replace(token, "…")
     return re.sub(r"(://)[^/@\s]*@", r"\1", text)
+
+
+def technical(exc, token: str | None = None) -> str:
+    """Why something failed, as git, dulwich or the network put it, for the app's log only: the
+    error's kind, its words and its `detail`, with no token in it and every web address cut to its
+    host (a backup's address names the document)."""
+    text = str(exc)
+    detail = getattr(exc, "detail", None)
+    if detail and detail not in text:
+        text = f"{text} [{detail}]"
+    text = _scrub(f"{type(exc).__name__}: {text}", token)
+    return re.sub(r"\b([a-z][a-z0-9+.-]*://[^/\s'\"]+)[^\s'\"]*", r"\1/…", text)[:1000]
+
+
+def plain_failure(exc) -> str:
+    """What the person is told when a backup couldn't be sent or brought back: a HistoryError's own
+    words; anything else (git's, dulwich's or the network's own text: branch names, addresses,
+    paths) said plainly, the technical reason left to the log (`technical`)."""
+    if isinstance(exc, HistoryError):
+        return str(exc)
+    from dulwich.errors import GitProtocolError, HangupException, NotGitRepository
+    try:
+        from dulwich.client import HTTPUnauthorized
+    except ImportError:   # (an older dulwich)
+        HTTPUnauthorized = ()   # noqa: N806
+    text = str(exc).lower()
+    if isinstance(exc, TimeoutError) or "timed out" in text or "timeout" in type(exc).__name__.lower():
+        return "GitHub took too long to answer."
+    if (HTTPUnauthorized and isinstance(exc, HTTPUnauthorized)) or re.search(r"\b(401|403)\b", text):
+        return "GitHub didn't accept the sign-in for this backup. Sign in to GitHub again (Settings ▸ History)."
+    if isinstance(exc, NotGitRepository) or re.search(r"\b404\b", text):
+        return "The private backup on GitHub couldn't be found (deleted or renamed there?)."
+    if isinstance(exc, (HangupException, ConnectionError, OSError)) or type(exc).__module__.startswith("urllib3"):
+        return "GitHub couldn't be reached; check the internet connection."
+    if isinstance(exc, GitProtocolError):
+        return "GitHub didn't answer as expected."
+    return "Something went wrong talking to GitHub."
 
 
 # The credential helper git runs for the backup's host, under its /bin/sh (dash on Linux, so
@@ -902,10 +949,11 @@ def _git_push(store, git: str, url: str, token: str | None, username: str | None
     rc, raw_out, raw_err = _spawn(cmd, env, payload, timeout or _h.COMPACT_TIMEOUT, getattr(store, "stopping", None))
     out = raw_out.decode("utf-8", "replace")
     if rc != 0 or any(line.startswith("!") for line in out.splitlines()):
-        why = _scrub((raw_err.decode("utf-8", "replace") + out).strip(), token)[-300:]
+        why = _scrub((raw_err.decode("utf-8", "replace") + out).strip(), token)
+        why = why if len(why) <= 600 else why[:300] + " … " + why[-300:]   # (git's reason is often first, the refs last)
         if "stale info" in why:   # (the lease: it changed there after it was looked at)
-            raise HistoryError("The backup on GitHub changed while sending; it's tried again later.")
-        raise HistoryError("The backup couldn't be sent: " + why)
+            raise HistoryError("The backup on GitHub changed while sending; it's tried again later.", detail=why)
+        raise HistoryError("The backup couldn't be sent to GitHub.", detail=f"git {rc}: {why}")   # (git's words: the log's)
 
 
 def _dulwich_push(store, url: str, token: str | None, username: str | None,
@@ -932,8 +980,9 @@ def _dulwich_push(store, url: str, token: str | None, username: str | None,
         return count, each()
     result = client.send_pack(path, update_refs, pack)
     errors = {k: v for k, v in (getattr(result, "ref_status", None) or {}).items() if v}
-    if errors:
-        raise HistoryError("GitHub didn't take the backup: " + "; ".join(sorted({str(v) for v in errors.values()}))[:300])
+    if errors:   # (git's reasons, by branch: the log's)
+        raise HistoryError("GitHub didn't take the backup.",
+                           detail="; ".join(f"{k.decode('utf-8', 'replace')}: {v}" for k, v in sorted(errors.items()))[:300])
     return told.get("objects", 0)
 
 
@@ -948,9 +997,27 @@ def _pushed_prefix(doc: str) -> bytes:
     return f"refs/pushed/{doc}/".encode()
 
 
+def _hold_sending(store, doc: str, key: str, pushed: dict[bytes, bytes]) -> None:
+    """What's about to be sent, held here (refs/pushed/<doc>/sending/…, and the record's
+    "sending") until the backup is noted: should the app stop, or the connection time out, after
+    GitHub took it, the next backup finds it there as this computer's own (`_lease_problem`), even
+    once thinning and upkeep have dropped it here. One that never arrived is let go by the next
+    backup that reaches GitHub (`_keep_pushed`), so it holds nothing back for long. Under the lock."""
+    prefix = _pushed_prefix(doc) + b"sending/"
+    want = {prefix + k[len(b"refs/"):]: v for k, v in pushed.items()}
+    for k in list(store.repo.refs.as_dict()):
+        if k.startswith(prefix) and k not in want:
+            store._ref("remove_if_equals", k, None)
+    for k, v in want.items():
+        store._ref("set_if_equals", k, None, v)
+    rec = store._need(doc)
+    rec["backup"] = {**(rec.get("backup") or {}), "sending": {"url": key, "refs": {k.decode(): v.decode() for k, v in pushed.items()}}}
+    store._save_record(rec)
+
+
 def _keep_pushed(store, doc: str, pushed: dict[bytes, bytes]) -> None:
     """What the backup holds kept here too (refs/pushed/<doc>/…: its rewritten checkpoints, so a
-    lease and a restore still find them after upkeep)."""
+    lease and a restore still find them after upkeep); what was held while sending goes."""
     prefix = _pushed_prefix(doc)
     want = {prefix + k[len(b"refs/"):]: v for k, v in pushed.items()}
     for k, v in store.repo.refs.as_dict().items():
@@ -986,6 +1053,7 @@ def backup(store, doc: str, url: str, token: str | None = None, *, username: str
         state = rec.get("backup") or {}
         key = url_key(url)
         lease = state.get("refs") if state.get("url") == key else None
+        sending = (state.get("sending") or {}).get("refs") if (state.get("sending") or {}).get("url") == key else None
         hexed = {k.decode(): v.decode() for k, v in pushed.items()}
         if lease is not None and lease == hexed and state.get("last_ok") and 0 <= now - state["last_ok"] < 86400:
             return {"sent": 0, "lfs": 0, "by": None, "unchanged": True}   # (as sent today: GitHub not asked;
@@ -993,7 +1061,7 @@ def backup(store, doc: str, url: str, token: str | None = None, *, username: str
         _go_on(store)
         there = _remote_refs(url, token, username, timeout)
         _go_on(store)
-        problem = _lease_problem(store, doc, there, lease, pushed)
+        problem = _lease_problem(store, doc, there, lease, pushed, sending)
         if problem:
             raise BackupRefused(problem)
         sent_lfs = lfs_upload(store, lfs or lfs_url(url), token, rw.big, username=username, timeout=timeout,
@@ -1004,6 +1072,8 @@ def backup(store, doc: str, url: str, token: str | None = None, *, username: str
         by = None
         _go_on(store)
         if changes:
+            with store._locked():   # (held until noted below: see _hold_sending)
+                _hold_sending(store, doc, key, pushed)
             git = _git_for_push(url) if use_git else None
             if git:
                 _git_push(store, git, url, token, username, changes, timeout)
@@ -1015,7 +1085,7 @@ def backup(store, doc: str, url: str, token: str | None = None, *, username: str
             _keep_pushed(store, doc, pushed)
             rec = store._need(doc)
             rec["backup"] = {**(rec.get("backup") or {}), "url": key, "refs": hexed, "last_ok": now,
-                             "local": {k.decode(): v.decode() for k, v in local.items()},
+                             "local": {k.decode(): v.decode() for k, v in local.items()}, "sending": None,
                              "last_error": None, "error_t": None, "next_try": None, "too_big": None, "refused": None}
             store._save_record(rec)
         return {"sent": len(changes), "lfs": sent_lfs, "by": by, "unchanged": False}
@@ -1030,7 +1100,7 @@ def note_failure(store, doc: str, exc: Exception, now: float | None = None) -> d
     with store._locked():
         rec = store._need(doc)
         st = dict(rec.get("backup") or {})
-        st.update(last_error=str(exc)[:500], error_t=now, next_try=now + RETRY_AFTER,
+        st.update(last_error=plain_failure(exc)[:500], error_t=now, next_try=now + RETRY_AFTER,
                   refused=isinstance(exc, BackupRefused), too_big=getattr(exc, "files", None))
         rec["backup"] = st
         store._save_record(rec)
@@ -1109,7 +1179,7 @@ def restore_backup(store, url: str, token: str | None = None, *, username: str |
                 _take_in(store, scratch)
             _keep_pushed(store, doc, there)
             rec = store._need(doc)
-            rec["backup"] = {**(rec.get("backup") or {}), "url": url_key(url),
+            rec["backup"] = {**(rec.get("backup") or {}), "url": url_key(url), "sending": None,
                              "refs": {k.decode(): v.decode() for k, v in there.items()},
                              "local": {n.decode(): refs[f"refs/docs/{doc}/{local_name(n)}".encode()].decode() for n in there}}
             store._save_record(rec)

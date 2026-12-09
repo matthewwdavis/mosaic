@@ -4391,12 +4391,19 @@ async function historyChecks(app, out) {
     master.checked = true;
     master.dispatchEvent(new Event("change", { bubbles: true }));
     await until(() => app.historyOn() && !dlg.querySelector(".labapp-history-settings fieldset")?.disabled, 5000);
-    check(app.historyOn() && dlg.querySelector(".labapp-history-settings [data-key=enabled]")?.checked
-      && !fileMenu().includes("Browse Versions…") && app.commands.browseVersions.hidden?.() === true,
-    "ticking Keep a history turns History on, and Browse Versions goes from the File menu and command search", fileMenu().join());
+    check(app.historyOn() && dlg.querySelector(".labapp-history-settings [data-key=enabled]")?.checked,
+    "ticking Keep a history turns History on", fileMenu().join());
     closeAll();
     // (the copies mosaic kept before History, from the parts before, brought in first)
     for (let i = 0; i < 300 && (await app.historyCall("import")).running; i++) await wait(100);
+    // Browse Versions stays while copies kept before History wait to be brought in (they can
+    // always be read), and goes once History has them all
+    app.keptWaiting = 2;
+    const whileWaiting = fileMenu().includes("Browse Versions…") && app.commands.browseVersions.hidden?.() === false;
+    const left = await app.checkKeptWaiting();
+    check(whileWaiting && left === 0 && !fileMenu().includes("Browse Versions…") && app.commands.browseVersions.hidden?.() === true,
+    "History on: Browse Versions stays while copies kept before it wait to be brought in, and goes from the File menu and command search once they're in",
+    `${whileWaiting} ${left} ${fileMenu().join()}`);
 
     // Saving keeps checkpoints; Save Checkpoint names one
     store.setDoc(await rpc("new_document"));
@@ -4598,15 +4605,25 @@ async function historyTransferChecks(app, out) {
     "backups not set up in this copy: Settings ▸ History says so, offers no backups and no sign-in",
     acct()?.textContent);
     closeAll();
-    // Set up, not signed in: no backups offered, only Sign In to GitHub…
+    // Set up, not signed in: no backups offered, only Sign In to GitHub… (and, once the GitHub app's
+    // name there is known, its install page: Install on GitHub…)
     await rpc("selftest_github", { set_up: true });
     await app.run("preferences");
     dlg = top();
     await until(() => acct()?.querySelector("button[data-act=signin]"));
     check(!dlg.querySelector(".labapp-history-settings [data-key=backup]")
-      && acct()?.querySelector("button[data-act=signin]")?.textContent === "Sign In to GitHub…",
+      && acct()?.querySelector("button[data-act=signin]")?.textContent === "Sign In to GitHub…" && !acct()?.querySelector("button[data-act=install]"),
     "not signed in to GitHub: Settings ▸ History offers no backups, only Sign In to GitHub…",
     acct()?.textContent);
+    closeAll();
+    await rpc("selftest_github", { set_up: true, slug: "lab-apps-backup" });
+    await app.run("preferences");
+    dlg = top();
+    await until(() => acct()?.querySelector("button[data-act=install]"));
+    const install = acct()?.querySelector("button[data-act=install]");
+    check(install?.textContent === "Install on GitHub…" && /install Lab Apps Backup on your GitHub account/.test(install?.title || ""),
+    "the GitHub app's name on GitHub known: Settings ▸ History offers its install page, Install on GitHub…",
+    `${install?.textContent} ${install?.title}`);
     // Sign In to GitHub…: a code to type on GitHub (the stand-in takes it), then signed in, and backups offered
     acct().querySelector("button[data-act=signin]").click();
     await until(() => acct()?.querySelector("button[data-act=cancel]"));
