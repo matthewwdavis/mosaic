@@ -24,6 +24,7 @@ Shortcuts are written for a Mac; on Windows use **Ctrl** for **⌘**, **Shift** 
 - [Saving, linked files and recovery](#saving-linked-files-and-recovery)
 - [History](#history)
 - [PowerPoint slides](#powerpoint-slides)
+- [AI agents](#ai-agents)
 - [Settings](#settings)
 - [Updates](#updates)
 - [Keyboard shortcuts](#keyboard-shortcuts)
@@ -51,6 +52,9 @@ Shortcuts are written for a Mac; on Windows use **Ctrl** for **⌘**, **Shift** 
    - **View**: Zoom (from 5% to 4000%), Fit and Centre page; show or hide the Rulers, Grid and Guides; grid Settings;
      the [page's edge](#the-pages-edge-and-whats-off-it) over objects, dimming off the page, and
      Preview; a colour vision preview, and the page with each one side by side (Check colours).
+   - **AI Agents**: a chat with an agent program on your computer, which can work on the figure's
+     files for you (see [AI agents](#ai-agents)). It's optional: turned off in Settings, the tab
+     isn't there.
 2. Each tab's commands, in labelled groups.
 
 **The tab follows what you select.** Selecting something shows the tab with its commands, and
@@ -83,7 +87,8 @@ tab while several objects are selected**.
 7. **Properties** of the selection: its **X, Y, Width, Height and Rotation** (a line's **Angle**)
    at the top, in view whatever tab is open, then tabs: **Arrange** (alignment, connections), **Style** (shape,
    fill, line, arrowheads, outline), **Text**, **Picture**. With nothing
-   selected, it shows the page, its guides and the document. Click a section heading to fold it;
+   selected, it shows the page, its guides and the document. The **AI agents** tab beside
+   **Properties** holds the chat with an [AI agent](#ai-agents). Click a section heading to fold it;
    folded sections stay folded, and each kind of object opens on the tab you used last.
 8. **Status bar:** messages, zoom, how far the arrow keys move a selection (click it to switch
    between following the zoom and a fixed 1 pt), the pointer's position, and whether the
@@ -118,7 +123,8 @@ object, so you can see the object's own edges while you move and resize it.
   [eyedropper](#colours-used-and-the-eyedropper)). While you type in a box, they work on its
   text.
 - **View:** zoom, Fit Page and Centre Page; Rulers, Grid, Guides and Snap, ticked when on; the
-  colour-vision preview, and Side by Side…; full screen.
+  colour-vision preview, and Side by Side…; **AI Agents** (Chat, New Agent Conversation, Stop the
+  Agent, AI Agents Settings…, while [AI agents](#ai-agents) are on); full screen.
 - **Window** and **Help:** Minimize and Zoom; keyboard shortcuts and help, Search Commands…, the
   user guide, Open the Sample Figure, Cite mosaic…, and Report a Problem… or Suggest an Idea….
   Help's search box finds any menu command.
@@ -1762,6 +1768,68 @@ figure you're working on.
 Opening or dropping a deck shows a report of what came across and anything that couldn't. Pasting
 shows one only when something couldn't come across.
 
+## AI agents
+
+The **AI Agents** tab lets you ask an AI agent to work on your figure's files: re-make a plot with
+different colours in the R script that draws it, rename a set of files, explain what a script
+does. It doesn't bring an AI of its own. It talks to an agent program you already have on your
+computer, signed in with your own account: **Claude Code**, **Codex**, **Gemini CLI**, or a
+command of your own. mosaic runs it in the background, in the folder your figure is saved in.
+
+**It's optional.** The tab is there from the start, but nothing is sent anywhere and no agent runs
+until you send a message. To turn it off, untick **AI agents** in **Settings ▸ AI agents** (⌘,):
+the AI Agents tab, the chat, its menu items and its commands all go, any agent that's working
+stops, and mosaic doesn't look for agent programs any more. Tick it again to bring it all back.
+
+The tab, after View:
+
+- **Agent:** **Chat** shows the chat in the right-hand panel, on an **AI agents** tab beside
+  **Properties** (click Chat again, or the Properties tab, to go back). Beside it, choose which
+  agent program to use, from those mosaic found on this computer. With none found, the chat says
+  so, with a link to each one's install page.
+- **What it may do:** a slider with four steps, from the most careful to the least. Rest the
+  pointer on a step for what it means.
+  - **Look only:** it reads files and answers. It changes nothing and runs no commands.
+  - **Ask me first** (where it starts): it asks you before it changes a file or runs a command.
+    Each question shows in the chat with **Allow** and **Deny**.
+  - **Edit files, ask before commands:** it changes files in the figure's folder by itself, and
+    asks before it runs a command.
+  - **Work on its own:** it changes files and runs commands without asking you. mosaic asks you
+    once before allowing this, since the agent then works with your account's access. Use it only
+    for work you'd let it do unwatched.
+
+  Some programs can't ask questions inside mosaic: with Codex and Gemini CLI, **Ask me first**
+  only looks, and **Edit files, ask before commands** is greyed out (the slider skips it and says
+  why). The step applies from your next message.
+- **Conversation:** **New conversation** starts again, clearing the conversation so far; **Stop**
+  stops what the agent is doing now (Escape in the chat does too). Each is greyed while it would do
+  nothing.
+- **Settings** opens Settings ▸ AI agents.
+
+**Chatting:** type in the box at the foot of the chat and press **Return** to send (Shift-Return
+for a new line). The agent sees which figure is open and the objects you have selected (by their
+names in the Objects list), and works in the figure's folder; the line under the box says which
+folder. Save a figure before chatting about it: an unsaved figure has no folder yet, so the chat
+says so and **Send** waits until it's saved. Its answers, the files it reads and changes, and the
+commands it runs show in the chat as it works. The next message carries on the same conversation.
+
+**When the agent changes files:**
+
+- A **placed plot** whose file it re-makes updates on the page, as it does when your R script
+  saves it again; Undo (⌘Z) puts the picture back.
+- If it changes **the figure's own file**, mosaic asks when it has finished: **Open the File's
+  Version** shows its version in the window (Undo puts yours back), or keep yours. If you keep
+  yours, the file's version isn't lost: the next save keeps it first, in [History](#history) (or
+  File ▸ Browse Versions while History is off), and the status bar says so.
+
+**Settings ▸ AI agents**, while it's on, lists each agent program mosaic found and where (with a
+box for its place, if mosaic can't find it) and **Look Again**; a **custom command** (its name and
+command line; **What mosaic expects of the program** explains what it's sent and what it should
+answer); and the **Activity** list: what was sent to an agent, what you allowed or refused, and
+what it changed, never what was said.
+
+Closing a window stops the agents it started; quitting mosaic stops them all.
+
 ## Settings
 
 The gear button (⌘,):
@@ -1796,12 +1864,15 @@ The gear button (⌘,):
 - **Interface:** text size, labels under toolbar buttons, the ribbon's tab following what you
   select (the selected object's tab, Home for text, Arrange for several objects: each on unless
   you turn it off), button callouts, reduced motion. With button callouts on (the default), resting
-  the pointer on a button for ¾ second shows its name, its keyboard shortcut and what it does, as
-  Word's ScreenTips do; move straight on to the next button and its callout shows at once, and a
+  the pointer on a button for ¾ second shows its name, its keyboard shortcut and what it does;
+  move straight on to the next button and its callout shows at once, and a
   click, a key or scrolling takes it away. Off, the buttons' plain tooltips come back. (prose has
   the same callouts.)
 - **Rulers, grid, guides and the page edge:** what's shown, snapping, the page's edge over objects
   and dimming off the page, the grid's spacing and how many finer lines each square has.
+- **AI agents:** the switch for the AI Agents tab (on unless you turn it off), the agent programs
+  found on this computer and where, a command of your own, and the activity list (see
+  [AI agents](#ai-agents)).
 - **Spelling:** check spelling as you type (on unless you turn it off), the English the words are
   checked in, and the words learned, with Forget (see [Spelling](#spelling)).
 - **Unsaved work:** recovery copies kept from earlier sessions, with Delete all.

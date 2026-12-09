@@ -1,4 +1,4 @@
-# Helpers for demo_plots.R: tight margins (fit_margins, copied from Bushy_Top/Scripts/phylogeny_bootstrap_v6.Rmd with
+# Helpers for demo_plots.R: tight margins (fit_margins, copied from an analysis notebook of the author's with
 # one change, at step 4) and saving a figure as PDF, PNG and SVG
 
 fit_margins <- function(plot, width = NULL, height = NULL, sides = c("t", "r", "b", "l"), pad_pt = 0.5, res = 300) {
