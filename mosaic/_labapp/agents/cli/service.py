@@ -10,8 +10,12 @@ Actions (payload keys in brackets; every answer is a dict, {"error": "plain word
                be found; until they are, the answer says "detecting": true with none found yet
                (and the look is started in the background if it wasn't). Without it: waits, as before
     detect     [refresh] look for the programs again (Settings' "Look again")
-    settings   [agent, level, confirm, custom {name, command}, paths {id: path}] changes; the top
-               level needs confirm=true the first time ({"needsConfirm": true, "words"} until then)
+    settings   [agent, level, confirm, custom {name, command}, paths {id: path},
+               choice {agent, model, effort}] changes; the top level needs confirm=true the first
+               time ({"needsConfirm": true, "words"} until then). choice: the model and effort for
+               that agent ("" each: the program's own; agent left out: the chosen one), remembered
+               per agent; the answer then has "changed": {agent, midway, words} (what it means for
+               a conversation under way, for the panel to say)
     send       [conversation, text, context {app, path, folder, selection, selectionHeading}] a message; starts a new
                conversation when none is given, the agent changed, or the folder isn't the same
     progress   [conversation, after] the events after that number, the state, questions waiting
@@ -26,7 +30,12 @@ e.g. archive's `--mcp-config` so Claude Code reaches archive's own connection fo
 None or an empty list: nothing added (an exception: nothing added either).
 
 Settings keys it reads and writes through the app's prefs (labapp.agentchat.PREFS has the
-defaults): agentChatAgent, agentChatLevel, agentChatConfirmed, agentChatCustom, agentChatPaths.
+defaults): agentChatAgent, agentChatLevel, agentChatConfirmed, agentChatCustom, agentChatPaths,
+agentChatModels ({agent: {"model", "effort", "typed": [names typed under Other…]}}).
+
+Model and effort (labapp.agents.cli.models): every run of an installed agent uses the person's
+choice. The chat does; a one-shot run of the app's own (archive's Ask, Organise with AI) gets its
+provider from ChatService.provider(agent_id), never providers.make(), so it runs with the same.
 """
 from __future__ import annotations
 
@@ -35,11 +44,11 @@ import threading
 
 from ...i18n import N_, _
 from ..activity import Activity
-from . import find, levels, providers
+from . import find, levels, models, providers
 from .session import Busy, Conversation
 
 PREFS = {"agentChatAgent": "", "agentChatLevel": levels.DEFAULT, "agentChatConfirmed": False,
-         "agentChatCustom": {"name": "", "command": ""}, "agentChatPaths": {}}
+         "agentChatCustom": {"name": "", "command": ""}, "agentChatPaths": {}, "agentChatModels": {}}
 SELECTION_MAX = 4000
 NO_FOLDER = N_("There's no folder for the agent to work in: open or save something first, then send the message again.")
 ROOT_FOLDER = N_("The agent can't work in the top folder of a whole disk: save the document in a folder of its own first.")
@@ -76,7 +85,76 @@ class ChatService:
             out["agentChatCustom"] = dict(PREFS["agentChatCustom"])
         if not isinstance(out["agentChatPaths"], dict):
             out["agentChatPaths"] = {}
+        if not isinstance(out["agentChatModels"], dict):
+            out["agentChatModels"] = {}
         return out
+
+    # Model and effort --------------------------------------------------------------------------------
+
+    def choice(self, agent: str) -> dict:
+        """{"model", "effort", "typed"} for an agent, as remembered; anything stored that can't be
+        passed (an edited settings file) is read as Default."""
+        c = self.prefs()["agentChatModels"].get(agent or "")
+        c = c if isinstance(c, dict) else {}
+        try:
+            model = models.check_model(c.get("model") or "")
+        except ValueError:
+            model = ""
+        try:
+            effort = models.check_effort(agent, c.get("effort") or "")
+        except ValueError:
+            effort = ""
+        typed = []
+        for t in c.get("typed") if isinstance(c.get("typed"), list) else []:
+            if not isinstance(t, str):
+                continue
+            try:
+                t = models.check_model(t)
+            except ValueError:
+                continue
+            if t and t not in typed:
+                typed.append(t)
+        return {"model": model, "effort": effort, "typed": typed[:models.TYPED_KEEP]}
+
+    def provider(self, agent: str) -> providers.Provider:
+        """The provider for an agent ("claude", "codex", "gemini", "custom"), with the custom command
+        and the model and effort the person chose for it on the AI agents tab: what every run of
+        an installed agent should use, the chat's and an app's one-shot runs (Ask, Organise)."""
+        c = self.choice(agent)
+        return providers.make(agent, self._custom() if agent == "custom" else None, model=c["model"], effort=c["effort"])
+
+    def _choices(self) -> dict:
+        return {pid: models.describe(pid, self.choice(pid)) for pid in providers.ORDER}
+
+    def _choice_words(self, agent: str, model: str, effort: str) -> str:
+        """"Opus, High effort", or "its own model" for Default."""
+        name = models.model_name(agent, model)
+        what = name or _("its own model")
+        if effort:
+            return _("{model}, {effort} effort", model=what, effort=models.effort_name(agent, effort))
+        return what
+
+    def _set_choice(self, ch: dict) -> dict:
+        """A model/effort change (ValueError, plain words, if it can't be passed); what it means for a
+        conversation under way."""
+        agent = str(ch.get("agent") or "") or self._chosen(self.detect())
+        if agent not in providers.ORDER:
+            raise ValueError(_("There's no agent by that name."))
+        now = self.choice(agent)
+        model = models.check_model(ch["model"]) if "model" in ch else now["model"]
+        effort = models.check_effort(agent, ch["effort"]) if "effort" in ch else now["effort"]
+        typed = list(now["typed"])
+        if model and model not in models.known(agent):
+            typed = [model] + [t for t in typed if t != model]
+        all_ = dict(self.prefs()["agentChatModels"])
+        all_[agent] = {"model": model, "effort": effort, "typed": typed[:models.TYPED_KEEP]}
+        self._set({"agentChatModels": all_})
+        name = providers.make(agent, self._custom() if agent == "custom" else None).name
+        what = self._choice_words(agent, model, effort)
+        midway = models.MIDWAY.get(agent, "new")
+        words = (_("{name} uses {what} from your next message, in this conversation.", name=name, what=what) if midway == "next"
+                 else _("Your next message starts a new conversation with {name}, using {what}.", name=name, what=what))
+        return {"agent": agent, "midway": midway, "words": words}
 
     def _custom(self) -> dict:
         c = self.prefs()["agentChatCustom"]
@@ -148,7 +226,8 @@ class ChatService:
         return {"on": True, "app": self.app, "detecting": True, "agents": agents, "agent": "", "level": level,
                 "levels": levels.describe(None), "confirmed": bool(p["agentChatConfirmed"]), "confirmWords": levels.confirm_words(),
                 "note": "", "effective": level, "asks": False, "custom": self._custom(),
-                "customContract": _(providers.CUSTOM_CONTRACT), "paths": p["agentChatPaths"]}
+                "customContract": _(providers.CUSTOM_CONTRACT), "paths": p["agentChatPaths"],
+                "choice": None, "choices": self._choices()}
 
     def _chosen(self, found: dict) -> str:
         want = self.prefs()["agentChatAgent"]
@@ -171,11 +250,15 @@ class ChatService:
                 "levels": levels.describe(agent), "confirmed": bool(p["agentChatConfirmed"]), "confirmWords": levels.confirm_words(),
                 "note": plan["note"], "effective": plan["effective"], "asks": plan["asks"], **({"dropped": dropped} if dropped else {}),
                 "custom": self._custom(), "customContract": _(providers.CUSTOM_CONTRACT),
-                "paths": p["agentChatPaths"]}
+                "paths": p["agentChatPaths"], "choice": models.describe(agent, self.choice(agent)) if agent else None,
+                "choices": self._choices()}
 
     def settings(self, changes: dict) -> dict:
         ch = changes or {}
         out: dict = {}
+        changed = None
+        if isinstance(ch.get("choice"), dict):
+            changed = self._set_choice(ch["choice"])   # (ValueError: said as the answer's error)
         if "level" in ch:
             lv = levels.valid(ch["level"])
             if lv == levels.CONFIRM and not self.prefs()["agentChatConfirmed"]:
@@ -212,10 +295,11 @@ class ChatService:
         found = self.detect()
         agent, was = self._chosen(found), self.prefs()["agentChatLevel"]
         dropped = self._dropped(agent, was, found)
+        extra = {"changed": changed} if changed else {}
         if dropped:
             self._set({"agentChatLevel": levels.usable(agent, was)})
-            return {**self.state(), "dropped": dropped}
-        return self.state()
+            return {**self.state(), "dropped": dropped, **extra}
+        return {**self.state(), **extra}
 
     def _dropped(self, agent: str, level: str, found: dict) -> str:
         """Why the level is moved down for this agent ("" when it can honour it)."""
@@ -277,10 +361,22 @@ class ChatService:
             folder = self._folder(context) if (context.get("folder") or context.get("path") or conv is None) else conv.cwd
         except ValueError as exc:
             return {"error": str(exc)}
-        if conv is None or conv.provider.id != agent or os.path.normcase(conv.cwd) != os.path.normcase(folder):
+        choice = self.choice(agent)
+        same = conv is not None and conv.provider.id == agent and os.path.normcase(conv.cwd) == os.path.normcase(folder)
+        rechosen = same and (conv.provider.model, conv.provider.effort) != (choice["model"], choice["effort"])
+        # (a new model or effort: the same conversation carries on with it where the program allows
+        # that (models.MIDWAY "next"), otherwise a new conversation, as the panel said when it changed)
+        if rechosen and models.MIDWAY.get(agent) == "next" and not conv.running:
+            conv.provider.model, conv.provider.effort = choice["model"], choice["effort"]
+            conv.add({"kind": "note", "words": _("From this message: {what}.", what=self._choice_words(agent, choice["model"], choice["effort"])),
+                      "model": choice["model"], "effort": choice["effort"]})
+            rechosen = False
+        fresh = False
+        if not same or rechosen:
             if conv is not None and conv.running:
                 return {"error": _("{name} is still working: press Stop first, or wait.", name=conv.provider.name)}
-            prov = providers.make(agent, self._custom())
+            fresh = True
+            prov = self.provider(agent)
             if self.extra_args is not None and agent != "custom":
                 try:
                     prov.extra_args = tuple(str(a) for a in (self.extra_args(agent, folder) or ()))
@@ -294,7 +390,9 @@ class ChatService:
                                 on_turn_end=self._turn_ended)
             self._keep(conv)
             plan = levels.plan(agent, self.prefs()["agentChatLevel"])
-            conv.add({"kind": "start", "agent": agent, "agentName": prov.name, "cwd": folder, "level": plan["level"]})
+            conv.add({"kind": "start", "agent": agent, "agentName": prov.name, "cwd": folder, "level": plan["level"],
+                      "model": prov.model, "effort": prov.effort, "modelName": models.model_name(agent, prov.model),
+                      "effortName": models.effort_name(agent, prov.effort)})
             if os.path.normcase(os.path.normpath(folder)) == os.path.normcase(os.path.normpath(self.home)):
                 conv.add({"kind": "note", "words": _(HOME_NOTE)})   # (the document's own folder, but said)
         # (never at a level the agent can't honour: the nearest safer one it can, as the panel shows)
@@ -306,7 +404,8 @@ class ChatService:
         # (the activity list is a record, kept in English as archive's own entries are)
         self._log(conv.provider.name, "sent", f"A message was sent to {conv.provider.name} (in “{os.path.basename(folder) or folder}”, "
                                               f"{levels.WORDS[level]['name']})", app=self.app, level=level)
-        return conv.progress(payload.get("after") or 0)
+        # (a new conversation's events are numbered from 1: all of them, whatever the panel had seen)
+        return conv.progress(0 if fresh else (payload.get("after") or 0))
 
     def _keep(self, conv: Conversation) -> None:
         self.conversations[conv.id] = conv

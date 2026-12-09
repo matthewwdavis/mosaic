@@ -6728,7 +6728,7 @@ async function agentsChecks(app, params) {
   const rpanel = () => document.getElementById("rpanel-agents");
   const rb = (cmd) => rpanel()?.querySelector(`[data-cmd="${cmd}"]`);
   const searchIds = () => { const box = panels.commandSearch(); const ids = box ? box.shown().map((it) => it.id) : []; box?.close(); return ids; };
-  const noTrace = () => !app.prefs.agents && !document.querySelector(".pane-tabs, #ipane-agents, .labapp-agentchat, #rtab-agents, #rpanel-agents, [data-cmd=toggleAgents], link[data-agents]")
+  const noTrace = () => !app.prefs.agents && !document.querySelector(".pane-tabs, #ipane-agents, .labapp-agentchat, #rtab-agents, #rpanel-agents, [data-cmd=toggleAgents], link[data-agents], .agentchat-model, .agentchat-effort")
     && !["toggleAgents", "agentsNew", "agentsStop", "agentsSettings"].some((c) => app.commands[c]) && !agentsMenu() && !window.FA.agentsTab() && inspector.root === aside;
   // On by default: the ribbon's tab after View, the commands, the menu, the chat's code loaded at the start
   await until(() => window.FA.agentsTab()?.ctl && rpanel(), 8000);
@@ -6738,11 +6738,11 @@ async function agentsChecks(app, params) {
   const level0 = rpanel()?.querySelector(".agentchat-level-ribbon .agentchat-slider");
   check(app.prefs.agents === true && app.prefs.agentsChosen === false && tabs.indexOf("AI Agents") === tabs.indexOf("View") + 1
     && rb("toggleAgents") && rpanel().querySelector("select.agentchat-picker") && level0 && rb("agentsNew")?.disabled && rb("agentsStop")?.disabled && rb("agentsSettings")
-    && [...rpanel().querySelectorAll(".rgroup-label")].map((l) => l.textContent).join("|") === "Agent|What it may do|Conversation|Settings"
+    && [...rpanel().querySelectorAll(".rgroup-label")].map((l) => l.textContent).join("|") === "Agent|Model|What it may do|Conversation|Settings"
     && !document.querySelector(".quick [data-cmd=toggleAgents]") && loaded().length > 0
     && JSON.stringify(agentsMenu()?.items.map((i) => i?.title || i)) === JSON.stringify(["Chat", "New Agent Conversation", "Stop the Agent", "-", "AI Agents Settings…"])
     && ids0.includes("toggleAgents") && ids0.includes("agentsSettings") && !ids0.includes("agentsStop") && !ids0.includes("agentsNew"),
-  "AI agents on by default: the ribbon's AI Agents tab after View (Chat, the agent picker, the slider, New conversation and Stop greyed, Settings), "
+  "AI agents on by default: the ribbon's AI Agents tab after View (Chat, the agent picker, the model and effort, the slider, New conversation and Stop greyed, Settings), "
     + "View ▸ AI Agents and command search have it (Stop and New only while they'd do something), the chat's code loaded at the start, the old ribbon button gone",
     `${app.prefs.agents} ${app.prefs.agentsChosen} ${tabs} ${JSON.stringify(agentsMenu()?.items.map((i) => i?.title || i))} ${ids0.filter((i) => /gent/.test(i))} ${loaded().length}`);
   // The panel: Properties and AI agents tabs, Properties showing
@@ -6808,6 +6808,55 @@ async function agentsChecks(app, params) {
   "the ribbon's picker lists the agents found; the chat beside Properties is compact (its line: the agent and what it may do), in step with the ribbon's "
     + "picker and slider both ways; Codex greys “Edit files” and the panel says why; Change… shows the ribbon's tab",
     `${pickList} compact ${compact} (${words()}) synced ${synced} back ${back} greyed ${greyed} change ${change}`);
+  // The Model group: the model (Default, the program's own models, Other… for a name typed) and the
+  // effort (only for a program that has it), remembered per agent program; the panel's line says them
+  const modelSel = () => rpanel().querySelector("select.agentchat-model");
+  const effortSel = () => rpanel().querySelector("select.agentchat-effort");
+  const otherBox = () => rpanel().querySelector("input.agentchat-model-other");
+  const opts = (sel) => [...(sel()?.options || [])].map((o) => o.textContent).join("|");
+  const choose = (sel, value) => { sel.value = value; sel.dispatchEvent(new Event("change")); };
+  const pickAgent = async (id) => { choose(picker, id); return until(() => tab.ctl.snapshot().agent === id && tab.ctl.snapshot().choice, 3000); };
+  const groupLabels = [...rpanel().querySelectorAll(".rgroup-label")].map((l) => l.textContent).join("|");
+  await pickAgent("claude");
+  const claudeMenus = await until(() => opts(modelSel) === "Default model|Fable|Opus|Sonnet|Haiku|Other…"
+    && opts(effortSel) === "Default effort|Low|Medium|High|Extra high|Max" && !effortSel().hidden && modelSel().value === "", 3000);
+  choose(modelSel(), "opus");
+  await until(() => tab.ctl.snapshot().choice?.model === "opus", 3000);
+  choose(effortSel(), "high");
+  app.run("toggleAgents");
+  const said = await until(() => words() === "Claude Code · Opus · High effort · It may: Ask me first", 3000);
+  app.run("toggleAgents");
+  const kept = JSON.stringify((await rpc("prefs_get")).agentChatModels?.claude || {});
+  const tipped = !!modelSel().dataset.tipName && /next message/.test(modelSel().dataset.tipDesc || "") && !!effortSel().dataset.tipDesc;
+  check(groupLabels === "Agent|Model|What it may do|Conversation|Settings" && claudeMenus && said && tipped
+    && /"model":"opus"/.test(kept) && /"effort":"high"/.test(kept),
+  "the ribbon's Model group: Claude Code's models and efforts (Default first: its own setting), with callouts; Opus and High kept for "
+    + "Claude Code and said on the panel's line", `${groupLabels} menus ${claudeMenus} (${opts(modelSel)} / ${opts(effortSel)}) said ${said} (${words()}) tipped ${tipped} kept ${kept}`);
+  // Gemini CLI has no effort setting: the effort's menu (and its row) hidden, not greyed; Other… takes a typed name
+  await pickAgent("gemini");
+  const noEffort = await until(() => /^Default model\|Auto\|Pro\|Flash\|Flash-Lite\|(.*\|)?Other…$/.test(opts(modelSel)) && effortSel().hidden
+    && !effortSel().closest(".text-row")?.offsetParent, 3000);
+  choose(modelSel(), "\u0000other");
+  const boxOpen = await until(() => otherBox() && !otherBox().hidden && modelSel().hidden && document.activeElement === otherBox(), 2000);
+  const enter = () => otherBox().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  otherBox().value = "--yolo";
+  enter();
+  const refused = await until(() => otherBox().getAttribute("aria-invalid") === "true" && !otherBox().hidden, 2000)
+    && !(await rpc("prefs_get")).agentChatModels?.gemini?.model;
+  otherBox().value = "gemini-test-9";
+  otherBox().dispatchEvent(new Event("input"));
+  enter();
+  const typedOk = await until(() => otherBox().hidden && !modelSel().hidden && modelSel().value === "gemini-test-9"
+    && opts(modelSel).includes("|gemini-test-9|Other…"), 3000);
+  const typedKept = (await rpc("prefs_get")).agentChatModels?.gemini || {};
+  await pickAgent("claude");
+  const perProgram = await until(() => modelSel().value === "opus" && effortSel().value === "high" && !effortSel().hidden, 3000);
+  check(noEffort && boxOpen && refused && typedOk && typedKept.model === "gemini-test-9" && (typedKept.typed || []).includes("gemini-test-9") && perProgram,
+  "Gemini CLI: no effort menu (hidden, row and all); Other… opens a box for a name, refuses “--yolo”, takes “gemini-test-9” and lists it after; "
+    + "each agent program keeps its own choice (Claude Code back to Opus, High)",
+    `noEffort ${noEffort} box ${boxOpen} refused ${refused} typed ${typedOk} (${opts(modelSel)}) ${JSON.stringify(typedKept)} perProgram ${perProgram}`);
+  if (params.get("agentsShow") === "model") { document.body.dataset.agentsShot = "ready"; return; }   // (left showing, for a screenshot)
+  await pickAgent("custom");
   // A figure never saved: no folder for the agent (it would be the home folder), so the tab asks
   // for the figure to be saved first and Send is off
   const doc0 = store.doc;
@@ -6896,12 +6945,19 @@ async function agentsChecks(app, params) {
   const stored = await rpc("prefs_get");
   check(noTrace() && aside.querySelector(":scope > .insp-kind, :scope > .section") && !ids1.some((i) => /gents/.test(i))
     && stored.agents === false && stored.agentsChosen === true && (await rpc("agentchat", "state", { wait: false })).on === false,
-  "switched off in Preferences: the ribbon's tab, the panel's tabs, the commands, View ▸ AI Agents and command search's entries gone, the properties panel as it was; kept as a choice",
+  "switched off in Preferences: the ribbon's tab (its model and effort menus too), the panel's tabs, the commands, View ▸ AI Agents and command search's entries gone, the properties panel as it was; kept as a choice",
     `${noTrace()} ${ids1.filter((i) => /gents/.test(i))} ${stored.agents} ${stored.agentsChosen}`);
   // On again: back
   await app.savePrefs({ agents: true });
   const again = await until(() => window.FA.agentsTab()?.ctl && rpanel() && ribbonTabs().indexOf("AI Agents") === ribbonTabs().indexOf("View") + 1, 8000);
   check(again && app.commands.toggleAgents && agentsMenu(), "on again: the ribbon's tab, its commands and View ▸ AI Agents are back");
+  // The model and effort chosen before were read back (from the settings file, as at a restart)
+  const tab2 = window.FA.agentsTab();
+  await until(() => tab2.ctl.snapshot().settings?.choices, 4000);
+  const ch = tab2.ctl.snapshot().settings?.choices || {};
+  const back2 = rpanel().querySelector("select.agentchat-model") && ch.claude?.model === "opus" && ch.claude?.effort === "high"
+    && ch.gemini?.model === "gemini-test-9" && ch.gemini?.typed?.includes("gemini-test-9");
+  check(back2, "on again, each agent program's model and effort are as they were chosen (read back from the settings file)", JSON.stringify(ch));
   store.setDoc(doc0);
   await settle();
 }

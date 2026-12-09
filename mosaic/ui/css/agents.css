@@ -24,6 +24,10 @@
 #rpanel-agents .agentchat-picker { width: 9.5rem; min-height: 1.9rem; padding: 0.15rem 0.3rem; font-size: 0.8rem;
   border: 1px solid var(--line); border-radius: 0.3rem; background: var(--panel); color: var(--text); }
 #rpanel-agents .agentchat-level-ribbon { font-size: 0.72rem; line-height: 1.2; }
+/* Model: the model and the effort, one small row each (the effort's row goes with its menu, for an
+   agent program without one); Other… swaps the model's menu for a box of the same width */
+#rpanel-agents .agentchat-model, #rpanel-agents .agentchat-effort, #rpanel-agents .agentchat-model-other { width: 9.5rem; }
+#rpanel-agents .text-row:has(> .agentchat-effort[hidden]) { display: none; }
 #rpanel-agents .tool:disabled { opacity: 0.4; cursor: default; }
 #rpanel-agents .tool:disabled:hover { background: transparent; }
 

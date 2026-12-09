@@ -61,6 +61,17 @@ if me.startswith("claude"):
     out({"type": "system", "subtype": "init", "session_id": session, "cwd": os.getcwd(), "tools": ["Read", "Write"]})
     if mode == "slow":
         slow()
+    if "nonexistent" in (arg("--model") or ""):
+        # (as Claude Code 2.1.340 said for a model it doesn't know, 9 Dec 2026: a made-up assistant
+        # message, then a result marked as an error, exit code 0)
+        words = (f"There's an issue with the selected model ({arg('--model')}). It may not exist or you may not have "
+                 "access to it. Run --model to pick a different model.")
+        out({"type": "assistant", "session_id": session, "parent_tool_use_id": None, "error": "model_not_found",
+             "message": {"id": "x1", "model": "<synthetic>", "content": [{"type": "text", "text": words}]}})
+        out({"type": "result", "subtype": "success", "is_error": True, "session_id": session, "result": words,
+             "terminal_reason": "api_error"})
+        sys.stdin.read()
+        sys.exit(0)
     out({"type": "stream_event", "session_id": session, "parent_tool_use_id": None, "event": {"type": "message_start", "message": {"id": "m1"}}})
     for piece in ("I'll ", "write it."):
         out({"type": "stream_event", "session_id": session, "parent_tool_use_id": None,

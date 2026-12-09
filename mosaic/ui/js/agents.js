@@ -132,7 +132,7 @@ export const agents = {
       controller: this.ctl,
       controls: "summary",
       showControls: () => this.panels.showTab(TAB),
-      showControlsDesc: "Choose the agent and what it may do, on the ribbon's AI Agents tab",
+      showControlsDesc: "Choose the agent, its model and what it may do, on the ribbon's AI Agents tab",
       openUrl: (url) => rpc("open_url", url),
       openSettings: () => this.openSettings(),
     });
@@ -209,8 +209,9 @@ export const agents = {
     this.panels.preferencesDialog("agents");
   },
 
-  // The ribbon's AI Agents tab, after View: Agent (Chat, the picker), What it may do (the slider),
-  // Conversation (New conversation, Stop), Settings
+  // The ribbon's AI Agents tab, after View: Agent (Chat, the picker), Model (the model and, where the
+  // agent program has it, the effort: two small rows, as the Home tab's Text group), What it may do
+  // (the slider), Conversation (New conversation, Stop), Settings
   addRibbonTab(lib) {
     const p = this.panels, group = (label, ...items) => p.ribbonGroup(label, ...items);
     const t = (cmd, d) => {
@@ -223,10 +224,15 @@ export const agents = {
     const picker = lib.agentPicker(this.ctl, { class: "agents-ribbon-picker" });
     picker.el.tabIndex = -1;
     const level = lib.levelControl(this.ctl, { variant: "ribbon" });
+    const model = lib.modelPicker(this.ctl, { class: "agents-ribbon-model" });
+    const effort = lib.effortPicker(this.ctl, { class: "agents-ribbon-effort" });
     const settings = p.toolButton("agentsSettings", "gear");
-    this.ribbonParts = [picker, level];
+    this.ribbonParts = [picker, level, model, effort];
+    const choice = group("Model", h("div", { class: "text-row" }, model.el), h("div", { class: "text-row" }, effort.el));
+    choice.querySelector(".rgroup-items").classList.add("text-rows");
     this.ribbonPanel = p.addRibbonTab(TAB, "AI Agents", [
       group("Agent", chatButton, h("div", { class: "agents-ribbon-pick" }, picker.el)),
+      choice,
       group("What it may do", level.el),
       group("Conversation", t("agentsNew", BUBBLE_NEW), t("agentsStop", STOP)),
       group("Settings", settings),

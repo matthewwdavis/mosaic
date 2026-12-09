@@ -27,14 +27,14 @@
 //                    and blocked() is asked again
 //
 // An app's ribbon tab (8 Dec 2026): createAgentChat(opts) is the one source of truth (settings,
-// conversation, running or not), agentPicker(ctl) and levelControl(ctl, {variant: "ribbon"}) the
-// controls drawn from it, ctl.newConversation() and ctl.stop() its buttons' actions,
+// conversation, running or not), agentPicker(ctl), modelPicker(ctl), effortPicker(ctl) and
+// levelControl(ctl, {variant: "ribbon"}) the controls drawn from it, ctl.newConversation() and ctl.stop() its buttons' actions,
 // ctl.subscribe(fn) to keep their enabled state; the panel then mounted with {controller, controls:
 // "summary"}. Every control drawn from one controller shows every change at once.
 //
 // The words are plain ones: what the agent may do, not the programs' own names for their modes.
 
-import { t } from "./i18n.js";
+import { N_, t } from "./i18n.js";
 
 export const POLL_MS = 250;
 
@@ -52,7 +52,7 @@ export function applyEvent(m, ev) {
   switch (ev.kind) {
     case "start":
       m.open = null;
-      add({ type: "start", agentName: ev.agentName || "", cwd: ev.cwd || "" });
+      add({ type: "start", agentName: ev.agentName || "", cwd: ev.cwd || "", modelName: ev.modelName || "", effortName: ev.effortName || "" });
       break;
     case "user":
       m.open = null;
@@ -131,6 +131,31 @@ export function skipUnavailable(levels = [], to, from = to) {
   return from;
 }
 
+// The model and effort chosen, in a few words: "Opus · High effort" ("" for the agent's own defaults)
+export function choiceWords(choice) {
+  if (!choice) return "";
+  return [choice.modelName || choice.model || "", choice.effortName ? t("{effort} effort", { effort: choice.effortName }) : ""].filter(Boolean).join(" · ");
+}
+
+// The conversation's first line: "Claude Code · Opus · High effort · working in …/Paper"
+export function startWords(it) {
+  const where = t("{agent} · working in {folder}", { agent: it.agentName, folder: shortFolder(it.cwd) });
+  const cw = choiceWords(it);
+  return cw ? t("{agent} · {choice} · working in {folder}", { agent: it.agentName, choice: cw, folder: shortFolder(it.cwd) }) : where;
+}
+
+// A model name typed under "Other…": what Python will pass on (labapp/agents/cli/models.py
+// check_model, which has the last word): "" when it may go, else why not
+export const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._:/@[\]+-]*$/;
+export function modelNameProblem(name) {
+  const s = String(name ?? "");
+  if (!s) return t("Type a model name.");
+  if (s !== s.trim() || /\s/.test(s)) return t("A model name can't have spaces in it.");
+  if (s.startsWith("-")) return t("A model name can't start with “-”.");
+  if (s.length > 128 || !MODEL_NAME.test(s)) return t("That isn't a model name the app can pass on: use letters, digits and . _ - : / @ [ ] + only.");
+  return "";
+}
+
 // What the state line under the messages says
 export function statusWords(state, agentName = t("The agent")) {
   if (state === "running") return t("{name} is working…", { name: agentName });
@@ -180,12 +205,14 @@ const docOf = (opts = {}) => opts.doc || (typeof document !== "undefined" ? docu
 //   ctl.start()             the first look (state, without waiting for the agents to be found: while
 //                           Python looks, the answer says detecting and the controller asks again)
 //   ctl.snapshot()          {ready, detecting, settings, state, running, busy, blocked, conversation, error,
-//                            agent, agentName, found, level, levelName, levelDesc, canStop, canNew}
+//                            agent, agentName, found, level, levelName, levelDesc, choice, canStop, canNew}
+//                           (choice: the chosen agent's model and effort menus, Python's models.describe())
 //   ctl.subscribe(fn)       fn(what, detail) on each change; what: "settings" (agents, level), "state"
 //                           (running, busy, blocked), "items" (detail: the conversation's items changed),
 //                           "reset" (a new conversation; detail {focus}), "context" (detail: what is open),
 //                           "error" (detail: the words). Returns the unsubscribe function
-//   ctl.setAgent(id)  ctl.setLevel(index or id)  ctl.newConversation({focus})  ctl.stop()  ctl.send(text)
+//   ctl.setAgent(id)  ctl.setLevel(index or id)  ctl.setChoice({model, effort})  ctl.newConversation({focus})
+//   ctl.stop()  ctl.send(text)
 //   ctl.answer(item, allow)  ctl.refresh()  ctl.reload()  ctl.update()  ctl.destroy()
 //
 // Off (the app's switch): never made. destroy() stops its polling; Python stops the agent itself.
@@ -233,6 +260,7 @@ export function createAgentChat(opts = {}) {
       ready: !!st, detecting: !!(st && st.detecting), settings: st, state, running: running(), busy, blocked, conversation: conv, error,
       agent, agentName: (found.find((a) => a.id === agent) || {}).name || "", found,
       level: st ? st.level : "", levelName: lv ? lv.name : "", levelDesc: lv ? lv.desc : "",
+      choice: st && st.choice && agent ? st.choice : null,
       canStop: running(), canNew: !!conv || model.items.length > 0,
     };
   }
@@ -317,6 +345,27 @@ export function createAgentChat(opts = {}) {
       emit("settings");
     },
 
+    // The chosen agent's model or effort ("" each: the agent's own). Remembered per agent by Python;
+    // with a conversation under way, what the change means for it is said in the conversation (the
+    // same conversation from the next message, or a new one: labapp/agents/cli/models.py MIDWAY).
+    // Refused (a name that can't be passed on): the error, and the menus as they were
+    async setChoice(change = {}) {
+      if (!st || !st.agent) return null;
+      const got = await call("settings", { choice: { agent: st.agent, ...change } }).catch((e) => ({ error: String(e && e.message || e) }));
+      if (gone) return got;
+      if (got && !got.error && got.on !== false) {
+        st = got;
+        error = "";
+        if (got.changed && got.changed.words && (conv || model.items.length)) {
+          const it = { type: "note", text: got.changed.words };
+          model.items.push(it);
+          emit("items", [it]);
+        }
+      } else if (got) fail(got.error || t("AI agents are off."));
+      emit("settings");
+      return got;
+    },
+
     async send(text) {
       text = String(text || "").trim();
       readBlocked();
@@ -328,7 +377,8 @@ export function createAgentChat(opts = {}) {
       let got = null;
       try {
         got = await call("send", { conversation: conv, text, context: ctx, after: model.seq });
-        if (got && got.conversation && got.conversation !== conv) conv = got.conversation;
+        // (a new conversation (another agent, folder or model): its events are numbered from 1)
+        if (got && got.conversation && got.conversation !== conv) { conv = got.conversation; model.seq = 0; }
         take(got);
       } catch (e) { fail(String(e && e.message || e)); }
       busy = false;
@@ -407,6 +457,146 @@ export function agentPicker(ctl, opts = {}) {
   sel.addEventListener("change", () => ctl.setAgent(sel.value));
   const off = ctl.subscribe((what) => { if (what === "settings" || what === "state") draw(); });
   draw();
+  return { el: sel, select: sel, draw, destroy() { off(); sel.remove(); } };
+}
+
+// The model and effort menus for the chosen agent: "Default" (the agent's own setting, nothing
+// passed) first, then its known models (labapp/agents/cli/models.py, the one list), names typed
+// before, and "Other…", which opens a box to type any model name in (Return to use it, Esc to go
+// back); effort only where the agent has such a setting (hidden otherwise, never greyed). The
+// closed menu says "Default model" / "Default effort"; open, "Default (the agent's own setting)".
+// Off while the agent works or none is found. For the panel's head or an app's ribbon:
+//   const m = modelPicker(ctl, { doc, class });   m.el (a <span>: the menu and the box), m.select, m.input
+//   const e = effortPicker(ctl, { doc, class });  e.el (a <select>, hidden where there's no effort)
+export const OTHER = "\u0000other";
+const LONG_DEFAULT = N_("Default (the agent's own setting)");
+
+function defaultLabels(sel, short) {
+  const show = (long) => { const o = sel.childNodes[0]; if (o && o.getAttribute("value") === "") o.textContent = long ? t(LONG_DEFAULT) : t(short); };
+  for (const t of ["mousedown", "focus", "keydown"]) sel.addEventListener(t, () => show(true));
+  for (const t of ["blur", "change"]) sel.addEventListener(t, () => show(false));
+  return show;
+}
+
+function midwayWords(c, name) {
+  if (!c) return "";
+  return c.midway === "next" ? t("A change applies from your next message, in the same conversation.")
+    : t("A change starts a new conversation with {name}.", { name: name || t("the agent") });
+}
+
+export function modelPicker(ctl, opts = {}) {
+  const doc = docOf(opts);
+  const sel = h(doc, "select", { class: `agentchat-model${opts.class ? ` ${opts.class}` : ""}`, "aria-label": t("Model"), "data-tip-name": t("Model") });
+  const input = h(doc, "input", { type: "text", class: `agentchat-model-other${opts.class ? ` ${opts.inputClass || opts.class}` : ""}`, hidden: true,
+    "aria-label": t("Model name"), placeholder: t("Model name"), spellcheck: "false", autocomplete: "off", autocapitalize: "off", autocorrect: "off",
+    "data-tip-name": t("Model name"), "data-tip-desc": t("Type the model's name as the agent knows it, then press Return (Esc: back to the menu)") });
+  const el = h(doc, "span", { class: "agentchat-model-pick" }, sel, input);
+  const shortLabel = defaultLabels(sel, N_("Default model"));
+  let key = "", typing = false;
+  function draw() {
+    const s = ctl.snapshot();
+    const c = s.choice;
+    const options = !c ? [["", s.detecting ? "…" : t("Default model"), false]]
+      : [["", t("Default model"), false], ...c.models.map((m) => [m.id, m.name, false]), ...c.typed.map((x) => [x, x, false]), [OTHER, t("Other…"), false]];
+    const k = JSON.stringify([s.agent, options]);
+    if (k !== key) {
+      key = k;
+      sel.replaceChildren(...options.map(([v, label]) => h(doc, "option", { value: v }, label)));
+      if (c) for (const o of sel.childNodes) {
+        const m = c.models.find((x) => x.id === o.getAttribute("value"));
+        if (m) o.setAttribute("title", m.desc);
+      }
+    }
+    sel.value = c ? c.model : "";
+    const desc = c ? `${t("Which model {name} uses. Default: its own setting.", { name: s.agentName || t("the agent") })} ${midwayWords(c, s.agentName)}`
+      : t("Which model the agent uses");
+    const cur = c && c.models.find((m) => m.id === c.model);
+    sel.setAttribute("data-tip-desc", cur ? `${desc} ${cur.name}: ${cur.desc}` : desc);
+    sel.setAttribute("title", sel.getAttribute("data-tip-desc"));
+    sel.disabled = !c || s.running;
+    sel.hidden = typing;
+    input.hidden = !typing;
+  }
+  function closeBox(focus = true) {
+    typing = false;
+    input.value = "";
+    if (input.setCustomValidity) input.setCustomValidity("");
+    input.removeAttribute("aria-invalid");
+    draw();
+    if (focus && sel.focus) sel.focus();
+  }
+  async function useTyped() {
+    const name = input.value;
+    const why = modelNameProblem(name);
+    if (why) {
+      input.setAttribute("aria-invalid", "true");
+      if (input.setCustomValidity) { input.setCustomValidity(why); if (input.reportValidity) input.reportValidity(); }
+      input.setAttribute("title", why);
+      return;
+    }
+    const got = await ctl.setChoice({ model: name });
+    if (got && got.error) {
+      input.setAttribute("aria-invalid", "true");
+      if (input.setCustomValidity) { input.setCustomValidity(got.error); if (input.reportValidity) input.reportValidity(); }
+      input.setAttribute("title", got.error);
+      return;
+    }
+    closeBox();
+  }
+  sel.addEventListener("change", () => {
+    if (sel.value === OTHER) {
+      typing = true;
+      draw();
+      input.value = "";
+      if (input.focus) input.focus();
+      return;
+    }
+    ctl.setChoice({ model: sel.value });
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); useTyped(); }
+    else if (e.key === "Escape") { e.preventDefault(); if (e.stopPropagation) e.stopPropagation(); closeBox(); }
+  });
+  input.addEventListener("input", () => {
+    if (input.setCustomValidity) input.setCustomValidity("");
+    input.removeAttribute("aria-invalid");
+    input.removeAttribute("title");
+  });
+  // (clicked away with nothing typed: back to the menu)
+  input.addEventListener("blur", () => { if (typing && !input.value.trim()) closeBox(false); });
+  const off = ctl.subscribe((what) => { if (what === "settings" || what === "state") draw(); });
+  draw();
+  shortLabel(false);
+  return { el, select: sel, input, draw, destroy() { off(); el.remove(); } };
+}
+
+export function effortPicker(ctl, opts = {}) {
+  const doc = docOf(opts);
+  const sel = h(doc, "select", { class: `agentchat-effort${opts.class ? ` ${opts.class}` : ""}`, "aria-label": t("Effort"), "data-tip-name": t("Effort") });
+  const shortLabel = defaultLabels(sel, N_("Default effort"));
+  let key = "";
+  function draw() {
+    const s = ctl.snapshot();
+    const c = s.choice;
+    const has = !!(c && c.efforts && c.efforts.length);
+    const k = JSON.stringify([s.agent, has ? c.efforts : []]);
+    if (k !== key) {
+      key = k;
+      sel.replaceChildren(h(doc, "option", { value: "" }, t("Default effort")),
+        ...(has ? c.efforts : []).map((e) => h(doc, "option", { value: e.id, title: e.desc }, e.name)));
+    }
+    sel.value = has ? c.effort : "";
+    sel.hidden = !has;
+    const cur = has && c.efforts.find((e) => e.id === c.effort);
+    const desc = `${t("How much {name} thinks before it answers: more is slower and uses more of your plan. Default: its own setting.", { name: s.agentName || t("the agent") })} ${midwayWords(c, s.agentName)}`;
+    sel.setAttribute("data-tip-desc", cur ? `${desc} ${cur.name}: ${cur.desc}` : desc);
+    sel.setAttribute("title", sel.getAttribute("data-tip-desc"));
+    sel.disabled = !has || s.running;
+  }
+  sel.addEventListener("change", () => ctl.setChoice({ effort: sel.value }));
+  const off = ctl.subscribe((what) => { if (what === "settings" || what === "state") draw(); });
+  draw();
+  shortLabel(false);
   return { el: sel, select: sel, draw, destroy() { off(); sel.remove(); } };
 }
 
@@ -519,21 +709,25 @@ export function mountAgentChat(container, opts = {}) {
 
   // The parts
   const root = h(doc, "div", { class: `labapp-agentchat${summary ? " agentchat-compact" : ""}` });
-  let head, level = null, picker = null, newBtn = null, sumAgent = null, sumLevel = null, sumNote = null, sumDropped = null;
+  let head, level = null, picker = null, modelPick = null, effortPick = null, newBtn = null, sumAgent = null, sumChoice = null, sumLevel = null, sumNote = null, sumDropped = null;
   if (summary) {
     sumAgent = h(doc, "span", { class: "agentchat-summary-agent" });
+    sumChoice = h(doc, "span", { class: "agentchat-summary-choice" });
     sumLevel = h(doc, "span", { class: "agentchat-summary-level" });
     sumNote = h(doc, "div", { class: "agentchat-level-note", role: "note", hidden: true });
     sumDropped = h(doc, "div", { class: "agentchat-level-dropped", role: "status", hidden: true });
     const change = opts.showControls ? button(doc, t("Change…"), opts.showControlsDesc || t("Choose the agent and what it may do"), () => opts.showControls(), "agentchat-change") : null;
     head = h(doc, "div", { class: "agentchat-summary" },
-      h(doc, "div", { class: "agentchat-summary-line" }, h(doc, "span", { class: "agentchat-summary-words" }, sumAgent, h(doc, "span", { class: "agentchat-summary-sep", "aria-hidden": "true" }, " · "),
+      h(doc, "div", { class: "agentchat-summary-line" }, h(doc, "span", { class: "agentchat-summary-words" }, sumAgent, sumChoice, h(doc, "span", { class: "agentchat-summary-sep", "aria-hidden": "true" }, " · "),
         h(doc, "span", { class: "agentchat-level-label" }, `${t("It may:")} `), sumLevel), change),
       sumNote, sumDropped);
   } else {
     picker = agentPicker(ctl, { doc });
+    modelPick = modelPicker(ctl, { doc });
+    effortPick = effortPicker(ctl, { doc });
     newBtn = button(doc, t("New conversation"), t("Start afresh: the agent forgets this conversation"), () => ctl.newConversation({ focus: true }), "agentchat-new");
-    head = h(doc, "div", { class: "agentchat-head" }, h(doc, "label", { class: "agentchat-agent-label" }, `${t("Agent")} `, picker.el), newBtn);
+    head = h(doc, "div", { class: "agentchat-head" }, h(doc, "label", { class: "agentchat-agent-label" }, `${t("Agent")} `, picker.el), newBtn,
+      h(doc, "div", { class: "agentchat-choice" }, modelPick.el, effortPick.el));
     level = levelControl(ctl, { doc, variant: "panel" });
   }
   const log = h(doc, "div", { class: "agentchat-log", role: "log", "aria-live": "polite", "aria-label": t("Conversation"), tabindex: "0" });
@@ -585,7 +779,7 @@ export function mountAgentChat(container, opts = {}) {
       v.answered.textContent = it.answer || "";
       v.answered.hidden = !it.answer;
     } else if (it.type === "start") {
-      v.el.textContent = t("{agent} · working in {folder}", { agent: it.agentName, folder: shortFolder(it.cwd) });
+      v.el.textContent = startWords(it);
       v.el.setAttribute("title", it.cwd);
     } else {
       v.el.textContent = it.text;
@@ -630,6 +824,8 @@ export function mountAgentChat(container, opts = {}) {
     input.setAttribute("placeholder", t("Message {name}…", { name }));
     if (summary) {
       sumAgent.textContent = name;
+      const cw = choiceWords(s.choice);
+      sumChoice.textContent = cw ? ` · ${cw}` : "";
       sumLevel.textContent = s.levelName;
       head.setAttribute("title", s.levelDesc || "");
       sumNote.textContent = st.note || "";
@@ -694,11 +890,13 @@ export function mountAgentChat(container, opts = {}) {
     state: () => { const s = ctl.snapshot(); return { state: s.state, conversation: s.conversation, seq: ctl.model().seq, settings: s.settings }; },
     // (for the app's self-test: what the conversation shows, as text)
     text: () => ctl.model().items.map((it) => (it.type === "activity" ? `[${it.words}]` : it.type === "ask" ? `? ${it.words}`
-      : it.type === "start" ? t("{agent} · working in {folder}", { agent: it.agentName, folder: shortFolder(it.cwd) }) : it.text || "")).join("\n"),
+      : it.type === "start" ? startWords(it) : it.text || "")).join("\n"),
     destroy() {
       gone = true;
       unsub();
       if (picker) picker.destroy();
+      if (modelPick) modelPick.destroy();
+      if (effortPick) effortPick.destroy();
       if (level) level.destroy();
       if (own) ctl.destroy();
       root.remove();

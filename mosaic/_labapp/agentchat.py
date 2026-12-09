@@ -48,6 +48,7 @@ PREFS = {
     "agentChatConfirmed": False,       # the person said yes to "Work on its own" once
     "agentChatCustom": {"name": "", "command": ""},
     "agentChatPaths": {},              # {"claude": "/path/to/claude", ...}: where Settings says each is
+    "agentChatModels": {},             # {"claude": {"model": "opus", "effort": "high", "typed": [...]}, ...}: "" = the program's own
 }
 OFF_WORDS = N_("AI agents are off. They can be turned on in Settings ▸ AI agents.")   # (shown through _())
 
@@ -64,7 +65,7 @@ def chosen(changes: dict) -> dict:
     return changes
 
 
-_USED_KEYS = ("agentChatAgent", "agentChatLevel", "agentChatConfirmed", "agentChatCustom", "agentChatPaths")
+_USED_KEYS = ("agentChatAgent", "agentChatLevel", "agentChatConfirmed", "agentChatCustom", "agentChatPaths", "agentChatModels")
 
 
 def _used(saved: dict, folder: str | None) -> bool:

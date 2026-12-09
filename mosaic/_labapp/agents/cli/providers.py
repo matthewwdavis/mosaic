@@ -25,7 +25,7 @@ import os
 import shlex
 
 from ...i18n import N_, _
-from . import levels
+from . import levels, models
 
 INSTALL = {
     "claude": {"name": "Claude Code", "program": "claude", "url": "https://code.claude.com/docs/en/setup",   # i18n-ignore (a product's name)
@@ -93,6 +93,12 @@ class Provider:
     program = ""
     can_ask = False
     extra_args: tuple = ()   # (added to every turn's command line: ChatService's extra_args, e.g. archive's MCP connection)
+    model = ""               # (the model chosen on the AI agents tab, "" for the program's own: models.py)
+    effort = ""              # (its effort level, "" for the program's own)
+
+    def choice_args(self) -> list[str]:
+        """The chosen model and effort as this program's arguments ([] for its own defaults)."""
+        return models.args(self.id, self.model, self.effort)
 
     def info(self) -> dict:
         i = INSTALL.get(self.id, {})
@@ -108,6 +114,13 @@ class Provider:
         """The line that answers a question (None: this program can't be answered)."""
         return None
 
+    def model_hint(self, words: str) -> list[dict]:
+        """After the program's own error: where to choose another model, when the error names the
+        one chosen in the app (the program's words are shown as they are)."""
+        if self.model and self.model in (words or ""):
+            return [{"kind": "note", "words": _("The model is chosen in the Model menu on the AI Agents tab.")}]
+        return []
+
     def explain(self, code: int, stderr: str) -> str:
         """A failed run in plain words."""
         low = (stderr or "").lower()
@@ -115,7 +128,8 @@ class Provider:
             signin = INSTALL.get(self.id, {}).get("signin")
             return _(signin) if signin else _("{name} isn't signed in here.", name=self.name)
         tail = "\n".join(ln for ln in (stderr or "").strip().splitlines()[-6:])
-        return _("{name} stopped with an error (exit code {code}).", name=self.name, code=str(code)) + (f"\n{_short(tail, 800)}" if tail else "")
+        hint = _(" (the model chosen on the AI Agents tab may be one it doesn't know)") if self.model and self.model in (stderr or "") else ""
+        return _("{name} stopped with an error (exit code {code}).", name=self.name, code=str(code)).rstrip(".") + hint + "." + (f"\n{_short(tail, 800)}" if tail else "")
 
 
 # Claude Code -------------------------------------------------------------------------------------------
@@ -172,7 +186,7 @@ class Claude(Provider):
             "--disallowed-tools", "AskUserQuestion"]
 
     def command(self, exe, *, level, session, prompt):
-        args = [exe, *self.BASE, *levels.plan(self.id, level)["args"], *self.extra_args]
+        args = [exe, *self.BASE, *levels.plan(self.id, level)["args"], *self.extra_args, *self.choice_args()]
         if session:
             args += ["--resume", session]
         lines = [{"type": "control_request", "request_id": "labapp_init", "request": {"subtype": "initialize"}},
@@ -204,6 +218,8 @@ class Claude(Provider):
                 if text:
                     turn.any_text = True
                     out.append({"kind": "text", "text": text})
+        elif t == "assistant" and not sub and (ev.get("message") or {}).get("model") == "<synthetic>":
+            pass   # (Claude Code's own words for a failed request, e.g. a model it doesn't know: the result says them as the error)
         elif t == "assistant" and not sub:
             msg = ev.get("message") or {}
             for block in msg.get("content") or []:
@@ -252,6 +268,7 @@ class Claude(Provider):
                     words = _(INSTALL["claude"]["signin"])
                 turn.failed = str(words)
                 out.append({"kind": "error", "words": _short(words, 1200)})
+                out += self.model_hint(str(words))
             elif not turn.any_text and isinstance(ev.get("result"), str) and ev["result"]:
                 out.append({"kind": "text", "text": ev["result"]})
                 turn.any_text = True
@@ -273,7 +290,7 @@ class Codex(Provider):
     id, name, program = "codex", "Codex", "codex"
 
     def command(self, exe, *, level, session, prompt):
-        args = [exe, "exec", "--json", "--skip-git-repo-check", *levels.plan(self.id, level)["args"], *self.extra_args]
+        args = [exe, "exec", "--json", "--skip-git-repo-check", *levels.plan(self.id, level)["args"], *self.extra_args, *self.choice_args()]
         if session:
             args += ["resume", session]
         return Command(args + ["-"], prompt)
@@ -338,6 +355,7 @@ class Codex(Provider):
                 words = _(INSTALL["codex"]["signin"])
             turn.failed = words
             out.append({"kind": "error", "words": _short(words, 1200)})
+            out += self.model_hint(words)
             turn.ended = True
             out.append({"kind": "end"})
         elif t == "turn.completed":
@@ -345,6 +363,7 @@ class Codex(Provider):
             out.append({"kind": "end"})
         elif t == "error" and ev.get("message"):
             out.append({"kind": "error", "words": _short(ev["message"], 1200)})
+            out += self.model_hint(ev["message"])
         return out
 
 
@@ -362,7 +381,7 @@ class Gemini(Provider):
     id, name, program = "gemini", "Gemini CLI", "gemini"   # i18n-ignore (a product's name)
 
     def command(self, exe, *, level, session, prompt):
-        args = [exe, "--output-format", "stream-json", *levels.plan(self.id, level)["args"], *self.extra_args]
+        args = [exe, "--output-format", "stream-json", *levels.plan(self.id, level)["args"], *self.extra_args, *self.choice_args()]
         if session:
             args += ["--resume", session]
         # (the message on its stdin, which it reads when that isn't a terminal and then runs without
@@ -417,6 +436,7 @@ class Gemini(Provider):
                     words = _(INSTALL["gemini"]["signin"])
                 turn.failed = words
                 out.append({"kind": "error", "words": _short(words, 1200)})
+                out += self.model_hint(words)
             turn.ended = True
             out.append({"kind": "end"})
         return out
@@ -432,8 +452,10 @@ CUSTOM_CONTRACT = N_(
     "    - Whatever it prints on stdout is shown as its reply, as it comes. A non-zero exit is shown as an\n"
     "      error, with the last lines it printed on stderr.\n"
     "    - It runs in the conversation's folder, with LABAPP_AGENT_LEVEL (look, ask, edit, auto),\n"
-    "      LABAPP_AGENT_APP and LABAPP_AGENT_FOLDER set. Each message is a run of its own: the app keeps\n"
-    "      no memory between them (a program can keep its own, by folder).")
+    "      LABAPP_AGENT_MODEL (the model typed on the AI Agents tab, empty for Default),\n"
+    "      LABAPP_AGENT_EFFORT (low, medium, high, xhigh, max, empty for Default), LABAPP_AGENT_APP and\n"
+    "      LABAPP_AGENT_FOLDER set. Each message is a run of its own: the app keeps no memory between\n"
+    "      them (a program can keep its own, by folder).")
 
 class Custom(Provider):
     """Any other agent, from Settings ▸ AI agents ▸ Custom command. The contract (also in the panel):
@@ -444,8 +466,10 @@ class Custom(Provider):
     - Whatever it prints on stdout is shown as its reply, as it comes. A non-zero exit is shown as an
       error, with the last lines it printed on stderr.
     - It runs in the conversation's folder, with LABAPP_AGENT_LEVEL (look, ask, edit, auto),
-      LABAPP_AGENT_APP and LABAPP_AGENT_FOLDER set. Each message is a run of its own: the app keeps
-      no memory between them (a program can keep its own, by folder)."""
+      LABAPP_AGENT_MODEL (the model typed on the AI Agents tab, empty for Default),
+      LABAPP_AGENT_EFFORT (low, medium, high, xhigh, max, empty for Default), LABAPP_AGENT_APP and
+      LABAPP_AGENT_FOLDER set. Each message is a run of its own: the app keeps no memory between
+      them (a program can keep its own, by folder)."""
 
     id, program = "custom", ""
 
@@ -460,10 +484,10 @@ class Custom(Provider):
     def command(self, exe, *, level, session, prompt):
         parts = split(self.line)
         args = [exe] + parts[1:]
+        env = {"LABAPP_AGENT_LEVEL": levels.valid(level), **models.env(self.model, self.effort)}
         if any("{prompt}" in a for a in args[1:]):
-            return Command([args[0]] + [a.replace("{prompt}", prompt) for a in args[1:]], None,
-                           env={"LABAPP_AGENT_LEVEL": levels.valid(level)})
-        return Command(args, prompt, env={"LABAPP_AGENT_LEVEL": levels.valid(level)})
+            return Command([args[0]] + [a.replace("{prompt}", prompt) for a in args[1:]], None, env=env)
+        return Command(args, prompt, env=env)
 
     def parse(self, line, turn):
         if not line:
@@ -479,14 +503,21 @@ def split(line: str) -> list[str]:
         return line.split()
 
 
-def make(pid: str, custom: dict | None = None) -> Provider:
+def make(pid: str, custom: dict | None = None, model: str = "", effort: str = "") -> Provider:
+    """The provider; model and effort (checked: models.check_model/check_effort) are passed to its
+    program on every turn. An app's one-shot run should call ChatService.provider(pid) instead,
+    which gives the person's choice on the AI agents tab."""
     if pid == "claude":
-        return Claude()
-    if pid == "codex":
-        return Codex()
-    if pid == "gemini":
-        return Gemini()
-    if pid == "custom":
+        prov: Provider = Claude()
+    elif pid == "codex":
+        prov = Codex()
+    elif pid == "gemini":
+        prov = Gemini()
+    elif pid == "custom":
         c = custom or {}
-        return Custom(c.get("name", ""), c.get("command", ""))
-    raise ValueError(f"No agent called {pid!r}")
+        prov = Custom(c.get("name", ""), c.get("command", ""))
+    else:
+        raise ValueError(f"No agent called {pid!r}")
+    prov.model = models.check_model(model)
+    prov.effort = models.check_effort(pid, effort)
+    return prov

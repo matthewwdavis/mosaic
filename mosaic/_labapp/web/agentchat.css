@@ -9,6 +9,18 @@
 .agentchat-head { display: flex; align-items: center; gap: 8px; }
 .agentchat-agent-label { display: inline-flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
 .agentchat-picker { flex: 1; min-width: 0; font: inherit; }
+/* The model and effort menus (modelPicker, effortPicker): in the panel's head, a row of their own under
+   the agent; on an app's ribbon or tab bar, where the app puts them. "Other…" swaps the model menu for a
+   box to type a name in (.agentchat-model-other), as wide as the menu was */
+.agentchat-head { flex-wrap: wrap; }
+.agentchat-choice { flex: 1 0 100%; display: flex; gap: 6px; min-width: 0; }
+.agentchat-choice .agentchat-model-pick { flex: 1; }
+.agentchat-model-pick { display: inline-flex; min-width: 0; }
+.agentchat-model, .agentchat-effort { font: inherit; min-width: 0; max-width: 100%; }
+.agentchat-model-pick .agentchat-model { flex: 1; }
+.agentchat-model-other { flex: 1; min-width: 7em; width: var(--agentchat-model-other-width, 11em); font: inherit; }
+.agentchat-model-other[aria-invalid="true"] { outline: 2px solid var(--agentchat-warn, #b3261e); outline-offset: -1px; }
+.agentchat-summary-choice { font-weight: 600; }
 .labapp-agentchat button { font: inherit; }
 .agentchat-level { padding: 6px 8px; border-radius: 6px;
   background: var(--agentchat-panel, var(--chrome-2, var(--panel, rgba(0, 0, 0, .035)))); }
@@ -94,7 +106,8 @@
    saying which agent and what it may do, with a "Change…" button, and this agent's note under it */
 .agentchat-summary { display: flex; flex-direction: column; gap: 4px; }
 .agentchat-summary-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.agentchat-summary-words { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .92em; }
+/* (wraps rather than cut: with a model and effort on it, "It may: …" would otherwise go under an ellipsis in a narrow pane) */
+.agentchat-summary-words { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: .92em; line-height: 1.35; }
 .agentchat-summary-agent, .agentchat-summary-level { font-weight: 600; }
 .agentchat-summary-sep { color: var(--agentchat-ink-2, var(--ink-2, var(--muted, #5c5c66))); }
 .agentchat-summary .agentchat-level-note, .agentchat-summary .agentchat-level-dropped { margin-top: 0; }
