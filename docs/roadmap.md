@@ -290,6 +290,66 @@ Matthew's choices are in brackets.
       size, a box under Width and Height, View menu, Settings); several objects get X, Y, Width and
       Height; Transform Again repeats it as one [Matthew's choices]
 
+## Since version 0.2.0 (2026-11-20 to 2026-12-08; not released yet)
+
+- [x] Liquid Glass (View > Glass): the ribbon, tool bar, side panels, status bar and title bar
+      see-through, the page and canvas solid [Off, Subtle, Standard, Clear; the system's own glass
+      on a Mac, imitated on Windows and Linux]; over the glass, the panes stand apart as raised
+      panes, and nothing scrolled shows through (shared with prose)
+- [x] The ribbon shows the tab for what you select (Home for text, Arrange for several objects,
+      Home when you click the empty page), each part with its own switch in Settings
+- [x] Help ▸ Cite mosaic copies the reference (APA, BibTeX, RIS); the README says how to cite mosaic
+- [x] The README as a landing page: a download button, how to cite, window pictures from the real
+      Mac window, light and dark
+- [x] Typing in a text box no longer brings the Mac's own suggestions, corrections or predictions
+- [x] Area fills take no line ends (they looped with their lines); Arrange ▸ Spacing's **Gap
+      across** and **Gap down** show the gaps as they are and set them
+- [x] A file let go of as it comes over the window is placed, and the window never leaves the
+      editor; a window back on screen (after a full-screen swipe) redraws all of itself
+- [x] Button callouts: a button's name, shortcut and what it does after ¾ second (shared with
+      prose; Settings ▸ Interface)
+- [x] Type a zoom (status bar or View tab), and a ▾ list of zooms; zoom now goes to 4000%
+- [x] Export fixes: PowerPoint line spacing, tiny objects, line ends filled to round corners,
+      control characters pasted into text, large photos in SVGs, CMYK PDFs again; a failed export
+      writes its whole error to the log
+- [x] One test figure with every kind of object and option, exported in every format; each part of
+      the editor self-test can run on its own (`tools/selftest_parts.py`)
+- [x] mosaic.app runs Python inside its own program, so macOS's privacy prompts say "mosaic"
+- [x] Groups and several objects resized together (see above, asked 2026-12-01)
+- [x] Copy out to other apps: a copy pastes into PowerPoint as its own editable shapes, and into
+      other apps as a picture cropped to the objects (PDF on a Mac, SVG, a 600 dpi PNG)
+- [x] History: checkpoints of each figure, File ▸ History… (⌘⇧H) with a small picture of each,
+      Save Checkpoint… (⌥⌘S), Restore and Undo Restore, Open as Copy, Drafts, thinning as they
+      age, Settings ▸ History; earlier versions and recovery copies brought in when it's turned on
+- [x] History's Compare (⌥⌘C): a checkpoint beside the figure as it is, or two checkpoints, what
+      changed marked on the pages and listed in words
+- [x] History's Combine: a draft's or a copy's changes brought in, anything changed in both chosen
+      side by side, Undo Combine; File ▸ Combine with a Copy…
+- [x] File ▸ Export with History…: one file carrying the figure's whole History, joined with what's
+      there when opened
+- [ ] History backups to GitHub and Restore from Backup: built and tested against a stand-in, but
+      off in every copy until mosaic's GitHub app for backups is set up
+- [x] Command search on ⌘⇧P (as in prose), finding commands by letters in order, the ones used last
+      on top
+- [x] Reset a picture to 100% when its file comes back at another size
+- [x] Fit the page again when the window or a side panel changes size, at Fit (Fit on resize)
+- [x] Export names files by the chosen name, says only what it's writing, and a PDF for each page
+- [x] The text size and font boxes: type one in, or ▾ for the whole list; Helvetica and the
+      figure's own fonts offered on every computer
+- [x] Object styles: tick boxes for what each style sets
+- [x] Colour tools: This figure and Recent rows in every colour menu, and the eyedropper (⇧I)
+- [x] Spelling: misspelled words underlined while typing, the right-click menu, Learn and Check
+      Spelling (the dictionary checker shared with prose)
+- [x] Text formatting through one model of the text, from the Home tab, the keys and the panel to
+      the saved document and every export
+- [x] A figure's own file changed outside mosaic is kept before mosaic saves over it (in History,
+      or File ▸ Browse Versions)
+- [x] AI agents: a ribbon tab (AI Agents) with a chat beside Properties, using an agent program
+      already on the computer (Claude Code, Codex, Gemini CLI or a custom command), with a slider
+      for what it may do; on by default, and off in Settings ▸ AI agents leaves no trace
+- [ ] Retire the older Browse Versions copies once History has been checked on real figures
+- [ ] Release the above as the next version
+
 ## Acceptance test (test slide)
 
 - Imported all 52 objects; 8 of 9 SVGs relinked to the R originals with their PDF copies (the 9th is
