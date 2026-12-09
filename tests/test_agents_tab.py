@@ -315,8 +315,16 @@ def test_a_file_changed_outside_is_kept_before_mosaic_saves_over_it(home, tmp_pa
     api.save_document(_doc("Mine, saved again"), path)   # ("Mine" kept: a version only minutes old now)
     assert _titles(folder) == ["Mine"]
     assert api.document_changed(path) == {"changed": False, "stamp": api_mod._stamp(path)}
+    mine = os.stat(path).st_mtime_ns
     docfile.save(_doc("The agent's"), path)   # (written by something else)
-    os.utime(path, ns=(time.time_ns(), time.time_ns() + 5_000_000))
+    # Its date: later than mosaic's save, by the file system's own clock (os.utime with no time), never
+    # ahead of it. Linux dates files by a coarse clock running a few ms behind time.time_ns(), so a date
+    # of time.time_ns() + 5 ms could still be ahead when mosaic saves next, and the earlier version kept
+    # would look newer than that save: AutoSave's 10 minutes would not seem to have started.
+    deadline = time.monotonic() + 10
+    while os.stat(path).st_mtime_ns <= mine and time.monotonic() < deadline:
+        time.sleep(0.002)
+        os.utime(path)
     assert api.document_changed(path)["changed"] is True
     # AutoSave's own save keeps an earlier version only every 10 minutes: this one is kept anyway
     got = api.save_document(_doc("Mine, autosaved"), path, auto=True)
