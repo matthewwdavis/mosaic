@@ -1,5 +1,6 @@
 import os
 import sys
+import threading
 
 import pytest
 
@@ -13,6 +14,20 @@ def isolated_home(tmp_path_factory):
     os.environ["MOSAIC_HOME"] = str(home)
     os.environ["MOSAIC_KEYSTORE"] = "file"   # never this computer's Keychain or Credential Manager
     yield home
+
+
+@pytest.fixture(autouse=True)
+def no_agent_lookup_left(monkeypatch):
+    """A test that turns AI agents on starts the look for the agent programs in a thread of its own
+    (labapp's agentchat.Gate.start), which reads, and may bring up to date and write back, the
+    settings file of whatever MOSAIC_HOME is set when it gets there. Waited for here, at the test's
+    end and before its MOSAIC_HOME is put back (this fixture uses monkeypatch, so it ends first), so
+    it never reaches the next test's settings (CI run 48357234808)."""
+    yield
+    for t in threading.enumerate():
+        if t.name == "agentchat-detect":
+            t.join(30)
+            assert not t.is_alive(), "a look for the AI agent programs outlived its test"
 
 
 @pytest.fixture

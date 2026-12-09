@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 import zipfile
 
@@ -142,8 +143,11 @@ def test_off_by_choice_answers_only_that_and_imports_nothing(home):
     assert send["on"] is False and "AI agents are off" in send["error"]
     assert detect["on"] is False
     assert json.loads(out[1]) == []   # (labapp.agents never imported)
-    # on again: a choice too, and nothing of it left in the file (on is the default)
-    Api().prefs_set({"agents": True})
+    # on again: a choice too, and nothing of it left in the file (on is the default). (Turning it on
+    # starts a look for the programs: the stand-ins' kind, so nothing on this computer is run)
+    a = Api()
+    a._agentchat_gate = agentchat.Gate(a.prefs_get, a.prefs_set, app="mosaic", folder=str(home), search=False, shell=False)
+    a.prefs_set({"agents": True})
     stored = json.load(open(home / "prefs.json"))
     assert "agents" not in stored and stored["agentsChosen"] is True
     assert Api().prefs_get()["agents"] is True
@@ -168,6 +172,24 @@ def test_a_settings_file_from_before_is_read_once(home):
     assert json.load(open(home / "prefs.json"))["agentsChosen"] is True
     old({"agents": True, "agentChatLevel": "look"})   # (on when it was off by default: on)
     assert Api().prefs_get()["agents"] is True
+
+
+def test_turning_it_on_in_a_test_leaves_no_look_running(home):
+    """(1 of 2) Turned on, the programs are looked for in a thread of its own, which reads the settings
+    of whatever MOSAIC_HOME is set when it gets there: one still running when its test ended read
+    the next test's old settings file and wrote its own reading of it over the newer one (CI run
+    48357234808). This one takes half a second, so it would outlive the test unless waited for."""
+    def prefs_get():
+        if threading.current_thread().name == "agentchat-detect":
+            time.sleep(0.5)
+        return {"agents": True}
+    gate = agentchat.Gate(prefs_get, lambda p: p, app="mosaic", folder=str(home), search=False, shell=False)
+    assert gate.start()
+
+
+def test_no_look_is_left_from_the_test_before():
+    """(2 of 2) Runs after the one above: its look was waited for at its end (conftest.py)."""
+    assert not [t for t in threading.enumerate() if t.name == "agentchat-detect"]
 
 
 def test_the_defaults_are_the_backbones():
