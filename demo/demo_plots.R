@@ -16,7 +16,7 @@ source("./demo_helpers.R")   # fit_margins() and save_figure()
 species.colours <- c("setosa" = "#E69F00", "versicolor" = "#56B4E9", "virginica" = "#009E73")
 supplement.colours <- c("Orange juice" = "#E69F00", "Vitamin C" = "#0072B2")
 plant.colours <- c("Control" = "#999999", "Treatment 1" = "#56B4E9", "Treatment 2" = "#D55E00")
-diet.colours <- c("Diet 1" = "black", "Diet 2" = "#56B4E9", "Diet 3" = "#009E73", "Diet 4" = "#CC79A7")
+diet.colours <- c("Diet 1" = "red", "Diet 2" = "#56B4E9", "Diet 3" = "#009E73", "Diet 4" = "#CC79A7")
 ink.colour <- "#000000"   # text, axes, ticks and error bars
 
 # Text sizes (pt): titles, and the small text (tick and legend labels). Journals ask for at least 5 pt (set the small
