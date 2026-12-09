@@ -16,7 +16,8 @@ An app makes one `HistoryService` and:
 
 Thinning (the person's rules) runs after each checkpoint and the store's upkeep at most once a day,
 both off the caller's thread; so does a backup when one is due (`backup_target`, historysync.py). Nothing is written while History is off: not even the store's folder.
-The app calls `resume_import()` at its start, so an import the app stopped during goes on, and
+The app calls `resume_import()` at its start, so an import the app stopped during goes on (and,
+given `waiting`, one starts whenever earlier copies not yet in History are found), and
 `close()` as it quits: background work stops where it safely can (compacting's git is stopped, a
 backup between its steps, the import between copies; a transfer waiting on the network is left to
 its process), is waited for a few seconds at most, then the store is closed, or left open (and the
@@ -63,7 +64,7 @@ def _call(fn):
 
 class HistoryService:
     def __init__(self, root: str, app: str, prefs_get, prefs_set, author=None, log=None, importer=None,
-                 notify=None, backup_target=None, normalise=None, backup_ready=None):
+                 notify=None, backup_target=None, normalise=None, backup_ready=None, kin=None, waiting=None):
         """root: the store's folder (in the app's settings folder; tests: a scratch one). prefs_get():
         the app's preferences' "history" dict (or None); prefs_set(d): keep it. author(): the name
         checkpoints are made by (or None). log(text): a line in the app's log (no names, no text).
@@ -79,13 +80,22 @@ class HistoryService:
         None: whenever there's a backup_target. normalise(files): a
         checkpoint's files as the app would save them after opening them ({name: bytes} in and
         out; mosaic: an imported figure's document.json without what its save rewrites), used when
-        a restore keeps its checkpoint, so the save that follows makes no second one."""
+        a restore keeps its checkpoint, so the save that follows makes no second one. kin(here,
+        there): whether a file being saved that carries no id yet is the document an imported
+        history is waiting for whose file has gone from where it was (renamed or moved outside
+        the app before History was on: Store.adoptable); each a `read(name) -> bytes` of its
+        checkpoint files (mosaic: the same figure's creation time and pages). None: such a file
+        starts a history of its own. waiting(root): how many earlier kept copies an import would
+        still bring in (historyimport.prose_waiting / mosaic_waiting, given the store's folder):
+        with it, `resume_import` starts one at the app's start whenever there are some."""
         self.root, self.app = root, app
         self._prefs_get, self._prefs_set = prefs_get, prefs_set
         self._author, self._log, self._importer, self._notify = author, log, importer, notify
         self._backup_target = backup_target
         self._backup_ready = backup_ready
         self._normalise = normalise
+        self._kin = kin
+        self._waiting = waiting
         self._notices: list[dict] = []
         self._store: Store | None = None
         self._guard = threading.Lock()
@@ -208,8 +218,10 @@ class HistoryService:
     def prepare_save(self, doc: str | None, path: str, files_fn=None, id_at=None, choice: str | None = None) -> dict:
         """Which id the file about to be written at `path` should carry: {"doc", "changed", "ask",
         "status"}. With History off, the one it has (None for a document without one: an app need
-        not give ids then). files_fn(): the document's checkpoint files (only asked for a Finder
-        duplicate, to start its history at the checkpoint it's a copy of)."""
+        not give ids then). files_fn(): the checkpoint files of the file being saved over, as it is
+        (only asked for a Finder duplicate, to start its history at the checkpoint it's a copy of,
+        and, for a file without an id, to tell with the app's `kin` whether it's a document whose
+        earlier copies were brought in under another name)."""
         if not self.enabled():   # (a file saves as it always has: the id it has, or none)
             return {"doc": doc, "changed": False, "ask": False, "status": "off"}
         rec = self.store.record(doc) if doc else None
@@ -219,7 +231,9 @@ class HistoryService:
         old = (rec or {}).get("path")
         if files_fn is not None and old and _same(old) != _same(path) and os.path.exists(old):
             files = files_fn()   # (perhaps a copy: what it holds says where its history starts)
-        got = self.store.place(doc, path, id_at, self.rules(), choice, files)
+        got = self.store.place(doc, path, id_at, self.rules(), choice, files, here=files_fn, kin=self._kin)
+        if not doc and got["status"] == "moved":
+            self.note("a file renamed or moved outside the app took up the earlier copies brought in for it")
         if got["status"] == "duplicate":
             self.note(f"a copy of a document saved: {'asking' if got['ask'] else (choice or self.rules()['duplicates'])}")
         return got
@@ -597,6 +611,7 @@ class HistoryService:
         remembered for the panel, tried again later; one stopped by closing too)."""
         if not _sync.claim(doc):
             return None
+        target = None
         try:
             if self._closing:
                 raise Stopped(_sync.BACKUP_STOPPED)
@@ -613,8 +628,9 @@ class HistoryService:
                 _sync.note_failure(self.store, doc, e)
             except Exception:   # noqa: BLE001
                 pass
-            self.note(f"backup not made: {type(e).__name__}" + (f": {e}" if isinstance(e, HistoryError) else ""))
-            return {"error": str(e)}
+            # (the person's words in the panel; git's, dulwich's or the network's own, without the token, here only)
+            self.note("backup not made: " + _sync.technical(e, (target or {}).get("token")))
+            return {"error": _sync.plain_failure(e)}
         finally:
             _sync.done(doc)
 
@@ -636,7 +652,15 @@ class HistoryService:
         app opens it)."""
         if not self.enabled():
             raise HistoryError("History is off. Turn it on in Settings ▸ History to bring a backup in.")
-        got = _sync.restore_backup(self.store, url, token, username=username, lfs=lfs_url)
+        try:
+            got = _sync.restore_backup(self.store, url, token, username=username, lfs=lfs_url)
+        except HistoryError as e:
+            if e.detail:
+                self.note("restore from backup failed: " + _sync.technical(e, token))
+            raise
+        except Exception as e:   # noqa: BLE001 (git's, dulwich's or the network's own words: the log's)
+            self.note("restore from backup failed: " + _sync.technical(e, token))
+            raise HistoryError(_sync.plain_failure(e)) from None
         self.note(f"a document's backup brought in: {got['status']}")
         return got
 
@@ -673,11 +697,30 @@ class HistoryService:
         return True
 
     def resume_import(self) -> bool:
-        """At the app's start: an import that didn't finish (the app stopped meanwhile) goes on."""
-        if not self.enabled() or self._importer is None or os.path.isfile(os.path.join(self.root, "imported.json")):
+        """At the app's start: an import that didn't finish (the app stopped meanwhile) goes on, and
+        (given `waiting`) one starts whenever earlier copies not in History yet are found: kept
+        since the last import (by the app while History was off, or an older copy of the app), or
+        never brought in. Nothing while History is off."""
+        if not self.enabled() or self._importer is None:
             return False
-        self.note("bringing in earlier copies again: the last time didn't finish")
+        if not os.path.isfile(os.path.join(self.root, "imported.json")):
+            self.note("bringing in earlier copies again: the last time didn't finish")
+            return self.start_import()
+        n = self.waiting()
+        if not n:
+            return False
+        self.note(f"bringing in earlier copies: {n} not in History yet")
         return self.start_import()
+
+    def waiting(self) -> int:
+        """How many earlier kept copies an import would still bring in (0 when the app can't tell)."""
+        if self._waiting is None:
+            return 0
+        try:
+            return int(self._waiting(self.root) or 0)
+        except Exception as e:   # noqa: BLE001 (a count that can't be made: nothing waits)
+            self.note(f"couldn't count the earlier copies waiting: {type(e).__name__}")
+            return 0
 
     # The panel's calls ---------------------------------------------------------------------------
 
