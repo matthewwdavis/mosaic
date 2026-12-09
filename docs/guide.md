@@ -503,6 +503,12 @@ and its length follows the picture's size, crop and scale.
 (Arrange tab or right-click). The label turns with it, so a bar at 270° reads up its left side.
 Bars don't flip (the label would read backwards).
 
+**Turning or flipping the picture:** its scale bars go with it. Each stays at its place on the
+picture, along the same edge, its label towards the same part of the picture, and the text stays
+the right way up (so after a half turn or a flip, Label may say Below where it said Above).
+Turned back, the bar is back as it was. A bar added
+to a picture that's already turned lies along the picture's own bottom edge.
+
 **Measuring again:** mosaic keeps the line you measured and the length you typed. **Measure
 again…** (Picture tab) or **Measure scale again…** (the bar's tab) shows the old line, dashed,
 with its length; drag a new line and the length box starts from the old one. To correct only

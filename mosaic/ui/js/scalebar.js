@@ -3,12 +3,15 @@
 // pixel size converts to it; how: typed, measured or file). A picture measured also keeps
 // picture.measured {line: [[x, y], [x, y]] in its source's points, length, unit}: the line drawn
 // and the length typed, to show and start from when it's measured again. A scale bar {picture,
-// length, unit, anchor {corner, dx, dy, seen}, rot, gap, ...} keeps its corner at that offset from
-// the same corner of its picture (corners of its outline as turned), and its length in step with
-// the picture's size and crop: followScaleBars sets its frame whenever anything changes, and the
-// engine draws it from the frame. When the picture is as it was last time (seen: its frame and
-// crop then), the bar may have been moved on its own, so its offset is measured again; a bar
-// moved together with its picture moves once. Its label goes above, below, left or right of the
+// length, unit, anchor {corner, dx, dy, turn, mirror, seen}, rot, gap, ...} keeps its corner at
+// that offset from the same corner of its picture (corners of its outline as turned), and its
+// length in step with the picture's size and crop: followScaleBars sets its frame whenever anything
+// changes, and the engine draws it from the frame. The offset is in the picture's own space (its
+// frame as if it weren't turned or flipped: ownPoint), and turn is the bar's way along there, so a
+// bar turns and flips with its picture (2026-12-09; before, it kept to the unturned frame). When
+// the picture is as it was last time (seen: its frame, crop, turn and flips then), the bar may have
+// been moved on its own, so its offset is measured again; a bar moved together with its picture
+// moves once. Its label goes above, below, left or right of the
 // bar (or none). Above or below, the frame is as long as the bar; left or right (2026-11-18), the
 // frame also holds the gap and the letters, so the bar keeps its length as bar_w (in page points)
 // and the letters' width as label_w (as the engine last measured them: canvas.js takes up a new
@@ -111,23 +114,74 @@ export function lengthOn(bar, pic, asset) {
   const s = pic.scale;
   return s?.per_pt ? (convert(bar.length, bar.unit, s.unit) / s.per_pt) * pageScale(pic, asset) : barLength(bar);
 }
-// The bar's frame: its length from the picture's scale, the corner of its outline (as turned) at
-// the anchor's offset from that corner of the picture
-export function barFrame(bar, pic, asset, len = lengthOn(bar, pic, asset)) {
+// The picture's own space: where a point of the page is on the picture as if it weren't turned or
+// flipped (in page points, its frame where it is), and back. For a picture neither turned nor
+// flipped, the page itself
+const picMatrix = (pic) => frameMatrix(pic.frame, pic.rot || 0, pic.flip_h, pic.flip_v);
+const linear = (m) => [m[0], m[1], m[2], m[3], 0, 0];
+const mirrored = (pic) => !pic.flip_h !== !pic.flip_v;
+export function ownPoint(pic, p) {
+  const [u, v] = apply(invert(picMatrix(pic)), ...p);
+  return [u + pic.frame[0], v + pic.frame[1]];
+}
+export const pagePoint = (pic, q) => apply(picMatrix(pic), q[0] - pic.frame[0], q[1] - pic.frame[1]);
+const norm360 = (a) => { const r = ((a % 360) + 360) % 360; return Math.abs(r - 360) < 1e-9 || Math.abs(r) < 1e-9 ? 0 : r; };
+const degrees = ([x, y]) => norm360((Math.atan2(y, x) * 180) / Math.PI);
+const rad = (a) => (a * Math.PI) / 180;
+// The way a bar points in its picture's own space (degrees), from its turn on the page
+function ownTurn(bar, pic) {
+  const r = rad(bar.rot || 0);
+  return degrees(apply(invert(linear(picMatrix(pic))), Math.cos(r), Math.sin(r)));
+}
+// The label's other side: above and below swap, left and right swap
+const SWAP_ACROSS = { above: "below", below: "above" }, SWAP_ALONG = { left: "right", right: "left" };
+// Where the bar goes on its picture as it is now, from its anchor: {frame, rot, label}. Its outline's
+// corner at the anchor's offset from that corner of the picture, in the picture's own space; its
+// turn the anchor's there. A bar whose picture hasn't turned or flipped since keeps its turn and
+// label as they are; one whose picture has turns and flips with it, its text read the right way up
+// (as a drawn bar's: never upside down, upright reading upwards), so its label may change sides:
+// flipped across, a label above goes below; turned half round, the bar turns the other way with its
+// label on the other side, which draws the same bar with the letters upright
+export function barPlace(bar, pic, asset, len = lengthOn(bar, pic, asset)) {
   const [w, h] = barSize(bar, len), [px, py, pw, ph] = pic.frame;
   const { corner = "br", dx = 0, dy = 0 } = bar.anchor || {};
-  if (!(bar.rot % 360)) {
-    const x = (corner.includes("r") ? px + pw - w : px) + dx, y = (corner.includes("b") ? py + ph - h : py) + dy;
-    return [x, y, w, h];
-  }
-  const [x0, y0, x1, y1] = turnedBox([0, 0, w, h], bar.rot), [bw, bh] = [x1 - x0, y1 - y0];
+  const turn = bar.anchor?.turn ?? ownTurn(bar, pic);
+  const [x0, y0, x1, y1] = turnedBox([0, 0, w, h], turn), [bw, bh] = [x1 - x0, y1 - y0];
   const bx = (corner.includes("r") ? px + pw - bw : px) + dx, by = (corner.includes("b") ? py + ph - bh : py) + dy;
-  return [bx + bw / 2 - w / 2, by + bh / 2 - h / 2, w, h];
+  const [mx, my] = pagePoint(pic, [bx + bw / 2, by + bh / 2]);
+  const frame = [mx - w / 2, my - h / 2, w, h];
+  // Its way along on the page, and which side "above" is now (mirror: measured on a flipped picture)
+  const lin = linear(picMatrix(pic)), t = rad(turn), s = bar.anchor?.mirror ? -1 : 1;
+  const rot = degrees(apply(lin, Math.cos(t), Math.sin(t))), r = rad(rot);
+  const [nx, ny] = apply(lin, s * Math.sin(t), -s * Math.cos(t));
+  const across = nx * Math.sin(r) - ny * Math.cos(r) < 0;   // (above is now where below was)
+  const same = (a, b) => Math.abs(norm360(a - b + 180) - 180) < 1e-6;
+  if (!across && same(rot, bar.rot || 0)) return { frame, rot: bar.rot || 0, label: bar.label };
+  const c = Math.cos(r), round = Math.abs(c) < 1e-6 ? Math.sin(r) > 0 : c < 0;   // (upside down, or upright reading down)
+  let label = bar.label;
+  if (across !== round) label = SWAP_ACROSS[label] || label;
+  if (round) label = SWAP_ALONG[label] || label;
+  return { frame, rot: norm360(rot + (round ? 180 : 0)), label };
 }
-// The anchor that keeps a bar where it is when it goes with another corner of its picture
+// The bar's frame on its picture as it is now (barPlace)
+export const barFrame = (bar, pic, asset, len) => barPlace(bar, pic, asset, len).frame;
+// The anchor that keeps a bar where it is when it goes with another corner of its picture: its
+// outline in the picture's own space, and its way along there
 export function anchorFor(bar, pic, corner) {
-  const [x0, y0, x1, y1] = turnedBox(bar.frame, bar.rot), [px, py, pw, ph] = pic.frame;
-  return { corner, dx: x0 - (corner.includes("r") ? px + pw - (x1 - x0) : px), dy: y0 - (corner.includes("b") ? py + ph - (y1 - y0) : py) };
+  const [, , w, h] = bar.frame, m = frameMatrix(bar.frame, bar.rot || 0);
+  const pts = [[0, 0], [w, 0], [w, h], [0, h]].map(([u, v]) => ownPoint(pic, apply(m, u, v)));
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  const [x0, y0, x1, y1] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], [px, py, pw, ph] = pic.frame;
+  const a = { corner, dx: x0 - (corner.includes("r") ? px + pw - (x1 - x0) : px), dy: y0 - (corner.includes("b") ? py + ph - (y1 - y0) : py),
+    turn: ownTurn(bar, pic) };
+  if (mirrored(pic)) a.mirror = true;
+  return a;
+}
+// Which corner of the page's outline a corner of the picture's own is at now (turned or flipped)
+function pageCorner(pic, corner) {
+  const [px, py, pw, ph] = pic.frame;
+  const [x, y] = pagePoint(pic, [corner.includes("r") ? px + pw : px, corner.includes("b") ? py + ph : py]);
+  return `${y > py + ph / 2 ? "b" : "t"}${x > px + pw / 2 ? "r" : "l"}`;
 }
 // Where the bar itself is in its frame: its middle (beside its label, along the far side)
 function barMiddleIn(bar) {
@@ -157,12 +211,14 @@ function resizeAt(bar, [w, h], corner = "br") {
   bar.frame = [bx + bw / 2 - w / 2, by + bh / 2 - h / 2, w, h];
 }
 // The label to another side (above, below, left, right or none): the bar keeps its length, and
-// the frame its corner (the one it stays with on its picture), the bar moving over to make room
-export function setLabelSide(bar, side) {
+// the frame its corner (the one it stays with on its picture, pic: where that is on the page with
+// the picture turned or flipped), the bar moving over to make room
+export function setLabelSide(bar, side, pic = null) {
   const len = barLength(bar);
   bar.label = side;
   keepSizes(bar, len);
-  resizeAt(bar, barSize(bar, len), bar.anchor?.corner);
+  const corner = bar.anchor?.corner || "br";
+  resizeAt(bar, barSize(bar, len), pic?.frame ? pageCorner(pic, corner) : corner);
 }
 // The bar's text gap, in frame coordinates: the bar's edge or end facing its label, and the way
 // from it to the label ({y, dir: -1} above, {y, dir: 1} below, {x, dir: -1} left, {x, dir: 1} right)
@@ -264,12 +320,23 @@ export function followScaleBars(items, assets) {
       }
       continue;
     }
-    const geom = [...pic.frame, ...(pic.crop || [0, 0, 0, 0])], seen = bar.anchor?.seen;
-    if (!seen || geom.every((v, i) => Math.abs(v - seen[i]) <= 1e-9)) bar.anchor = anchorFor(bar, pic, bar.anchor?.corner || "br");
+    // (its frame, crop, turn and flips; a bar from before 2026-12-09 saw only the frame and crop, and
+    // no turn: it's measured again where it is, in the picture's own space)
+    const geom = [...pic.frame, ...(pic.crop || [0, 0, 0, 0]), pic.rot || 0, pic.flip_h ? 1 : 0, pic.flip_v ? 1 : 0], seen = bar.anchor?.seen;
+    if (!seen || bar.anchor.turn === undefined || geom.slice(0, seen.length === 8 ? 8 : geom.length).every((v, i) => Math.abs(v - seen[i]) <= 1e-9)) {
+      bar.anchor = anchorFor(bar, pic, bar.anchor?.corner || "br");
+    }
     bar.anchor.seen = geom;
     const len = lengthOn(bar, pic, asset);
     keepSizes(bar, len);
-    const f = barFrame(bar, pic, asset, len);
+    const { frame: f, rot, label } = barPlace(bar, pic, asset, len);
+    if (label !== bar.label) bar.label = label;
+    if (Math.abs(norm360(rot - (bar.rot || 0) + 180) - 180) > 1e-9) bar.rot = rot;
     if (f.some((v, i) => Math.abs(v - bar.frame[i]) > 1e-9)) bar.frame = f;
+    // (its turn on the picture as it's now drawn: a bar turned the other way round to read upright
+    // has its label on the other side, so the next turn starts from that, not from before)
+    bar.anchor.turn = ownTurn(bar, pic);
+    if (mirrored(pic)) bar.anchor.mirror = true;
+    else delete bar.anchor.mirror;
   }
 }

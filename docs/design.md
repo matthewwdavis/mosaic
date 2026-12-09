@@ -944,8 +944,33 @@ pre-export check says so.
   reports where its letters are (about 2 pt above, 3.6 pt below at 6 pt), shown in the field.
   Bars turn any angle (rotate handle, Rotation strip, Rotate 90°; not flips, which would mirror
   the text), the label turning with them, and keep the corner of their outline as turned at its
-  offset from the picture's corner. Not covered: a turned *picture* (bars still anchor to its
-  unturned frame, as before).
+  offset from the picture's corner. A turned or flipped *picture* came later (2026-12-09, below).
+- **Scale bars on a turned or flipped picture (2026-12-09):** a bar's anchor is kept in its
+  picture's own space: the picture's frame as if it weren't turned or flipped (`scalebar.ownPoint`
+  and `pagePoint`, through the picture's frameMatrix with its flips). The corner and offset are
+  its outline's there, `turn` is the bar's way along there, and `mirror` says the picture was
+  flipped one way when it was measured (which side "above" is there). `seen` adds the picture's
+  turn and flips to its frame and crop, so turning or flipping the picture is a change to follow
+  like a resize: `barPlace` puts the bar back at its place on the picture, turned with it. Each
+  export draws the frame and rot the editor keeps, so PDF, SVG, PNG, PowerPoint and copying out
+  all follow (tests/test_scalebars.py checks each). The text stays the right way up: when the
+  picture's turn or flip has changed the bar's way on the page, it takes whichever of the two
+  ways along that line reads upright (never upside down; upright reads upwards, as drawn bars
+  do), and the label changes side to stay where it was on the picture: a flip across the label's
+  side swaps above and below (or left and right along the bar), and a half turn swaps both, which
+  draws the same bar with the letters upright. Once placed, the anchor's `turn` and `mirror` are
+  taken again from the bar as drawn, so the next turn starts from the side the label is on now
+  (Rotate right twice: 90° and then 180°, each followed once). A bar turned by hand on a picture that hasn't
+  changed keeps whatever angle it's given, upside down too. A bar turned together with its
+  picture (a selection turned as a whole) is already where its anchor puts it, so it moves once.
+  A bar from before (an anchor without `turn`, a `seen` without the turn and flips) is measured
+  again where it is the first time it's followed, so nothing jumps, and follows from then on. Add
+  scale bar on a turned picture lays the bar along the picture's own bottom edge (turn 0), and a
+  label side chosen on a turned picture keeps the page corner the anchor's corner is at now.
+  Checked in Node (tests/scalebar_checks.mjs: 90°, 180°, 270°, 30°, 200°, flips, both, turned and
+  flipped; turned step by step; following twice changes nothing; turned back, the bar is back) and in the editor's
+  self-test (scalebars: turned with Rotate 90°, flipped, a typed Rotation; the SVG and PNG
+  exports read back).
 - **Scale bars drawn, and imperial units (2026-11-19, Matthew's choices):** Scale bar (Figure
   tab, the Picture tab's Draw scale bar) is a tool (`canvas.tool === "scalebar"`, the button
   pressed) that draws on the selected picture: crosshair over it, a hand over other pictures (a

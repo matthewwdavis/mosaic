@@ -28,7 +28,7 @@ Every item has an `id` and a `type`:
             (site "d12m") also keeps `at`, where it is in the object's own terms (a shape's frame
             fractions, a line's offset from its first point): dash numbers change with the dashes,
             so the editor holds it by place (canvas.linkSite)
-- scalebar {picture, length, unit, frame, rot, anchor {corner: tl|tr|bl|br, dx, dy}, thickness, size,
+- scalebar {picture, length, unit, frame, rot, anchor {corner: tl|tr|bl|br, dx, dy, turn, mirror, seen}, thickness, size,
             label: above|below|left|right|none, color, swatch, font, bold, italic, text_style, gap,
             bar_w, label_w (left or right only: the bar's length and its letters' width as the
             engine last measured them, in pt; the frame holds the bar, the gap and the letters),
@@ -37,7 +37,8 @@ Every item has an `id` and a `type`:
             the label's letters too)}}: a bar
             `length` long on its picture, which has scale {per_pt, unit, how}: the real length of
             one point of its source. The editor keeps the frame in step with the picture
-            (scalebar.js; the anchor is the corner of its outline as turned); the engine draws the
+            (scalebar.js; the anchor is the corner of its outline as turned, in the picture's own
+            space, unturned and unflipped, with the bar's way there: turn); the engine draws the
             frame, turned by rot about its middle, label and all. gap: from the bar to the
             letters' outline in pt (absent: above or below, as before 2026-11-17, the line box
             0.3 sizes off; left or right, the letters 0.3 sizes off). Left or right, the middle
