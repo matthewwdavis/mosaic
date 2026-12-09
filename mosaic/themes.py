@@ -23,7 +23,8 @@ VARS = {"bg": "--bg", "panel": "--panel", "panel2": "--panel-2", "text": "--text
         "line": "--line", "accent": "--accent", "accent_text": "--accent-text", "focus": "--focus", "sel": "--sel",
         "guide": "--guide", "warn": "--warn", "ok": "--ok", "danger": "--danger", "stage": "--stage",
         "hover": "--hover", "pressed": "--pressed", "ruler_bg": "--ruler-bg", "ruler_page": "--ruler-page",
-        "ruler_tick": "--ruler-tick", "guide_line": "--guide-line", "page_edge": "--page-edge"}
+        "ruler_tick": "--ruler-tick", "guide_line": "--guide-line", "page_edge": "--page-edge",
+        "muted_pressed": "--muted-pressed"}
 
 # mosaic's own slots, for each theme: a selection guide, the area round the page (stage), the
 # rulers (their background, the page's span on them, their ticks), guide lines and the page's edge
@@ -56,8 +57,26 @@ EXTRAS = {
     "terminal": dict(guide="#f33798", stage="#3c3c3c", ruler_bg="#050805", ruler_page="#101810", ruler_tick="#1f9e45", guide_line="#1f90c0", page_edge="#ff4c16"),
 }
 
+
+
+def _muted_pressed(c: dict) -> str:
+    """Grey words on a selected row (--pressed: the Pages list's page numbers and sizes): the theme's
+    own grey where it keeps 4.5:1 there, else taken towards its text colour, in steps of 5%, until
+    it does (2026-12-09: Tomorrow, Tomorrow Night and Chalkboard had 4.4:1). Every other theme's is
+    its grey, so it looks as it did."""
+    def hex_of(rgb) -> str:
+        return "#" + "".join(f"{round(v):02x}" for v in rgb)
+    from ._labapp import glass
+    for step in range(0, 101, 5):
+        col = c["muted"] if not step else hex_of(glass.mix(c["text"], c["muted"], step / 100))
+        if shared.contrast(col, c["pressed"]) >= 4.5:
+            return col
+    return c["text"]
+
+
 THEMES = shared.themes("mosaic", extras=EXTRAS)
 for _t in THEMES:   # (each theme's colours in VARS' order, as the page's style lists them)
+    _t["colors"]["muted_pressed"] = _muted_pressed(_t["colors"])
     _t["colors"] = {k: _t["colors"][k] for k in VARS}
 BY_ID = {t["id"]: t for t in THEMES}
 GROUPS = shared.groups("mosaic")
@@ -115,7 +134,7 @@ contrast = shared.contrast
 
 # (foreground, background, minimum ratio): text 4.5:1; marks on the page and the stage 3:1
 RULES = [(f, b, 4.5) for f in ("text", "muted") for b in ("panel", "panel2", "hover")] + [
-    ("text", "pressed", 4.5), ("text", "bg", 4.5), ("muted", "ruler_bg", 4.5), ("muted", "ruler_page", 4.5),
+    ("text", "pressed", 4.5), ("muted_pressed", "pressed", 4.5), ("text", "bg", 4.5), ("muted", "ruler_bg", 4.5), ("muted", "ruler_page", 4.5),
     ("accent_text", "accent", 4.5), ("warn", "panel", 4.5), ("ok", "panel", 4.5), ("danger", "panel", 4.5),
     ("focus", "panel", 3), ("sel", "panel", 3), ("ruler_tick", "ruler_bg", 3),
     ("sel", "#ffffff", 3), ("sel", "stage", 3), ("guide", "#ffffff", 3), ("guide", "stage", 3),

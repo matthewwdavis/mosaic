@@ -58,3 +58,18 @@ def test_server_writes_the_chosen_theme_into_the_page():
         api.prefs_set({"theme": "system"})
     assert '<style id="theme-vars">:root { --bg: #2a1d14' in html
     assert [t["id"] for t in api.app_info()["themes"]] == [t["id"] for t in themes.THEMES]
+
+
+def test_grey_words_on_a_selected_row_are_readable():
+    # The Pages list's page numbers and sizes are grey; on the selected page's row (--pressed) they
+    # must keep 4.5:1 too (2026-12-09: Tomorrow, Tomorrow Night and Chalkboard's grey had 4.4:1 there)
+    with open(os.path.join(UI, "css", "app.css"), encoding="utf-8") as f:
+        css = f.read()
+    rule = re.search(r"\.page-list li:is\(\.current, \.selected\) :is\(\.page-num, \.page-size\) \{ color: var\((--[a-z-]+)", css)
+    used = rule.group(1) if rule else "--muted"
+    slot = {v: k for k, v in themes.VARS.items()}[used]
+    low = [(t["id"], round(themes.contrast(t["colors"][slot], t["colors"]["pressed"]), 2)) for t in themes.THEMES
+           if themes.contrast(t["colors"][slot], t["colors"]["pressed"]) < 4.5]
+    assert low == []
+    # Every other theme's grey is as it was there
+    assert sum(t["colors"]["muted_pressed"] != t["colors"]["muted"] for t in themes.THEMES) == 3

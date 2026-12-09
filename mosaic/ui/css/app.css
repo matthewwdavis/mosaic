@@ -26,6 +26,7 @@
   --ruler-tick: #888881;
   --guide-line: #0086b4;
   --page-edge: #e53500;
+  --muted-pressed: #55554f;
   color-scheme: light;
 }
 /* These are the Light theme's colours. The theme chosen in Settings (mosaic/themes.py) is
@@ -246,6 +247,8 @@ body.resizing-panel { cursor: col-resize; user-select: none; }
 .page-num { font-variant-numeric: tabular-nums; color: var(--muted); min-width: 1.2rem; }
 .page-name, .layer-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .page-size { color: var(--muted); font-size: 0.78rem; white-space: nowrap; }
+/* (on a selected row: the theme's grey, or one closer to its text where the grey wouldn't keep 4.5:1 there) */
+.page-list li:is(.current, .selected) :is(.page-num, .page-size) { color: var(--muted-pressed, var(--muted)); }
 .layer-list li.empty { cursor: default; color: var(--muted); }
 /* The Objects list is a tree: parts indented under their group, which opens with the triangle */
 .layer-list li { padding-left: calc(0.3rem + var(--depth, 0) * 1rem); }
