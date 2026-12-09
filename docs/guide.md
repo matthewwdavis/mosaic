@@ -115,7 +115,8 @@ object, so you can see the object's own edges while you move and resize it.
 **The menu bar** (Mac): along the top of the screen, as for any Mac app.
 - **mosaic:** About mosaic, Settings… (⌘,), Hide, Quit.
 - **File:** New, Open…, Open Recent, Close, Save, Save As…, Save Checkpoint…, Rename…, AutoSave,
-  History… (Browse Versions… while [History](#history) is off), Refresh All Pictures, Export…, Check
+  History… (Browse Versions… while [History](#history) is off, or still bringing in what mosaic kept
+  before it), Refresh All Pictures, Export…, Check
   Before Export…, Figure Report…. New and Open open a window of their own (see
   [Saving](#saving-linked-files-and-recovery)), and the menus work in the window in front.
 - **Edit:** Undo, Redo, Cut, Copy, Paste, Paste as Picture, Duplicate, Transform Again, Delete,
@@ -1585,7 +1586,7 @@ under one name. As with exporting, the window then closes and a note names the f
   switch away. It's the figure's own switch, saved with it, so it's on
   again next time. A figure never saved is saved first. Closing it saves without asking.
   Turning it off saves once more.
-- **Earlier versions** (while [History](#history) is off): each time a figure is saved over, the
+- **Earlier versions** (while [History](#history) is off, and the only ones then): each time a figure is saved over, the
   file as it was is kept first (its last 10; with AutoSave, at most one every 10 minutes). **File ▸
   Browse Versions…** lists them,
   with the copies kept while editing, and **Put back** replaces the figure with one: Undo brings
@@ -1667,12 +1668,15 @@ versions of your figures, it offers once to turn it on.
   history doesn't have yet (open it and save it), or shares no past with this figure.
   Renaming the file (File ▸ Rename…) keeps its history.
 - **Turning History on** brings in the earlier versions and the copies kept while editing that
-  mosaic kept before, with their dates (they stay where they were too). While History is on,
-  those aren't kept any more and **Browse Versions…** gives way to **History…**. A figure saved
-  before History lists them once it's saved again (its file then takes them up); Save As before
-  then carries them into the new file's history too. Turned off, nothing new is kept and
-  everything is as before; what History has kept stays, and File ▸ History… still looks back,
-  restores and opens a copy.
+  mosaic kept before, with their dates. They stay where they were too, untouched, and **File ▸
+  Browse Versions…** still shows them until History has brought them all in; then it gives way to
+  **History…**. While History is on, no more of those are kept, and none are removed. A figure saved
+  before History lists them once it's saved again (its file then takes them up, even if you
+  renamed or moved it in the Finder meanwhile); Save As before then carries them into the new
+  file's history too. Turned off, nothing new goes into History and mosaic keeps earlier versions
+  as before; what History has kept stays, and File ▸ History… still looks back, restores and opens
+  a copy. Turned on again, or on another day, whatever mosaic kept meanwhile is brought in too
+  (when it's turned on, and each time mosaic starts while some are waiting).
 - **Settings ▸ History** has every option: a checkpoint each time you save; one while you edit
   every 5, 10 or 30 minutes, or never; how many to keep as they age (or none past a year); whether
   the versions brought in from before History thin out too (they're kept as they were unless you
@@ -1693,8 +1697,11 @@ versions of your figures, it offers once to turn it on.
   how much of GitHub's large-file storage it uses (files over 100 MB go there: 1 GB is free).
   Backups have a GitHub sign-in of their own, apart from the one for updates: Settings ▸ History
   has **Sign In to GitHub…** (a code you type on GitHub's page, once on this computer), then says
-  which account. If mosaic's GitHub app isn't installed on your account yet, or isn't allowed
-  something backups need, it says what, with **Install on GitHub…** or **Review on GitHub…** and
+  which account. The GitHub app that makes the backups needs installing once on your GitHub
+  account (any account can have it; it reaches only the backups it makes): **Install on GitHub…**
+  opens GitHub's page for that, before you sign in or whenever it's missing; once backups work,
+  **Manage on GitHub…** opens the same page, to install it on another account too. If it isn't
+  allowed something backups need, Settings ▸ History says what, with **Review on GitHub…** and
   **Check Again**; **Sign Out of GitHub** forgets the sign-in here (the backups stay on GitHub).
   Until then backups aren't offered and nothing is sent. A backup renamed on
   GitHub is followed; one deleted there is made again. A backup never replaces checkpoints this
