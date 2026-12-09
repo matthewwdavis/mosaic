@@ -95,6 +95,11 @@ clicking elsewhere sets it too; Escape puts the zoom back as it was. A number pa
 goes to that limit. The **▾** beside it lists set zooms from 25% to 4000% and Fit page in window
 (↓ opens it from the keyboard, ↑ ↓ and Enter choose).
 
+**Fit on window resize:** at Fit, making the window bigger or smaller (dragging its edge, zooming
+it, full screen) or changing a side panel's width fits the page to the new space. At a zoom of
+your own, the zoom stays and the middle of the view stays in the middle. Turn it off with **Fit on
+resize** on the View tab (or View > Fit on Window Resize, or Settings): Fit's zoom then stays too.
+
 **Panel widths:** drag the inner edge of either side panel to make it wider or narrower (or
 focus the edge and use the arrow keys). Double-click the edge to put the panel back. mosaic
 remembers the widths.
@@ -109,7 +114,8 @@ object, so you can see the object's own edges while you move and resize it.
   Before Export…, Figure Report…. New and Open open a window of their own (see
   [Saving](#saving-linked-files-and-recovery)), and the menus work in the window in front.
 - **Edit:** Undo, Redo, Cut, Copy, Paste, Paste as Picture, Duplicate, Transform Again, Delete,
-  Select All, Select Same, Copy Style, Paste Style. While you type in a box, they work on its
+  Select All, Select Same, Copy Style, Paste Style, Pick Colour from Page (the
+  [eyedropper](#colours-used-and-the-eyedropper)). While you type in a box, they work on its
   text.
 - **View:** zoom, Fit Page and Centre Page; Rulers, Grid, Guides and Snap, ticked when on; the
   colour-vision preview, and Side by Side…; full screen.
@@ -304,9 +310,12 @@ to the other app. If you paste straight away, the app waits a few seconds for it
 apps get nothing from a mosaic copy; mosaic windows still paste it.
 
 - **Linked and stored:** a placed file stays **linked**, so when the file changes (you re-run your
-  R code and it saves under the same name), the picture updates within a couple of seconds. It
-  keeps its place and its scale, so a plot saved larger gets larger on the page, from its top-left
-  corner. Undo (⌘Z) puts back the version before, which then stays until the file is saved again.
+  R code and it saves under the same name), the picture updates within a couple of seconds. Saved
+  at the same size, it keeps its crop and scale. Saved at **another size**, it starts again as if
+  you'd just placed the new file: at 100%, uncropped and unstretched, with no crop shape, from the
+  same top-left corner, and it keeps its rotation, name, group, layer, border and the rest (see
+  [A file back at another size](#a-file-back-at-another-size)). Undo (⌘Z) puts back the version
+  before, which then stays until the file is saved again.
   That undo asks first, naming the pictures it would roll back, so a run of ⌘Z can't undo an
   update by mistake: **Roll back** rolls them back, **Cancel** keeps the update.
   A copy is also stored in the document, so it opens complete anywhere. Hold **Option (Alt)**
@@ -380,13 +389,28 @@ the frame shrinks to it.
   rather than pictures; Check goes by the kind. **Automatic**, the default, is mosaic's guess from
   the picture's pixels, and says what it guessed (a labelled photo saved as JPEG can pass for a
   plain one).
-- **Replace…** swaps in another file, keeping the position and scale. Shift-drop a file onto a
-  picture does the same.
+- **Replace…** swaps in another file, keeping the position. A file of the same size keeps the
+  scale (uncropped); one of another size goes in at 100%, as a re-saved file does (below). Shift-drop
+  a file onto a picture does the same.
 - **Show file** reveals the linked file in Finder or Explorer.
 - **Unlink** stops following the file and keeps the stored copy.
 
 Its position, size (proportions kept), rotation and flips are at the top of the properties panel;
 the Arrange tab has its **Transparency**.
+
+### A file back at another size
+
+When a picture's file comes back at a different size (saved again by R, **Refresh All Pictures**,
+or **Replace…**), the picture is set to 100% of the new file, uncropped, with no crop shape, so
+Check finds it at true size. Its top-left corner, rotation, flips, name, group, layer, border and
+everything else stay. A file back at the same size changes nothing but the picture.
+
+If it had been cropped or scaled, **Restore previous adjustments** shows under its size at the top
+of the properties panel. It puts back what the picture had, on the new file: the crop as the same
+share of each side (10% off the left stays 10% off the left), the same scale across and down, and
+its crop shape, from the same top-left corner. That's one step ⌘Z undoes. The offer is saved with
+the figure, so it's still there after closing and opening it; it goes once you resize or crop the
+picture yourself (moving or turning it doesn't count), or when its file changes again.
 For screen readers, give each picture a **Description** in the Object section.
 
 ### Dangerous mode: editing a plot's own text
@@ -562,18 +586,29 @@ height you drag at, with the label above. Drag upright instead for one with its 
 - **Text (T):** click to type, or drag to make a box the text wraps in. Press **Escape** when
   done. Double-click any text, or select it and press Enter, to edit it again. In the editor, ⌘B,
   ⌘I and ⌘U make the selected words bold, italic or underlined, and ⌘⇧= and ⌘= superscript or
-  subscript; Shift+Return starts a new line. With text boxes selected rather
-  than typed in, ⌘B, ⌘I and ⌘U change all their text.
+  subscript; Shift+Return starts a new line. As in a word processor, ⌘B makes the selected words
+  bold unless they all are already (then it takes bold off them); with nothing selected it sets
+  what you type next. What you see while typing is exactly what the box keeps when you finish.
+  With text boxes selected rather than typed in, ⌘B, ⌘I and ⌘U change all their text.
+- **Copy and paste in text:** words copied from mosaic text keep their font, size, colour, bold
+  and so on when pasted into mosaic text. Text from other apps comes in as plain text, in the
+  look of where it goes.
 - **Typing in a shape:** double-click it (or select it and press Enter). What you type sits where
   it will be drawn: in the middle of the shape for a new shape's text, or at the top or bottom
   when its vertical position says so. Text taller than the shape spills out above and below.
   While you type, the Home tab shows with all its text tools, as in a text box (below).
 - **Text** in the Home tab, in two rows: text style, font, size, **Bigger** and
   **Smaller** (⌘⇧> and ⌘⇧<, through 5, 5.5, 6, 6.5… pt), line spacing; bold, italic,
-  underline, superscript, subscript, colour (swatches, or any colour), left, centre or right, and
-  top, middle or bottom of the box.
+  underline, superscript, subscript, colour (swatches, the figure's colours, recent ones, or any
+  colour) with the eyedropper beside it, left, centre or right, and top, middle or bottom of the box.
+  - **Font** and **size**: type a font's name or any size (decimals too: 7.5, or 7,5), then Enter,
+    Tab or click elsewhere; Escape puts it back. The **▾** beside each lists every font, or the
+    sizes from 4 to 72 pt, the one in use ticked, whatever the box shows. Typing in the font box
+    narrows its list to the fonts with what you've typed in their names. The properties panel's
+    Font works the same way.
   - With text boxes selected, one or several, it changes all their text. It shows what they
-    share: a blank font or size means they differ.
+    share: a blank font or size means they differ, and bold, italic or underline half pressed
+    means some of the text has it and some doesn't.
   - While you type, it changes only the selected words, or with none selected what you type next.
     Alignment, line spacing and text styles go to the lines the selected words are in. Each change
     is an undo step of its own: ⌘Z straight after one takes it back, and you carry on typing.
@@ -593,7 +628,8 @@ height you drag at, with the label above. Drag upright instead for one with its 
 - **Symbols** (Text tab): µ, °, ±, ×, arrows, ⇌, ‰, primes, Å and the Greek letters, put in where
   the cursor is while you type, or at the end of the selected text box otherwise.
 - The properties panel's **Text** tab sets the font, size (in points), colour, bold, italic and
-  underline for the whole box (while you type in it too), and alignment, vertical position,
+  underline for the whole box, or while you type for the selected words, as the Home tab does
+  (a blank box or "Mixed" means they differ), and alignment, vertical position,
   wrapping, **Resize the box to fit the text** and **Kerning**.
 - **Kerning** sets letter pairs such as "To", "AV" and "Ty" closer, by as much as the font says
   (its own kerning table). New text is kerned, at every size; text made before mosaic kerned
@@ -644,6 +680,33 @@ height you drag at, with the label above. Drag upright instead for one with its 
 
 Helvetica is used if you have it, Arial otherwise (it has the same letter widths). Text stays
 real text in PDF and SVG exports, with the fonts embedded.
+
+### Spelling
+
+mosaic checks spelling the way prose does, with a plain dictionary on your computer: nothing is
+sent anywhere, and no AI is involved.
+
+- **While you type** in a text box, a shape's text or a bracket's label, misspelled words get a
+  wavy red underline. The word you're typing waits until you move on from it. The underline only
+  shows on screen: it isn't part of the text, and exports never have it.
+- **Right-click an underlined word** (or press Shift+F10 with the cursor in it) for its guesses,
+  **Learn Spelling** and **Ignore Spelling**. A guess replaces the word as if you'd typed it, in
+  the same font and style. Ignore lasts until mosaic closes. Learn keeps the word for good.
+- **Check Spelling…** (Edit menu, the View tab, ⌥⌘L; F7 on Windows and Linux) goes through every
+  text in the figure, page by page, from the top: text boxes, shapes' text, panel labels,
+  brackets' labels, symbols' text and the descriptions for screen readers. It shows each
+  misspelled word in its sentence, selects its object, and offers **Change**, **Change All**
+  (this word everywhere after it), **Ignore**, **Ignore All** and **Learn**. Every change is an
+  ordinary edit that ⌘Z takes back.
+- **The switch:** Edit ▸ **Check Spelling While Typing**, **As you type** in the View tab, or
+  Settings ▸ Spelling. It's on unless you turn it off. Off, nothing is underlined, but Check
+  Spelling still works.
+- **Words learned are shared with prose.** Both apps keep them in one list. On a Mac they also go
+  into the Mac's own dictionary, so other Mac apps know them too. Settings ▸ Spelling lists them,
+  with **Forget** for each.
+- **The English:** US, UK, Canadian or Australian (Settings ▸ Spelling). On a Mac the words are
+  looked up in the Mac's own dictionary. On Windows and Linux mosaic uses the SCOWL word list
+  (see THIRD_PARTY_NOTICES.md).
 
 ## Equations
 
@@ -713,7 +776,8 @@ LaTeX's maths, not whole LaTeX documents).
 - **Corner rounding** (0-100%) rounds every straight-edged shape's corners (triangles, polygons,
   stars, arrows). 100% is as round as the shape allows; a triangle becomes a circle.
 - **Fill**: none, a colour with transparency, or a gradient. Every colour has a picker and a hex
-  code (`#1A2B3C`) you can type or paste.
+  code (`#1A2B3C`) you can type or paste, the [swatch button](#colours-used-and-the-eyedropper)
+  with the figure's colours and your recent ones, and an eyedropper to pick a colour from the page.
   - **Linear gradient**: a blend at any angle (90° runs top to bottom).
   - **Radial gradient**: circles from the middle or a corner, out to the far corner.
 
@@ -1058,16 +1122,39 @@ the line (colour, width, dashes, ends, corners), the fill, the outline and the a
 - **New style from this object…** (the **Object style** section at the top of a line's or
   shape's **Style** tab) names the selected object's look and links the selected objects to it.
   A line's style has no fill; a closed shape's has no arrowheads.
-- **Object style** in the same section gives another object a style.
-- Objects using a style follow it. To change a style, give one object the look you want and
-  click **Update the style to match**: every object using the style changes too, except for what
-  you've changed by hand in an object (its colour, say, or its line width), which it keeps.
-- When an object differs from its style, the section says so; **Clear changes** puts it back.
-- **Object styles** (Home tab) lists them, with what each looks like and how many objects use it:
-  rename one, or delete it (the objects keep their look). Copy style and Paste style carry the
-  link to an object style along, and colours in a style can be [swatches](#swatches).
+- **What the style sets:** the same window has a tick box for each part of the look, with the
+  object's value beside it, all ticked at first. Untick what each object should keep for itself:
+  untick the line colour, say, and the style gives every arrow its width, dashes and arrowheads
+  but leaves each its own colour. The tick box beside a group's name (Line, Fill, Outline,
+  Arrowheads) ticks or unticks the whole group.
+  - **Line:** colour (or no line), transparency, width, dashes (with their spacing), ends,
+    corners.
+  - **Fill:** colour or gradient (or no fill), transparency.
+  - **Outline:** colour and transparency (or no outline), width, sides and gaps.
+  - **Arrowheads:** both ends together.
+- **Object style** in the same section gives another object a style: what the style sets changes,
+  and nothing else. It's one step to undo.
+- Objects using a style follow it, in what it sets. To change a style, give one object the look
+  you want and click **Update the style to match**: every object using the style changes too,
+  except for what you've changed by hand in an object (its colour, say, or its line width), which
+  it keeps. What the style doesn't set stays as each object has it.
+- When an object differs from its style in what the style sets, the section says so; **Clear
+  changes** puts that back. A style that sets only part of the look says which part.
+- **Edit style…** (in the section, or **Edit…** in the Object styles list) renames a style and
+  changes its tick boxes. Objects using it take what you tick now; what you untick stays as they
+  have it.
+- **Object styles** (Home tab) lists them, with what each looks like, labels for what each sets
+  ("Line" for all of it, "Line: width, dashes" for part of it; rest the pointer on them for what it
+  leaves to each object) and how many objects use it: edit one, or delete it (the objects keep
+  their look). Copy style and Paste style carry the link to an object style along (with the
+  copied object's whole look), and colours in a style can be [swatches](#swatches).
+- Styles from figures made before tick boxes set everything, as they did.
 
 <img src="images/objectstyles.png" alt="An arrow made thicker by hand: its Style tab says it differs from the Callout arrow style" width="264">
+
+<img src="images/styleaspects.png" alt="The New object style window: tick boxes for the line, outline and arrowheads, with the line colour unticked" width="420">
+
+<img src="images/styleslist.png" alt="The Object styles list: three styles, each with labels of what it sets, such as Line: width, dashes, ends" width="420">
 
 ## Swatches
 
@@ -1091,6 +1178,39 @@ treatment, so every panel uses exactly the same colours.
   every figure, e.g. your lab's colours. Swatches you rename or delete in a figure don't change
   the library.
 - Deleting a swatch keeps the colours; only the links go. Copy style and Paste style carry links.
+
+### Colours used and the eyedropper
+
+Every colour menu (the swatch button beside a fill, line, outline, gradient stop, scale bar or
+text colour, and **Text colour ▾** on the Home tab) ends with two rows of colours under the
+swatches:
+
+- **This figure:** the colours the open figure already uses (fills, lines, outlines, text), the
+  most used first, up to two rows of ten.
+- **Recent:** the last 10 colours you applied in any figure, newest first, each once. mosaic
+  remembers them between launches, and every window shares them. A colour counts once it's
+  applied: chosen from a menu, typed as a hex code, picked with the eyedropper, or chosen in the
+  system's colour picker (once you stop dragging in it, not at every step).
+
+Click a colour to use it; rest the pointer on it for its hex code (and its swatch's name, if it has
+one) and how it's used. In the menu, ← and → move along a row, ↓ and ↑ to the next line.
+
+**The eyedropper** (the pipette beside every colour, or **⇧I**, Shift+I off the Mac) picks a colour from the page:
+click anywhere on it and the colour drawn there is used, a placed plot's own colours too. It reads
+the figure as it exports, so the screen's colour profile and the colour-vision preview don't
+change what you get. While it's on, the pointer over the page is a pipette and the button is lit.
+**Escape**, **⇧I** again or a click outside the page cancels it. Each colour picked goes first in
+**Recent**.
+
+- **⇧I** works on the selection without opening anything: it picks for the colour you changed
+  last (fill, line, text or outline) when the selection has one, and otherwise for its main
+  colour: a shape's fill, else its line, else its text (so a text box's text). With a group
+  selected it colours what's inside. With nothing selected, the colour just goes into **Recent**,
+  to use later.
+- **I** on its own is Insert picture. While you type in a box, **I** and **⇧I** are just letters.
+- While you type in a box, the eyedropper beside **Text colour** (Home tab or properties panel)
+  colours the words highlighted, or with only the caret what you type next, and you go on typing
+  (⌘Z straight after takes it back). **I** there types the letter.
 
 ## Symbols
 
@@ -1313,6 +1433,8 @@ blind" (or "color blind"), or a name such as "deuter".
   embedding missing fonts (on).
 - **Resolution** for PNG, TIFF and JPEG: 300, 600 or 1200 dpi, or any other.
 - **Pages:** this page, the selected pages, or all pages. **Background:** transparent or white.
+- **PDF pages** (with PDF ticked and more than one page chosen): **One PDF with every page**, or
+  **A separate PDF for each page**, named as the PNGs are (`main_figures_v4_01_Fig_1.pdf`).
 - **The page's journal:** for a page with a journal's size, the window says which files the
   journal takes, in what colour and how big, and flags the settings it doesn't take as you
   choose them: a format (PLOS Genetics takes only TIFF and EPS), too low or high a resolution
@@ -1321,9 +1443,15 @@ blind" (or "color blind"), or a name such as "deuter".
   set them. Once written, files bigger than the journal takes are flagged in the note.
 
 Click **Export…** and choose a name and folder (it offers the document's own name, `main_figures_v4` for
-`main_figures_v4.mff`); one file is written per format. A PDF holds all the
-chosen pages; the other formats write one file per page.
+`main_figures_v4.mff`, with the first ticked format's extension); one file is written per format.
+Whatever extension the name ends in is dropped and each format's own added. A PDF holds all the
+chosen pages, unless PDF pages says a separate PDF for each; the other formats write one file per
+page, the name followed by the page's number and name (`main_figures_v4_01_Fig_1.png`). A single
+page is just the name (`main_figures_v4.png`).
 Your choices are remembered for next time.
+
+What the window and the note say name only the formats being written: PNG, TIFF, JPEG and EPS
+are drawn from a PDF made in memory, which isn't mentioned unless you export a PDF too.
 
 **While it exports** (a 6-page figure as PDF, PNG and SVG takes about 25 seconds), the window's
 settings are greyed out and a bar at the top fills as it goes, saying what it's on ("Drawing PNG
@@ -1428,8 +1556,9 @@ under one name. As with exporting, the window then closes and a note names the f
   right-click the page) reads every linked picture on every page again from its files now,
   without waiting for the check. It takes an update you undid before, and copies of a plot saved
   beside its file since you placed it (a PDF or SVG that wasn't there yet), so each export can use
-  its own copy. Pictures keep their place and scale, the status bar says what changed and which
-  files weren't found, and ⌘Z undoes it in one step.
+  its own copy. Pictures keep their place (and their crop and scale, unless the file changed size:
+  [A file back at another size](#a-file-back-at-another-size)), the status bar says what changed
+  and which files weren't found, and ⌘Z undoes it in one step.
 - **Recovery:** unsaved work is copied 10 seconds after you stop changing things, at once when
   you switch to another app or window, at least once a minute while you keep working, and as a
   window closes without saving. If mosaic closes unexpectedly, it offers the work back next time:
@@ -1455,52 +1584,113 @@ under one name. As with exporting, the window then closes and a note names the f
 ## History
 
 History keeps each figure's past on this computer, so you can go back to any point, name the
-ones that matter and keep alternate versions side by side. It's off until you turn it on in
+ones that matter and keep drafts side by side. It's off until you turn it on in
 **Settings ▸ History** (or when **File ▸ Save Checkpoint…** asks). If mosaic has kept earlier
 versions of your figures, it offers once to turn it on.
 
 - **Checkpoints:** with History on, mosaic keeps a checkpoint of the figure each time you save it
   (with AutoSave, at most one every 10 minutes) and every 10 minutes while you edit without
-  saving. Saving a figure that hasn't changed keeps none. Checkpoints are kept in the `.mosaic`
+  saving (Settings ▸ History sets those 10 minutes for both: 5, 10, 30 or never). Saving a figure that hasn't changed keeps none. Checkpoints are kept in the `.mosaic`
   folder in your home folder, outside the figure's file: a `.mff` you send to someone holds the
   figure only. A picture used by many checkpoints, or by several figures, is kept once.
 - **File ▸ History…** (⌘⇧H) lists the figure's checkpoints, newest first, under each day, with
-  the ones that have a name in bold. Choose one, then:
+  a small picture of each one's page 1 and the ones that have a name in bold. Choose one, then:
   - **Restore** makes it the figure again and saves it. What was there stays in History (as the
-    checkpoint before), so you can restore that one to undo it; Undo (⌘Z) also puts the figure
-    back.
+    checkpoint before): **Undo Restore**, in the panel and in the status bar at the foot of the
+    window, puts it back in one click; Undo (⌘Z) also puts the figure back. A restored figure's
+    linked pictures stay as they were at that checkpoint: they update again when their files
+    change on disk, or when you choose **Refresh All Pictures**.
   - **Open as Copy…** saves it as a new figure under a name you choose, and opens it. The copy's
     history starts with this figure's, up to that checkpoint.
+  - **Compare…** opens it beside the figure as it is now (unsaved changes too), to look at,
+    changing nothing. Above each side you can choose what it shows: the figure as it is now, or
+    any checkpoint of any draft; **Swap Sides** swaps them. Pages are matched up side by side (a
+    page added or removed shows beside an empty space). What changed is outlined over the pages:
+    green for what was added (on the right), orange for what was removed (on the left), blue for
+    what changed (on both), each with a word or two. The list beside them says it all in words,
+    page by page ("Text box “a” — moved, text changed"; pages added, removed, moved or changed;
+    the figure's own settings). Click a line, or go through the list with ↑ and ↓, to pick its
+    object out on both sides and scroll to it. **Zoom** (Fit width, or 25% to 400%: type one or
+    choose from ▾) sizes both sides alike; scrolling one scrolls the other unless you untick
+    **Scroll together**, and **Marks** hides the outlines. Pages are drawn as they come into view,
+    so a large figure opens at once. It works with History off too. **File ▸ Compare with a
+    Checkpoint…** (⌥⌘C; also in command search, ⌘⇧P) opens it without the panel: the newest
+    checkpoint (the one before it when nothing is unsaved) beside the figure as it is.
   - **Name…** gives it a name (or changes or removes one). **Delete…** removes it (the newest
     stays: it's the figure as it is).
+  - **Combine…** (shown while you look at another draft's checkpoints) brings the changes made in
+    that draft since the two parted into the draft that's open. A window says what comes in and
+    lists anything changed differently in both (or changed in one and deleted in the other), one
+    per row, with a small picture of it in each: choose **Keep this figure's** (the start) or
+    **Use the other's** for each, then **Combine**. Changes to different things, or to different
+    parts of one thing (moved in one, recoloured in the other), all come in. The result is one
+    Undo step and is saved; **Undo Combine**, in the panel and in the status bar, puts the figure
+    back as it was. Combine needs History on.
   - **While editing** shows or hides the checkpoints kept while you edited; **Named only** shows
     just the named ones. The foot of the list says how much room the figure's history takes.
 - **File ▸ Save Checkpoint…** (⌥⌘S) keeps the figure as it is now under a note, such as "Sent to
-  the journal". Unsaved changes are saved first. A checkpoint with a name is kept until you
-  delete it.
-- **Alternate versions:** **New Alternate Version…** starts another version of the figure from the
-  chosen checkpoint (a layout for a talk, say), puts it in the window and saves it; the version
-  you were on stays as it was. The **Version** menu shows another version's checkpoints, and
-  **Switch to This Version** opens it. Each version keeps its own checkpoints. **Rename…** renames
-  a version and **Delete Version…** removes one you're not on (**Bring Back a Version…** brings it
-  back within 30 days).
+  the journal". Unsaved changes are saved first (and a copy made outside mosaic, or a figure
+  saved before History, is saved first too, so the checkpoint is in its own history). A
+  checkpoint with a name is kept until you delete it.
+- **Drafts:** **New Draft…** starts another draft of the figure from the chosen checkpoint (a
+  layout for a talk, say), puts it in the window and saves it; the draft you were on stays as it
+  was. The **Draft** menu shows another draft's checkpoints, and **Switch to This Draft** opens
+  it. Each draft keeps its own checkpoints. **Rename Draft…** renames a draft and **Delete
+  Draft…** removes one you're not on (**Bring Back a Draft…** brings it back within 30 days).
+  While a draft other than the figure's first is open, the status bar says which (click it for
+  File ▸ History…).
 - **Thinning:** as checkpoints age, fewer are kept: all from the last hour, then one an hour for a
   day, one a day for a month, one a week for a year, then one a month. Named checkpoints, and the
-  ones an alternate version or a copy started from, are always kept.
+  ones a draft or a copy started from, are always kept.
 - **Save As** gives the new file a history of its own that starts with the original's past. A copy
   made outside mosaic (duplicated in the Finder, say) does the same the first time it's saved, or
   as Settings ▸ History says: share the original's history, start empty, or ask each time.
+  Until then, File ▸ History… on such a copy says so rather than showing the original's.
+- **File ▸ Combine with a Copy…** (greyed while History is off; from command search it says why
+  and opens Settings ▸ History) brings the changes made in a copy of this
+  figure back into it: one made with Save As or Open as Copy, or one copied in the Finder and
+  since saved in mosaic. Choose the copy's file; the same Combine window as for a draft follows.
+  It says so when the file is this figure itself, has no history of its own (saved while History
+  was off, or a Finder copy not yet saved in mosaic: open it and save it once), has changes its
+  history doesn't have yet (open it and save it), or shares no past with this figure.
   Renaming the file (File ▸ Rename…) keeps its history.
 - **Turning History on** brings in the earlier versions and the copies kept while editing that
   mosaic kept before, with their dates (they stay where they were too). While History is on,
-  those aren't kept any more and **Browse Versions…** gives way to **History…**. Turned off,
-  nothing new is kept and everything is as before; what History has kept stays.
+  those aren't kept any more and **Browse Versions…** gives way to **History…**. A figure saved
+  before History lists them once it's saved again (its file then takes them up); Save As before
+  then carries them into the new file's history too. Turned off, nothing new is kept and
+  everything is as before; what History has kept stays, and File ▸ History… still looks back,
+  restores and opens a copy.
 - **Settings ▸ History** has every option: a checkpoint each time you save; one while you edit
   every 5, 10 or 30 minutes, or never; how many to keep as they age (or none past a year); whether
   the versions brought in from before History thin out too (they're kept as they were unless you
-  tick it); copies made outside mosaic; a warning when all history together passes a size (2 GB;
-  0 never); and **Clean Up Now**, which thins every figure's checkpoints by those rules and frees
+  tick it); copies made outside mosaic; a notice when all history together passes a size (2 GB;
+  0 never; said once, in the status bar); and **Clean Up Now**, which thins every figure's checkpoints by those rules and frees
   the room nothing uses any more.
+- **File ▸ Export with History…** saves the figure, then writes a copy of its file that carries
+  its whole History (every draft, checkpoint and name), to send to someone or move to another
+  computer. It opens like any figure, in any mosaic. Opened where History is on, its History
+  comes in, joined with what's there (never twice; drafts that went another way come in as
+  “… (imported)”, and a newer checkpoint than the file's is put in the window); with History off,
+  mosaic offers to turn it on first. Saved again, the file holds the figure only.
+- **Backups to GitHub** (not set up yet in this copy of mosaic: Settings ▸ History says so, and
+  nothing is sent; once it is, off until you turn them on in Settings ▸ History): each figure's History
+  goes to a private backup on GitHub of its own, in your account, made for it the first time
+  (GitHub's site lists it among your “Repositories”, named `mosaic-<the figure's name>-…`), after each named checkpoint, once a day, or only when you click
+  **Back Up Now** in File ▸ History…, whose foot says when it was last backed up, or why not, and
+  how much of GitHub's large-file storage it uses (files over 100 MB go there: 1 GB is free).
+  Backups have a GitHub sign-in of their own, apart from the one for updates: Settings ▸ History
+  has **Sign In to GitHub…** (a code you type on GitHub's page, once on this computer), then says
+  which account. If mosaic's GitHub app isn't installed on your account yet, or isn't allowed
+  something backups need, it says what, with **Install on GitHub…** or **Review on GitHub…** and
+  **Check Again**; **Sign Out of GitHub** forgets the sign-in here (the backups stay on GitHub).
+  Until then backups aren't offered and nothing is sent. A backup renamed on
+  GitHub is followed; one deleted there is made again. A backup never replaces checkpoints this
+  computer doesn't have: bring them in first with Restore from Backup.
+- **File ▸ Restore from Backup…** lists the figures backed up to your GitHub account (or takes a
+  backup's address), brings the one you choose into History (on a new computer, say, or after
+  another computer backed it up), and keeps the figure where you say, carrying on with that
+  History.
 
 ## PowerPoint slides
 
@@ -1592,6 +1782,9 @@ The gear button (⌘,):
   is solid whatever you choose, and with Increase Contrast nearly solid. On a Mac it's the system's
   own glass (Liquid Glass on macOS 26 and later, the frosted look of Finder's sidebar before that);
   on Windows and Linux mosaic imitates it, and Windows' Transparency effects switch turns it off.
+  With glass on, the side panels, the tool bar and the canvas stand apart from each other as raised
+  panes, with a little glass between them, and parts that stay put while a panel scrolls (the
+  properties panel's size and tabs) are solid, so nothing scrolled shows through them.
 - **Measurements:** the unit for positions and sizes (cm by default; mm, points or inches) and for
   page sizes (mm). Font sizes and line widths are always in points.
 - **Interface:** text size, labels under toolbar buttons, the ribbon's tab following what you
@@ -1603,6 +1796,8 @@ The gear button (⌘,):
   the same callouts.)
 - **Rulers, grid, guides and the page edge:** what's shown, snapping, the page's edge over objects
   and dimming off the page, the grid's spacing and how many finer lines each square has.
+- **Spelling:** check spelling as you type (on unless you turn it off), the English the words are
+  checked in, and the words learned, with Forget (see [Spelling](#spelling)).
 - **Unsaved work:** recovery copies kept from earlier sessions, with Delete all.
 - **History:** keep a history of your figures (off until you turn it on), and every option for
   it (see [History](#history)).
@@ -1668,7 +1863,7 @@ Press **?** in mosaic for this list.
 | New, Open, Save, Save as | ⌘N, ⌘O, ⌘S, ⌘⇧S | Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S |
 | Close the window | ⌘W | Alt+F4 |
 | Export, Check before export | ⌘E, ⌘⇧E | Ctrl+E, Ctrl+Shift+E |
-| History, Save checkpoint | ⌘⇧H, ⌥⌘S | Ctrl+Shift+H, Ctrl+Alt+S |
+| History, Save checkpoint, Compare with a checkpoint | ⌘⇧H, ⌥⌘S, ⌥⌘C | Ctrl+Shift+H, Ctrl+Alt+S, Ctrl+Alt+C |
 | Undo, Redo | ⌘Z, ⌘⇧Z | Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z |
 | Cut, Copy, Paste, Duplicate | ⌘X, ⌘C, ⌘V, ⌘D | Ctrl+X, Ctrl+C, Ctrl+V, Ctrl+D |
 | Transform again (repeat the last move, resize or turn) | ⌘⇧D | Ctrl+Shift+D |
@@ -1678,6 +1873,7 @@ Press **?** in mosaic for this list.
 | Bigger text, Smaller text | ⌘⇧>, ⌘⇧< | Ctrl+Shift+>, Ctrl+Shift+< |
 | Superscript, Subscript (while typing) | ⌘⇧=, ⌘= | Ctrl+Shift+=, Ctrl+= |
 | Search commands | ⌘⇧P or ⌘/ | Ctrl+Shift+P or Ctrl+/ |
+| Check spelling | ⌥⌘L | F7 |
 | Delete | Delete | Delete or Backspace |
 | Select all | ⌘A | Ctrl+A |
 | Group, Ungroup | ⌘G, ⌘⇧G | Ctrl+G, Ctrl+Shift+G |
@@ -1699,6 +1895,7 @@ Press **?** in mosaic for this list.
 | Shapes menu | S | S |
 | Fill an enclosed area | F | F |
 | Insert picture | I | I |
+| Eyedropper: pick a colour from the page (Escape cancels) | ⇧I | Shift+I |
 | Add page | ⌘⇧N | Ctrl+Shift+N |
 | Settings, Help | ⌘, (comma), ? | Ctrl+, (comma), ? |
 
@@ -1757,7 +1954,9 @@ mosaic update                             # look for an update (--install instal
 ### Figures that rebuild themselves
 
 `mosaic build` is `mosaic export` with one step first: every linked plot is read again from its
-file, as **Refresh All Pictures** (⌘⇧R) does in the app, each keeping its place and scale. Run it
+file, as **Refresh All Pictures** (⌘⇧R) does in the app, each keeping its place (one whose file
+changed size goes to 100% of it, with its old crop and scale kept for **Restore previous
+adjustments** in the app). Run it
 at the end of the script that makes the plots and the finished figure follows the data, without
 opening mosaic:
 

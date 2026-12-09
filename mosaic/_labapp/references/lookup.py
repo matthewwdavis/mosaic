@@ -50,7 +50,7 @@ CSL_JSON = "application/vnd.citationstyles.csl+json"
 
 # Seconds between two requests to one service (its own rules where it has them)
 GAPS = {"crossref": 0.1, "datacite": 0.2, "ncbi": 0.34, "europepmc": 0.2, "arxiv": 3.0, "biorxiv": 0.5,
-        "openlibrary": 0.5, "unpaywall": 0.1, "doaj": 0.5, "retractionwatch": 1.0}
+        "openlibrary": 0.5, "unpaywall": 0.1, "doaj": 0.5, "retractionwatch": 1.0, "pmcidconv": 0.34, "pmcdata": 0.1}
 DEFAULT_GAP = 1.0
 REFUSAL_PAUSE = 30 * 60      # a service that refused is left alone this long
 MAX_PAGE = 2 << 20           # what is read of a web page (its head is enough)

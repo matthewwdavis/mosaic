@@ -10,6 +10,8 @@ same content.
     annotations/<id[:2]>/<id>.json    highlights and margin notes on that reference's PDFs
     folders.json                      {"format": 1, "folders": [{"id", "name", "parent", "order"}]}
     labels.json                       {"format": 1, "labels": [{"id", "name", "colour"}]}
+    dismissed.json                    {"format": 1, "dismissed": [{"id", "doi", "openalex", "title", …}]}: papers the
+                                      person said Do Not Add to (never suggested again); absent means none
     inbox/<id>.json                   a paper a browser extension wrote straight to GitHub, not yet looked up
     files/<sha[:2]>/<sha256>.<ext>    an attached file (in the repository: Git LFS's small pointer)
     .gitattributes                    files/** filter=lfs diff=lfs merge=lfs -text
@@ -22,17 +24,21 @@ from __future__ import annotations
 
 import copy
 import datetime as _dt
+import hashlib
 import json
 import os
 import re
 import secrets
 import uuid
 
+from .. import kept
+
 FORMAT = 1
 ID_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789"
 ID_LEN = 12
 # What each kind of id starts with: references, folders, labels, notes, attachments, annotations
 PREFIX = {"ref": "r", "folder": "f", "label": "l", "note": "n", "attachment": "a", "annotation": "h"}
+DISMISSED_PREFIX = "d"   # (a dismissed paper's id is made from its DOI or another stable id, not drawn at random)
 ID_RE = re.compile(r"^[a-z][a-z0-9]{11}$")
 SHA_RE = re.compile(r"^[0-9a-f]{64}$")
 TIME_RE = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
@@ -66,7 +72,7 @@ def write_json(path: str, obj) -> None:
     try:
         with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(dumps(obj))
-        os.replace(tmp, path)
+        kept.replace(tmp, path)   # (on Windows, tried again while someone has the file open)
     finally:
         if os.path.exists(tmp):
             os.remove(tmp)
@@ -143,6 +149,128 @@ def empty_labels() -> dict:
 
 def empty_annotations() -> dict:
     return {"format": FORMAT, "annotations": []}
+
+
+def empty_dismissed() -> dict:
+    return {"format": FORMAT, "dismissed": []}
+
+
+# Papers not to suggest (dismissed.json) ---------------------------------------------------------------
+#
+# A paper the person said Do Not Add to, wherever archive suggests papers they don't have. Each entry
+# names the paper by the ids that don't change: its DOI (lower case, without doi.org), its OpenAlex
+# work id ("W123…"), for a paper suggested from a shared library that reference
+# ("<library id>/<reference id>"), and for a paper only Semantic Scholar knows its Semantic Scholar
+# paper id ("s2", added 2026-12-06: present only when known, so older entries are unchanged); with
+# the title, authors, year and journal to show in Settings, and when and by whom. Its id is made from
+# the first of those ids in that order ("d" and 11 characters of a hash), so the same paper put away
+# on two devices is one entry when they sync. (An older copy reading an entry it has no id for, one
+# with only "s2", keeps it as it is and matches nothing with it.)
+#
+#   {"id": "d…", "doi": "10.…" | "", "openalex": "W…" | "", "ref": "<library>/<id>" | "",
+#    "s2"?: "<Semantic Scholar paper id>",
+#    "title": "…", "authors": "…", "year": 2019 | null, "journal": "…", "dismissed": "<ISO>", "by": "…",
+#    and "url" where it had a web address of its own}
+
+DISMISSED_IDS = ("doi", "openalex", "ref", "s2")   # (the order an entry's id is made in: s2 last)
+
+
+def norm_doi(doi) -> str:
+    d = str(doi or "").strip()
+    d = re.sub(r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)", "", d, flags=re.I)
+    return d.rstrip(".,;)").strip().lower()
+
+
+def norm_openalex(w) -> str:
+    """"https://openalex.org/W123", "w123" or "W123" as "W123" ("" for anything else)."""
+    w = str(w or "").strip().rsplit("/", 1)[-1].upper()
+    return w if re.fullmatch(r"W\d+", w) else ""
+
+
+def norm_s2(sid) -> str:
+    """A Semantic Scholar paper id: "s2:abc…", a semanticscholar.org/paper/… address or the id itself,
+    as the id in lower case ("" for anything else)."""
+    sid = str(sid or "").strip()
+    if sid.lower().startswith("s2:"):
+        sid = sid[3:]
+    sid = sid.split("?", 1)[0].rstrip("/").rsplit("/", 1)[-1].lower()
+    return sid if re.fullmatch(r"[0-9a-z]{1,64}", sid) else ""
+
+
+def _s2_of(entry: dict) -> str:
+    """A paper's Semantic Scholar id: its "s2", or a work id "s2:…" (the map names works only Semantic
+    Scholar knows so)."""
+    got = norm_s2(entry.get("s2"))
+    if got:
+        return got
+    for field in ("w", "openalex"):
+        v = str(entry.get(field) or "").strip()
+        if v.lower().startswith("s2:"):
+            return norm_s2(v)
+    return ""
+
+
+def dismissed_keys(entry: dict) -> set[str]:
+    """The stable ids a paper (a dismissed entry, or a suggestion with "doi" / "openalex" or "w" /
+    "ref" or "library" + "ref", "s2" or a work id "s2:…") is known by: {"doi:…", "openalex:W…",
+    "ref:<library>/<id>", "s2:…"}."""
+    entry = entry or {}
+    out = set()
+    doi = norm_doi(entry.get("doi"))
+    if doi:
+        out.add(f"doi:{doi}")
+    w = norm_openalex(entry.get("openalex") or entry.get("w"))
+    if w:
+        out.add(f"openalex:{w}")
+    ref = str(entry.get("ref") or "").strip()
+    if ref and "/" not in ref and entry.get("library"):
+        ref = f"{entry['library']}/{ref}"
+    if "/" in ref:
+        out.add(f"ref:{ref}")
+    s2 = _s2_of(entry)
+    if s2:
+        out.add(f"s2:{s2}")
+    return out
+
+
+def dismissed_id(entry: dict) -> str:
+    """An entry's id, the same for the same paper on every device: from its DOI, else its OpenAlex
+    id, else its shared-library reference, else its Semantic Scholar id."""
+    keys = dismissed_keys(entry)
+    first = next((k for kind in DISMISSED_IDS for k in sorted(keys) if k.startswith(kind + ":")), "")
+    if not first:
+        raise ValueError("A paper to put away needs a DOI, an OpenAlex id, a shared library's reference or a Semantic Scholar id")
+    digest = int(hashlib.sha256(first.encode("utf-8")).hexdigest(), 16)
+    tail = ""
+    for _ in range(ID_LEN - 1):
+        digest, r = divmod(digest, len(ID_CHARS))
+        tail += ID_CHARS[r]
+    return DISMISSED_PREFIX + tail
+
+
+def new_dismissed(item: dict, by: str = "") -> dict:
+    """A dismissed.json entry for a suggested paper (its "doi", "openalex" or "w", "ref"/"library",
+    "s2" (or a work id "s2:…"), "title", "authors", "year", "journal")."""
+    item = item or {}
+    ref = str(item.get("ref") or "")
+    if ref and "/" not in ref and item.get("library"):
+        ref = f"{item['library']}/{ref}"
+    year = item.get("year")
+    try:
+        year = int(year) if year not in (None, "") else None
+    except (TypeError, ValueError):
+        year = None
+    entry = {"doi": norm_doi(item.get("doi")), "openalex": norm_openalex(item.get("openalex") or item.get("w")),
+             "ref": ref if "/" in ref else "", "title": str(item.get("title") or ""), "authors": str(item.get("authors") or ""),
+             "year": year, "journal": str(item.get("journal") or ""), "dismissed": now(), "by": by or ""}
+    s2 = _s2_of(item)
+    if s2:
+        entry["s2"] = s2   # (only when known: entries without one keep the shape they always had)
+    url = str(item.get("url") or "").strip()
+    if url.lower().startswith(("https://", "http://")):
+        entry["url"] = url   # (where Open in Browser went for it: an open-access copy or its web page when there's no DOI)
+    entry["id"] = dismissed_id(entry)
+    return entry
 
 
 def ref_defaults() -> dict:
@@ -296,6 +424,13 @@ def validate_annotations(data: dict) -> list[str]:
                 and isinstance(a.get("page"), int) and isinstance(a.get("rects", []), list)):
             errs.append(f"an annotation: {a!r}"[:200])
     return errs
+
+
+def validate_dismissed(data: dict) -> list[str]:
+    if not isinstance(data, dict) or data.get("format") != FORMAT or not isinstance(data.get("dismissed"), list):
+        return ["dismissed.json isn't {format, dismissed}"]
+    return [f"a dismissed paper: {d!r}"[:200] for d in data["dismissed"]
+            if not (isinstance(d, dict) and ID_RE.match(str(d.get("id", ""))) and d["id"].startswith("d") and dismissed_keys(d))]
 
 
 def validate_inbox(data: dict) -> list[str]:

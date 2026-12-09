@@ -167,11 +167,20 @@ class _GitHub(_Objects):
                                     "interval": fake.interval})
         if path == "/login/oauth/access_token":
             if form.get("grant_type") == "refresh_token":
+                if fake.refresh_secret is not None and form.get("client_secret") != fake.refresh_secret:
+                    return self._json(200, {"error": "incorrect_client_credentials",
+                                            "error_description": "The client_id and/or client_secret passed are incorrect."})
                 if form.get("refresh_token") not in fake.refresh_tokens:
-                    return self._json(200, {"error": "bad_refresh_token"})
+                    return self._json(200, {"error": "bad_refresh_token",
+                                            "error_description": "The refresh token passed is incorrect or expired."})
                 fake.refresh_tokens.discard(form["refresh_token"])   # each is used once, as GitHub's are
+                fake.refreshed += 1
                 return self._json(200, fake.issue())
             fake.polls += 1
+            if fake.device_error:   # (a test's: "expired_token", "device_flow_disabled", "incorrect_device_code"…)
+                return self._json(200, {"error": fake.device_error, "error_description": f"stand-in: {fake.device_error}"})
+            if fake.slow_down and fake.polls == 1:
+                return self._json(200, {"error": "slow_down", "interval": fake.interval * 2})
             if fake.deny:
                 return self._json(200, {"error": "access_denied", "error_description": "The user cancelled"})
             if fake.polls <= fake.pending:
@@ -189,6 +198,8 @@ class FakeGitHub:
         self.tokens, self.refresh_tokens = set(tokens), set()
         self.interval, self.pending, self.expires = interval, pending, expires
         self.polls, self.deny, self.issued, self.seen = 0, False, 0, []
+        self.device_error, self.slow_down, self.refreshed = None, False, 0
+        self.refresh_secret = None   # (a string: refreshing needs that client secret, as GitHub's docs say it does)
 
     def releases(self) -> list[dict]:
         path = os.path.join(self.folder, "releases.json")
@@ -267,6 +278,19 @@ def main(owner: str, repo: str, argv=None) -> int:
 # (any name, the token as password) to git and LFS, as GitHub takes them. LFS uploads and downloads
 # go to the other host (like GitHub's storage), which refuses a sign-in. Every request is in `seen`;
 # `lfs_bytes` counts what LFS sent and took (GitHub's bandwidth); `offline = True` drops every connection unanswered.
+# Every repository a git request opens is closed once it's answered; `delete_repository(owner, name)`
+# deletes one as GitHub would (rather than removing its folder from under the stand-in: Windows).
+#
+# For History's backups (labapp/githubaccount.py, historybackup.py) it is also the suite's GitHub App:
+# every repository has an id (`repo_id`), found by it at /repositories/<id>; `rename` moves one and the
+# old name answers 301 (307 for other methods) to its id, as GitHub does; PATCH sets the default
+# branch, visibility, archived, description, name. `install(login, permissions=..., selection="all"
+# or "selected")` turns on the App's rules for the tokens signing in gives (`app_tokens`; the `users`
+# tokens stay unrestricted, as archive's tests use them): such a token reaches only accounts the App
+# is installed on, within its permissions ("Resource not accessible by integration" otherwise), and
+# GET /user/installations lists them; with "selected", repositories the App makes are added to it
+# (as GitHub's docs say). `uninstall`, `revoke(token)` (a token and every refresh token refused from
+# then on), and `before(method, path)`: a test's moment inside a request (signing out mid-backup).
 
 import base64 as _b64
 import hashlib as _hashlib
@@ -348,6 +372,8 @@ class _GitHubSync(_GitHub):
         path = url.path
         token, login = self._login()
         fake.seen.append((method.lower(), self.path, login))
+        if fake.before is not None:
+            fake.before(method, path)
         if fake.offline:   # (as if the connection dropped: no answer at all)
             self.close_connection = True
             return True
@@ -360,17 +386,42 @@ class _GitHubSync(_GitHub):
         if not login:
             return self._json(401, {"message": "Requires authentication"})
         parts = [p for p in path.split("/") if p]
+        app = fake.app_rules(token)
         if path == "/user" and method == "GET":
             return self._json(200, {"login": login, "id": abs(hash(login)) % 100000})
+        if path == "/user/installations" and method == "GET":
+            if not app:
+                return self._json(403, {"message": "You must authenticate with an access token authorized to a GitHub App in order to list installations"})
+            inst = fake.installations.get(login)
+            return self._json(200, {"total_count": int(inst is not None), "installations": [fake.installation_view(login)] if inst else []})
         if path == "/user/repos" and method == "GET":
-            return self._json(200, [fake.repo_view(o, n, login) for o, n in fake.repos() if fake.access(o, n, login)])
+            return self._json(200, [fake.repo_view(o, n, login) for o, n in fake.repos()
+                                    if fake.access(o, n, login) and fake.app_reaches(token, o, n)])
         if path == "/user/repos" and method == "POST":
+            if app and not fake.app_allows(token, login, ("repository_creation", "administration"), "write"):
+                return self._json(403, {"message": "Resource not accessible by integration"},
+                                  {"X-Accepted-GitHub-Permissions": "administration=write; repository_creation=write"})
             body = self._body() or {}
             name = str(body.get("name") or "")
             if not name or fake.exists(login, name):
                 return self._json(422, {"message": "Repository creation failed.", "errors": [{"message": "name already exists on this account"}]})
             fake.create(login, name, private=bool(body.get("private", False)), description=body.get("description") or "")
+            if app and fake.installations[login]["selection"] == "selected":
+                fake.installations[login]["repositories"].add(fake.repo_id(login, name))   # (as GitHub's docs say)
             return self._json(201, fake.repo_view(login, name, login))
+        if len(parts) == 2 and parts[0] == "repositories" and method == "GET":
+            for o, n in fake.repos():
+                if str(fake.repo_id(o, n)) == parts[1] and fake.access(o, n, login) and fake.app_reaches(token, o, n):
+                    return self._json(200, fake.repo_view(o, n, login))
+            return self._json(404, {"message": "Not Found"})
+        if len(parts) >= 3 and parts[0] == "repos" and (parts[1], parts[2]) in fake.moved and not fake.exists(parts[1], parts[2]):
+            rid = fake.moved[(parts[1], parts[2])]   # (renamed or moved on GitHub: its old address redirects)
+            self.send_response(301 if method == "GET" else 307)
+            self.send_header("Location", f"{fake.api}/repositories/{rid}" + "".join("/" + p for p in parts[3:])
+                             + (f"?{url.query}" if url.query else ""))
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return True
         if path == "/user/repository_invitations" and method == "GET":
             return self._json(200, [fake.invitation_view(i) for i in fake.invitations if i["invitee"] == login])
         if len(parts) == 3 and parts[:2] == ["user", "repository_invitations"]:
@@ -384,7 +435,7 @@ class _GitHubSync(_GitHub):
             return self._empty()
         if len(parts) >= 3 and parts[0] == "repos":
             owner, name, rest = parts[1], parts[2], parts[3:]
-            if not fake.exists(owner, name) or not fake.access(owner, name, login):
+            if not fake.exists(owner, name) or not fake.access(owner, name, login) or not fake.app_reaches(token, owner, name):
                 return self._json(404, {"message": "Not Found"})
             meta = fake.meta(owner, name)
             admin = login == owner
@@ -393,10 +444,20 @@ class _GitHubSync(_GitHub):
             if not rest and method == "PATCH":
                 if not admin:
                     return self._json(403, {"message": "Must have admin rights to Repository."})
+                if app and not fake.app_allows(token, owner, ("administration",), "write"):
+                    return self._json(403, {"message": "Resource not accessible by integration"},
+                                      {"X-Accepted-GitHub-Permissions": "administration=write"})
                 body = self._body() or {}
-                if "private" in body:
-                    meta["private"] = bool(body["private"])
+                for k in ("private", "archived"):
+                    if k in body:
+                        meta[k] = bool(body[k])
+                for k in ("default_branch", "description"):
+                    if k in body:
+                        meta[k] = str(body[k])
                 fake.save_meta(owner, name)
+                if body.get("name") and body["name"] != name:
+                    fake.rename(owner, name, str(body["name"]))
+                    name = str(body["name"])
                 return self._json(200, fake.repo_view(owner, name, login))
             if rest == ["collaborators"] and method == "GET":
                 return self._json(200, [{"login": u, "permissions": {"admin": u == owner, "push": True}} for u in [owner] + meta["collaborators"]])
@@ -442,15 +503,18 @@ class _GitHubSync(_GitHub):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return True
-        if not fake.access(owner, name, login):
+        if not fake.access(owner, name, login) or not fake.app_reaches(token, owner, name):
             return self._json(404, {"message": "Repository not found."})
+        if not fake.app_allows(token, owner, ("contents",), "read"):
+            return self._json(403, {"message": "Permission denied."})
         if after == "/info/lfs/objects/batch" and method == "POST":
             return self._lfs_batch(owner, name, login)
         if after.startswith("/info/lfs/verify/") and method == "POST":
             oid = after.rsplit("/", 1)[-1]
             ok = os.path.isfile(os.path.join(fake.folder, "lfs", owner, name, oid))
             return self._json(200 if ok else 404, {} if ok else {"message": "Object not found"})
-        if "git-receive-pack" in (after + query) and not fake.can_push(owner, name, login):
+        if "git-receive-pack" in (after + query) and (not fake.can_push(owner, name, login)
+                                                      or not fake.app_allows(token, owner, ("contents",), "write")):
             return self._json(403, {"message": "Permission denied"})
         n = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(n) if n else b""
@@ -472,9 +536,20 @@ class _GitHubSync(_GitHub):
             got["status"], got["headers"] = status, headers
             return out.append
         with fake.git_lock:
-            for chunk in fake.git_app()(environ, start_response):
-                out.append(chunk)
+            try:
+                result = fake.git_app()(environ, start_response)
+                try:
+                    for chunk in result:
+                        out.append(chunk)
+                finally:
+                    if hasattr(result, "close"):
+                        result.close()
+            finally:   # (every repository the request opened closed, an error or not: Windows
+                fake._close_opened()   # won't delete a pack that's open or mapped)
         data = b"".join(out)
+        if "git-receive-pack" in path and method == "POST" and got["status"].startswith("200"):
+            fake.meta(owner, name)["pushed_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+            fake.save_meta(owner, name)
         self.send_response(int(got["status"].split()[0]))
         for k, v in got["headers"]:
             if k.lower() not in ("content-length", "transfer-encoding"):
@@ -494,11 +569,11 @@ class _GitHubSync(_GitHub):
             data += self.rfile.read(size)
             self.rfile.readline()
 
-    def _lfs_batch(self, owner, name, login):
+    def _lfs_batch(self, owner, name, login):   # (LFS files are plain files, opened and closed here: no repository)
         fake = self.server.fake
         req = self._body() or {}
         op = req.get("operation")
-        if op == "upload" and not fake.can_push(owner, name, login):
+        if op == "upload" and not (fake.can_push(owner, name, login) and fake.app_allows(self._login()[0], owner, ("contents",), "write")):
             return self._json(403, {"message": "You must have push access to upload."})
         objs = []
         for o in req.get("objects") or []:
@@ -576,6 +651,31 @@ class _LfsCheck:
         return b"", b""
 
 
+def _remove_tree(path: str, tries: int = 50, wait: float = 0.1) -> None:
+    """A folder removed, read-only files too (git's objects are; Windows won't delete those), tried
+    again for a while when Windows refuses (a file someone else has open), then the error."""
+    import sys
+
+    def writable(func, p, exc):
+        if isinstance(exc, FileNotFoundError):   # (gone already)
+            return
+        for q in (os.path.dirname(p), p):   # (Windows: the file read-only; POSIX: its folder)
+            if os.path.exists(q):
+                os.chmod(q, 0o700)
+        func(p)
+    kw = {"onexc": writable} if sys.version_info >= (3, 12) else {"onerror": lambda f, p, ei: writable(f, p, ei[1])}
+    for attempt in range(tries):
+        try:
+            shutil.rmtree(path, **kw)
+            return
+        except FileNotFoundError:
+            return
+        except OSError:
+            if attempt == tries - 1:
+                raise
+            time.sleep(wait)
+
+
 class FakeGitHubSync(FakeGitHub):
     """GitHub for archive's sync and shared libraries (see above)."""
 
@@ -590,11 +690,91 @@ class FakeGitHubSync(FakeGitHub):
         self.lfs_bytes = {"up": 0, "down": 0}
         self.git_lock = threading.Lock()
         self._app = None
+        self._opened = []                        # repositories the git request being answered opened
+        self.installations = None                # login -> the App's installation (install(): its rules on)
+        self.app_tokens: set[str] = set()        # tokens signing in gave (the App's)
+        self.moved: dict = {}                    # (owner, old name) -> repository id (renamed: GitHub's redirect)
+        self.before = None                       # before(method, path): a test's moment in each request
+        self._next_id = 1000
 
     def issue(self) -> dict:
         out = super().issue()
         self.logins[out["access_token"]] = self.signin_login
+        self.app_tokens.add(out["access_token"])
         return out
+
+    # The suite's GitHub App -------------------------------------------------------------------------
+    FULL = {"administration": "write", "contents": "write", "metadata": "read"}
+
+    def install(self, login: str, permissions: dict | None = None, selection: str = "all", repositories=()) -> dict:
+        """The App installed on `login`'s account (its rules on for the App's tokens from now on)."""
+        if self.installations is None:
+            self.installations = {}
+        self.installations[login] = {"id": 50 + len(self.installations),
+                                     "permissions": dict(self.FULL if permissions is None else permissions),
+                                     "selection": selection,
+                                     "repositories": {self.repo_id(*r) if isinstance(r, tuple) else r for r in repositories}}
+        return self.installations[login]
+
+    def uninstall(self, login: str) -> None:
+        if self.installations is None:
+            self.installations = {}
+        self.installations.pop(login, None)
+
+    def installation_view(self, login: str) -> dict:
+        inst = self.installations[login]
+        return {"id": inst["id"], "account": {"login": login, "type": "User"}, "app_slug": "lab-apps-backup",
+                "repository_selection": inst["selection"], "permissions": dict(inst["permissions"])}
+
+    def app_rules(self, token) -> bool:
+        """Whether this token is held to the App's rules (the App's, and installed somewhere)."""
+        return self.installations is not None and token in self.app_tokens
+
+    def app_allows(self, token, owner: str, names, level: str) -> bool:
+        if not self.app_rules(token):
+            return True
+        perms = (self.installations.get(owner) or {}).get("permissions") or {}
+        rank = {"read": 1, "write": 2, "admin": 3}
+        return any(rank.get(perms.get(n), 0) >= rank[level] for n in names)
+
+    def app_reaches(self, token, owner: str, name: str) -> bool:
+        if not self.app_rules(token):
+            return True
+        inst = self.installations.get(owner)
+        if inst is None:
+            return False
+        return inst["selection"] == "all" or self.repo_id(owner, name) in inst["repositories"]
+
+    def revoke(self, token: str) -> None:
+        """A token refused from now on, and every refresh token (the person removed the App on GitHub)."""
+        self.tokens.discard(token)
+        self.logins.pop(token, None)
+        self.refresh_tokens.clear()
+
+    def repo_id(self, owner: str, name: str) -> int:
+        meta = self.meta(owner, name)
+        if "id" not in meta:
+            used = [self.meta(o, n).get("id", 0) for o, n in self.repos() if (o, n) != (owner, name)]
+            self._next_id = max([self._next_id] + used) + 1
+            meta["id"] = self._next_id
+            self.save_meta(owner, name)
+        return meta["id"]
+
+    def rename(self, owner: str, name: str, new: str, new_owner: str | None = None) -> None:
+        """Renamed (or moved to another account) on GitHub: the old address answers with a redirect."""
+        rid = self.repo_id(owner, name)
+        self.save_meta(owner, name)
+        to = new_owner or owner
+        with self.git_lock:   # (what git requests opened closed first: Windows won't move an open pack)
+            self._close_opened()
+            os.makedirs(os.path.dirname(self._repo_dir(to, new)), exist_ok=True)
+            os.rename(self._repo_dir(owner, name), self._repo_dir(to, new))
+            lfs = os.path.join(self.folder, "lfs", owner, name)
+            if os.path.isdir(lfs):
+                os.makedirs(os.path.join(self.folder, "lfs", to), exist_ok=True)
+                os.rename(lfs, os.path.join(self.folder, "lfs", to, new))
+        self._metas.pop((owner, name), None)
+        self.moved[(owner, name)] = rid
 
     def known_users(self) -> set[str]:
         return set(self.logins.values()) | {self.signin_login}
@@ -619,8 +799,10 @@ class FakeGitHubSync(FakeGitHub):
         os.makedirs(self._repo_dir(owner, name))
         Repo.init_bare(self._repo_dir(owner, name)).close()
         self._metas = getattr(self, "_metas", {})
-        self._metas[(owner, name)] = {"private": private, "description": description, "collaborators": []}
+        self._metas[(owner, name)] = {"private": private, "description": description, "collaborators": [],
+                                      "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
         self.save_meta(owner, name)
+        self.repo_id(owner, name)
 
     def meta(self, owner, name) -> dict:
         self._metas = getattr(self, "_metas", {})
@@ -641,8 +823,11 @@ class FakeGitHubSync(FakeGitHub):
 
     def repo_view(self, owner, name, login) -> dict:
         m = self.meta(owner, name)
-        return {"name": name, "full_name": f"{owner}/{name}", "owner": {"login": owner}, "private": m["private"],
+        return {"id": self.repo_id(owner, name), "name": name, "full_name": f"{owner}/{name}", "owner": {"login": owner},
+                "private": m["private"], "visibility": "private" if m["private"] else "public",
                 "description": m["description"], "html_url": f"{self.web}/{owner}/{name}",
+                "default_branch": m.get("default_branch", "main"), "archived": bool(m.get("archived")), "fork": False,
+                "pushed_at": m.get("pushed_at"), "created_at": m.get("created_at"),
                 "permissions": {"admin": login == owner, "push": self.can_push(owner, name, login), "pull": True}}
 
     def invitation_view(self, inv) -> dict:
@@ -667,11 +852,41 @@ class FakeGitHubSync(FakeGitHub):
                     if not full.startswith(root + os.sep) or not os.path.isdir(full):
                         raise NotGitRepository(path)
                     repo = Repo(full)
+                    fake._opened.append(repo)   # (closed once the request is answered: _close_opened)
                     owner, name = os.path.relpath(full, root).split(os.sep)
                     repo.hooks["update"] = _LfsCheck(repo, os.path.join(fake.folder, "lfs", owner, name[:-4]))
                     return repo
             self._app = make_wsgi_chain(_Repos())
         return self._app
+
+    def _close_opened(self) -> None:
+        """The repositories git requests opened, closed (their packs and pack indexes too). Called
+        with git_lock held."""
+        opened, self._opened = self._opened, []
+        for repo in opened:
+            try:
+                repo.close()
+            except Exception:
+                pass
+
+    def delete_repository(self, owner, name) -> bool:
+        """A repository deleted, as on GitHub: its git folder, LFS files, settings and invitations.
+        Use this rather than removing the folder: no request is reading it meanwhile, anything left
+        open is closed first, and Windows' refusals (a file an indexer or scanner has open, git's
+        read-only objects) are tried again. False if there was no such repository."""
+        with self.git_lock:
+            self._close_opened()
+            if not self.exists(owner, name):
+                return False
+            rid = self.meta(owner, name).get("id")
+            self.moved = {k: v for k, v in getattr(self, "moved", {}).items() if v != rid}   # (its old names lead nowhere now)
+            getattr(self, "_metas", {}).pop((owner, name), None)
+            self.invitations[:] = [i for i in self.invitations if (i["owner"], i["repo"]) != (owner, name)]
+            _remove_tree(self._repo_dir(owner, name))
+            lfs = os.path.join(self.folder, "lfs", owner, name)
+            if os.path.isdir(lfs):
+                _remove_tree(lfs)
+            return True
 
     def head(self, owner, name, branch=b"refs/heads/main") -> str | None:
         from dulwich.repo import Repo

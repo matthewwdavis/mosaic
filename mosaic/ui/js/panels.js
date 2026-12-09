@@ -3,7 +3,9 @@
 import { rpc } from "./api.js";
 import { ZOOM_MAX, ZOOM_MIN, canvas, visionMatrix } from "./canvas.js";
 import { makeZoomBox } from "../../labapp/zoombox.js";   // (the zoom percentage to type into, shared with prose: labapp's web/zoombox.js)
-import { historyPanel, historySettings } from "../../labapp/history.js";   // (History's panel and settings, shared with prose: labapp's web/history.js)
+import { historyAccount, historyPanel, historySettings } from "../../labapp/history.js";   // (History's panel and settings, shared with prose: labapp's web/history.js)
+import { combineWindow } from "./combine.js";   // (History's Combine window)
+import { openCompare } from "./compare.js";   // (History's Compare window)
 import { menuPaths, openCommandSearch } from "../../labapp/cmdsearch.js";   // (command search, shared with prose: labapp's web/cmdsearch.js)
 import { themeGallery as sharedThemeGallery } from "../../labapp/themes.js";   // (the theme gallery, shared with prose and archive: labapp's web/themes.js)
 import { alignToField, button, colourVisionField, gapField, inspector, refreshGaps, journalGroups, journalOptions, numField, pagePreset, selectField, standardOptions,
@@ -11,17 +13,20 @@ import { alignToField, button, colourVisionField, gapField, inspector, refreshGa
 import { findItem, store } from "./store.js";
 import { PALETTES, colourHolders } from "./swatches.js";
 import { copiesOf } from "./symbols.js";
-import { describeLook, differs as looksDiffer, styledObjects } from "./objectstyles.js";
+import { ASPECT_GROUPS, aspectColour, aspectSummary, aspectValue, aspectWords, aspectsOf, describeLook, differs as looksDiffer, isTicked,
+  setsAll, styledObjects } from "./objectstyles.js";
 import { describeFormat, differs, labelDiffers, paragraphs, labelItems } from "./textstyles.js";
 import { contextMenu } from "./contextmenu.js";
 import { GLASS_LEVELS, glassLevel } from "./glass.js";
 import { listDrag } from "./listdrag.js";
 import { updates } from "./updates.js";
+import { spelling } from "./spelling.js";
 import { intoPlace, locate, moveItems, moveToPage, slotPlaces, treeRows } from "./layers.js";
 import { zoomShapePicture } from "./pictures.js";
 import { ZOOM_SHAPES } from "./zoom.js";
 import { cropMenu } from "./crop.js";
 import { textRibbon } from "./textribbon.js";
+import { fontChoices } from "./textformat.js";
 import { selectionKey, selectionTab } from "./ribbonfollow.js";
 import { describeResult, typeLabels } from "./journalfind.js";
 import { UNIT_LABEL, announce, fmt, h, isMac, itemLabel, keepFieldKeys, pathIcon, s, shapeName, toUnit, uid } from "./util.js";
@@ -59,6 +64,8 @@ const ICONS = {
   export: "M12 3v12M7 8l5-5 5 5M5 15v5h14v-5", check: "M4 12l5 5L20 6",
   zoomin: "M10 4a6 6 0 110 12 6 6 0 010-12zM15 15l5 5M10 7v6M7 10h6",
   zoomout: "M10 4a6 6 0 110 12 6 6 0 010-12zM15 15l5 5M7 10h6", fit: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
+  // (a window with the page fitted inside it, arrows out of its corner: fit again as it grows)
+  fitResize: "M3 4h13M3 4v15h18v-8M7 9h7v6H7zM16 8l5-5M17 3h4v4",
   centre: "M8 8h8v8H8zM12 2.5v3.5M12 18v3.5M2.5 12H6M18 12h3.5",
   bucket: "M19 11L11 3L3 11a2 2 0 000 2.8l5.2 5.2a2 2 0 002.8 0zM6 3l4 4M3 13h15M21.5 19.5a1.5 1.5 0 01-3 0c0-1.2 1.5-2 1.5-3.5 0 1.5 1.5 2.3 1.5 3.5z",
   gear: "M12 9a3 3 0 110 6 3 3 0 010-6zM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1",
@@ -103,6 +110,9 @@ const ICONS = {
   freeform: "M3 19L7 8l5 7c1.5 2 3-1 4.5-4S19.5 6 21 5M2 18h2v2H2zM6 7h2v2H6zM11 14h2v2h-2z",
   equation: "M3 13h2l3 6 4-15h9M14 9l6 8M20 9l-6 8",
   report: "M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 15.5h7M9 19h4",
+  // Spelling: a letter ticked (Check Spelling); lines over a wavy underline (while typing)
+  spelling: "M3 17l4-11 4 11M4.5 13h5M13 15l3 3 6-7",
+  spellingLive: "M4 6h16M4 10.5h11M3 17c1.5-2.5 3 2.5 4.5 0s3 2.5 4.5 0 3 2.5 4.5 0 3 2.5 4.5 0",
   symbol: "M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.4 6.8 19.1l1-5.8-4.3-4.1 5.9-.9z",
   symbols: "M8 3l1.8 3.6 4 .6-2.9 2.8.7 4L8 12.1 4.4 14l.7-4L2.2 7.2l4-.6zM17 10l1.4 2.8 3.1.5-2.3 2.2.6 3.1-2.8-1.5-2.8 1.5.6-3.1-2.3-2.2 3.1-.5z",
   ruler: "M3 8h18v8H3zM7 8v3M11 8v4.5M15 8v3M19 8v4.5", grid: "M4 4h16v16H4zM9.33 4v16M14.67 4v16M4 9.33h16M4 14.67h16",
@@ -188,6 +198,60 @@ function verticalNeighbour(items, i, down) {
   return items[row[0].k];
 }
 
+// Object styles' pictures (objectstyles.js). A small icon for each group of aspects: line, fill,
+// outline, arrowheads
+function groupIcon(key) {
+  const svg = s("svg", { class: "os-icon", width: 14, height: 14, viewBox: "0 0 14 14", "aria-hidden": "true" });
+  const add = (tag, attrs) => svg.append(s(tag, attrs));
+  if (key === "stroke") add("line", { x1: 2, y1: 12, x2: 12, y2: 2, stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round" });
+  else if (key === "fill") add("rect", { x: 2.5, y: 2.5, width: 9, height: 9, rx: 1.5, fill: "currentColor" });
+  else if (key === "outline") {
+    add("rect", { x: 1.5, y: 1.5, width: 11, height: 11, rx: 2.5, fill: "none", stroke: "currentColor", "stroke-width": 1.2 });
+    add("rect", { x: 4.5, y: 4.5, width: 5, height: 5, rx: 0.8, fill: "currentColor" });
+  } else {
+    add("line", { x1: 1.5, y1: 7, x2: 8.5, y2: 7, stroke: "currentColor", "stroke-width": 1.6 });
+    add("path", { d: "M7.5 3.2 L12.8 7 L7.5 10.8 Z", fill: "currentColor" });
+  }
+  return svg;
+}
+// What a style looks like, in what it sets (what it leaves to each object faint, in the text colour)
+function styleSample(st) {
+  const on = (k) => isTicked(st, k), faint = "currentColor";
+  const svg = s("svg", { class: "style-sample", width: 30, height: 18, viewBox: "0 0 30 18", "aria-hidden": "true" });
+  const sk = st.stroke, line = { fill: "none" };
+  if (sk || !on("line_color")) {
+    Object.assign(line, { stroke: on("line_color") ? sk.color || "#000000" : faint, "stroke-opacity": on("line_color") ? 1 : 0.45,
+      "stroke-width": on("line_width") && sk ? Math.min(Math.max(sk.width ?? 1, 0.5), 4) : 1.2 });
+    if (on("line_dash") && sk?.dash && sk.dash !== "solid") line["stroke-dasharray"] = "3 2";
+  } else line.stroke = "none";
+  if ("fill" in st) {
+    const f = st.fill, colour = f?.gradient ? f.gradient.stops?.[0]?.color : f?.color;
+    svg.append(s("rect", { x: 3, y: 3, width: 24, height: 12, rx: 1, ...line,
+      fill: on("fill_color") ? (f ? colour || "#cccccc" : "none") : faint, "fill-opacity": on("fill_color") ? f?.opacity ?? 1 : 0.15 }));
+  } else {
+    const head = on("arrowheads") && st.arrow_end;
+    svg.append(s("line", { x1: 3, y1: 9, x2: head ? 22 : 27, y2: 9, ...line }));
+    if (head) svg.append(s("path", { d: "M21 5 L28 9 L21 13 Z", fill: line.stroke === "none" ? faint : line.stroke, "fill-opacity": line["stroke-opacity"] ?? 1 }));
+  }
+  return svg;
+}
+// What a style sets, at a glance: a small label for each group it sets anything of ("Line" when all
+// of it, "Line: width, dashes" when part), its callout naming what it leaves to each object
+function aspectPills(st) {
+  const sum = aspectSummary(st), all = setsAll(st);
+  const left = aspectsOf(st).filter((a) => !isTicked(st, a.key));
+  const leftWords = ASPECT_GROUPS.map((g) => {
+    const mine = left.filter((a) => a.group === g);
+    if (!mine.length) return null;
+    const whole = mine.length === aspectsOf(st).filter((a) => a.group === g).length;
+    return g.key === "arrows" ? "arrowheads" : whole ? g.name.toLowerCase() : `${g.name.toLowerCase()} ${mine.map((a) => a.short).join(", ")}`;
+  }).filter(Boolean);
+  return h("span", { class: "os-pills", "data-tip-name": all ? "Sets everything it has" : `Sets ${aspectWords(st)}`,
+    "data-tip-desc": all ? `${aspectWords(st)}`.replace(/^./, (c) => c.toUpperCase()) : `Leaves to each object: ${leftWords.join("; ")}` },
+  ...sum.map(({ group, all: whole, shorts }) => h("span", { class: `os-pill${whole ? "" : " partial"}` }, groupIcon(group.key),
+    whole || group.key === "arrows" ? group.name : `${group.name}: ${shorts.join(", ")}`)));
+}
+
 export const panels = {
   // The ribbon's tab following the selection (followSelection, ribbonfollow.js): what was selected
   // when it last looked, and how many commands run from a ribbon tab are still running (the tab
@@ -205,6 +269,7 @@ export const panels = {
       if (what === "doc" || what === "selection" || what === "page") refreshGaps(this.app);   // (mid-drag too: the gaps as they are)
       if (what === "doc" && detail?.live) return;   // mid-drag: the lists don't change
       if (["doc", "page", "saved"].includes(what)) { this.renderPages(); this.renderLayers(); this.renderSaveState(); }
+      if ((what === "doc" && detail?.reset) || what === "saved") this.app.renderDraft?.();   // (History's draft, in the status bar)
       if (what === "pages") this.renderPages();   // (the pages selected changed)
       if (what === "selection") this.renderLayers();
     });
@@ -646,11 +711,7 @@ export const panels = {
   buildRibbon() {
     const root = document.getElementById("ribbon");
     const t = (cmd, ic) => this.toolButton(cmd, ic);
-    const group = (label, ...items) => {
-      const id = `rgroup-${label.toLowerCase().replace(/\W+/g, "-")}`;
-      return h("div", { class: "rgroup", role: "group", "aria-labelledby": id },
-        h("div", { class: "rgroup-items" }, ...items), h("div", { class: "rgroup-label", id }, label));
-    };
+    const group = (label, ...items) => this.ribbonGroup(label, ...items);
     const tabs = [
       ["home", "Home", [
         group("File", t("new", "new"), t("open", "open"), t("save", "save"), t("refreshAll", "refresh")),
@@ -677,7 +738,9 @@ export const panels = {
       ]],
       ["view", "View", [
         group("Zoom", t("zoomOut", "zoomout"), this.zoomBox(),
-          t("zoomIn", "zoomin"), t("zoomFit", "fit"), t("zoom100", "actual"), t("centrePage", "centre")),
+          t("zoomIn", "zoomin"), t("zoomFit", "fit"),
+          this.toggleButton("toggleFitOnResize", "fitResize", "fit_on_resize", ". Off: the page keeps its zoom and place"),
+          t("zoom100", "actual"), t("centrePage", "centre")),
         group("Show", this.toggleButton("toggleRulers", "ruler", "show_rulers"),
           this.toggleButton("toggleGrid", "grid", "show_grid", ". Things snap to it while it shows"),
           this.toggleButton("toggleGuides", "guides", "show_guides", ". Drag a new one out of a ruler")),
@@ -686,24 +749,18 @@ export const panels = {
           this.toggleButton("toggleDimOffPage", "dimOff", "dim_off_page", ". Never exported"),
           this.previewButton = this.toolButton("togglePreview", "preview")),
         group("Check colours", colourVisionField(), t("compareVision", "compare")),
+        group("Spelling", t("checkSpelling", "spelling"), this.toggleButton("toggleSpelling", "spellingLive", "spelling", ". Never exported")),
         group("Plot text", this.dangerButton = this.toolButton("toggleDangerous", "danger")),
         group("Window", this.glassField()),
       ]],
     ];
     this.dangerButton.setAttribute("aria-pressed", "false");
     this.previewButton.setAttribute("aria-pressed", "false");
-    const tabRow = h("div", { class: "ribbon-tabs", role: "tablist", "aria-label": "Command tabs" });
+    const tabRow = this.ribbonTabRow = h("div", { class: "ribbon-tabs", role: "tablist", "aria-label": "Command tabs" });
     this.ribbonTabs = {};
     const panelEls = tabs.map(([key, title, groups]) => {
-      const tab = h("button", { type: "button", role: "tab", class: "rtab", id: `rtab-${key}`, "aria-controls": `rpanel-${key}`,
-        "aria-selected": "false", tabindex: -1 }, title);
-      tab.addEventListener("click", () => this.showTab(key));
+      const { tab, panel } = this.ribbonTabParts(key, title, groups);
       tabRow.append(tab);
-      const panel = h("div", { class: "ribbon-panel", role: "tabpanel", id: `rpanel-${key}`, "aria-labelledby": `rtab-${key}`,
-        hidden: true }, ...groups);
-      const first = panel.querySelector("button.tool, select");
-      if (first) first.tabIndex = 0;
-      roving(panel, "button.tool, select");
       this.ribbonTabs[key] = { tab, panel };
       return panel;
     });
@@ -725,8 +782,52 @@ export const panels = {
     roving(quick, "button.tool");
     // (the tabs' panels share one place, as tall as the tallest, so the page stays put as they change)
     root.append(h("div", { class: "ribbon-bar" }, tabRow, h("div", { class: "spacer" }), quick),
-      h("div", { class: "ribbon-panels" }, ...panelEls));
+      this.ribbonPanelsEl = h("div", { class: "ribbon-panels" }, ...panelEls));
     this.showTab(this.ribbonTabs[this.app.prefs.ribbon_tab] ? this.app.prefs.ribbon_tab : "home", false);
+  },
+  // One of the ribbon's labelled groups
+  ribbonGroup(label, ...items) {
+    const id = `rgroup-${label.toLowerCase().replace(/\W+/g, "-")}`;
+    return h("div", { class: "rgroup", role: "group", "aria-labelledby": id },
+      h("div", { class: "rgroup-items" }, ...items), h("div", { class: "rgroup-label", id }, label));
+  },
+  // A tab and its panel: arrows move between its buttons and lists (a slider keeps its own arrows)
+  ribbonTabParts(key, title, groups) {
+    const tab = h("button", { type: "button", role: "tab", class: "rtab", id: `rtab-${key}`, "aria-controls": `rpanel-${key}`,
+      "aria-selected": "false", tabindex: -1 }, title);
+    tab.addEventListener("click", () => this.showTab(key));
+    const panel = h("div", { class: "ribbon-panel", role: "tabpanel", id: `rpanel-${key}`, "aria-labelledby": `rtab-${key}`,
+      hidden: true }, ...groups);
+    const first = panel.querySelector("button.tool, select");
+    if (first) first.tabIndex = 0;
+    roving(panel, "button.tool, select");
+    return { tab, panel };
+  },
+  // A tab that comes and goes (AI Agents, while Preferences ▸ AI agents is on: agents.js), after the
+  // tab `after`; shown if it was the tab last shown. Returns its panel
+  addRibbonTab(key, title, groups, after = null) {
+    this.removeRibbonTab(key);
+    const { tab, panel } = this.ribbonTabParts(key, title, groups);
+    const prev = this.ribbonTabs[after]?.tab;
+    if (prev) prev.after(tab);
+    else this.ribbonTabRow.append(tab);
+    this.ribbonPanelsEl.append(panel);
+    // (in the row's order: the arrow keys go through them in it)
+    const all = { ...this.ribbonTabs, [key]: { tab, panel } };
+    this.ribbonTabs = Object.fromEntries([...this.ribbonTabRow.children].map((el) => {
+      const k = Object.keys(all).find((n) => all[n].tab === el);
+      return [k, all[k]];
+    }));
+    if (this.app.prefs.ribbon_tab === key && this.ribbonTab !== key) this.showTab(key, false);
+    return panel;
+  },
+  removeRibbonTab(key) {
+    const got = this.ribbonTabs?.[key];
+    if (!got) return;
+    if (this.ribbonTab === key) this.showTab("home", false);
+    got.tab.remove();
+    got.panel.remove();
+    delete this.ribbonTabs[key];
   },
   arrangeGroups(group, t) {
     return [
@@ -853,7 +954,7 @@ export const panels = {
       if (e.key === "ArrowRight") { e.preventDefault(); e.stopPropagation(); this.openShapeMenu(); }
     });
     // The name of the shape under the pointer or focus, for anyone who doesn't know the icons
-    const hint = h("p", { class: "shape-hint", "aria-hidden": "true" }, "Choose a shape, then drag on the page");
+    const hint = h("p", { class: "shape-hint labapp-pane-sticky", "aria-hidden": "true" }, "Choose a shape, then drag on the page");
     const menu = h("div", { id: "shape-menu", class: "shape-menu", role: "menu", "aria-label": "Shapes", hidden: true },
       ...cat.groups.map((g) => h("div", { class: "shape-group", role: "group", "aria-label": g.title },
         h("div", { class: "shape-group-title", "aria-hidden": "true" }, g.title),
@@ -1330,11 +1431,23 @@ export const panels = {
       title: "Dangerous mode is on: a double-click on a placed plot's text lifts it out as a text box. Click to turn it off." },
     "⚠ Dangerous mode");
     this.dangerBadge.addEventListener("click", () => this.app.toggleDangerous(false));
-    bar.append(this.message, h("span", { class: "spacer" }), this.dangerBadge, zoom, this.nudge, this.cursor, this.autoSaveBtn, this.saveState);
+    // History: its notices (Undo Restore after a restore; all history past the size set), and the
+    // draft open when it isn't the figure's first (a click opens File ▸ History…)
+    this.historySlot = h("span", { class: "history-slot" });
+    this.draftBadge = h("button", { type: "button", class: "btn small draft-badge", hidden: true });
+    this.draftBadge.addEventListener("click", () => this.app.run("history"));
+    bar.append(this.message, h("span", { class: "spacer" }), this.historySlot, this.draftBadge, this.dangerBadge, zoom, this.nudge, this.cursor, this.autoSaveBtn, this.saveState);
     this.renderNudge();
   },
   renderPreview() {
     this.previewButton?.setAttribute("aria-pressed", canvas.preview ? "true" : "false");
+  },
+  // The draft open (app.renderDraft: {id, name}, or null for the figure's first draft)
+  renderDraft(draft) {
+    if (!this.draftBadge) return;
+    this.draftBadge.hidden = !draft;
+    this.draftBadge.textContent = draft ? `Draft: ${draft.name}` : "";
+    this.draftBadge.title = draft ? `This figure's draft “${draft.name}” is open, not its first. File ▸ History… switches drafts.` : "";
   },
   renderDangerous() {
     if (this.dangerBadge) this.dangerBadge.hidden = !this.app.dangerous;
@@ -1381,23 +1494,41 @@ export const panels = {
   // History (labapp's web/history.js, the same panel as prose's) ------------------------------------
 
   // File ▸ History…: the figure's checkpoints, newest first, to restore one, open one as a copy,
-  // name one, or keep alternate versions. The panel says when History is off (and turns it on)
-  historyDialog() {
+  // name one, or keep drafts. While History is off the panel still shows a figure's history (look,
+  // Restore, Undo Restore, Open as Copy) and says how to turn it on
+  async historyDialog() {
     const app = this.app, ident = store.doc?.meta?.document_id || null;
     const name = store.path ? store.path.split(/[\\/]/).pop() : "";
     let dlg = null;
     const body = h("div", { class: "history-body" });
-    if (app.historyOn() && !ident) {
-      body.append(h("p", { class: "hint" }, store.path
-        ? "This figure's history starts the next time it's saved: a checkpoint is kept each time you save it."
-        : "This figure hasn't been saved yet: its history starts when it's saved."));
+    // (a copy made outside mosaic carries the original's id until it's saved: its panel would be
+    // the original's, and Restore would put a checkpoint in the original's history)
+    const status = await rpc("history_status", ident, store.path || null).catch(() => "same");
+    if (status === "copy" || (app.historyOn() && !ident)) {
+      body.append(h("p", { class: "hint" }, status === "copy"
+        ? "This figure is a copy of another figure, made outside mosaic. Its own history starts when it's saved "
+          + "(Settings ▸ History says whether it starts with the original's checkpoints)."
+        : status === "adopt"
+          ? "The earlier versions mosaic kept of this figure were brought into History. They're listed here once it's "
+            + "saved, when its file takes them up; a checkpoint is kept each time you save it."
+          : store.path
+            ? "This figure's history starts the next time it's saved: a checkpoint is kept each time you save it."
+            : "This figure hasn't been saved yet: its history starts when it's saved."));
     } else {
-      const panel = historyPanel(document, {
+      let panel = null;
+      panel = historyPanel(document, {
         appName: "mosaic", docId: ident, docName: name,
         call: (action, payload) => app.historyCall(action, payload),
         beforeChange: () => app.historyBeforeChange(),
         load: (entry) => app.historyLoad(entry),
         openCopy: (entry) => app.historyOpenCopy(entry),
+        // (another draft's changes brought into the one open: the Combine window, then Undo Combine in the panel)
+        combine: (entry) => app.historyCombine({ doc: ident, theirs: entry.id, version: entry.version }, panel),
+        // (the checkpoint beside the figure as it is now: compare.js)
+        compare: (entry) => openCompare(this, { left: { doc: ident, id: entry.id } }),
+        // (page 1 of each checkpoint, small: drawn once on the engine's side and kept, figurehistory.thumbnail)
+        thumbnail: (entry) => (ident ? rpc("history_thumbnail", ident, entry.id) : Promise.resolve(null)),
+        openSettings: () => { dlg?.close(); return this.preferencesDialog("history"); },
         confirm: (title, text) => this.confirm(title, text),
         ask: (title, prompt, value, placeholder) => this.askText(title, prompt, value, placeholder),
         message: (title, text) => this.tell(title, text),
@@ -1408,8 +1539,11 @@ export const panels = {
     }
     dlg = this.dialog(name ? `History of ${name}` : "History", body);
     dlg.classList.add("history-dialog");
+    dlg.addEventListener("close", () => app.renderDraft());   // (a draft switched to, or back)
     return dlg;
   },
+  // History's Combine window (combine.js): the choices made, or null when cancelled
+  combineDialog(got) { return combineWindow(this, got); },
   // Settings ▸ History: every knob (labapp's historySettings)
   historyFieldset() {
     const app = this.app;
@@ -1419,7 +1553,51 @@ export const panels = {
       confirm: (title, text) => this.confirm(title, text),
       message: (title, text) => this.tell(title, text),
     });
-    return h("fieldset", { class: "history-settings" }, h("legend", {}, "History"), got.el);
+    // Backups to GitHub: the GitHub sign-in line (labapp's historyAccount, the same in every app of
+    // the suite: mosaic's own sign-in for backups, apart from the updates'). Backups are offered
+    // above only while it's set up and signed in; this copy says when it has no GitHub app yet.
+    // Nothing else ever asks
+    const account = historyAccount(document, {
+      call: (action, payload) => rpc("history_backup", action, payload || {}),
+      openUrl: (url) => rpc("open_url", url),
+      confirm: (title, text, ok) => this.confirm(title, text, ok),
+      message: (title, text) => this.tell(title, text),
+      changed: () => got.refresh(),
+      showNotSetUp: true,
+      noBrowser: new URLSearchParams(location.search).has("selftest"),   // (the self-test stands in for GitHub)
+    });
+    return h("fieldset", { class: "history-settings" }, h("legend", {}, "History"), got.el, account.el);
+  },
+  // File ▸ Restore from Backup…: which figure's backup to bring in. backups: [{name, url, updated}]
+  // (the signed-in account's); or a backup's address typed. The address, or null (cancelled)
+  backupPicker(backups) {
+    return new Promise((resolve) => {
+      const when = (t) => (t ? new Date(t).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "");
+      const pick = h("select", { class: "backup-pick", "aria-label": "Backups on GitHub", size: Math.min(8, Math.max(2, backups.length)) },
+        ...backups.map((b, i) => h("option", { value: b.url, ...(i === 0 ? { selected: true } : {}) },
+          `${b.name}${b.updated ? ` (backed up ${when(b.updated)})` : ""}`)));
+      const typed = h("input", { type: "text", class: "backup-url", "aria-label": "A backup's address",
+        placeholder: "https://github.com/you/mosaic-figure-1a2b3c4d" });
+      const ok = h("button", { type: "button", class: "btn primary",
+        title: "Bring in the chosen backup's whole History, then choose where to keep the figure" }, "Bring In");
+      const dlg = this.dialog("Restore from Backup", h("div", {},
+        backups.length
+          ? h("p", {}, "The figures backed up to your GitHub account. Choose one: its whole History comes into this computer, "
+            + "and you choose where to keep the figure.")
+          : h("p", {}, "No figure backups were found in your GitHub account."),
+        backups.length ? pick : null,
+        h("label", { class: "hint" }, "Or a backup's address: ", typed)), [ok]);
+      let answered = false;
+      ok.addEventListener("click", () => {
+        const url = typed.value.trim() || (backups.length ? pick.value : "");
+        if (!url) return typed.focus();
+        answered = true;
+        resolve(url);
+        dlg.close();
+      });
+      pick.addEventListener("dblclick", () => ok.click());
+      dlg.addEventListener("close", () => { if (!answered) resolve(null); });
+    });
   },
   // A copy of a figure made outside mosaic (a Finder duplicate), saved for the first time while
   // Settings ▸ History says to ask: which history it keeps. "own", "share", "empty", or null (cancel)
@@ -1452,7 +1630,7 @@ export const panels = {
       const dlg = this.dialog("Keep a history of your figures?", h("div", {},
         h("p", {}, "mosaic can now keep a history of each figure, on this computer: a checkpoint each time you save, and one "
           + "every 10 minutes while you edit. You can go back to any checkpoint, name the ones that matter and keep "
-          + "alternate versions (File ▸ History…)."),
+          + "drafts (File ▸ History…)."),
         h("p", {}, `The ${copies} earlier version${copies === 1 ? "" : "s"} mosaic kept of your figures ${copies === 1 ? "is" : "are"} `
           + "brought in, with their dates; the copies themselves stay where they are."),
         h("p", { class: "hint" }, "Settings ▸ History has every option, and turns it off again.")), [ok], "Not Now");
@@ -1540,6 +1718,11 @@ export const panels = {
       ...(chosen.length > 1 ? [["selected", `The ${chosen.length} selected pages`]] : []), ["all", `All ${store.doc.pages.length} pages`]], () => {});
     const bg = selectField("Background", saved.transparent === false ? "white" : "transparent",
       [["transparent", "Transparent"], ["white", "White"]], () => {});
+    // Several pages as PDF: one PDF with every page, or a PDF for each page (named as the PNGs are).
+    // Shown while PDF is ticked and more than one page is chosen
+    const pdfPages = selectField("PDF pages", saved.separate_pdfs ? "each" : "one",
+      [["one", "One PDF with every page"], ["each", "A separate PDF for each page"]], () => {});
+    const pdfPagesBox = h("div", { class: "pdf-pages" }, pdfPages);   // (a plain box, which hiding hides)
     const advanced = h("details", { class: "advanced" }, h("summary", {}, "More options (CMYK, EPS, fonts)"),
       check("jpeg", "JPEG"), check("eps", "EPS", "transparency gets flattened"),
       h("label", { class: "check-line", for: "ex-cmyk" }, h("input", { type: "checkbox", id: "ex-cmyk", checked: !!saved.cmyk }),
@@ -1555,7 +1738,7 @@ export const panels = {
         check("pdf", "PDF", "vector; placed PDFs go in unchanged"), check("svg", "SVG", "vector; placed SVGs go in unchanged"),
         check("png", "PNG"), check("tiff", "TIFF", "LZW-compressed"),
         check("pptx", "PowerPoint", "editable; what PowerPoint can't draw exactly goes in as pictures")),
-      dpiSel, custom, pages, bg, advanced);
+      dpiSel, custom, pages, pdfPagesBox, bg, advanced);
     const body = h("div", {}, settingsBox, journal, results);
     const dlg = this.dialog("Export", body, [go]);
     const settings = () => {
@@ -1566,8 +1749,16 @@ export const panels = {
         dpi, transparent: bg.querySelector("select").value === "transparent",
         cmyk: dlg.querySelector("#ex-cmyk").checked, embed_fonts: dlg.querySelector("#ex-fonts").checked,
         pages: pagesChosen(pages.querySelector("select").value, chosen),
+        separate_pdfs: pdfPages.querySelector("select").value === "each",
       };
     };
+    // The PDF pages choice only where it changes something: PDF ticked, several pages
+    const showPdfPages = () => {
+      const s = settings(), several = s.pages ? s.pages.length > 1 : store.doc.pages.length > 1;
+      pdfPagesBox.hidden = !(s.formats.includes("pdf") && several);
+    };
+    dlg.addEventListener("change", showPdfPages);
+    showPdfPages();
     let asked = 0;
     const review = async () => {
       const mine = ++asked;
@@ -1585,7 +1776,7 @@ export const panels = {
     const write = async () => {
       const opts = settings(), chosen = opts.formats, dpi = opts.dpi;
       if (!chosen.length) { results.textContent = "Choose at least one format."; return; }
-      const base = await this.app.chooseExportBase();
+      const base = await this.app.chooseExportBase(chosen);
       if (!base) return;
       results.replaceChildren();
       const doc = store.doc, path = store.path;   // (as it is now: editing meanwhile doesn't change the export)
@@ -1595,7 +1786,8 @@ export const panels = {
         : this.doneNote(text, [], warn ? [text] : []));
       if (err) return said(`Export failed: ${err.message}`, true);
       if (res.cancelled) return said("Export stopped: the files it had written were removed");
-      this.app.savePrefs({ export: { formats: chosen, dpi, transparent: opts.transparent, cmyk: opts.cmyk, embed_fonts: opts.embed_fonts } });
+      await this.app.savePrefs({ export: { formats: chosen, dpi, transparent: opts.transparent, cmyk: opts.cmyk, embed_fonts: opts.embed_fonts,
+        separate_pdfs: opts.separate_pdfs } });
       if (open) dlg.close();
       this.doneNote(`Exported ${fileNames(res.files)}`, res.files, res.warnings, res.notes);
     };
@@ -1818,7 +2010,9 @@ export const panels = {
     await check(start);
   },
 
-  preferencesDialog() {
+  // (section "history": opened at Settings ▸ History, as History's notices and panel ask; section
+  // "agents": opened at Preferences ▸ AI agents, from the AI agents tab)
+  preferencesDialog(section = null) {
     const p = this.app.prefs;
     const set = (key) => (v) => this.app.savePrefs({ [key]: v });
     const unitOpts = [["pt", "Points"], ["mm", "Millimetres"], ["cm", "Centimetres"], ["in", "Inches"]];
@@ -1837,7 +2031,7 @@ export const panels = {
     const label = p.panel_label || {};
     const grid = p.grid || {};
     const keys = (cmd) => this.app.commands[cmd].keys;
-    this.dialog("Preferences", h("div", {},
+    const dlg = this.dialog("Preferences", h("div", {},
       h("fieldset", {}, h("legend", {}, "Measurements"),
         selectField("Positions and sizes in", p.units || "cm", unitOpts, set("units")),
         selectField("Page sizes in", p.page_units || "mm", unitOpts, set("page_units"))),
@@ -1851,6 +2045,7 @@ export const panels = {
         chk("several_arrange_tab", "Show the Arrange tab while several objects are selected"),
         chk("button_tips", "When the pointer rests on a button for ¾ second, show what it is, its keyboard shortcut and what it does"),
         chk("reduced_motion", "Reduce motion")),
+      spelling.settingsFieldset(),
       h("fieldset", {}, h("legend", {}, "Rulers, grid, guides and the page edge"),
         chk("show_rulers", `Show rulers (${keys("toggleRulers")})`),
         chk("show_grid", `Show the grid (${keys("toggleGrid")}); things snap to it while it shows`),
@@ -1861,6 +2056,8 @@ export const panels = {
           + "(Scale text and lines, in the Arrange tab)"),
         chk("show_page_edge", "Draw the page's edge over objects, to see where the export cuts them off"),
         chk("dim_off_page", `Dim what's off the page, which the export leaves out (Preview, ${keys("togglePreview")}, hides it)`),
+        chk("fit_on_resize", "Fit on window resize: at Fit, the page fits the window again when the window is resized, "
+          + "zoomed or made full screen (a zoom of your own is kept, the page staying in the middle)"),
         numField("Grid spacing", grid.spacing || 72 / 2.54, p.units || "cm",
           (v) => this.app.savePrefs({ grid: { ...(this.app.prefs.grid || {}), spacing: Math.max(v, 0.5) } }), { min: 0 }),
         numField("Divide each grid square into", grid.subdivisions || 10, "parts",
@@ -1870,6 +2067,7 @@ export const panels = {
           + "Things snap only to lines you can see.")),
       this.recoveryFieldset(),
       this.historyFieldset(),
+      this.agentsFieldset(),
       updates.settingsFieldset(),
       h("fieldset", {}, h("legend", {}, "New documents"),
         selectField("Page size", JSON.stringify(p.new_page || { standard: "A4" }), this.newPageOptions(),
@@ -1885,6 +2083,38 @@ export const panels = {
         h("p", { class: "hint" }, "On a page with a journal's size, panel labels take that journal's look instead.")),
       h("p", { class: "hint version" }, `mosaic ${this.app.info.version}`),
     ));
+    if (section === "history") dlg.querySelector(".history-settings")?.scrollIntoView({ block: "start" });
+    if (section === "agents") document.getElementById("pref-agents-set")?.scrollIntoView({ block: "start" });
+    return dlg;
+  },
+
+  // Preferences ▸ AI agents: the switch, off by default. On, the AI agents tab is beside Properties
+  // and the rest of its settings show here (agents.js, imported only then); off, mosaic loads none
+  // of it and makes no call
+  agentsFieldset() {
+    const app = this.app;
+    const box = h("input", { type: "checkbox", id: "pref-agents", checked: !!app.prefs.agents });
+    const more = h("div", { class: "agents-settings" });
+    const fill = async () => {
+      more.replaceChildren();
+      if (!app.prefs.agents) return;
+      const { agentsSettings } = await import("./agents.js");
+      if (app.prefs.agents) await agentsSettings(more);
+    };
+    box.addEventListener("change", async () => {
+      await app.savePrefs({ agents: box.checked });
+      announce(box.checked ? "AI agents on: the ribbon's AI Agents tab, and a chat beside Properties" : "AI agents off");
+      fill().catch(() => {});
+    });
+    fill().catch(() => {});
+    return h("fieldset", { class: "agents-fieldset", id: "pref-agents-set" }, h("legend", {}, "AI agents"),
+      h("label", { class: "check-line", for: "pref-agents" }, box,
+        h("span", {}, "AI agents: the ribbon's AI Agents tab and a chat beside Properties, with an agent program you already "
+          + "have on this computer (Claude Code, Codex, Gemini CLI or your own), which works in the figure's folder")),
+      h("p", { class: "hint" }, "The agent runs with your own sign-in and settings; how much it may do is set on the ribbon's tab, "
+        + "from looking only to working on its own (Ask me first until you change it). Nothing is sent until you send a message. "
+        + "Off, mosaic shows none of this and runs nothing."),
+      more);
   },
 
   // Every size a new document can start at: the standard sizes, then each journal's figure types
@@ -1976,6 +2206,8 @@ export const panels = {
         h("li", {}, "Things snap to the page, other objects' edges and centres, equal gaps between objects, "
           + "and guides and the grid while they show. The Snap button turns snapping off"),
         h("li", {}, "Escape while dragging: cancel the drag"),
+        h("li", {}, `Eyedropper (${isMac ? "⇧I" : "Shift+I"}, or the pipette beside any colour): click the page to use the colour there; `
+          + `Escape, ${isMac ? "⇧I" : "Shift+I"} again or a click outside the page cancels it`),
         h("li", {}, "Guides: drag one out of a ruler; drag it, or its mark on the ruler, to move it; "
           + "drag it back onto the ruler to remove it. With nothing selected, the Page panel lists them to type positions"),
         h("li", {}, "Space + drag, or scroll: move around; ⌘/Ctrl + scroll or pinch: zoom. While the whole page fits "
@@ -2019,7 +2251,7 @@ export const panels = {
         rows.length ? h("table", { class: "fonts" },
           h("thead", {}, h("tr", {}, h("th", {}, "Font"), h("th", {}, "Used by"), h("th", {}, "Status"), h("th", {}, "Replace with"))),
           h("tbody", {}, ...rows)) : h("p", {}, "No text in this figure yet."),
-        h("datalist", { id: listId }, ...(this.app.fonts || []).map((f) => h("option", { value: f }))),
+        h("datalist", { id: listId }, ...fontChoices(this.app.fonts, store.doc).map((f) => h("option", { value: f }))),
         h("p", { class: "hint" }, "Text inside placed pictures keeps its own fonts; fonts missing from placed PDFs are "
           + "embedded when you export."));
     };
@@ -2138,23 +2370,86 @@ export const panels = {
         const name = h("input", { type: "text", value: st.name, "aria-label": `${st.name}: name` });
         name.addEventListener("change", () => { if (name.value.trim()) this.app.renameObjectStyle(st.id, name.value.trim()); });
         const using = objects.filter((it) => it.object_style === st.id), changed = using.filter((it) => looksDiffer(it, st)).length;
-        const line = st.stroke ? { stroke: st.stroke.color || "#000000", "stroke-width": Math.min(Math.max(st.stroke.width ?? 1, 0.5), 4) } : { stroke: "none" };
-        const sample = s("svg", { class: "style-sample", width: 30, height: 18, viewBox: "0 0 30 18", "aria-hidden": "true" },
-          "fill" in st ? s("rect", { x: 3, y: 3, width: 24, height: 12, fill: st.fill?.color || (st.fill ? "#cccccc" : "none"), ...line })
-            : s("line", { x1: 3, y1: 9, x2: 27, y2: 9, ...line }));
-        return h("li", { class: "swatch-row" }, sample, name,
-          h("span", { class: "hint" }, `${describeLook(st)}; ${using.length} object${using.length === 1 ? "" : "s"}`
-            + (changed ? `, ${changed} changed` : "")),
+        const look = describeLook(st);
+        return h("li", { class: "swatch-row os-row" }, styleSample(st),
+          h("div", { class: "os-row-main" }, name,
+            h("div", { class: "os-row-sub" }, aspectPills(st),
+              h("span", { class: "hint" }, `${look ? `${look}; ` : ""}${using.length} object${using.length === 1 ? "" : "s"}`
+                + (changed ? `, ${changed} changed` : "")))),
+          button(`Edit ${st.name}: its name and what it sets`, async () => { await this.app.editObjectStyle(st.id); render(); }, "Edit…"),
           button(`Delete ${st.name} (objects keep their look)`, () => { this.app.deleteObjectStyle(st.id); render(); }, "Delete"));
       });
       body.replaceChildren(
         all.length ? h("ul", { class: "swatch-list" }, ...rows)
           : h("p", {}, "No object styles yet. Select a line or shape, then New style from this object on its Style tab."),
-        h("p", { class: "hint" }, "Objects using a style follow it. To change a style, give one object the look you want and click "
-          + "Update the style to match on its Style tab; objects you've changed by hand keep those changes."));
+        h("p", { class: "hint" }, "Objects using a style follow it, in what it sets (Edit… ticks what that is; the rest stays as "
+          + "each object has it). To change a style, give one object the look you want and click Update the style to match on "
+          + "its Style tab; objects you've changed by hand keep those changes."));
     };
     render();
     this.dialog("Object styles", body);
+  },
+  // A style's name and what it sets (its aspects), as tick boxes by group with each one's value:
+  // when it's made (all ticked) and in Edit. Resolves {name, aspects: [keys]}, or null if cancelled
+  objectStyleDialog({ title, name = "", look, aspects = null, edit = false }) {
+    return new Promise((resolve) => {
+      const nameId = `os-name-${Date.now()}`;
+      const input = h("input", { type: "text", id: nameId, value: name, placeholder: "For example: Thin grey line, Highlight box",
+        style: { width: "100%" } });
+      const ok = h("button", { type: "button", class: "btn primary" }, "OK");
+      const have = aspectsOf(look), boxes = new Map();
+      const swatchName = (id) => (store.doc.swatches || []).find((x) => x.id === id)?.name || null;
+      const none = h("p", { class: "hint os-none", role: "status" });
+      const sync = () => {
+        for (const g of groups) {
+          const on = g.keys.filter((k) => boxes.get(k).checked).length;
+          g.box.checked = on === g.keys.length;
+          g.box.indeterminate = on > 0 && on < g.keys.length;
+        }
+        const any = [...boxes.values()].some((b) => b.checked);
+        ok.disabled = !any;
+        none.textContent = any ? "" : "Tick at least one thing for the style to set.";
+      };
+      const groups = ASPECT_GROUPS.map((g) => {
+        const mine = have.filter((a) => a.group === g);
+        if (!mine.length) return null;
+        const gid = `${nameId}-${g.key}`;
+        const box = h("input", { type: "checkbox", id: gid });
+        box.addEventListener("change", () => { for (const a of mine) boxes.get(a.key).checked = box.checked; sync(); });
+        const lines = mine.map((a) => {
+          const id = `${nameId}-${a.key}`, colour = aspectColour(look, a.key);
+          const cb = h("input", { type: "checkbox", id, "data-aspect": a.key, checked: aspects ? aspects.includes(a.key) : true });
+          cb.addEventListener("change", sync);
+          boxes.set(a.key, cb);
+          const label = mine.length === 1 ? a.name : `${g.name} ${a.name.charAt(0).toLowerCase()}${a.name.slice(1)}`;
+          return h("label", { class: "check-line os-aspect", for: id }, cb, h("span", { class: "visually-hidden" }, label),
+            h("span", { "aria-hidden": "true" }, a.name),
+            h("span", { class: "os-value" }, colour ? h("span", { class: "chip", style: { background: colour }, "aria-hidden": "true" }) : null,
+              aspectValue(look, a.key, swatchName)));
+        });
+        const fs = h("fieldset", { class: "os-aspects" },
+          h("legend", {}, h("label", { class: "check-line", for: gid }, box, groupIcon(g.key), h("span", {}, g.name))), ...lines);
+        return { fs, box, keys: mine.map((a) => a.key) };
+      }).filter(Boolean);
+      const body = h("div", { class: "os-dialog" }, h("label", { for: nameId }, "Style name"), input,
+        h("p", { class: "hint" }, "What the style sets: applying it changes only what's ticked; everything else stays as each "
+          + "object has it." + (edit ? " Objects using the style take what you tick now; what you untick stays as they have it." : "")),
+        ...groups.map((g) => g.fs), none);
+      const dlg = this.dialog(title, body, [ok]);
+      dlg.classList.add("os-aspects-dialog");
+      sync();
+      let answered = false;
+      ok.addEventListener("click", () => {
+        if (!input.value.trim() || ok.disabled) { input.focus(); return; }
+        answered = true;
+        resolve({ name: input.value.trim(), aspects: [...boxes].filter(([, b]) => b.checked).map(([k]) => k) });
+        dlg.close();
+      });
+      input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); ok.click(); } });
+      dlg.addEventListener("close", () => { if (!answered) resolve(null); });
+      input.focus();
+      if (edit) input.select();
+    });
   },
   // A question with a typed answer (null if cancelled)
   promptDialog(title, labelText, value = "", placeholder = "") {

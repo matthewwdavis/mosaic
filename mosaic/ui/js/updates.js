@@ -291,7 +291,9 @@ export const updates = {
     dlg.addEventListener("close", () => { rpc("update_seen").catch(() => {}); });
   },
 
-  // Signing in to GitHub with a code (GitHub's device flow), while the repository is private
+  // Signing in to GitHub with a code (GitHub's device flow), while the repository is private.
+  // Resolves once signed in, or when it couldn't be or the dialog was closed. (History's backups
+  // have a sign-in of their own: Settings ▸ History, labapp's historyAccount)
   async signInDialog() {
     let s;
     try {

@@ -185,6 +185,16 @@ def merge_labels(base, ours, theirs) -> dict | None:
     return _merge_doc(base, ours, theirs, "labels", fmt.empty_labels)
 
 
+def merge_dismissed(base, ours, theirs) -> dict | None:
+    """dismissed.json merged: papers put away on either device stay put away, one brought back on
+    either is back (by id, which is made from the paper's DOI or OpenAlex id, so the same paper put
+    away on two devices is one entry)."""
+    out = _merge_doc(base, ours, theirs, "dismissed", fmt.empty_dismissed)
+    if out is not None:
+        out["dismissed"] = sorted(out["dismissed"], key=lambda d: str(d.get("id")))
+    return out
+
+
 def merge_annotations(base, ours, theirs) -> dict | None:
     return _merge_doc(base, ours, theirs, "annotations", fmt.empty_annotations)
 
@@ -220,6 +230,8 @@ def merge_file(rel: str, base: bytes | None, ours: bytes | None, theirs: bytes |
                 merged = merge_folders(b, o, t)
             elif rel == "labels.json":
                 merged = merge_labels(b, o, t)
+            elif rel == "dismissed.json":
+                merged = merge_dismissed(b, o, t)
             elif rel.startswith("annotations/"):
                 merged = merge_annotations(b, o, t)
             elif o is None or t is None:   # (an inbox paper turned into a reference on one side: gone)

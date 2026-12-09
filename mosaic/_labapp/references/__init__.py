@@ -17,6 +17,7 @@ with archive closed or open).
     ids        what a typed or pasted identifier is (DOI, PMID, PMCID, arXiv, ISBN, address, title)
     lookup     a paper's details from Crossref, DataCite, PubMed / Europe PMC, arXiv, bioRxiv, Open Library
     openaccess a paper's open-access PDF, by lawful routes only (never a shadow library)
+    pmc        PubMed Central's open-access PDFs, from NCBI's dataset for programs (pmc-oa-opendata)
     health     retracted, a preprint since published, details missing, a DOI to be found
     preprints  a preprint folded into its published paper (and taken apart again); what a cited
                key resolves to, and what to cite when a preprint is picked (the paper, when known)

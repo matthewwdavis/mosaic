@@ -15,7 +15,9 @@ Every item has an `id` and a `type`:
             unit}: the line last measured on it and the length typed, kept to show and start from
             when it's measured again; inset {box}: a zoom inset showing what's in that box (zoom.js); picture_kind:
             photo|combination|line_art, for journals' resolution rules (guessed when absent,
-            picturekind.py)}
+            picturekind.py); before_reload {size, frame, crop, mask, shown}: the crop and scale it had
+            before its file came back at another size and reset it to 100% (refresh.take_new_file,
+            ui/js/reloadreset.js), for Restore previous adjustments; absent in older documents}
             A zoom inset's box is a shape with zoom {picture, seen}, and its two lines have zoomline
             {box, inset, which}; the editor keeps the three in step
 - shape    {geom (DrawingML preset name or "custom"), adj, frame, rot, flip_h, flip_v,
@@ -82,6 +84,12 @@ stroke {color, width, dash (preset or list of widths), cap: flat|round|square,
         dash_spacing: the gaps between dashes and dots as a multiple of the style's (absent: 1;
         0.5 twice as dense)}
 fill   {color, opacity}
+object_styles (on the document) [{id, name, stroke, fill, outline, arrow_start, arrow_end, aspects}]:
+        named looks for lines and shapes (only the parts the object it was made from has); an
+        item using one has object_style: id and keeps the look itself. aspects: the keys the
+        style sets (ui/js/objectstyles.js ASPECTS: line_color, line_opacity, line_width,
+        line_dash, line_cap, line_join, fill_color, fill_opacity, outline_color, outline_width,
+        outline_sides, arrowheads); absent (every style before 2026-12-07) means all of them
 text_styles (on the document) [{id, name, font, size, bold, italic, underline, color, swatch, align,
         line_spacing, space_before, space_after}]: named text formats; a paragraph using one has
         style: id and its runs keep the format themselves (the editor updates them)

@@ -1,7 +1,7 @@
 """Command line: `mosaic` opens the app; subcommands export and import headlessly.
 
     mosaic [document.mff]                         open the app
-    mosaic export fig.mff -f pdf,png --dpi 600 [-o out/base] [--pages 1,3]
+    mosaic export fig.mff -f pdf,png --dpi 600 [-o out/base] [--pages 1,3] [--separate-pdfs]
     mosaic export fig.mff --journal Nature [--copy fig_nature.mff] [--dry-run] [--json]
                                                   the panel labels in a journal's look (relabel.py)
     mosaic build fig.mff -f pdf,png [--save]      read the linked plots again from their files, then export
@@ -103,7 +103,8 @@ def cmd_export(args) -> int:
         base = args.output or own
     pages = [int(p) - 1 for p in args.pages.split(",")] if args.pages else None
     res = export_document(doc, base, [f.strip() for f in args.formats.split(",")], pages=pages, dpi=args.dpi,
-                          transparent=not args.white, cmyk=args.cmyk, cmyk_profile=args.icc, doc_dir=doc_dir)
+                          transparent=not args.white, cmyk=args.cmyk, cmyk_profile=args.icc, doc_dir=doc_dir,
+                          separate_pdfs=args.separate_pdfs)
     if args.json:
         shown = [doc["pages"][i] for i in (pages if pages is not None else range(len(doc["pages"])))]
         report["pages"] = [{"name": pg.get("name", ""), "alt": (pg.get("alt") or "").strip()} for pg in shown]
@@ -238,6 +239,8 @@ def main(argv: list[str] | None = None) -> int:
         e.add_argument("--dpi", type=float, default=600.0)
         e.add_argument("--pages", help="1-based page numbers, comma separated")
         e.add_argument("--white", action="store_true", help="white background instead of transparent")
+        e.add_argument("--separate-pdfs", action="store_true",
+                       help="a PDF for each page (named as the PNGs are) instead of one PDF with every page")
         e.add_argument("--cmyk", action="store_true", help="CMYK colour (TIFF, JPEG, PDF); never the default")
         e.add_argument("--icc", help="CMYK ICC profile to convert with")
         e.add_argument("--journal", help="the panel labels in this journal's look (the document itself is left as it is); "

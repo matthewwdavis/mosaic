@@ -2,6 +2,7 @@
 // the arrow keys; double-click puts the panel back to its usual width. Widths are remembered,
 // in rem so they follow the interface text size, and the page area always keeps some room.
 
+import { splitterInset } from "../../labapp/panes.js";   // (over the glass: the room beside a panel, labapp's web/panes.js)
 import { h } from "./util.js";
 
 const SIDES = {
@@ -67,7 +68,8 @@ export const splitters = {
   move(e, side) {
     if (this.drag !== side) return;
     const r = this.ws.getBoundingClientRect();
-    this.set(side, (side === "left" ? e.clientX - r.left : r.right - e.clientX) / this.rem(), false);
+    // (over the glass the panels stand apart: the workspace's padding and half the gap to the edge)
+    this.set(side, ((side === "left" ? e.clientX - r.left : r.right - e.clientX) - splitterInset(this.ws, side)) / this.rem(), false);
   },
   up(e, side) {
     if (this.drag !== side) return;

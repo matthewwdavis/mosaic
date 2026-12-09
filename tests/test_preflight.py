@@ -449,7 +449,7 @@ def test_export_settings_against_the_pages_journal(monkeypatch, tmp_path):
     settings = {"formats": ["pdf", "png", "tiff"], "dpi": 600, "cmyk": False, "embed_fonts": True, "transparent": False,
                 "pages": [0]}
     found = {f["message"]: f["level"] for f in pf.export_check(doc, settings)}
-    assert found == {"Test Journal takes PDF, EPS or TIFF files in RGB colour, at most 0.001 MB each": "info",
+    assert found == {"Test Journal takes PDF and TIFF files in RGB colour, at most 0.001 MB each": "info",
                      "Test Journal doesn't take PNG files for final figures": "warning",
                      # A page of text and drawings is line art as a picture
                      "TIFF at 600 dpi: Test Journal asks for at least 1000 dpi for line art": "warning"}
@@ -465,6 +465,14 @@ def test_export_settings_against_the_pages_journal(monkeypatch, tmp_path):
     assert "CMYK colour is ticked; Test Journal asks for RGB" in got
     assert "Fonts left out of placed PDFs won't be embedded; Test Journal asks for embedded fonts" in got
     assert "Test Journal takes no transparency (alpha channels): set Background to White" in got
+    # Only the formats ticked are named: PNG alone, which it doesn't take, is told what it does take instead,
+    # and the PDF's fonts aren't mentioned
+    found = {f["message"]: f["level"] for f in pf.export_check(doc, {**settings, "formats": ["png"], "embed_fonts": False})}
+    assert found == {"Test Journal takes files in RGB colour, at most 0.001 MB each": "info",
+                     "Test Journal doesn't take PNG files for final figures; it takes PDF, EPS or TIFF": "warning"}
+    found = [f["message"] for f in pf.export_check(doc, {**settings, "formats": ["tiff"]})]
+    assert found[0] == "Test Journal takes TIFF files in RGB colour, at most 0.001 MB each"
+    assert not any("PDF" in m for m in found)
     # Pages without a journal aren't checked; written files bigger than the journal takes are
     (tmp_path / "fig.tif").write_bytes(b"x" * 5000)
     assert pf.size_limits(doc, [0], [str(tmp_path / "fig.tif")]) == (

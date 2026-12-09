@@ -366,7 +366,7 @@ pre-export check says so.
     file instead (`save_document(auto)`), changes made meanwhile staying unsaved; closing saves
     without asking (closing.ask, from doc_state's `autosave`); a failed save keeps a recovery copy
     and says so in the status bar.
-  - *History (2026-12-01):* checkpoints, the History panel, alternate versions and Open as Copy,
+  - *History (2026-12-01):* checkpoints, the History panel, drafts and Open as Copy,
     shared with prose (the shared library's history.py, historyservice.py and web/history.js;
     mosaic's side is `mosaic/app/figurehistory.py`). Off until turned on in Settings ▸ History
     (every rule a setting there); while it's on, kept.py's earlier versions and editing history
@@ -378,12 +378,66 @@ pre-export check says so.
     earlier versions were brought into, by its path, when next saved); Save As and a copy made in
     the Finder get their own, their history starting with the original's. A checkpoint is
     `document.json` as the file holds it (`docfile.prepared`) without `meta.modified` and
-    `meta.saved_by`, so an unchanged figure keeps no new one, plus `assets/<sha256><ext>` handed
-    over as the cache's files. Checkpoints come from saves (AutoSave's at most one per 10 minutes),
-    every 10 minutes of unsaved editing (where the recovery copy is written, for figures History
+    `meta.saved_by` (and its id and linked pictures' `held` marks), so an unchanged figure keeps no new one, plus `assets/<sha256><ext>` handed
+    over as the cache's files. Checkpoints come from saves (AutoSave's at most one per the
+    "while editing" setting's minutes), that many minutes of unsaved editing (where the recovery copy is written, for figures History
     knows at that file) and Save Checkpoint; `mosaic build --save` saves as the app does.
     Restoring or switching versions puts the checkpoint in the editor as one undo step and saves
     it; the figure's id belongs to its file, so Undo never brings an old one back (`store.restore`).
+    *(2026-12-07, Matthew's decisions):* what the History engine calls versions are "Drafts" in
+    all of mosaic's text. A figure put back from History (Restore, Undo Restore, a switch of
+    draft, Open as Copy) holds its linked pictures as they were then: `figurehistory.hold_pictures`
+    marks each linked file that differs as `held` (its mtime and size now), and
+    `assets.refresh_asset` passes it by until the file changes again or Refresh All Pictures
+    forces it. Undo Restore is one click in the status bar too (`restoreNotice`), as is the
+    one-time size notice (HistoryService's `notify`, each window asked to fetch its notices). Off,
+    the panel still looks back, restores and opens copies (`keep_current` keeps what was there).
+    Thumbnails: page 1 of a checkpoint at 96 px, drawn lazily from only that page's pictures and
+    kept in `history-thumbs/<id>/<checkpoint>.png`. The status bar names an open draft that
+    isn't the figure's first (`history_draft`).
+    *(2026-12-07, phases 4-6, app side; branch history-phase36):* `figurediff.py` matches objects
+    (in groups too) and pages by id and says how each changed; `figuresides.py` holds states of a
+    figure (checkpoints, or the editor's figure) by token for Compare and Combine, draws their
+    pages once each (`history-thumbs/pages/<page key>-<width>.png`, 240/480/960/1920 px, served
+    at `sides/<token>/<side>/<page>`) and gives each object's box. Restores keep their checkpoint
+    as mosaic's next save makes it (`figurehistory.normalise`). Export with History saves first
+    and exports a copy without `held` marks; opening a file that carries `history.bundle` takes it
+    in after the figure is open (`history_import_file`), offering to turn History on; kept copies
+    leave the bundle out (`kept._slim`). Backups use labapp's shared
+    GitHub sign-in and backups (`_labapp/githubaccount.py`, `_labapp/historybackup.py`; api
+    `backups`): a sign-in of their own ("mosaic GitHub sign-in (backups)", apart from updates'),
+    through the suite's GitHub App; one private repository per figure,
+    `mosaic-<name[:60]>-<id[:8]>`, made empty, the mapping in settings (`history_backups`; entries
+    from before, `{owner, name, main}`, are found by name and checked by the "backed up by mosaic"
+    mark), renamed ones followed, deleted ones made again. `HistoryService(backup_ready=…)` offers
+    backups in Settings and the panel only while set up and signed in. Settings ▸ History's line is
+    labapp's `historyAccount` (api `history_backup(action, payload)` → `Backups.handle`), with the
+    not-set-up line shown. Restore from Backup lists the account's `mosaic-*` backups, restores
+    (`Backups.source` → `restore_backup`, then `Backups.restored`), and keeps the figure with its id
+    (`history_backup_open`). All of it is inert until the App's client ID is in labapp's
+    `githubapp.json` (or `MOSAIC_BACKUP_CLIENT_ID`); the self-test stands in for GitHub with
+    `selftest_github` (labapp's `fakegithub`, only with MOSAIC_FAKE_CLIPBOARD).
+    *Combine (2026-12-07):* `mosaic/app/figurecombine.py` merges three ways by id (base: the
+    engine's `ancestor`; mine: the editor's figure; theirs: the other draft's checkpoint or a
+    copy's newest): objects (a group's own keys apart from its objects; dicts key by key, a
+    frame number by number), their container (page or group) and order (this figure's unless
+    it kept the base's), pages, pictures, styles, swatches, symbols, settings and the title.
+    Conflicts (changed differently in both, changed/deleted) are listed with a key and settled
+    per key, this figure's by default; a page deleted on one side and changed on the other is one
+    conflict, its objects going with it. No common checkpoint: refused, never guessed. The API
+    (`history_combine_start` / `_finish` / `history_combined`) holds the three states as a
+    figuresides session (previews: `sides/<token>/<side>/<page>`, cropped to the object's box in
+    combine.js); the result is put in the editor as one undo step, kept with
+    `HistoryService.combined` from the editor's own figure before its save (so that save keeps no
+    second checkpoint), then saved; Undo Combine is the panel's and the status bar's
+    (`restoreShown` is the combine's id). File ▸ Combine with a Copy… refuses the figure itself,
+    a copy without its own history (History off, or a Finder copy not yet saved in mosaic) and a
+    copy whose file differs from its newest checkpoint.
+    *Compare (2026-12-07):* `ui/js/compare.js` shows two held states (`figuresides.py`: any
+    checkpoint, or the editor's figure) side by side, pages matched by id, and outlines what
+    `figurediff.compare` says was added, removed or changed (one line weight, Okabe-Ito colours,
+    words too); each page is drawn and its boxes fetched only as it scrolls into view, at the
+    engine's set widths, and both sides are sized by width and height (no CSS scale).
   - *Progress bars (2026-11-13, Matthew's choices):* an export of his 6-page figure took ~25 s
     (PDF 13 s, PNG 600 dpi 11 s, 1200 dpi 19 s) with only "Exporting…" at the window's foot.
     `mosaic/progress.py`: a job plans weighted steps (run.py's W_* rough seconds at 600 dpi, images
@@ -981,6 +1035,71 @@ pre-export check says so.
   see-through PNG; a lone picture is just the picture; groups stay editable. Since every copy
   now carries a picture, Edit ▸ Paste as Picture of a mosaic copy pastes that picture (it used to
   paste the objects again).
+- **A file back at another size resets its picture (2026-12-06, Matthew's request):** a picture
+  used to keep its crop fractions and per-axis scale when its file came back at a new size, so a
+  re-rendered plot stayed stretched or scaled and Check kept flagging it. Now (ui/js/reloadreset.js
+  `takeNewFile`, refresh.py `take_new_file` for `mosaic build`), on every way a file is swapped
+  (a linked file saved again, Refresh All Pictures, Replace…/Shift-drop), a size change of more
+  than 0.001 pt on the page shown puts the picture at 100% of the new file, crop and crop shape
+  cleared, top-left corner and every other property kept; the same size keeps everything, as
+  before (Replace… at the same size keeps its old behaviour: same scale, uncropped). Zoom insets
+  keep the old rule (they follow their box). What it had goes in the item as `before_reload
+  {size, frame, crop, mask, shown}` (none if it was at 100% and uncropped already), saved with the
+  document; Restore previous adjustments (under the size fields) maps it onto the new file as the
+  old refresh did: the same crop fractions, the same scale across and down (frame = new cropped
+  size × old scale), the crop shape back, from the same top-left. The record counts only while
+  the picture's frame size is `shown`, uncropped, with no crop shape; `store.update`/`endLive`
+  drop it once that's no longer so (a hand resize or crop; moves and turns don't count), and a
+  new version of the file replaces it. Reset and restore are one undo step each.
+- **Character formatting is one model, the runs (2026-12-07, Matthew's report: bold undid
+  itself while typing, then came back on clicking away; colour too):** a text is paragraphs of
+  runs, and that is all the editor, the ribbon, the panel, the undo history and every export
+  know. The editor (a contenteditable `div`, `richtext.js`) only shows runs: `fillEditor` writes a
+  span per run (inline CSS plus `data-run`), and `readEditor` reads the runs back, each from its
+  nearest `data-run` corrected by what the browser actually draws there (computed weight, style,
+  underline, raised/lowered, size, first font, colour), so what's shown is always what's saved.
+  Formatting never goes through `execCommand`: the cause of the report was that the browser's
+  bold/italic/underline took the span's CSS off but left `data-run` saying bold, and the old
+  reader trusted `data-run` (shown plain, committed bold; WebKit also switched a part-bold
+  selection off where the model switched it on). Now ⌘B/⌘I/⌘U, ⌘⇧=/⌘=, the Home tab and the
+  properties panel all change the runs (`textformat.formatText`) and refill the editor, two
+  undo steps ("Edit text" for typing so far, then the change itself); with no words selected the
+  change goes in a marker span the next typing fills. Switches follow word processors: on for all
+  unless all have it already; buttons show on, off or mixed (`aria-pressed="mixed"`). A run's
+  own `false` (a not-bold letter in a bold box or label) is kept and drawn. Copy, cut and paste
+  in the editor carry runs (`application/x-mosaic-text`, plain text and HTML for other apps);
+  anything from elsewhere is pasted as plain text in the look where it goes. Elements marked
+  `data-decor` in the editor (spelling underlines, say) are not read as text. The web view's own
+  undo takes back typing only back to the last refill: past that its one page-wide list would
+  reach other fields (it focused and changed the page's name field). Checked by the self-test
+  parts `textmodel` and `textformat` and the Mac smoke test's real key presses (`SMOKE text
+  formatting`).
+- **Object styles set chosen aspects (2026-12-07, Matthew's decision):** a style used to give an
+  object its whole look, so a style meant for line weight also recoloured. Now each style has tick
+  boxes for its aspects (objectstyles.js `ASPECT_GROUPS`, drawn from what styles store): Line
+  (colour, which carries "no line" and the swatch link; transparency; width; dashes with dash
+  spacing and even dashes; ends; corners), Fill (colour or gradient, carrying "no fill";
+  transparency), Outline (colour and transparency, carrying "no outline"; width; sides and gaps),
+  Arrowheads (both ends, whole). A part's first aspect takes every field the others don't name,
+  so all ticked is exactly the old whole look. Object styles don't hold text, rounding or fill
+  reach, so there are no aspects for them (text styles hold text). Ticked when the style is made
+  (panels.objectStyleDialog: everything the object has) and in Edit style…; applying, "differs",
+  Clear changes, Update the style to match and the follow-the-style restyle all go by the ticked
+  aspects only (field by field inside them, as before). A part the object lacks comes whole only
+  with its presence aspect ticked (a style's line on a shape with none brings its width too; width
+  alone gives no line). Update the style to match changes only the ticked aspects' values; a part
+  the style didn't have comes in ticked. Ticking an aspect later applies it to the objects using
+  the style (one undo step, `setObjectStyleAspects`); unticking leaves them as they are. Copy and
+  Paste style still copy an object's whole look with its link. The list shows a label per group
+  set ("Line", or "Line: width, dashes" for part), with a callout naming what's left to objects.
+  - *File format:* a style gains `aspects: [keys]`, the ticked ones, written only when some are
+    unticked; absent means all, so every older style (and file) is unchanged and no new
+    FORMAT_VERSION. The style keeps every value it was made with, ticked or not, so an aspect
+    ticked later has a value. An older mosaic opening a newer file ignores `aspects` and applies
+    the whole look, as it always did, and keeps the field when it saves.
+  - *Fixed with it:* the old match check took a missing `even_dashes` as false; absent is even
+    dashes (true), as model.py and the Style tab say. The list's style pictures were empty (the
+    shapes were passed to `s()`, which takes no children).
 - **Repository:** `~/Projects/mosaic`, private GitHub repo `matthewwdavis/mosaic`;
   tests run on Windows and Linux via GitHub Actions (macOS is tested locally).
   Called FigAssemble, a working name, until 2026-11-03, when Matthew named it mosaic.

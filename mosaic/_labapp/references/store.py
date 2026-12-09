@@ -32,7 +32,7 @@ import stat
 import threading
 import time
 
-from .. import oslock
+from .. import kept, oslock
 from . import format as fmt
 from . import keys as keymod
 
@@ -310,7 +310,9 @@ class Library:
                 if a not in aliases and a != ref["key"]:
                     aliases.append(a)
             ref["aliases"] = aliases
-            return self._save_ref(ref, touch=False)
+            saved = self._save_ref(ref, touch=False)
+            self._undismiss_added(saved)
+            return saved
 
     def change(self, ref_id: str, **fields) -> dict:
         """Fields of a reference set (a whole field each: csl, flags, folders…). A new key must be
@@ -529,6 +531,72 @@ class Library:
 
     def set_labels(self, ref_id: str, labels: list[str]) -> dict:
         return self.change(ref_id, labels=list(dict.fromkeys(labels)))
+
+    # Papers not to suggest (dismissed.json) ------------------------------------------------------------
+
+    def dismissed(self) -> list[dict]:
+        """The papers put away with Do Not Add, newest first."""
+        got = fmt.read_json(self._abs("dismissed.json"), fmt.empty_dismissed()) or {}
+        items = [d for d in got.get("dismissed") or [] if isinstance(d, dict) and d.get("id")]
+        return sorted(items, key=lambda d: (str(d.get("dismissed") or ""), d["id"]), reverse=True)
+
+    def dismissed_keys(self) -> set[str]:
+        """Every stable id of every dismissed paper ("doi:…", "openalex:W…", "ref:<library>/<id>", "s2:…")."""
+        out: set[str] = set()
+        for d in self.dismissed():
+            out |= fmt.dismissed_keys(d)
+        return out
+
+    def _save_dismissed(self, items: list[dict]) -> None:
+        data = fmt.read_json(self._abs("dismissed.json"), fmt.empty_dismissed()) or fmt.empty_dismissed()
+        data["format"] = fmt.FORMAT
+        data["dismissed"] = sorted(items, key=lambda d: d["id"])
+        self._write("dismissed.json", data)
+
+    def dismiss(self, item: dict, by: str = "") -> dict:
+        """A suggested paper put away (Do Not Add): kept in dismissed.json by its DOI, OpenAlex id,
+        shared-library reference and Semantic Scholar id. Putting away one already there adds any ids
+        it lacked."""
+        with self.lock():
+            entry = fmt.new_dismissed(item, by=by)
+            keys = fmt.dismissed_keys(entry)
+            items = self.dismissed()
+            same = [d for d in items if fmt.dismissed_keys(d) & keys]
+            if same:
+                keep = same[0]
+                for k in fmt.DISMISSED_IDS:
+                    if not keep.get(k) and entry.get(k):
+                        keep[k] = entry[k]
+                items = [d for d in items if d is keep or d not in same]
+                entry = keep
+            else:
+                items.append(entry)
+            self._save_dismissed(items)
+            return entry
+
+    def undismiss(self, ids: list[str]) -> list[dict]:
+        """Dismissed papers brought back (suggested again). The entries taken out."""
+        want = set(ids or [])
+        with self.lock():
+            items = self.dismissed()
+            gone = [d for d in items if d["id"] in want]
+            if gone:
+                self._save_dismissed([d for d in items if d["id"] not in want])
+            return gone
+
+    def undismiss_matching(self, item: dict) -> list[dict]:
+        """Any dismissed entry naming this paper (a suggestion, or {"doi", "openalex", "ref", "s2"}) taken out."""
+        keys = fmt.dismissed_keys(item)
+        if not keys or not os.path.exists(self._abs("dismissed.json")):
+            return []
+        with self.lock():
+            return self.undismiss([d["id"] for d in self.dismissed() if fmt.dismissed_keys(d) & keys])
+
+    def _undismiss_added(self, ref: dict) -> None:
+        """A paper added to the library by any route is no longer put away (matched by its DOI)."""
+        doi = fmt.norm_doi((ref.get("csl") or {}).get("DOI"))
+        if doi:
+            self.undismiss_matching({"doi": doi})
 
     # Notes -------------------------------------------------------------------------------------------
 
@@ -756,6 +824,33 @@ class Library:
             finally:
                 repo.close()
 
+    def discard(self, paths=None) -> list[str]:
+        """Changes not yet in a checkpoint taken back: each path (default: every one changed through
+        this object since the last checkpoint) put back as the last checkpoint has it, or removed
+        when it isn't there. A long change stopped half way (an import cancelled, or one that
+        failed) leaves the library as it was. The paths put back."""
+        with self.lock():
+            rels = sorted(set(self._pending) if paths is None else set(paths))
+            if not rels:
+                return []
+            repo = self._repo()
+            try:
+                head = repo.refs[MAIN] if MAIN in repo.refs else None
+                for rel in rels:
+                    was = self._version(repo, head, rel)
+                    if was is None:
+                        with contextlib.suppress(FileNotFoundError):
+                            os.remove(self._abs(rel))
+                    elif _read_bytes(self._abs(rel)) != was:
+                        _write_bytes(self._abs(rel), was)
+                    self._pending.discard(rel)
+                    self._written.pop(rel, None)
+            finally:
+                repo.close()
+            self.changes += 1
+            self._forget_keys()
+            return rels
+
     def history(self, limit: int = 200) -> list[dict]:
         """The checkpoints, newest first: [{"id", "message", "time", "by", "refs" (the references it
         changed), "paths"}]."""
@@ -953,11 +1048,19 @@ def _read_bytes(path: str) -> bytes | None:
 
 
 def _write_bytes(path: str, data: bytes) -> None:
+    """A library file written beside itself, then moved into place: on Windows the move is tried again
+    for a moment while someone has the file open (the window reading the reference just then, a virus
+    scanner), which Windows otherwise refuses with "Access is denied" and the change was lost."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = f"{path}.{os.getpid()}.tmp"
-    with open(tmp, "wb") as fh:
-        fh.write(data)
-    os.replace(tmp, path)
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+    try:
+        with open(tmp, "wb") as fh:
+            fh.write(data)
+        kept.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.remove(tmp)
+        raise
 
 
 def _merge_bytes(rel: str, base: bytes | None, ours: bytes | None, theirs: bytes | None, merge) -> bytes | None:
@@ -973,6 +1076,8 @@ def _merge_bytes(rel: str, base: bytes | None, ours: bytes | None, theirs: bytes
         merged = merge.merge_folders(b, o, t)
     elif rel == "labels.json":
         merged = merge.merge_labels(b, o, t)
+    elif rel == "dismissed.json":
+        merged = merge.merge_dismissed(b, o, t)
     elif rel.startswith("annotations/"):
         merged = merge.merge_annotations(b, o, t)
     else:

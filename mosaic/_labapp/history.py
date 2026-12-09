@@ -3,7 +3,8 @@
 Both apps keep one store each, in their settings folder (`Store(root)`): a git repository (dulwich,
 pure Python) holding every document's history, plus a small record per document. People never see
 git words: what they see is a **checkpoint** (the document as it was then), the **History** list,
-**Restore**, **Open as Copy**, **alternate versions**, **Compare** and **Combine**.
+**Restore**, **Open as Copy**, **drafts** (alternate versions of the document; "versions" in the
+code), **Compare** and **Combine**.
 
 What's where, under the store's folder:
 
@@ -18,6 +19,12 @@ Inside the repository, each document's refs are its own:
 
     refs/docs/<doc>/v/<version>       the newest checkpoint of each alternate version
     refs/docs/<doc>/trash/<version>-<t>  a deleted alternate version (kept 30 days, then pruned)
+    refs/docs/<doc>/meta              the record's part that travels with the history (names of
+                                      checkpoints and drafts, deleted drafts, the document it was
+                                      copied from: `PORTABLE`), a commit with one file, record.json;
+                                      rewritten whenever that part changes, so an export, a backup
+                                      or a rebuilt record (`repair`) keeps the names. The record file
+                                      stays what's read; this is its copy in the repository.
 
 Each checkpoint has its own **checkpoint ID** (`20261201-101500-123`, the time it was made), which
 never changes: thinning rewrites the line of commits behind it, so git's commit IDs do change, and
@@ -49,6 +56,14 @@ MAIN = "v1"                      # every document's first alternate version
 MAIN_NAME = "Main"               # …and its name, until the person renames it
 TRASH_DAYS = 30                  # days a deleted alternate version can still be brought back
 SMALL = 1024 * 1024              # loose objects up to this size go into packs (figures stay loose)
+SMALL_PACK = 64 * 1024 * 1024    # packs up to this size are folded into the next (bigger: git's, left)
+# compact (git repack): bounded for a laptop (measured 2026-12-07 on copies of Matthew's stores)
+COMPACT_ARGS = ["--window=10", "--depth=20", "--window-memory=256m", "--threads=1"]
+COMPACT_LOOSE = 16 * 1024 * 1024   # compact once this much in use is loose (or there's more than one pack)
+COMPACT_BIG = "512m"             # files bigger than this are packed whole (git's default)
+COMPACT_TIMEOUT = 1800           # s
+PACK_WAIT = 2.0                  # s a pack being read by another thread is waited for before it's closed
+_NO_WINDOW = 0x08000000 if os.name == "nt" else 0   # (Windows: no console window flashes up)
 _ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 _CID_RE = re.compile(r"\d{8}-\d{6}-\d{3}(-\d+)?")
 _VERSION_RE = re.compile(r"v\d{1,6}")
@@ -68,6 +83,7 @@ DEFAULTS: dict = {
     "after": "monthly",          # then one a month ("monthly"), or none ("delete")
     "warn_gb": 2.0,              # say so when all history together passes this (0: never)
     "thin_imported": False,      # thin the copies imported from before History like the rest
+    "compact": True,             # pack history tightly about once a day (where git is here), far less room
     "duplicates": "own",         # a Finder-duplicated document: "own" history from the original's,
                                  # "share" the original's, "empty" (its own, from nothing), "ask"
     "backup": False,             # back up to GitHub (each document its own private repository)
@@ -91,7 +107,7 @@ def settings(given: dict | None) -> dict:
             if v in _CHOICES[k] or (k == "every_minutes" and isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 24 * 60):
                 out[k] = v
         elif isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0:
-            out[k] = type(d)(v)
+            out[k] = int(v) if isinstance(d, int) and float(v).is_integer() else float(v)   # (half an hour stays half)
     return out
 
 
@@ -141,12 +157,31 @@ def json_bytes(data, indent: int | None = 1) -> bytes:
     return (json.dumps(data, ensure_ascii=False, indent=indent) + "\n").encode("utf-8")
 
 
+# The record's keys that travel with a document's history (export, backup, `repair`); the rest
+# (where its file is on this computer, a backup's state) belong to this computer only.
+PORTABLE = ("id", "app", "created", "name", "parent", "current", "versions", "labels", "trash",
+            "next_version", "started_from_here")
+
+
+def portable(rec: dict) -> dict:
+    """The part of a document's record that travels with its history (`PORTABLE`)."""
+    return {k: rec[k] for k in PORTABLE if k in rec}
+
+
 def new_document_id() -> str:
     return uuid.uuid4().hex
 
 
 class HistoryError(Exception):
     """Something a person can be told: a checkpoint or version that isn't there, a name taken."""
+
+
+class Stopped(HistoryError):
+    """Work stopped where it safely could because the app is closing (`Store.stopping`): nothing
+    was left half written, and it's done again later."""
+
+    def __init__(self, text: str = "The app was closing, so this was stopped; it's done again later."):
+        super().__init__(text)
 
 
 # The store ---------------------------------------------------------------------------------------
@@ -167,6 +202,13 @@ class Store:
         self._blobs: dict[tuple, bytes] = {}        # (path, size, mtime_ns, inode) -> blob id
         self._index: dict[str, tuple] = {}          # doc -> (refs it was made from, {cid: commit id})
         self._busy = 0                              # checkpoints being added out of line (add_older)
+        self.unreadable: set[str] = set()          # documents whose record couldn't be read (documents())
+        self.repaired: set[str] = set()            # documents whose record was rebuilt (`repair`), to be logged
+        self.names_lost: set[str] = set()          # …of those, ones whose names couldn't be found again
+        self._metas: dict[str, tuple] = {}          # doc -> (meta commit id, record.json bytes) last seen
+        # Set when the app is closing (HistoryService.close): long work (compact's git, a backup)
+        # stops where it safely can, and none starts
+        self.stopping = threading.Event()
 
     # Opening, locking ------------------------------------------------------------------------
 
@@ -208,10 +250,31 @@ class Store:
                     os.close(self._fd)
                     self._fd = None
 
-    def close(self) -> None:
-        if self._repo is not None:
-            self._repo.close()
+    def close(self, wait: float = PACK_WAIT) -> bool:
+        """The repository closed: its packs' files and mappings let go (Windows can move and delete
+        them then). Not under another thread: a change this process is making is waited for, and
+        a pack another thread is reading just then (`_close_pack`), each up to `wait` seconds; one
+        still going then leaves the repository open, nothing in it half closed (packs closed so far
+        open again when read), and False comes back. True when it's closed (or was never opened)."""
+        if not self._guard.acquire(timeout=max(0.0, wait)):
+            return False
+        try:
+            repo = self._repo
+            if repo is None:
+                return True
+            deadline = time.monotonic() + wait
+            for pack in list(getattr(repo.object_store, "_pack_cache", {}).values()):
+                if not _close_pack(pack, max(0.0, deadline - time.monotonic())):
+                    return False
+            repo.close()
             self._repo = None
+            return True
+        finally:
+            self._guard.release()
+
+    def _stop_check(self) -> None:
+        if self.stopping.is_set():
+            raise Stopped()
 
     # Document records ------------------------------------------------------------------------
 
@@ -220,27 +283,187 @@ class Store:
             raise ValueError(f"not a document id: {doc!r}")
         return os.path.join(self.root, "documents", doc + ".json")
 
-    def record(self, doc: str) -> dict | None:
+    def record(self, doc: str, wait: float = 5) -> dict | None:
         """A document's record, or None if the store has never seen it. One that's there but can't
-        be read just now (on Windows, while it's being replaced) is tried again, never taken for
-        none: that would start the document's record afresh, without its names and versions."""
+        be read just now (on Windows, while it's being replaced) is tried again for `wait` seconds,
+        never taken for none: that would start the document's record afresh, without its names and
+        versions."""
         path = self._record_path(doc)
-        deadline = time.monotonic() + 5
+        start = time.monotonic()
         while True:
             try:
                 with open(path, encoding="utf-8") as fh:
                     got = json.load(fh)
-                return got if isinstance(got, dict) else None
+                if not isinstance(got, dict):   # (never taken for none: that would start it afresh)
+                    raise ValueError("not a record")
+                return got
             except FileNotFoundError:
                 return None
             except (PermissionError, ValueError) as exc:
-                if time.monotonic() > deadline:
+                # (a file being replaced is waited for; one that isn't JSON won't become it: a moment)
+                if time.monotonic() - start > (wait if isinstance(exc, PermissionError) else min(wait, 0.5)):
                     raise HistoryError("The history of this document can't be read just now; try again.") from exc
                 time.sleep(0.02)
 
+    def _broken(self, doc: str) -> bool:
+        """Whether a document's record is there but isn't a record at all (empty or cut short after
+        a power cut), as opposed to one being replaced just now (Windows), which is waited for."""
+        try:
+            with open(self._record_path(doc), "rb") as fh:
+                raw = fh.read()
+        except OSError:
+            return False
+        try:
+            return not isinstance(json.loads(raw.decode("utf-8")), dict)
+        except ValueError:
+            return True
+
+    def repair(self, doc: str, now: float | None = None) -> dict | None:
+        """A document's record that can't be read rebuilt from its history, so it can be checkpointed
+        again: its drafts, deleted drafts, checkpoint and draft names and the document it was copied
+        from come back from the record's copy in the repository (`stored_record`); a store from
+        before that copy was kept (or one lost) gives its drafts as Main, then "Draft 2"… and loses
+        the names (`names_lost`; the app's log says so). Where its file was saved last comes back
+        with its next save. The unreadable file is kept beside it (<id>.json.broken-<t>). The new
+        record, or None when there's nothing to rebuild (no history, or the record is fine)."""
+        now = time.time() if now is None else now
+        with self._locked():
+            if not self._broken(doc):
+                return None
+            prefix = f"refs/docs/{doc}/".encode()
+            refs = {k[len(prefix):].decode(): v for k, v in self.repo.refs.as_dict().items() if k.startswith(prefix)}
+            heads = {k[2:]: v for k, v in refs.items() if k.startswith("v/") and safe_version(k[2:])}
+            if not heads:
+                return None
+            try:
+                kept = clean_portable(self.stored_record(doc) or {}, doc)
+            except Exception:   # noqa: BLE001 (its copy unreadable too: rebuilt from the refs alone)
+                kept = {}
+            trash = {k[len("trash/"):]: v for k, v in refs.items() if k.startswith("trash/")}
+            rec = self._record_from(doc, heads, trash, kept, now)
+            rec["repaired"] = now
+            path = self._record_path(doc)
+            try:
+                _kept.replace(path, f"{path}.broken-{int(now)}")
+            except OSError:
+                pass
+            self._save_record(rec)
+            self.unreadable.discard(doc)
+            self.repaired.add(doc)
+            if not kept:
+                self.names_lost.add(doc)
+            self._index.pop(doc, None)
+            return rec
+
+    def _record_from(self, doc: str, heads: dict, trash: dict, kept: dict, now: float) -> dict:
+        """A record for a document's refs (heads {version: commit}, trash {ref: commit}) from a
+        portable record (`clean_portable`; {} when there's none: drafts are Main, "Draft 2"…)."""
+        newest = max((self.repo.object_store[v] for v in heads.values()), key=lambda c: c.commit_time)
+        rec = self._new_record(doc, kept.get("name") or self._meta(newest).get("name"), None, now)
+        for k in ("app", "created", "parent", "labels", "started_from_here"):
+            if k in kept:
+                rec[k] = kept[k]
+        order = sorted(heads, key=lambda v: int(v[1:]))
+        known = kept.get("versions", {})
+        rec["versions"] = {vid: dict(known[vid]) if vid in known else
+                           {"name": MAIN_NAME if vid == MAIN else f"Draft {vid[1:]}", "created": now, "from": None}
+                           for vid in order}
+        rec["current"] = kept["current"] if kept.get("current") in heads else (MAIN if MAIN in heads else order[0])
+        known_trash = {e["ref"]: e for e in kept.get("trash", [])}
+        for ref in trash:
+            vid, _, when = ref.rpartition("-")
+            rec["trash"].append(dict(known_trash[ref]) if ref in known_trash else
+                                {"version": vid, "deleted": float(when) if when.isdigit() else now, "ref": ref,
+                                 "name": f"Deleted draft {vid[1:]}", "created": None, "from": None})
+        rec["next_version"] = max([int(v[1:]) for v in heads] + [int(e["version"][1:]) for e in rec["trash"] if safe_version(e["version"])]
+                                  + [int(kept.get("next_version", 2)) - 1]) + 1
+        return rec
+
     def _save_record(self, rec: dict) -> None:
+        """The record written (on disk before it replaces the last), then, when its portable part
+        changed, its copy in the repository (`_write_meta`; only while the store is held: every
+        change is). That copy failing never fails what's being done: upkeep makes it again."""
         os.makedirs(os.path.join(self.root, "documents"), exist_ok=True)
-        _kept.write_json(self._record_path(rec["id"]), rec, indent=1)
+        _kept.write_json(self._record_path(rec["id"]), rec, indent=1, fsync=True)
+        if self._depth > 0:
+            try:
+                self._write_meta(rec)
+            except Exception:   # noqa: BLE001 (a full disk, say: the record is what's read; `upgrade` catches up)
+                self._metas.pop(rec["id"], None)
+
+    @staticmethod
+    def _mref(doc: str) -> bytes:
+        return f"refs/docs/{doc}/meta".encode()
+
+    def _meta_bytes(self, sha: bytes) -> bytes:
+        """record.json of a meta commit."""
+        tree = self.repo.object_store[self.repo.object_store[sha].tree]
+        _, blob = tree[b"record.json"]
+        return self.repo.object_store[blob].data
+
+    def _write_meta(self, rec: dict, now: float | None = None) -> bool:
+        """The record's portable part kept in the repository (refs/docs/<id>/meta: a commit of its
+        own, no parents, one file), if it changed. Only while the store is held. Whether it was
+        written."""
+        from dulwich.objects import Commit
+        doc = rec["id"]
+        data = json_bytes(portable(rec))
+        ref = self._mref(doc)
+        try:
+            old = self.repo.refs[ref]
+        except KeyError:
+            old = None
+        seen = self._metas.get(doc)
+        if seen and seen[0] == old and seen[1] == data:
+            return False
+        if old is not None and not seen:
+            try:
+                if self._meta_bytes(old) == data:
+                    self._metas[doc] = (old, data)
+                    return False
+            except Exception:   # noqa: BLE001 (unreadable: made again)
+                pass
+        t = int(time.time() if now is None else now)
+        c = Commit()
+        c.tree = self._tree({"record.json": data})
+        c.parents = []
+        who = f"{self.author} <{self.app}@history>".encode("utf-8")
+        c.author = c.committer = who
+        c.author_time = c.commit_time = t
+        c.author_timezone = c.commit_timezone = int(time.localtime(t).tm_gmtoff or 0)
+        c.encoding = b"UTF-8"
+        c.message = b"Document record\n"
+        self._add(c)
+        ok = self._ref("set_if_equals", ref, old, c.id) if old else self._ref("add_if_new", ref, c.id)
+        if ok:
+            self._metas[doc] = (c.id, data)
+        return ok
+
+    def stored_record(self, doc: str) -> dict | None:
+        """The record's portable part as the repository keeps it (refs/docs/<id>/meta), or None (a
+        store from before it was kept, or a document it hasn't been written for yet)."""
+        try:
+            sha = self.repo.refs[self._mref(doc)]
+        except KeyError:
+            return None
+        got = json.loads(self._meta_bytes(sha).decode("utf-8"))
+        return got if isinstance(got, dict) else None
+
+    def upgrade(self) -> int:
+        """A store from before records were kept in the repository brought up to date, silently:
+        each document's portable record written into it where it's missing or out of date (an
+        earlier version of the app changed the record since). Adds a ref and three small objects
+        per document; changes no checkpoint, ref or record. How many were written."""
+        done = 0
+        for d in self.documents():
+            with self._locked():
+                try:
+                    rec = self.record(d["id"], wait=0.5)
+                except HistoryError:
+                    continue
+                if rec and rec.get("id") == d["id"] and self._write_meta(rec):
+                    done += 1
+        return done
 
     def _new_record(self, doc: str, name: str | None, path: str | None, now: float) -> dict:
         return {"id": doc, "app": self.app, "created": now, "name": name, "path": path,
@@ -260,7 +483,12 @@ class Store:
         out = []
         for n in os.listdir(folder) if os.path.isdir(folder) else []:
             if n.endswith(".json") and _ID_RE.fullmatch(n[:-5]):
-                rec = self.record(n[:-5])
+                try:
+                    rec = self.record(n[:-5], wait=0.5)
+                except HistoryError:   # (an unreadable record, say empty after the power went: the
+                    self.unreadable.add(n[:-5])   # others are listed still; the app's log says which)
+                    continue
+                self.unreadable.discard(n[:-5])
                 if isinstance(rec, dict) and rec.get("id"):
                     out.append(rec)
         out.sort(key=lambda r: r.get("created") or 0, reverse=True)
@@ -274,6 +502,44 @@ class Store:
                 return d["id"]
         return None
 
+    def moved(self, old: str, new: str) -> str | None:
+        """A document's file renamed or moved by the app (old path -> new): the history last saved
+        at old, or waiting there to be taken up (a figure saved before History, `adopt_path`),
+        follows it, so a file that carries no id yet still finds its history at its new path. The
+        document's id, or None when no history was at old."""
+        want = _kept.same_path(old)
+        with self._locked():
+            for d in self.documents():
+                rec = self.record(d["id"])
+                if rec is None:
+                    continue
+                hit = False
+                for key in ("path", "adopt_path"):
+                    if rec.get(key) and _kept.same_path(rec[key]) == want:
+                        rec[key] = os.path.abspath(new)
+                        hit = True
+                shared = [os.path.abspath(new) if _kept.same_path(p) == want else p for p in rec.get("shared", [])]
+                if shared != rec.get("shared", []):
+                    rec["shared"], hit = shared, True
+                if hit:
+                    if rec.get("path") and _kept.same_path(rec["path"]) == _kept.same_path(new):
+                        rec["name"] = os.path.basename(new)
+                    self._save_record(rec)
+                    return rec["id"]
+        return None
+
+    def adopt(self, doc: str, path: str, imported: set[str] | None = None) -> bool:
+        """An imported history to be taken up by the file at `path` when it's next saved (mosaic's
+        figures carry no id until then): only while the document has no checkpoints of its own
+        (those not in `imported`). Whether it was set."""
+        with self._locked():
+            rec = self.record(doc)
+            if rec is None or any(e["id"] not in (imported or set()) for e in self.entries(doc)):
+                return False
+            rec["adopt_path"] = os.path.abspath(path)
+            self._save_record(rec)
+            return True
+
     def claim(self, doc: str, path: str, id_at=None) -> str:
         """A document about to be saved at `path`: whether the store knows it ("new"), it's where
         it was ("same"), it was renamed or moved ("moved": its record follows), or it's a copy of
@@ -283,8 +549,9 @@ class Store:
         if rec is None:
             return "new"
         old = rec.get("path")
-        if not old or _kept.same_path(old) == _kept.same_path(path):
-            return "same"
+        here = _kept.same_path(path)
+        if not old or _kept.same_path(old) == here or here in {_kept.same_path(p) for p in rec.get("shared", [])}:
+            return "same"   # (shared: a copy the person chose to have share this history, asked once)
         if id_at is not None and os.path.exists(old):
             try:
                 if id_at(old) == doc:
@@ -293,6 +560,8 @@ class Store:
                 pass
         with self._locked():
             rec = self._need(doc)
+            if rec.get("adopt_path") and _kept.same_path(rec["adopt_path"]) == _kept.same_path(old):
+                rec["adopt_path"] = os.path.abspath(path)   # (an imported history waiting there follows too)
             rec["path"] = os.path.abspath(path)
             rec["name"] = os.path.basename(path)
             self._save_record(rec)
@@ -300,31 +569,85 @@ class Store:
 
     # Writing objects ---------------------------------------------------------------------------
 
-    def _blob(self, content, write: bool = True) -> bytes:
+    def _add(self, obj) -> None:
+        """An object stored. dulwich writes one under a lock file (<object>.lock) that a write
+        stopped half way (the app killed, the Mac off) leaves behind, and another thread or app
+        may be writing the same object just then: dulwich refuses both (FileLocked), which would
+        refuse every later checkpoint holding it. An object's name is its content, so it's written
+        beside itself and moved into place instead; a leftover lock file goes at upkeep."""
+        from dulwich.file import FileLocked
+        store = self.repo.object_store
+        try:
+            store.add_object(obj)
+            return
+        except FileLocked:
+            pass
+        if obj.id in store:
+            return
+        path = store._get_shafile_path(obj.id)
+        tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+        try:
+            with open(tmp, "wb") as fh:
+                fh.write(obj.as_legacy_object())
+            _kept.replace(tmp, path)
+        except OSError:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            if obj.id not in store:   # (Windows: another writer's copy got there first and is open)
+                raise
+
+    def _ref(self, op: str, ref: bytes, *args) -> bool:
+        """A ref changed (op: dulwich's "set_if_equals", "add_if_new" or "remove_if_equals"). Only
+        ever done holding the store's lock, so a ref's lock file found then was left by a change
+        stopped half way (the app killed): it's removed and the change made, never refused."""
+        from dulwich.file import FileLocked
+        for attempt in range(3):
+            try:
+                return getattr(self.repo.refs, op)(ref, *args)
+            except FileLocked as exc:
+                if attempt == 2 or self._depth == 0:
+                    raise
+                try:
+                    os.remove(os.fsdecode(exc.lockfilename))
+                except FileNotFoundError:
+                    pass
+        return False
+
+    def _blob(self, content, write: bool = True, fresh: bool = False) -> bytes:
         """A file's content stored (once), its blob id. `content`: bytes, or a file's path.
-        write False: only its id worked out."""
+        write False: only its id worked out. fresh: stored loose with a new file time even when
+        it's in a pack already (add_older: an object packed but no longer used could otherwise go
+        at the next pack, before the import joins it up; a young loose one waits out the grace)."""
         from dulwich.objects import Blob
         store = self.repo.object_store
         if isinstance(content, (bytes, bytearray)):
             blob = Blob.from_string(bytes(content))
-            if write and blob.id not in store:
-                store.add_object(blob)
+            if write and (fresh or blob.id not in store):
+                self._add(blob)   # (dulwich: a loose one there gets a new file time, else it's written)
             return blob.id
         st = os.stat(content)
         key = (os.path.realpath(content), st.st_size, st.st_mtime_ns, st.st_ino)
         known = self._blobs.get(key)
         if known and known in store:
-            return known
+            if not fresh:
+                return known
+            try:
+                os.utime(store._get_shafile_path(known), None)
+                return known
+            except FileNotFoundError:
+                pass   # (packed only: written loose below)
         with open(content, "rb") as fh:
             blob = Blob.from_string(fh.read())
         if not write:
             return blob.id
-        if blob.id not in store:
-            store.add_object(blob)
+        if fresh or blob.id not in store:
+            self._add(blob)
         self._blobs[key] = blob.id
         return blob.id
 
-    def _tree(self, files: dict, write: bool = True) -> bytes:
+    def _tree(self, files: dict, write: bool = True, fresh: bool = False) -> bytes:
         """The files ({"a/b.json": bytes or path}) as a tree, stored (write False: only its id
         worked out); its id."""
         from dulwich.objects import Tree
@@ -346,9 +669,9 @@ class Store:
                 if isinstance(v, dict):
                     tree.add(k.encode("utf-8"), 0o040000, build(v))
                 else:
-                    tree.add(k.encode("utf-8"), 0o100644, self._blob(v, write))
+                    tree.add(k.encode("utf-8"), 0o100644, self._blob(v, write, fresh))
             if write:
-                self.repo.object_store.add_object(tree)
+                self._add(tree)
             return tree.id
 
         return build(nested)
@@ -366,7 +689,7 @@ class Store:
         c.author_timezone = c.commit_timezone = tz
         c.encoding = b"UTF-8"
         c.message = (title.strip() + "\n\nHistory: " + json.dumps(meta, ensure_ascii=False, sort_keys=True) + "\n").encode("utf-8")
-        self.repo.object_store.add_object(c)
+        self._add(c)
         return c.id
 
     @staticmethod
@@ -392,9 +715,10 @@ class Store:
         return f"refs/docs/{doc}/v/{version}".encode()
 
     def _refs(self, doc: str) -> dict[bytes, bytes]:
-        """The document's refs (versions and trash): {name: commit id}."""
+        """The document's refs (versions and trash; not its record's copy, meta): {name: commit id}."""
         prefix = f"refs/docs/{doc}/".encode()
-        return {k: v for k, v in self.repo.refs.as_dict().items() if k.startswith(prefix)} if self.record(doc) else {}
+        meta = self._mref(doc)
+        return {k: v for k, v in self.repo.refs.as_dict().items() if k.startswith(prefix) and k != meta} if self.record(doc) else {}
 
     def _head(self, doc: str, version: str) -> bytes | None:
         try:
@@ -474,14 +798,19 @@ class Store:
         if cid is not None and not _CID_RE.fullmatch(cid):
             raise ValueError(f"not a checkpoint id: {cid!r}")
         with self._locked():
-            rec = self.record(doc)
+            try:
+                rec = self.record(doc)
+            except HistoryError:
+                if not self.repair(doc):   # (empty after a power cut: rebuilt from its history, then on)
+                    raise
+                rec = self.record(doc)
             if rec is None:
                 rec = self._new_record(doc, name or (os.path.basename(path) if path else None),
                                        os.path.abspath(path) if path else None, t)
                 self._save_record(rec)
             version = version or rec.get("current") or MAIN
             if version not in rec["versions"]:
-                raise HistoryError("That alternate version isn't there any more.")
+                raise HistoryError("That draft isn't there any more.")
             head = self._head(doc, version)
             tree = self._tree(files)
             if skip_same and head and not extra_parents:
@@ -497,8 +826,11 @@ class Store:
             if cid in self._cids(doc):
                 raise HistoryError(f"There is already a checkpoint {cid}.")
             parents = [head] if head else []
-            for other in extra_parents or []:
-                parents.append(self._commit_of(doc, other).id)
+            others = []
+            for other in extra_parents or []:   # (a checkpoint id, or {"doc", "id"}: another document's)
+                odoc, oid = (other.get("doc") or doc, other["id"]) if isinstance(other, dict) else (doc, other)
+                parents.append(self._commit_of(odoc, oid).id)
+                others.append((odoc, oid))
             meta = {"id": cid, "t": t, "kind": kind, "version": version}
             if words is not None:
                 meta["words"] = words
@@ -506,20 +838,25 @@ class Store:
                 meta["name"] = name or os.path.basename(path)
             if note:
                 meta["note"] = note
-            if extra_parents:
-                meta["combined"] = list(extra_parents)
+            if others:
+                meta["combined"] = [oid for _, oid in others]
+                docs = sorted({odoc for odoc, _ in others if odoc != doc})
+                if docs:
+                    meta["combined_doc"] = docs[0]
             meta.update(info or {})
             title = note or {"save": "Saved", "editing": "While editing", "restore": "Restored",
                              "combine": "Combined", "import": "Saved"}.get(kind, kind.capitalize())
             sha = self._commit(tree, parents, meta, title)
             ref = self._vref(doc, version)
-            if head is None:
-                if not self.repo.refs.add_if_new(ref, sha):
-                    raise HistoryError("The history changed meanwhile; try again.")
-            elif not self.repo.refs.set_if_equals(ref, head, sha):
-                raise HistoryError("The history changed meanwhile; try again.")
-            if named and note:
+            if named and note:   # (the name kept first: stopped in between, the checkpoint is never a nameless one, thinned)
                 rec["labels"][cid] = note
+                self._save_record(rec)
+            ok = self._ref("add_if_new", ref, sha) if head is None else self._ref("set_if_equals", ref, head, sha)
+            if not ok:
+                if named and note:
+                    rec["labels"].pop(cid, None)
+                    self._save_record(rec)
+                raise HistoryError("The history changed meanwhile; try again.")
             if not (info or {}).get("imported"):
                 rec.pop("adopt_path", None)   # (the app's own checkpoint: the file carries the id now)
             if path:
@@ -540,7 +877,12 @@ class Store:
         with self._guard:
             self._busy += 1
         try:
-            have = set(self._cids(doc)) if self.record(doc) else set()
+            have = dict(self._cids(doc)) if self.record(doc) else {}
+            # (an import stopped after joining its checkpoints in but before noting them, run
+            # again, would bring them in twice under new ids: one with the same content and time is
+            # the same checkpoint)
+            there = {(self.repo.object_store[sha].tree, float(self._meta(self.repo.object_store[sha])["t"]))
+                     for sha in have.values()}
             last_tree = None
             for it in items:
                 t = float(it["t"])
@@ -549,8 +891,9 @@ class Store:
                     raise ValueError(f"not a checkpoint id: {cid!r}")
                 if cid in have or cid in taken:
                     continue
-                tree = self._tree(it["files"])
-                if skip_same and tree == last_tree:
+                tree = self._tree(it["files"], fresh=True)
+                if (tree, t) in there or (skip_same and tree == last_tree):
+                    last_tree = tree
                     continue
                 last_tree = tree
                 if cid is None:
@@ -569,7 +912,8 @@ class Store:
                     meta["note"] = it["note"]
                 meta.update(it.get("info") or {})
                 title = it.get("note") or {"save": "Saved", "editing": "While editing"}.get(meta["kind"], "Saved")
-                made.append((t, self._commit(tree, [], meta, title), it))
+                made.append((t, self._commit(tree, [], meta, title),
+                             {k: it.get(k) for k in ("named", "note", "name", "path")}))   # (not its files: one at a time)
             if not made:
                 return []
             with self._locked():
@@ -604,17 +948,24 @@ class Store:
                     n.author_time, n.commit_time = c.author_time, c.commit_time
                     n.author_timezone, n.commit_timezone = c.author_timezone, c.commit_timezone
                     n.encoding, n.message, n.parents = c.encoding, c.message, parents
-                    self.repo.object_store.add_object(n)
+                    self._add(n)
                     prev = n.id
-                ref = self._vref(doc, version)
-                ok = self.repo.refs.add_if_new(ref, prev) if head is None else self.repo.refs.set_if_equals(ref, head, prev)
-                if not ok:
-                    raise HistoryError("The history changed meanwhile; try again.")
                 added = [self._meta(self.repo.object_store[sha])["id"] for _, sha in new]
+                names = {}
                 for t, sha, it in made:
                     cid = self._meta(self.repo.object_store[sha])["id"]
                     if cid in taken and it.get("named") and it.get("note"):
-                        rec["labels"][cid] = it["note"]
+                        names[cid] = it["note"]
+                if names:   # (the names kept first: stopped in between, none is lost)
+                    rec["labels"].update(names)
+                    self._save_record(rec)
+                ref = self._vref(doc, version)
+                ok = self._ref("add_if_new", ref, prev) if head is None else self._ref("set_if_equals", ref, head, prev)
+                if not ok:
+                    for cid in names:
+                        rec["labels"].pop(cid, None)
+                    self._save_record(rec)
+                    raise HistoryError("The history changed meanwhile; try again.")
                 if not rec.get("path") and made[-1][2].get("path"):
                     rec["path"] = os.path.abspath(made[-1][2]["path"])
                     rec["name"] = made[-1][2].get("name") or os.path.basename(rec["path"])
@@ -630,7 +981,12 @@ class Store:
                 "note": label if label is not None else meta.get("note"), "named": label is not None,
                 "words": meta.get("words"), "name": meta.get("name"),
                 "version": meta.get("version") or version, "restored_from": meta.get("restored_from"),
-                "combined": meta.get("combined")}
+                "replaced": meta.get("replaced"), "combined": meta.get("combined"),
+                "combined_doc": meta.get("combined_doc")}
+
+    def entry(self, doc: str, cid: str) -> dict:
+        """One checkpoint's entry (see `entries`), whichever draft it's on."""
+        return self._entry(self._meta(self._commit_of(doc, cid)), self.record(doc) or {})
 
     def entries(self, doc: str, version: str | None = None) -> list[dict]:
         """A version's checkpoints (the current one's by default), newest first, back through the
@@ -683,10 +1039,17 @@ class Store:
                         done.append(name)
                         continue
             os.makedirs(os.path.dirname(dest), exist_ok=True)
-            tmp = f"{dest}.{os.getpid()}.tmp"
-            with open(tmp, "wb") as fh:
-                fh.write(data)
-            os.replace(tmp, dest)
+            tmp = f"{dest}.{os.getpid()}.{threading.get_ident()}.tmp"
+            try:
+                with open(tmp, "wb") as fh:
+                    fh.write(data)
+                _kept.replace(tmp, dest)   # (Windows: tried again while someone has dest open)
+            except BaseException:
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+                raise
             done.append(name)
         return done
 
@@ -711,9 +1074,13 @@ class Store:
                 rec["labels"].pop(cid, None)
             self._save_record(rec)
 
-    def restore(self, doc: str, cid: str, version: str | None = None, t: float | None = None) -> dict:
+    def restore(self, doc: str, cid: str, version: str | None = None, t: float | None = None,
+                normalise=None) -> dict:
         """Bring a checkpoint back as the newest one ("Restored from …"): nothing after it is lost,
-        so a restore can itself be undone by restoring the checkpoint before it."""
+        so a restore can itself be undone by restoring the checkpoint before it. normalise(files):
+        the files as the app will save them once it has opened them (a checkpoint imported from
+        before History, say, that the app writes a little differently), so the save after the
+        restore is the same content and no second checkpoint is made."""
         with self._locked():
             old = self._commit_of(doc, cid)
             m = self._meta(old)
@@ -724,27 +1091,52 @@ class Store:
             note = f"Restored from {when}" + (f" (“{label}”)" if label else "")
             files = self.files(doc, cid)
             content = {n: self.repo.object_store[b].data for n, b in files.items()}
+            if normalise is not None:
+                content = normalise(content) or content
+            head = self._head(doc, version or rec.get("current") or MAIN)
+            info = {"restored_from": cid}
+            if head:   # (the document as it was before: never thinned, so the restore can be undone)
+                info["replaced"] = self._meta(self.repo.object_store[head])["id"]
             return self.checkpoint(doc, content, kind="restore", note=note, t=t, version=version,
                                    words=m.get("words"), name=m.get("name"), skip_same=False,
-                                   info={"restored_from": cid})
+                                   info=info)
+
+    def undo_restore(self, doc: str, cid: str, t: float | None = None, normalise=None) -> dict:
+        """Undo Restore (or Undo Combine): the document as it was just before the restore or
+        combine `cid` (its "replaced" checkpoint) brought back the same way, as a new checkpoint;
+        nothing is lost either way."""
+        m = self._meta(self._commit_of(doc, cid))
+        if m.get("kind") not in ("restore", "combine") or not m.get("replaced"):
+            raise HistoryError("There's nothing to undo there: that checkpoint isn't a restore or a combine.")
+        return self.restore(doc, m["replaced"], version=m.get("version"), t=t, normalise=normalise)
 
     # Thinning, deleting -------------------------------------------------------------------------
 
     def _keepers(self, doc: str, rec: dict, rules: dict | None = None) -> set[str]:
         """Checkpoints never thinned: named ones, ones a version or copy started from, ones combined
-        into another, combines themselves, and (unless the person's thin_imported) the copies
-        imported from before History."""
+        into another, combines themselves, the document as it was before each restore or combine (so
+        each stays undoable), and (unless the person's thin_imported) the copies imported from
+        before History."""
         imported = not settings(rules)["thin_imported"]
         keep = set(rec.get("labels", {}))
         for v in rec.get("versions", {}).values():
             if v.get("from"):
                 keep.add(v["from"])
         keep.update(rec.get("started_from_here", []))
-        for sha, c in self._all_commits(self._refs(doc).values()).items():
+        if (rec.get("parent") or {}).get("checkpoint"):   # (a copy: where it started, its base when combined back)
+            keep.add(rec["parent"]["checkpoint"])
+        commits = self._all_commits(self._refs(doc).values())
+        for sha, c in commits.items():
             m = self._meta(c)
+            if m.get("replaced"):
+                keep.add(m["replaced"])
+            elif m.get("kind") == "restore" and c.parents and c.parents[0] in commits:
+                keep.add(self._meta(commits[c.parents[0]])["id"])
             if m.get("combined"):
                 keep.add(m["id"])
                 keep.update(m["combined"])
+                if c.parents and c.parents[0] in commits:   # (the document before the combine: so it can be undone)
+                    keep.add(self._meta(commits[c.parents[0]])["id"])
             if imported and m.get("imported"):
                 keep.add(m["id"])
         return keep
@@ -774,9 +1166,9 @@ class Store:
             n.author_timezone, n.commit_timezone = c.author_timezone, c.commit_timezone
             n.encoding, n.message = c.encoding, c.message
             n.parents = ([base] if base else []) + list(c.parents[1:])
-            self.repo.object_store.add_object(n)
+            self._add(n)
             base = n.id
-        if not self.repo.refs.set_if_equals(self._vref(doc, version), head, base):
+        if not self._ref("set_if_equals", self._vref(doc, version), head, base):
             raise HistoryError("The history changed meanwhile; try again.")
         return gone
 
@@ -831,7 +1223,16 @@ class Store:
         for vid, v in rec["versions"].items():   # (by name too)
             if v["name"] == version:
                 return vid
-        raise HistoryError("That alternate version isn't there any more.")
+        raise HistoryError("That draft isn't there any more.")
+
+    def _free_version(self, doc: str, rec: dict) -> str:
+        """The next draft id nothing uses: not in the record, its trash, nor the refs (a join
+        stopped before its record was written leaves a draft's ref)."""
+        used = set(rec["versions"]) | {e.get("version") for e in rec.get("trash", [])}
+        n = max(int(rec.get("next_version", 2)), 2)
+        while f"v{n}" in used or self._head(doc, f"v{n}"):
+            n += 1
+        return f"v{n}"
 
     def new_version(self, doc: str, name: str, from_cid: str | None = None, switch: bool = True,
                     now: float | None = None) -> str:
@@ -839,23 +1240,21 @@ class Store:
         default). Its id; the current version too unless switch is False."""
         name = (name or "").strip()
         if not name:
-            raise HistoryError("An alternate version needs a name.")
+            raise HistoryError("A draft needs a name.")
         with self._locked():
             rec = self._need(doc)
             if any(v["name"].casefold() == name.casefold() for v in rec["versions"].values()):
-                raise HistoryError(f"There is already a version called “{name}”.")
+                raise HistoryError(f"There is already a draft called “{name}”.")
             if from_cid is None:
                 head = self._head(doc, rec["current"])
                 if not head:
-                    raise HistoryError("Save the document once before starting an alternate version.")
+                    raise HistoryError("Save the document once before starting a draft.")
                 start = head
                 from_cid = self._meta(self.repo.object_store[head])["id"]
             else:
                 start = self._commit_of(doc, from_cid).id
-            vid = f"v{rec.get('next_version', 2)}"
-            while vid in rec["versions"]:
-                vid = f"v{int(vid[1:]) + 1}"
-            if not self.repo.refs.add_if_new(self._vref(doc, vid), start):
+            vid = self._free_version(doc, rec)
+            if not self._ref("add_if_new", self._vref(doc, vid), start):
                 raise HistoryError("The history changed meanwhile; try again.")
             rec["next_version"] = int(vid[1:]) + 1
             rec["versions"][vid] = {"name": name, "created": time.time() if now is None else now, "from": from_cid}
@@ -878,12 +1277,12 @@ class Store:
     def rename_version(self, doc: str, version: str, name: str) -> None:
         name = (name or "").strip()
         if not name:
-            raise HistoryError("An alternate version needs a name.")
+            raise HistoryError("A draft needs a name.")
         with self._locked():
             rec = self._need(doc)
             vid = self._version_id(rec, version)
             if any(v["name"].casefold() == name.casefold() for k, v in rec["versions"].items() if k != vid):
-                raise HistoryError(f"There is already a version called “{name}”.")
+                raise HistoryError(f"There is already a draft called “{name}”.")
             rec["versions"][vid]["name"] = name
             self._save_record(rec)
 
@@ -895,14 +1294,15 @@ class Store:
             rec = self._need(doc)
             vid = self._version_id(rec, version)
             if vid == rec["current"]:
-                raise HistoryError("Switch to another version before deleting this one.")
+                raise HistoryError("Switch to another draft before deleting this one.")
             if len(rec["versions"]) < 2:
-                raise HistoryError("A document keeps at least one version.")
+                raise HistoryError("A document keeps at least one draft.")
             ref, head = self._vref(doc, vid), self._head(doc, vid)
             if head:
                 trash = f"refs/docs/{doc}/trash/{vid}-{int(now)}".encode()
-                self.repo.refs.add_if_new(trash, head)
-                self.repo.refs.remove_if_equals(ref, head)
+                if not self._ref("add_if_new", trash, head):   # (never drop a version not safely in the trash)
+                    raise HistoryError("The history changed meanwhile; try again.")
+                self._ref("remove_if_equals", ref, head)
             rec["trash"].append({"version": vid, "deleted": now, "ref": f"{vid}-{int(now)}", **rec["versions"].pop(vid)})
             self._save_record(rec)
 
@@ -916,17 +1316,17 @@ class Store:
             rec = self._need(doc)
             got = next((e for e in rec["trash"] if e["ref"] == ref), None)
             if got is None:
-                raise HistoryError("That version is gone for good.")
+                raise HistoryError("That draft is gone for good.")
             tref = f"refs/docs/{doc}/trash/{ref}".encode()
             head = self.repo.refs[tref]
-            vid = f"v{rec.get('next_version', 2)}"
+            vid = self._free_version(doc, rec)
             rec["next_version"] = int(vid[1:]) + 1
             name, n = got["name"], 1
             while any(v["name"] == name for v in rec["versions"].values()):
                 n += 1
                 name = f"{got['name']} ({n})"
-            self.repo.refs.add_if_new(self._vref(doc, vid), head)
-            self.repo.refs.remove_if_equals(tref, head)
+            self._ref("add_if_new", self._vref(doc, vid), head)
+            self._ref("remove_if_equals", tref, head)
             rec["versions"][vid] = {"name": name, "created": got.get("created"), "from": got.get("from")}
             rec["trash"] = [e for e in rec["trash"] if e["ref"] != ref]
             self._save_record(rec)
@@ -952,14 +1352,15 @@ class Store:
             rec = self._new_record(new_doc, name or (os.path.basename(path) if path else None),
                                    os.path.abspath(path) if path else None, now)
             rec["parent"] = {"doc": parent, "checkpoint": at}
-            if carry and start:
-                self.repo.refs.add_if_new(self._vref(new_doc, MAIN), start)
-                carried = {self._meta(c)["id"] for c in self._all_commits([start]).values()}
-                rec["labels"] = {cid: note for cid, note in prec.get("labels", {}).items() if cid in carried}
+            if at:   # (kept in the original, carried or not: what a copy is combined back against)
                 prec.setdefault("started_from_here", [])
                 if at not in prec["started_from_here"]:
                     prec["started_from_here"].append(at)
                 self._save_record(prec)
+            if carry and start:
+                self._ref("add_if_new", self._vref(new_doc, MAIN), start)
+                carried = {self._meta(c)["id"] for c in self._all_commits([start]).values()}
+                rec["labels"] = {cid: note for cid, note in prec.get("labels", {}).items() if cid in carried}
             self._save_record(rec)
             return new_doc
 
@@ -984,7 +1385,15 @@ class Store:
         how = choice or settings(rules)["duplicates"]
         if how == "ask":
             return {"doc": doc, "status": status, "ask": True, "changed": False}
-        if how == "share":
+        if how == "share":   # (both files kept as this history's: neither is taken for a copy again)
+            with self._locked():
+                rec = self._need(doc)
+                known = {_kept.same_path(p) for p in rec.get("shared", [])}
+                for p in (rec.get("path"), path):
+                    if p and _kept.same_path(p) not in known:
+                        rec.setdefault("shared", []).append(os.path.abspath(p))
+                        known.add(_kept.same_path(p))
+                self._save_record(rec)
             return {"doc": doc, "status": status, "ask": False, "changed": False}
         at = self.same_content(doc, files) if files else None
         new = self.fork(doc, at=at, path=path, carry=(how == "own"))
@@ -994,26 +1403,199 @@ class Store:
         """A document's history removed entirely (its refs and record; `prune` frees the room)."""
         with self._locked():
             for ref in self._refs(doc):
-                self.repo.refs.remove_if_equals(ref, None)
+                self._ref("remove_if_equals", ref, None)
+            self._ref("remove_if_equals", self._mref(doc), None)
+            for ref in [k for k in self.repo.refs.as_dict() if k.startswith(f"refs/pushed/{doc}/".encode())]:
+                self._ref("remove_if_equals", ref, None)   # (what its backup holds, kept for the lease)
             try:
                 os.remove(self._record_path(doc))
             except OSError:
                 pass
             self._index.pop(doc, None)
+            self._metas.pop(doc, None)
+
+    # Joining a history from elsewhere (an export, a backup) -------------------------------------
+
+    def join(self, doc: str, refs: dict, incoming: dict | None, *, label: str = "imported",
+             now: float | None = None, synced: dict | None = None) -> dict:
+        """A document's history from elsewhere taken in; its objects must be in the store already.
+        refs: its refs as the store names them under refs/docs/<doc>/ ({"v/v1": commit id,
+        "trash/v3-<t>": …}); incoming: its portable record (checked first). A document this store
+        hasn't seen is taken as it is. One it has is joined, never duplicated and nothing lost: a
+        draft whose newest checkpoint this one has changes nothing; one that has this one's newest
+        and more moves ahead (by checkpoint ids; or, synced {draft: commit}, one this draft still
+        is since it was last sent or brought in: its newest may have been thinned there since); one
+        that went its own way comes in as a draft of its own
+        ("<name> (imported)"); a draft this one doesn't have comes in; names this one hasn't given
+        come in (this one's win). Done again (stopped half way, or the same file opened twice), it
+        changes nothing more. {"doc", "status": "new" | "joined" | "unchanged", "added": [draft
+        ids], "moved": [draft ids], "reload": whether the current draft moved ahead}."""
+        now = time.time() if now is None else now
+        kept = clean_portable(incoming or {}, doc)
+        heads = {k[2:]: bytes(v) for k, v in refs.items() if k.startswith("v/") and safe_version(k[2:])}
+        trash = {k[6:]: bytes(v) for k, v in refs.items() if k.startswith("trash/") and _TRASH_RE.fullmatch(k[6:])}
+        store = self.repo.object_store
+        for sha in list(heads.values()) + list(trash.values()):
+            if sha not in store or store[sha].type_name != b"commit":
+                raise HistoryError("That history is incomplete, so it wasn't taken in.")
+        if not heads:
+            raise HistoryError("That history has no checkpoints.")
+        with self._locked():
+            try:
+                rec = self.record(doc)
+            except HistoryError:
+                if not self.repair(doc, now):
+                    raise
+                rec = self.record(doc)
+            if rec is None:   # (new here: as it was, its record last, so stopped half way it's done again)
+                for vid, sha in heads.items():
+                    self._ref("set_if_equals", self._vref(doc, vid), None, sha)
+                for ref, sha in trash.items():
+                    self._ref("set_if_equals", f"refs/docs/{doc}/trash/{ref}".encode(), None, sha)
+                rec = self._record_from(doc, heads, trash, kept, now)
+                self._save_record(rec)
+                self._index.pop(doc, None)
+                return {"doc": doc, "status": "new", "added": sorted(heads), "moved": [], "reload": False}
+            added, moved, changed = [], [], False
+            have = {vid: self._head(doc, vid) for vid in rec["versions"]}
+            have_ids = {vid: set(self._ids_from(store[h])) for vid, h in have.items() if h}
+            stray = {}   # (a draft's ref a join stopped half way left, its record not written)
+            prefix = f"refs/docs/{doc}/v/".encode()
+            for k, v in self.repo.refs.as_dict().items():
+                if k.startswith(prefix) and k[len(prefix):].decode() not in rec["versions"]:
+                    stray[k[len(prefix):].decode()] = v
+            gone_ids = []
+            for e in rec.get("trash", []):
+                try:
+                    gone_ids.append(set(self._ids_from(store[self.repo.refs[f"refs/docs/{doc}/trash/{e['ref']}".encode()]])))
+                except KeyError:
+                    pass
+            names = {v["name"].casefold() for v in rec["versions"].values()}
+
+            def free_name(base: str, own: bool) -> str:
+                """Its own name when it's free (own), else "<name> (imported)", "(imported 2)"…"""
+                got, n = (base if own else f"{base} ({label})"), 1
+                while got.casefold() in names:
+                    n += 1
+                    got = f"{base} ({label})" if own and n == 2 else f"{base} ({label} {n})"
+                names.add(got.casefold())
+                return got
+
+            for vid in sorted(heads, key=lambda v: int(v[1:])):
+                sha = heads[vid]
+                inc = self._ids_from(store[sha])
+                ids, tip = set(inc), self._meta(store[sha])["id"]
+                mine = have.get(vid)
+                # (by checkpoint ids, the newest of each side: one side's newest among the other's
+                # checkpoints means it's behind, whatever either side has thinned since)
+                if mine is not None or vid in rec["versions"]:
+                    if mine == sha or (mine is not None and tip in have_ids[vid]):
+                        continue   # (nothing new)
+                    if mine is None or self._meta(store[mine])["id"] in ids or (synced or {}).get(vid) == mine:   # (it moves ahead)
+                        self._ref("set_if_equals", self._vref(doc, vid), mine, sha)
+                        moved.append(vid)
+                        changed = True
+                        continue
+                if any(tip in x for x in have_ids.values()) or any(tip in x for x in gone_ids):
+                    continue   # (another draft here has it, or it was deleted here)
+                theirs = kept.get("versions", {}).get(vid, {})
+                same = next((k for k, v in stray.items() if v == sha), None)
+                new = same or (vid if vid not in rec["versions"] and not self._head(doc, vid)
+                               and vid not in {e.get("version") for e in rec.get("trash", [])} else self._free_version(doc, rec))
+                base = theirs.get("name") or (rec["versions"].get(vid) or {}).get("name") or f"Draft {vid[1:]}"
+                name = free_name(base, own=vid not in rec["versions"])
+                common = [c for c in ids if any(c in x for x in have_ids.values())]
+                start = max(common, key=lambda c: self._meta(inc[c])["t"]) if common else theirs.get("from")
+                if not same:
+                    self._ref("set_if_equals", self._vref(doc, new), None, sha)
+                rec["versions"][new] = {"name": name, "created": now, "from": start}
+                rec["next_version"] = max(int(rec.get("next_version", 2)), int(new[1:]) + 1)
+                have_ids[new] = ids
+                added.append(new)
+                changed = True
+            known = {e["ref"] for e in rec.get("trash", [])}
+            for ref, sha in trash.items():
+                if ref in known:
+                    continue
+                e = next((dict(x) for x in kept.get("trash", []) if x["ref"] == ref), None) or {
+                    "version": ref.rpartition("-")[0], "deleted": now, "ref": ref,
+                    "name": f"Deleted draft {ref.rpartition('-')[0][1:]}", "created": None, "from": None}
+                self._ref("set_if_equals", f"refs/docs/{doc}/trash/{ref}".encode(), None, sha)
+                rec.setdefault("trash", []).append(e)
+                changed = True
+            for cid, note in kept.get("labels", {}).items():
+                if cid not in rec["labels"]:
+                    rec["labels"][cid] = note
+                    changed = True
+            for cid in kept.get("started_from_here", []):
+                if cid not in rec.setdefault("started_from_here", []):
+                    rec["started_from_here"].append(cid)
+                    changed = True
+            if not rec.get("parent") and kept.get("parent"):
+                rec["parent"] = kept["parent"]
+                changed = True
+            if changed:
+                self._save_record(rec)
+            self._index.pop(doc, None)
+            return {"doc": doc, "status": "joined" if changed else "unchanged", "added": added, "moved": moved,
+                    "reload": rec.get("current") in moved}   # (the open draft moved ahead: the app opens its newest)
 
     # Combining ----------------------------------------------------------------------------------
 
-    def common_ancestor(self, doc: str, a: str, b: str) -> str | None:
-        """The newest checkpoint both a and b came from (by checkpoint id, so thinning doesn't lose
-        it), for combining them three ways; None if they share none."""
-        ca, cb = self._commit_of(doc, a), self._commit_of(doc, b)
-        mine = {self._meta(c)["id"] for c in self._all_commits([ca.id]).values()}
-        theirs = sorted(self._all_commits([cb.id]).values(), key=lambda c: (c.commit_time, self._meta(c)["t"]), reverse=True)
-        for c in theirs:
-            cid = self._meta(c)["id"]
-            if cid in mine and cid in self._cids(doc):
-                return cid
+    def _ids_from(self, commit) -> dict[str, object]:
+        """Checkpoint id -> commit, for every checkpoint this one came from (itself too)."""
+        return {self._meta(c)["id"]: c for c in self._all_commits([commit.id]).values()}
+
+    def ancestor(self, doc: str, a: str, other: str | None = None, b: str | None = None) -> dict | None:
+        """The checkpoint to combine a (of `doc`) and b (of `other`, `doc` by default) against, three
+        ways: the newest both came from, by checkpoint id (so thinning doesn't lose it). Two drafts
+        share their past; so do a copy and its original (Open as Copy, Save As, a Finder duplicate)
+        when the copy carried it; a copy that started empty is combined against the checkpoint it
+        was copied from (its record's "parent", kept in the original for this). {"doc": where to
+        read it, "id"}, or None when they share nothing."""
+        other = other or doc
+        ca, cb = self._commit_of(doc, a), self._commit_of(other, b)
+        mine, theirs = self._ids_from(ca), self._ids_from(cb)
+        for cid, c in sorted(theirs.items(), key=lambda kv: (kv[1].commit_time, self._meta(kv[1])["t"]), reverse=True):
+            if cid in mine and mine[cid].tree == c.tree:   # (ids are a document's own: two saved in the same
+                return {"doc": doc if cid in self._cids(doc) else other, "id": cid}   # millisecond aren't one)
+        if other != doc:
+            for copy, orig, orig_ids in ((doc, other, theirs), (other, doc, mine)):
+                par = (self.record(copy) or {}).get("parent") or {}
+                if par.get("doc") == orig and par.get("checkpoint") in orig_ids:
+                    return {"doc": orig, "id": par["checkpoint"]}
         return None
+
+    def common_ancestor(self, doc: str, a: str, b: str, other: str | None = None) -> str | None:
+        """`ancestor`'s checkpoint id (b of `other` when given), or None."""
+        got = self.ancestor(doc, a, other, b)
+        return got["id"] if got else None
+
+    def combine(self, doc: str, files: dict, theirs: str, *, other: str | None = None, note: str | None = None,
+                t: float | None = None, words: int | None = None, name: str | None = None,
+                path: str | None = None, version: str | None = None) -> dict:
+        """The result of combining (the app merged the content, three ways against `ancestor`) kept
+        as a checkpoint on the current draft: it came from both the draft's newest and `theirs` (a
+        checkpoint of `other`, another document, when given; else of this one, another draft's),
+        so a later combine of the same two starts from here. Undone like a restore (undo_restore):
+        the document as it was before is kept for that. note: what's shown ("Combined with …" by
+        default). Its entry."""
+        with self._locked():
+            rec = self._need(doc)
+            version = version or rec.get("current") or MAIN
+            src = {"doc": other, "id": theirs} if other and other != doc else theirs
+            if other and other != doc:
+                orec = self.record(other) or {}
+                what = f"“{orec['name']}”" if orec.get("name") else "a copy"
+            else:
+                what = next((f"the draft “{v['name']}”" for vid, v in rec["versions"].items()
+                             if vid != version and (h := self._head(doc, vid)) and self._meta(self.repo.object_store[h])["id"] == theirs),
+                            "an earlier checkpoint")
+            head = self._head(doc, version)
+            info = {"replaced": self._meta(self.repo.object_store[head])["id"]} if head else {}
+            return self.checkpoint(doc, files, kind="combine", note=note or f"Combined with {what}", t=t, words=words,
+                                   name=name, path=path, version=version, extra_parents=[src], info=info,
+                                   skip_same=False)
 
     # Room ----------------------------------------------------------------------------------------
 
@@ -1076,38 +1658,173 @@ class Store:
         r = settings(rules)
         return bool(r["warn_gb"]) and _kept.tree_bytes(self.root) > r["warn_gb"] * 1024 ** 3
 
-    def prune(self, now: float | None = None) -> dict:
-        """Upkeep: deleted versions past TRASH_DAYS go; objects nothing uses any more are removed;
-        small loose objects go into one pack (figures stay as they are). {"removed", "packed"}."""
+    def prune(self, now: float | None = None, grace: float = HOUR, compact: bool = False) -> dict:
+        """Upkeep: deleted versions past TRASH_DAYS go; objects nothing uses any more are removed
+        once they're `grace` seconds old (younger ones may be another app's import on its way in:
+        add_older stores them before joining them up, without the store's lock); small loose
+        objects go into one pack (figures stay as they are). compact (the person's "compact"
+        setting): where this computer has git, everything in use is packed with git instead, each
+        object stored as its difference from a similar one (`compact`); if that can't be done,
+        as without. {"removed", "packed", "compacted": compact's answer or None}; {"stopped": True}
+        and nothing done when the app is closing (`stopping`).
+        Refs are never removed for want of a record: a record lost or unreadable must not take the
+        document's history with it (forget removes a document's refs before its record)."""
         now = time.time() if now is None else now
         with self._locked():
+            if self.stopping.is_set():
+                return {"removed": 0, "packed": 0, "stopped": True}
             if self._busy:   # (older checkpoints on their way in: their objects aren't joined up yet)
                 return {"removed": 0, "packed": 0, "deferred": True}
             for d in self.documents():
                 rec = self.record(d["id"])
                 old = [e for e in rec.get("trash", []) if now - e.get("deleted", now) > TRASH_DAYS * DAY]
                 for e in old:
-                    self.repo.refs.remove_if_equals(f"refs/docs/{d['id']}/trash/{e['ref']}".encode(), None)
+                    self._ref("remove_if_equals", f"refs/docs/{d['id']}/trash/{e['ref']}".encode(), None)
                 if old:
                     rec["trash"] = [e for e in rec["trash"] if e not in old]
                     self._save_record(rec)
-            # (refs with no record: a document forgotten half way)
-            known = {d["id"] for d in self.documents()}
-            for ref in list(self.repo.refs.as_dict()):
-                parts = ref.decode().split("/")
-                if len(parts) > 2 and parts[1] == "docs" and parts[2] not in known:
-                    self.repo.refs.remove_if_equals(ref, None)
             self._index.clear()
             live = self._reachable(self.repo.refs.as_dict().values())
             store = self.repo.object_store
-            removed = 0
+            removed, wall, loose_live = 0, time.time(), 0
             for sha in list(store._iter_loose_objects()):
-                if sha not in live:
+                if sha in live:
+                    try:
+                        loose_live += os.path.getsize(store._get_shafile_path(sha))
+                    except OSError:
+                        pass
+                    continue
+                try:
+                    if wall - os.path.getmtime(store._get_shafile_path(sha)) < grace:
+                        continue
                     store.delete_loose_object(sha)
                     removed += 1
-            packed = self._pack_small(live)
+                except OSError:   # (gone meanwhile)
+                    pass
+            self._sweep_leftovers(wall)
+            git = find_git() if compact else None
+            if git and loose_live < COMPACT_LOOSE and len(store.packs) <= 1:
+                git = "not yet"   # (little new since the last: the next upkeep, when there's more)
+            packed = 0 if git or self.stopping.is_set() else self._pack_small(live)
+            git = None if git == "not yet" else git
             self._blobs.clear()
-            return {"removed": removed, "packed": packed}
+        got = self.compact(git) if git else None   # (git works without the store's lock: saves go on)
+        if got is not None and got.get("error") and not self.stopping.is_set():
+            with self._locked():   # (git couldn't: packed as without it)
+                packed = self._pack_small(self._reachable(self.repo.refs.as_dict().values()))
+        return {"removed": removed, "packed": packed, "compacted": got}
+
+    def compact(self, git: str | None = None, timeout: float | None = None) -> dict:
+        """Everything in use packed by git (`find_git`), each object kept as its difference from
+        a similar one where that's smaller (re-made figures, a manuscript's text): history takes a
+        fraction of the room. git runs without the store's lock, so saves go on meanwhile, and
+        removes nothing (no -d): its new pack is checked, then under the lock an old pack goes only
+        when everything in it still in use is in the new one, and a loose object only when it's
+        in the new one (so a checkpoint made meanwhile, or an import's objects not joined up yet,
+        stay). {"packed": objects, "packs_removed", "loose_removed", "seconds"}, or {"error"} with
+        nothing removed, or {"skipped"} when another app is compacting, or {"stopped"} when the app
+        is closing (`stopping`: git is stopped at once; what it was writing is only ever its own
+        temporary files, which upkeep sweeps, or a whole new pack beside the old ones)."""
+        git = git or find_git()
+        if not git:
+            return {"error": "no git"}
+        import subprocess
+        repo_dir = self.repo.path
+        pack_dir = os.path.join(repo_dir, "objects", "pack")
+        os.makedirs(pack_dir, exist_ok=True)
+        fd = os.open(os.path.join(self.root, "compact.lock"), os.O_RDWR | os.O_CREAT, 0o600)
+        if not try_lock(fd):
+            os.close(fd)
+            return {"skipped": "another app is compacting"}
+        try:
+            before = {n for n in os.listdir(pack_dir) if n.endswith(".pack")}
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0", LC_ALL="C")
+            cmd = [git, "-c", "safe.directory=*", "-c", "pack.writeReverseIndex=false", "-c", "repack.writeBitmaps=false",
+                   "-c", "core.bigFileThreshold=" + COMPACT_BIG, "--git-dir", repo_dir,
+                   "repack", "-a", "-q", "--no-write-bitmap-index", *COMPACT_ARGS]
+            t0 = time.monotonic()
+            try:
+                rc, _, err = run_git(cmd, env, timeout or COMPACT_TIMEOUT, self.stopping)
+            except Stopped:
+                return {"stopped": True}
+            except (OSError, subprocess.SubprocessError) as exc:
+                return {"error": f"{type(exc).__name__}: {exc}"[:300]}
+            if rc != 0:
+                return {"error": f"git {rc}: " + err.decode("utf-8", "replace").strip()[-300:]}
+            if self.stopping.is_set():   # (git's new pack stays beside the old ones, all whole: the next upkeep tidies)
+                return {"stopped": True}
+            with self._locked():
+                store = self.repo.object_store
+                store._update_pack_cache()
+                new = [p for p in store.packs if os.path.basename(p._basename) + ".pack" not in before]
+                if not new:
+                    return {"error": "git made no new pack"}
+                have: set[bytes] = set()
+                for p in new:
+                    p.check_length_and_checksum()   # (raises when the pack and its index disagree)
+                    have.update(_hex(n) for n, _, _ in p.index.iterentries())
+                live = self._reachable(self.repo.refs.as_dict().values())
+                gone = 0
+                for p in [p for p in store.packs if p not in new]:
+                    if all(_hex(n) in have or _hex(n) not in live for n, _, _ in p.index.iterentries()):
+                        gone += self._remove_pack(p)
+                store._update_pack_cache()
+                loose = 0
+                for sha in list(store._iter_loose_objects()):
+                    if sha in have:
+                        try:
+                            store.delete_loose_object(sha)
+                            loose += 1
+                        except OSError:
+                            pass
+                self._blobs.clear()
+                return {"packed": len(have), "packs_removed": gone, "loose_removed": loose,
+                        "seconds": round(time.monotonic() - t0, 1)}
+        except Exception as exc:   # noqa: BLE001 (never a save's problem: nothing was removed before the checks)
+            return {"error": f"{type(exc).__name__}: {exc}"[:300]}
+        finally:
+            unlock(fd)
+            os.close(fd)
+
+    def _remove_pack(self, pack) -> bool:
+        """A pack no longer needed (what it holds that's in use is in another) removed: not while
+        another thread is reading it (`_close_pack`), and never half: its .pack goes first, and
+        when that can't go (Windows: open in another program, git's export say) the pack stays
+        whole beside the new one, for the next upkeep. Whether it went."""
+        if not _close_pack(pack, PACK_WAIT):
+            return False
+        base = pack._basename
+        try:
+            os.remove(base + ".pack")
+        except FileNotFoundError:
+            pass
+        except OSError:
+            return False
+        for ext in (".idx", ".rev", ".bitmap", ".mtimes"):
+            try:
+                os.remove(base + ext)
+            except OSError:
+                pass   # (an index without its pack is no pack: swept an hour on)
+        return True
+
+    def _sweep_leftovers(self, wall: float) -> None:
+        """Lock and part-written files left by writes stopped half way (the app killed), and a
+        removed pack's index that couldn't go with it (Windows: open just then), an hour on."""
+        objects = os.path.join(self.repo.path, "objects")
+        for where, _, names in os.walk(objects):
+            have = set(names)
+            for n in names:
+                stem, ext = os.path.splitext(n)
+                if (n.endswith((".lock", ".tmp")) or n.startswith(("tmp_", ".tmp-"))
+                        or (ext in (".idx", ".rev", ".bitmap", ".mtimes") and stem + ".pack" not in have
+                            and os.path.basename(where) == "pack")):
+                    p = os.path.join(where, n)
+                    try:
+                        if wall - os.path.getmtime(p) > HOUR:
+                            os.remove(p)
+                    except OSError:
+                        pass
 
     def _pack_small(self, live: set[bytes]) -> int:
         """Small loose objects (checkpoints' text, folders, commits), and the old packs' objects
@@ -1117,35 +1834,193 @@ class Store:
         objects_dir = os.path.join(self.repo.path, "objects")
         small = []
         for sha in store._iter_loose_objects():
+            if sha not in live:   # (one not used yet stays loose: prune's grace decides on it)
+                continue
             p = os.path.join(objects_dir, sha[:2].decode(), sha[2:].decode())
             try:
                 if os.path.getsize(p) <= SMALL:
                     small.append(sha)
             except OSError:
                 pass
-        old = list(store.packs)
+        old = [p for p in store.packs if _pack_bytes(p) <= SMALL_PACK]   # (a big one, git's, is left to `compact`)
         dead = sum(1 for pack in old for name, _, _ in pack.index.iterentries()
                    if (name.hex().encode() if len(name) == 20 else name) not in live)
         if len(small) < 64 and len(old) <= 1 and not dead:
             return 0
-        objs = [store[sha] for sha in small]
+        objs = {sha: store[sha] for sha in small}   # (each once: one can be both loose and packed)
         for pack in old:
-            objs.extend(o for o in pack.iterobjects() if o.id in live)
+            for o in pack.iterobjects():
+                if o.id in live:
+                    objs.setdefault(o.id, o)
+        objs = list(objs.values())
         new = store.add_objects([(o, None) for o in objs]) if objs else None
         for pack in old:
             if new is not None and pack.name() == new.name():
                 continue
-            base = pack._basename
-            pack.close()
-            for ext in (".pack", ".idx"):
-                try:
-                    os.remove(base + ext)
-                except OSError:
-                    pass
+            self._remove_pack(pack)
         store._update_pack_cache()
         for sha in small:
-            store.delete_loose_object(sha)
+            try:
+                store.delete_loose_object(sha)
+            except OSError:
+                pass
         return len(objs)
+
+
+def _hex(name) -> bytes:
+    return name.hex().encode() if len(name) == 20 else name
+
+
+def _close_pack(pack, wait: float) -> bool:
+    """A pack's files and mappings let go, unless another thread is reading it for longer than
+    `wait` seconds: then False, and the pack as it was. dulwich reads an object straight out of
+    the pack's mapping (a view into it); its own close forgets the mapping first and then finds it
+    in use (BufferError), leaving the file open and the reader a pack that's gone. A mapping in use
+    refuses to close and is unchanged, so it's tried until it's free. The data's mapping goes
+    first; the index's after it (its reads last a moment) and the files last."""
+    data, idx = getattr(pack, "_data", None), getattr(pack, "_idx", None)
+    deadline = time.monotonic() + max(0.0, wait)
+    for i, obj in enumerate((data, idx)):
+        m = getattr(obj, "_contents", None)
+        if m is None or not hasattr(m, "close") or getattr(m, "closed", True):
+            continue   # (not opened, already closed, or bytes: nothing mapped)
+        while True:
+            try:
+                m.close()
+                break
+            except BufferError:
+                now = time.monotonic()
+                if i == 0 and now > deadline:
+                    return False   # (nothing closed yet: the reader goes on as before)
+                if i == 1 and now > deadline + 2.0:
+                    break   # (never seen: dulwich's close leaves this one mapping to the reader)
+                time.sleep(0.005)
+    try:
+        pack.close()
+    except BufferError:   # (only the index's mapping, in use past all waiting: freed when its reader ends)
+        pack._data = pack._idx = None
+    return True
+
+
+def run_git(cmd: list[str], env: dict, timeout: float, stop: threading.Event | None = None) -> tuple[int, bytes, bytes]:
+    """git run (stdin empty, stdout and stderr read): (returncode, stdout, stderr). Stopped at once
+    when `stop` is set (the app is closing: raises Stopped), or after `timeout` (TimeoutExpired)."""
+    import subprocess
+    p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
+                         creationflags=_NO_WINDOW)
+    deadline = time.monotonic() + timeout
+    try:
+        while True:
+            try:
+                out, err = p.communicate(timeout=0.1)
+                return p.returncode, out, err
+            except subprocess.TimeoutExpired:
+                if stop is not None and stop.is_set():
+                    raise Stopped() from None
+                if time.monotonic() > deadline:
+                    raise subprocess.TimeoutExpired(cmd[:1], timeout) from None
+    except BaseException:
+        p.kill()
+        p.communicate()
+        raise
+
+
+def _pack_bytes(pack) -> int:
+    try:
+        return os.path.getsize(pack._basename + ".pack")
+    except OSError:
+        return 0
+
+
+_GIT: dict = {}
+
+
+def find_git() -> str | None:
+    """A git program on this computer that `compact` can use (2.20 or later), or None. On a Mac,
+    /usr/bin/git is only a stand-in that offers to install Apple's developer tools when they
+    aren't there, so it's never run: the tools' own git is, when they are."""
+    if "path" in _GIT:
+        return _GIT["path"]
+    import shutil as _sh
+    import subprocess
+    import sys
+    found = _sh.which("git")
+    if sys.platform == "darwin":
+        cands = ([found] if found and os.path.realpath(found) != "/usr/bin/git" else []) + [
+            "/opt/homebrew/bin/git", "/usr/local/bin/git", "/Library/Developer/CommandLineTools/usr/bin/git",
+            "/Applications/Xcode.app/Contents/Developer/usr/bin/git"]
+    else:
+        cands = [found]
+    _GIT["path"] = None
+    for c in cands:
+        if not c or not os.path.isfile(c) or not os.access(c, os.X_OK):
+            continue
+        try:
+            r = subprocess.run([c, "--version"], capture_output=True, timeout=10, stdin=subprocess.DEVNULL,
+                               creationflags=_NO_WINDOW)
+            m = re.match(rb"git version (\d+)\.(\d+)", r.stdout)
+            if r.returncode == 0 and m and (int(m.group(1)), int(m.group(2))) >= (2, 20):
+                _GIT["path"] = c
+                break
+        except (OSError, ValueError, Exception):   # noqa: BLE001 (any trouble: not this one)
+            continue
+    return _GIT["path"]
+
+
+_TRASH_RE = re.compile(r"v\d{1,6}-\d{1,12}")
+
+
+def _num(v):
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def clean_portable(p: dict, doc: str) -> dict:
+    """A portable record (`portable`) read from a repository, an export or a backup, kept only
+    where it's well formed (what came from elsewhere is never trusted): ValueError when it's
+    another document's."""
+    if not isinstance(p, dict):
+        raise ValueError("not a record")
+    if p.get("id") not in (None, doc):
+        raise ValueError("another document's record")
+    out: dict = {}
+    if isinstance(p.get("name"), str):
+        out["name"] = p["name"][:500]
+    if isinstance(p.get("app"), str):
+        out["app"] = p["app"][:64]
+    if _num(p.get("created")) is not None:
+        out["created"] = _num(p["created"])
+    par = p.get("parent")
+    if isinstance(par, dict) and isinstance(par.get("doc"), str) and _ID_RE.fullmatch(par["doc"]):
+        cp = par.get("checkpoint")
+        out["parent"] = {"doc": par["doc"], "checkpoint": cp if isinstance(cp, str) and _CID_RE.fullmatch(cp) else None}
+    vs = p.get("versions")
+    if isinstance(vs, dict):
+        out["versions"] = {}
+        for vid, v in vs.items():
+            if safe_version(vid) and isinstance(v, dict) and isinstance(v.get("name"), str) and v["name"].strip():
+                fr = v.get("from")
+                out["versions"][vid] = {"name": v["name"][:200], "created": _num(v.get("created")),
+                                        "from": fr if isinstance(fr, str) and _CID_RE.fullmatch(fr) else None}
+    if safe_version(p.get("current") or ""):
+        out["current"] = p["current"]
+    if isinstance(p.get("labels"), dict):
+        out["labels"] = {k: v[:500] for k, v in p["labels"].items()
+                         if isinstance(k, str) and _CID_RE.fullmatch(k) and isinstance(v, str) and v.strip()}
+    if isinstance(p.get("trash"), list):
+        out["trash"] = []
+        for e in p["trash"]:
+            if (isinstance(e, dict) and isinstance(e.get("ref"), str) and _TRASH_RE.fullmatch(e["ref"])
+                    and safe_version(e.get("version") or "") and isinstance(e.get("name"), str)):
+                fr = e.get("from")
+                out["trash"].append({"version": e["version"], "deleted": _num(e.get("deleted")) or 0.0, "ref": e["ref"],
+                                     "name": e["name"][:200], "created": _num(e.get("created")),
+                                     "from": fr if isinstance(fr, str) and _CID_RE.fullmatch(fr) else None})
+    nv = p.get("next_version")
+    if isinstance(nv, int) and not isinstance(nv, bool) and 2 <= nv <= 999999:
+        out["next_version"] = nv
+    if isinstance(p.get("started_from_here"), list):
+        out["started_from_here"] = [c for c in p["started_from_here"] if isinstance(c, str) and _CID_RE.fullmatch(c)]
+    return out
 
 
 def safe_version(name: str) -> bool:

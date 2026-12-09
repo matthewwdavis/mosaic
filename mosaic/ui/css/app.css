@@ -81,6 +81,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .tool.tool-more { min-width: 0; padding: 0.25rem 0.12rem; color: var(--muted); font-size: 0.75rem;
   border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .tool[aria-pressed="true"] { background: var(--pressed); border-color: var(--sel); }
+/* Bold, italic... on for some of the text: half pressed */
+.tool[aria-pressed="mixed"], .btn.toggle[aria-pressed="mixed"] { background: linear-gradient(135deg, var(--pressed) 50%, transparent 50%);
+  border-color: var(--sel); border-style: dashed; }
 .tool.primary { background: var(--accent); color: var(--accent-text); padding: 0.25rem 0.8rem; }
 .tool.primary:hover { filter: brightness(1.08); }
 .icon { width: 1.35rem; height: 1.35rem; fill: none; stroke: currentColor; stroke-width: 1.7;
@@ -96,8 +99,25 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .text-row input, .text-row select { height: 1.4rem; min-width: 0; padding: 0 0.3rem; font-size: 0.78rem;
   border: 1px solid var(--line); border-radius: 0.3rem; background: var(--panel); color: var(--text); }
 .text-row .text-style { width: 6.6rem; }
-.text-row .text-font { width: 7.2rem; }
-.text-row .text-size { width: 2.6rem; text-align: right; }
+/* The font and size: a field and its ▾ in one box (labapp's zoom box as a combo box, textribbon.js) */
+.text-row .text-combo { height: 1.4rem; border: 1px solid var(--line); border-radius: 0.3rem; background: var(--panel); }
+.text-row .text-combo input.labapp-zoombox-field { height: 100%; padding: 0 0.1rem 0 0.3rem; border: none; border-radius: 0.3rem 0 0 0.3rem;
+  background: transparent; box-shadow: none; }
+.text-row .text-combo .labapp-zoombox-arrow { height: 100%; width: 0.95rem; margin: 0; border-radius: 0 0.3rem 0.3rem 0; color: var(--muted); }
+.text-row .text-combo:focus-within { border-color: var(--focus); box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus) 25%, transparent); }
+.text-row .text-combo:has(input:disabled) { opacity: 0.4; }
+.text-row .text-combo input:disabled { opacity: 1; }
+.text-row .text-combo .labapp-zoombox-arrow:disabled { background: none; }
+.text-row .text-font { width: 5.9rem; text-align: left; }
+.text-row .text-size { width: 2.1rem; text-align: right; }
+.text-row .text-size:focus { text-align: right; }
+.text-row .text-font:focus { text-align: left; }
+/* A font field in the properties panel: a field with its ▾, as wide as the panel's other fields */
+.field-combo { display: flex; width: 100%; border: 1px solid var(--line); border-radius: 0.3rem; background: var(--panel); min-height: 2rem; }
+.field-combo input.labapp-zoombox-field { flex: 1; width: auto; min-width: 0; padding: 0.3rem 0.4rem; border: none; background: transparent;
+  box-shadow: none; text-align: left; }
+.field-combo .labapp-zoombox-arrow { height: auto; align-self: stretch; width: 1.3rem; margin: 0; border-radius: 0 0.3rem 0.3rem 0; color: var(--muted); }
+.field-combo:focus-within { border-color: var(--focus); box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus) 25%, transparent); }
 .tool.mini { flex-direction: row; min-width: 1.6rem; min-height: 1.4rem; padding: 0.05rem 0.15rem; gap: 0.05rem; }
 .tool.mini .icon { width: 1.05rem; height: 1.05rem; }
 .tool.mini:disabled, .text-row input:disabled, .text-row select:disabled { opacity: 0.4; cursor: default; }
@@ -171,10 +191,12 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* Layout ------------------------------------------------------------------ */
 .workspace { display: grid; grid-template-columns: var(--left-w, 15rem) auto minmax(0, 1fr) var(--right-w, 19rem);
   min-height: 0; position: relative; }
-/* The side panels' inner edges (splitters.js): a line shows on hover, while dragging and when focused */
+/* The side panels' inner edges (splitters.js): a line shows on hover, while dragging and when focused.
+   Over the glass each sits in the middle of the gap beside its panel (labapp's panes.css
+   --pane-splitter-inset: the workspace's padding and half the gap; 0 with Glass Off) */
 .splitter { position: absolute; top: 0; bottom: 0; width: 8px; z-index: 6; cursor: col-resize; touch-action: none; }
-.splitter.left { left: calc(var(--left-w, 15rem) - 4px); }
-.splitter.right { right: calc(var(--right-w, 19rem) - 4px); }
+.splitter.left { left: calc(var(--pane-splitter-inset, 0px) + var(--left-w, 15rem) - 4px); }
+.splitter.right { right: calc(var(--pane-splitter-inset, 0px) + var(--right-w, 19rem) - 4px); }
 .splitter::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; background: transparent;
   transition: background 0.12s; }
 .splitter:hover::after, .splitter.dragging::after, .splitter:focus-visible::after { background: var(--accent); }
@@ -311,10 +333,14 @@ body.list-dragging, body.list-dragging * { cursor: grabbing !important; user-sel
   background: var(--panel); min-height: 2rem; }
 .field.check { flex-direction: row; align-items: center; gap: 0.45rem; }
 .field.check input { width: 1.1rem; height: 1.1rem; }
-.color-row { display: flex; gap: 0.25rem; align-items: center; min-width: 0; }
+.color-row { display: flex; gap: 0.2rem; align-items: center; min-width: 0; }
+/* (beside another field, a colour takes a little more of the row: its well, hex code, swatch button
+   and eyedropper, with the whole hex code showing) */
+.row:has(> .field.color:first-child):not(:has(> .field.color:last-child)) { grid-template-columns: minmax(0, 4fr) minmax(0, 3fr); }
+.row:has(> .field.color:last-child):not(:has(> .field.color:first-child)) { grid-template-columns: minmax(0, 3fr) minmax(0, 4fr); }
 .field.color input[type=color] { flex: 0 0 1.9rem; height: 2rem; padding: 0.1rem; border: 1px solid var(--line);
   border-radius: 0.3rem; background: var(--panel); }
-.field.color input.hex { flex: 1; min-width: 0; padding: 0.3rem 0.25rem; border: 1px solid var(--line); border-radius: 0.3rem;
+.field.color input.hex { flex: 1; min-width: 0; padding: 0.3rem 0.2rem; border: 1px solid var(--line); border-radius: 0.3rem;
   background: var(--panel); min-height: 2rem; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.8rem;
   text-transform: uppercase; }
 .with-unit { display: flex; align-items: center; gap: 0.25rem; }
@@ -589,8 +615,22 @@ kbd { font-family: var(--font); border: 1px solid var(--line); border-radius: 0.
 .chip { display: inline-block; width: 0.9rem; height: 0.9rem; border-radius: 0.2rem; border: 1px solid var(--line);
   vertical-align: -0.12rem; margin-right: 0.4rem; }
 .chips .chip { width: 0.6rem; height: 0.8rem; margin: 0 1px 0 0; border-radius: 0.1rem; }
-.swatch-btn { padding: 0.1rem 0.2rem; flex: 0 0 auto; }
-.swatch-btn svg { width: 0.9rem; height: 0.9rem; }
+.swatch-btn, .eyedrop-btn.btn { padding: 0.1rem 0.12rem; flex: 0 0 auto; }
+.swatch-btn svg, .eyedrop-btn svg { width: 0.85rem; height: 0.85rem; }
+/* The eyedropper (colourtools.js): its button lit while it's on, the pointer over the page a pipette
+   (its tip the point picked; white round black so it shows on any colour), busy while the colour's read */
+.eyedrop-btn[aria-pressed="true"] { background: var(--pressed); border-color: var(--sel); color: var(--text); }
+body.eyedropping .stage, body.eyedropping .stage * {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2724%27 height=%2724%27 viewBox=%270 0 24 24%27 fill=%27none%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27%3E%3Cpath d=%27M2 22l1-1h3l9-9M3 21v-3l9-9M15 6l3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4z%27 stroke=%27white%27 stroke-width=%274%27/%3E%3Cpath d=%27M2 22l1-1h3l9-9M3 21v-3l9-9M15 6l3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4z%27 stroke=%27black%27 stroke-width=%271.6%27/%3E%3C/svg%3E") 2 22, crosshair !important; }
+body.eyedropping.eyedrop-busy .stage, body.eyedropping.eyedrop-busy .stage * { cursor: progress !important; }
+/* The colour menus' "This figure" and "Recent" rows: chips ten to a line, under their heading */
+.context-menu .menu-chips { display: grid; grid-template-columns: repeat(10, 1.15rem); gap: 0.3rem;
+  padding: 0.15rem 0.5rem 0.35rem 2rem; }
+.context-menu .menu-item.menu-chip { display: block; width: 1.15rem; height: 1.15rem; padding: 0; border-radius: 0.2rem;
+  border: 1px solid var(--line); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35); }
+.context-menu .menu-item.menu-chip[aria-checked="true"] { outline: 2px solid var(--sel); outline-offset: 1px; }
+.context-menu .menu-item.menu-chip:hover, .context-menu .menu-item.menu-chip:focus {
+  outline: 2px solid var(--accent); outline-offset: 1px; }
 .swatch-link { font-size: 0.8rem; color: var(--muted, inherit); margin-top: 0.15rem; }
 .swatch-list { list-style: none; padding: 0; margin: 0.3rem 0; }
 .swatch-row { display: flex; align-items: center; gap: 0.5rem; padding: 0.2rem 0; }
@@ -598,6 +638,27 @@ kbd { font-family: var(--font); border: 1px solid var(--line); border-radius: 0.
 .palettes .btn { display: inline-flex; align-items: center; gap: 0.3rem; }
 .swatch-row .hint { min-width: 4.4rem; text-align: right; }
 .style-sample { font-size: 1.1rem; min-width: 2rem; text-align: center; }
+/* Object styles' aspects: the list's labels of what each style sets, and the tick boxes for them */
+.os-row { align-items: flex-start; }
+.os-row > .style-sample, .os-row > .btn { margin-top: 0.3rem; flex: 0 0 auto; }
+.os-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.2rem; }
+.os-row-main input[type="text"] { width: 100%; }
+.os-row-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; }
+.swatch-row .os-row-sub .hint { min-width: 0; text-align: left; }
+.os-pills { display: inline-flex; flex-wrap: wrap; gap: 0.25rem; }
+.os-pill { display: inline-flex; align-items: center; gap: 0.25rem; padding: 0 0.4rem; border: 1px solid var(--line);
+  border-radius: 0.6rem; font-size: 0.78rem; line-height: 1.25rem; color: var(--text); background: var(--panel-2); white-space: nowrap; }
+.os-pill.partial { border-style: dashed; }
+.os-icon { flex: 0 0 auto; color: var(--muted); }
+.os-aspects-dialog .dialog-body fieldset.os-aspects { padding: 0.2rem 0.7rem 0.4rem; }
+.os-aspects legend .check-line { padding: 0; gap: 0.4rem; }
+.os-aspects legend .check-line > span { flex: 0 1 auto; }
+.os-aspect { padding: 0.12rem 0 0.12rem 1.6rem; flex-wrap: nowrap; }
+.check-line > span.os-value { flex: 0 1 auto; color: var(--muted); font-size: 0.85rem; text-align: right;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.os-value .chip { margin-right: 0.3rem; }
+.os-none:empty { display: none; }
+.os-dialog > label { display: block; margin-bottom: 0.3rem; }
 
 /* Isolation mode: the rest of the page faded while a group is edited inside, and a note naming it */
 .outside-scope { opacity: 0.3; }

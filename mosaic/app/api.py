@@ -25,7 +25,9 @@ from ..journals import DEFAULT_SIZE
 from ..resolve import Resolver, shape_outline
 from ..updates import parse_version
 from . import clipboard, figurehistory, kept, powerpoint
+from .._labapp import agentchat   # (the AI agents tab's switch: imports no agent code, _labapp/agentchat.py)
 from .._labapp.history import new_document_id
+from .._labapp.spelling import SpellingApi
 
 DECK_EXTENSIONS = (".pptx", ".pptm", ".potx")
 DECKS_KEPT = 4   # decks kept imported for the slide picker (the slides chosen then come from them)
@@ -43,6 +45,9 @@ PREFS_DEFAULTS = {
     "reduced_motion": False, "snap": True, "default_dpi": 600, "default_formats": ["pdf", "png"],
     "transparent": True, "panel_label": {"size": 8.0, "bold": True, "font": "Helvetica", "case": "lower"},
     "text": {"font": "Helvetica", "size": 6.0}, "stroke_width": 1.0, "recent": [],
+    # The colours last applied anywhere (fill, line, text, a colour picked from the page), newest
+    # first, for every figure's colour menus' Recent row (RECENT_COLOURS of them, each once)
+    "recent_colours": [],
     # Layout aids: the grid is graph paper, 1 cm squares of 1 mm lines (spacing in points); things
     # snap to the grid and guides only while they're shown
     "show_rulers": True, "show_grid": False, "show_guides": True, "grid": {"spacing": 72 / 2.54, "subdivisions": 10},
@@ -51,6 +56,9 @@ PREFS_DEFAULTS = {
     "show_page_edge": True, "dim_off_page": True,
     # Arrow keys move a round amount that shrinks as you zoom in (False: always 1 pt)
     "nudge_zoom": True,
+    # At Fit, a change in the view's size (the window resized, zoomed or full screen, a side panel's
+    # width) fits the page to the new size again; a zoom of one's own stays (False: Fit stays as it was)
+    "fit_on_resize": True,
     # Resizing a group or several objects together (its handles, or Width and Height) scales their
     # text sizes and line widths too (False: those stay as they are, so a journal's sizes hold)
     "scale_text_lines": False,
@@ -76,8 +84,33 @@ PREFS_DEFAULTS = {
     # History (figurehistory.py, Settings ▸ History): its settings, as the shared History has them
     # (None: never set, so History is off), and whether the one-time offer to turn it on was made
     "history": None, "history_offered": False,
+    # AI agents (Preferences ▸ AI agents; labapp's agentchat.py): "agents" is its one switch, on by
+    # default since 8 Dec 2026, "agentsChosen" whether the person set it, and the agentChat* keys its
+    # own settings. Nothing else reads them
+    **agentchat.PREFS,
+    # Spelling (_labapp/spelling.py, ui/js/spelling.js): misspelled words underlined while a text box
+    # is typed in (Edit > Check Spelling While Typing), in this English
+    "spelling": True, "spelling_language": "en-US",
 }
-PREFS_VERSION = 2
+PREFS_VERSION = 3   # (3, 8 Dec 2026: AI agents on by default; a file from before is read once, _prefs)
+
+
+RECENT_COLOURS = 10
+
+
+def add_recent_colour(recent: list, colour: str, cap: int = RECENT_COLOURS) -> list:
+    """The recent colours with `colour` put first ("#rrggbb", lower case; anything else is left
+    out): each colour once, the newest `cap`."""
+    def norm(c):
+        c = str(c or "").strip().lower()
+        return c if re.fullmatch(r"#[0-9a-f]{6}", c) else None
+    new = norm(colour)
+    out = [new] if new else []
+    for c in recent or []:
+        c = norm(c)
+        if c and c not in out:
+            out.append(c)
+    return out[:cap]
 
 
 def _prefs_path() -> str:
@@ -96,7 +129,7 @@ def _write_prefs_file(stored: dict) -> None:
     """Written whole to a temporary file that then takes the file's place, so nothing ever reads
     it half written, and a crash can't leave it empty."""
     path = _prefs_path()
-    tmp = f"{path}.{os.getpid()}.tmp"
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"   # (one per thread: two writing at once each have their own)
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(stored, fh, indent=1)
     for _ in range(25):
@@ -146,7 +179,28 @@ def _unlock(fh) -> None:
         pass
 
 
-class Api:
+def _stamp(path: str) -> list | None:
+    """A file as it is on disk now, to tell whether something else wrote it since: [mtime_ns, size]."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return [st.st_mtime_ns, st.st_size]
+
+
+def _digest(path: str) -> str | None:
+    """A file's contents as a hash (only its date changing, by a backup or a sync, isn't a change)."""
+    h = hashlib.sha256()
+    try:
+        with open(path, "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                h.update(chunk)
+    except OSError:
+        return None
+    return h.hexdigest()
+
+
+class Api(SpellingApi, agentchat.AgentChatApi):
     def __init__(self):
         self._first_run = not os.path.exists(_prefs_path())   # (before anything saves a setting)
         # The app's windows, by number (pywebview's Window objects; none in browser mode), and
@@ -184,6 +238,23 @@ class Api:
         self._history = None                  # figurehistory's HistoryService, made when first needed
         self._history_resumed = False         # (an import mosaic stopped during, taken up at the first editor's start)
         self._history_auto: dict[str, float] = {}   # figure -> when AutoSave's saves last kept a checkpoint
+        # Each document file as mosaic last read or wrote it ({"stamp": _stamp, "sha": _digest}): one
+        # changed since by something else (another program, an AI agent) is kept before mosaic saves
+        # over it (save_document)
+        self._disk: dict[str, dict] = {}
+        # AI agents (Preferences ▸ AI agents, on by default): agentchat(action, payload) answers
+        # only {"on": false} while it's off, and its chat (labapp.agents.cli) is imported only on the
+        # first call made while it's on (the page's first look, at the start: it answers at once and
+        # the programs are looked for in the background). The self-tests look for none (only the
+        # stand-ins they give the paths of). The conversations each window started, to stop with
+        # the window
+        testing = bool(os.environ.get("MOSAIC_SMOKETEST") or os.environ.get("MOSAIC_SELFTEST"))
+        self._agentchat_gate = agentchat.Gate(self.prefs_get, self.prefs_set, app="mosaic", folder=config_dir(),
+                                              **({"search": False, "shell": False} if testing else {}))
+        self._agent_talks: dict[str, set] = {}
+        self._sides = None                    # figuresides.Sessions: states of a figure held to compare or combine
+        self._backups = None                  # historybackup.Backups, made when first needed
+        self._side_lock = threading.Lock()    # (one page drawn at a time, beside saving)
 
     # Windows ----------------------------------------------------------------------------
 
@@ -227,6 +298,9 @@ class Api:
         for key, (_, owner) in list(self._autosave_locks.items()):
             if owner == win:
                 self._unlock_autosave(key)
+        # (and the AI agents it was talking to stop: nothing is left working for a window that's gone)
+        for cid in self._agent_talks.pop(win, ()):
+            self._agentchat_gate.handle("new", {"conversation": cid})
 
     def _show(self, w) -> None:
         if not self.hidden_windows:
@@ -559,24 +633,111 @@ class Api:
     def _prefs(self) -> dict:
         stored = _read_prefs_file()
         if stored and stored.get("prefs_version") != PREFS_VERSION:
-            # Version 1 saved every default alongside real choices, which froze positions in
-            # points; keep only real choices so the centimetre default applies
-            stored = {k: v for k, v in stored.items() if not (k == "units" and v == "pt")}
+            if stored.get("prefs_version") in (None, 1):
+                # Version 1 saved every default alongside real choices, which froze positions in
+                # points; keep only real choices so the centimetre default applies
+                stored = {k: v for k, v in stored.items() if not (k == "units" and v == "pt")}
+            if stored.get("prefs_version") in (None, 1, 2) and "agents" not in stored and agentchat.CHOSEN not in stored:
+                # AI agents were off by default before version 3, so an off was never written (only
+                # what differs from the defaults is): a file without "agents" is read as off, and
+                # agentchat.settle keeps that only if the tab was used (an agentChat* setting, its
+                # activity list); else it's on now. Written down, so it's read this way only once
+                was = agentchat.settle({}, {**stored, "agents": False}, config_dir())
+                if not was["agents"]:
+                    stored.update({"agents": False, agentchat.CHOSEN: True})
             stored = _choices_only(stored)
             stored["prefs_version"] = PREFS_VERSION
             _write_prefs_file(stored)
         prefs = dict(PREFS_DEFAULTS)
         prefs.update({k: v for k, v in stored.items() if k != "prefs_version"})
-        return prefs
+        # (on unless the person turned it off: labapp's agentchat.settle)
+        return agentchat.settle(prefs, stored, config_dir())
 
     def prefs_set(self, prefs: dict) -> dict:
+        prefs = agentchat.chosen(prefs or {})   # (Preferences ▸ AI agents' switch: the person's own, kept)
         with self._lock:
             self._prefs()   # brings an older settings file up to date first
             stored = _read_prefs_file()
             stored.update(prefs or {})
             stored["prefs_version"] = PREFS_VERSION
             _write_prefs_file(_choices_only(stored))
-            return self._prefs()
+            got = self._prefs()
+        if "agents" in prefs:
+            # (AI agents off: any still working stop now; on: the programs looked for, in the background)
+            self._agentchat_gate.switched(bool(prefs["agents"]))
+        return got
+
+    # The AI agents tab (labapp's agentchat.py and web/agentchat.js; Preferences ▸ AI agents) -----------
+
+    def agentchat(self, action: str, payload: dict | None = None) -> dict:
+        """The tab's one call (agentchat.AgentChatApi), noting which window each conversation is for.
+        A message for a figure never saved (no file, so no folder) is refused while the switch is on:
+        the agent would otherwise work in the home folder (the tab keeps Send off until it's saved)."""
+        if action == "send" and self._agentchat_gate.on():
+            ctx = (payload or {}).get("context") if isinstance((payload or {}).get("context"), dict) else {}
+            if not (ctx.get("path") or ctx.get("folder")):
+                return {"error": "Save the figure first: the agent works in the figure's folder, and an unsaved figure has none yet."}
+        got = super().agentchat(action, payload)
+        cid = got.get("conversation") if isinstance(got, dict) else None
+        win = self._caller_win()
+        if cid and win is not None:
+            self._agent_talks.setdefault(win, set()).add(cid)
+        return got
+
+    def stop_agents(self) -> None:
+        """mosaic quitting: every AI agent still working stopped (nothing was imported if none ran)."""
+        self._agentchat_gate.shutdown()
+
+    def document_changed(self, path: str | None) -> dict:
+        """Whether the document's file has changed on disk since mosaic last read or wrote it
+        (something else wrote it: another program, an AI agent). {"changed", "stamp"}."""
+        if not path:
+            return {"changed": False, "stamp": None}
+        path = os.path.abspath(os.path.expanduser(path))
+        key = _same_file(path)
+        was, now = self._disk.get(key), _stamp(path)
+        if not was or not now or now == was["stamp"]:
+            return {"changed": False, "stamp": now}
+        sha = _digest(path)
+        if sha is not None and sha == was["sha"]:   # (only its date changed)
+            self._disk[key] = {"stamp": now, "sha": sha}
+            return {"changed": False, "stamp": now}
+        return {"changed": True, "stamp": now}
+
+    def _note_disk(self, path: str) -> None:
+        """The document's file as mosaic has just read or written it."""
+        stamp = _stamp(path)
+        if stamp is not None:
+            self._disk[_same_file(path)] = {"stamp": stamp, "sha": _digest(path)}
+
+    def recent_colour(self, colour: str) -> list:
+        """A colour applied (the editor's colour menus' Recent row): put first in the recent colours,
+        which every window and figure shares and are kept between launches. Read and written under
+        the settings' lock, so two windows adding at once both count. Returns the list."""
+        with self._lock:
+            self._prefs()   # (an older settings file brought up to date first)
+            stored = _read_prefs_file()
+            stored["recent_colours"] = recent = add_recent_colour(stored.get("recent_colours") or [], colour)
+            stored["prefs_version"] = PREFS_VERSION
+            _write_prefs_file(_choices_only(stored))
+        return recent
+
+    def sample_colour(self, doc: dict, page_index: int, point: list[float]) -> str | None:
+        """The colour drawn at a point of a page, as the export draws it ("#rrggbb"; None off the
+        page): the editor's eyedropper."""
+        from ..export.run import page_colour_at
+        with self._thumb_lock:
+            return page_colour_at(doc, int(page_index), float(point[0]), float(point[1]), fonts=get_font_index())
+
+    # Spelling (_labapp/spelling.py: spellcheck(action, payload) is its one method). Learned words
+    # are the suite's shared file, which prose reads too, and taught to the Mac's own dictionary; a
+    # test copy (MOSAIC_HOME) keeps its own and never teaches the Mac
+    def _spelling_options(self) -> dict:
+        home = os.environ.get("MOSAIC_HOME")
+        if not home:
+            return {}
+        return {"teach_system": False, "learned": os.path.join(home, "spelling", "learned-words.txt"),
+                **({"system": False} if os.environ.get("MOSAIC_SPELLING") == "words" else {})}
 
     def _remember(self, path: str) -> None:
         prefs = self.prefs_get()
@@ -682,11 +843,18 @@ class Api:
             return {"doc": doc, "path": None, "report": got["report"],
                     "suggested": os.path.splitext(path)[0] + docfile.EXTENSION}
         doc = docfile.load(path)
+        self._note_disk(path)
         self._remember(path)
         # Saved by a newer mosaic: saving it here could drop what this version doesn't know
         saved_by = (doc.get("meta") or {}).get("saved_by")
         newer = saved_by if parse_version(saved_by) > parse_version(__version__) else None
-        return {"doc": doc, "path": path, "report": [], "newer": newer}
+        # (a figure exported with its history: the editor takes it in once the figure is open,
+        # history_import_file, so a big history doesn't hold up the opening)
+        try:
+            carries = self._history_service().has_history(path)
+        except Exception:   # noqa: BLE001
+            carries = False
+        return {"doc": doc, "path": path, "report": [], "newer": newer, "history": carries}
 
     def figure_pages(self, path: str) -> dict:
         """Another document's pages, to add to the one open (a .mosaic dropped on the window), with
@@ -855,7 +1023,7 @@ class Api:
         """Save a document (auto: AutoSave's own save). With History off, a file saved over is kept
         first as an earlier version (kept.py; AutoSave's saves keep one less often). With History on
         (figurehistory.py) the figure carries its id, given now if it has none, and the save keeps
-        a checkpoint instead (AutoSave's saves at most every AUTO_EVERY s). save_as_from: the file
+        a checkpoint instead (AutoSave's saves as often as the while-editing one). save_as_from: the file
         the figure was before Save As (the new file's history starts with that one's past).
         choice: the person's answer for a copy of a figure made outside mosaic, when History's
         settings say to ask ({"ask": True} comes back first, with nothing written). remember False:
@@ -863,22 +1031,50 @@ class Api:
         path = os.path.abspath(os.path.expanduser(path))
         path = docfile.with_extension(path)   # (an older .mosaic or .figasm document saves as itself)
         history = self._history_on()
+        # The file changed on disk since mosaic last read or wrote it (another program, an AI agent):
+        # that version is kept before this save goes over it, whatever AutoSave's pace (History on:
+        # a named checkpoint; off: an earlier version in File > Browse Versions)
+        outside = self.document_changed(path)["changed"]
         if history:
             if self._history_place(doc, path, save_as_from, choice).get("ask"):
                 return {"ask": True, "path": path}
+            if outside:
+                self._keep_outside(doc, path)
         else:
             try:
-                kept.keep_version(path, auto, os.path.basename(path))
+                kept.keep_version(path, auto and not outside, os.path.basename(path))
             except OSError as exc:   # (saving goes ahead: the file itself matters more)
                 print(f"Couldn't keep the earlier version of {path}: {exc}", file=sys.stderr, flush=True)
         warnings = docfile.save(doc, path)
+        self._note_disk(path)
         if remember:
             self._remember(path)
         out = {"path": path, "warnings": warnings}
+        if outside:
+            out["outside"] = True
         if history:
             out["document_id"] = figurehistory.doc_id(doc)
             self._history_saved(doc, path, auto)
         return out
+
+    def _keep_outside(self, doc: dict, path: str) -> None:
+        """History on: the file as something else left it kept as a named checkpoint of the figure;
+        where History can't take it (not a figure file any more, say, or no id), an earlier version in
+        File > Browse Versions instead, so it is never simply saved over."""
+        ident = figurehistory.doc_id(doc)
+        try:
+            if not ident:
+                raise ValueError("the figure has no History id")
+            self._history_service().checkpoint(ident, figurehistory.file_files(path),
+                                               "Its file as changed outside mosaic, before mosaic saved over it",
+                                               path=path, name=os.path.basename(path))
+            return
+        except Exception as exc:   # noqa: BLE001 (the save goes ahead, the file kept the other way)
+            self._history_note("keeping a file changed outside mosaic", exc)
+        try:
+            kept.keep_version(path, False, os.path.basename(path))
+        except OSError as exc:
+            print(f"Couldn't keep the version of {path} changed outside mosaic: {exc}", file=sys.stderr, flush=True)
 
     def rename_document(self, path: str, name: str) -> dict:
         """Rename a saved document's file where it is (the title bar's name, File > Rename): the
@@ -913,7 +1109,9 @@ class Api:
             kept.moved(path, new)   # (its earlier versions go with it)
         except OSError:
             pass
-        self._history_moved(new)   # (and its history, with History on)
+        self._history_moved(path, new)   # (and its history, History on or off)
+        if old_key in self._disk:
+            self._disk[_same_file(new)] = self._disk.pop(old_key)
         # Open Recent and this window's record of its file follow
         recent = [new if _same_file(p) == old_key else p for p in self.prefs_get().get("recent", [])]
         self.prefs_set({"recent": recent})
@@ -1086,11 +1284,54 @@ class Api:
 
     # History (figurehistory.py; Settings ▸ History, File ▸ History…) ------------------------------
 
+    def close_history(self) -> bool:
+        """mosaic quitting: History's background work (keeping checkpoints tidy, a backup, the
+        import) finished or stopped where it safely can, then its store closed (labapp's
+        HistoryService.close, up to 5 s). False if something was still going (left to end with
+        the app). Nothing to do if History was never used this time."""
+        if self._history is None:
+            return True
+        return self._history.close()
+
     def _history_service(self):
         if self._history is None:
             self._history = figurehistory.make_service(lambda: self.prefs_get().get("history"),
-                                                       lambda d: self.prefs_set({"history": d}))
+                                                       lambda d: self.prefs_set({"history": d}), self._history_notify,
+                                                       backup_target=lambda ident: self.backups.target(ident),
+                                                       backup_ready=lambda: self.backups.ready())
         return self._history
+
+    @property
+    def backups(self):
+        """Where figures' History is backed up on GitHub, through mosaic's own GitHub sign-in for
+        backups ("mosaic GitHub sign-in (backups)", apart from the updates'): labapp's
+        githubaccount.py and historybackup.py. The suite's GitHub App's Client ID is in
+        _labapp/githubapp.json (MOSAIC_BACKUP_CLIENT_ID stands in for it); while it's empty, backing
+        up isn't set up and nothing is sent. MOSAIC_GITHUB_API / _WEB: a stand-in GitHub. Settings key
+        "history_backups" as before: backups made before keep going to the same place."""
+        if self._backups is None:
+            from .._labapp import githubaccount, historybackup
+            from .._labapp.updates import Keystore
+
+            def name_of(ident):
+                rec = self._history_service().store.record(ident) if self._history_service().exists() else None
+                return (rec or {}).get("name")
+            account = githubaccount.Account("mosaic", env="MOSAIC", version=__version__,
+                                            make_store=lambda service: Keystore(service, "mosaic"), lock_dir=config_dir())
+            self._backups = historybackup.Backups(
+                account, "mosaic", self.prefs_get, self.prefs_set, pref="history_backups",
+                naming=historybackup.Naming("mosaic", id_chars=8, name_chars=60, strip=(".mff", ".mosaic", ".figasm"),
+                                            fallback="figure"),
+                doc_name=name_of, last_ok=lambda ident: self._history_service().backup_state(ident).get("last_ok"))
+        return self._backups
+
+    def _history_notify(self, notice: dict) -> None:
+        """History's quiet notice (all history past the size set): the windows are told to fetch
+        it (history("notices"), the first to ask shows it); a page with no window of its own (the
+        browser's) fetches them after each save."""
+        for w in list(self._windows.values()):   # (off this thread: evaluate_js waits for the main one)
+            threading.Thread(target=lambda w=w: w.evaluate_js("window.FA && window.FA.app.historyNotices()"),
+                             daemon=True).start()
 
     def _history_on(self) -> bool:
         try:
@@ -1111,10 +1352,15 @@ class Api:
             if save_as_from and not figurehistory.same(save_as_from, path):
                 # Save As: a figure of its own, whose history starts with the original's past
                 old, ident = ident, new_document_id()   # (its own id even if carrying the history fails)
+                if not old:   # (a figure saved before History: the history brought in for its file, if any)
+                    old = figurehistory.adopted_at(svc.store, save_as_from)
                 if old and svc.store.record(old):
                     svc.store.fork(old, ident, path=path)
             else:
-                got = svc.prepare_save(ident, path, lambda: figurehistory.file_files(path),
+                # (files_fn: what the file being saved over holds, to find the checkpoint a Finder copy
+                # is of; a figure carrying another file's id saved where there's no file yet holds
+                # nothing, and its history starts at that figure's newest checkpoint)
+                got = svc.prepare_save(ident, path, lambda: figurehistory.file_files(path) if os.path.isfile(path) else None,
                                        id_at=figurehistory.id_at, choice=choice)
                 if got.get("ask"):
                     return {"ask": True}
@@ -1125,18 +1371,21 @@ class Api:
         return {}
 
     def _history_saved(self, doc: dict, path: str, auto: bool) -> None:
-        """A checkpoint of the figure just saved (AutoSave's: at most every AUTO_EVERY s)."""
+        """A checkpoint of the figure just saved (AutoSave's: as often as Settings ▸ History's while-editing one)."""
         ident = figurehistory.doc_id(doc)
         if not ident:
             return
         svc = self._history_service()
         try:
-            if auto:
+            if auto:   # (AutoSave's saves: a checkpoint as often as Settings ▸ History's while-editing one)
+                every = svc.rules()["every_minutes"] * 60
+                if not every:
+                    return
                 last = self._history_auto.get(ident)
                 if last is None:
                     latest = svc.store.latest(ident) if svc.store.record(ident) else None
                     last = latest["t"] if latest else 0.0
-                if time.time() - last < figurehistory.AUTO_EVERY:
+                if time.time() - last < every:
                     return
             if svc.saved(ident, path, figurehistory.checkpoint_files(doc, path), name=os.path.basename(path)):
                 self._history_auto[ident] = time.time()
@@ -1152,7 +1401,7 @@ class Api:
         svc = self._history_service()
         try:
             rec = svc.store.record(ident) if svc.exists() else None
-            if rec is None or not figurehistory.same(rec.get("path"), doc_path):
+            if rec is None or not figurehistory.at_home(rec, doc_path):
                 return None
             if not now and not svc.editing_due(ident):
                 return None
@@ -1161,21 +1410,20 @@ class Api:
             self._history_note("a checkpoint while editing", exc)
             return None
 
-    def _history_moved(self, path: str) -> None:
-        """A figure's file renamed (File > Rename…): its history follows it."""
-        if not self._history_on():
-            return
-        ident = figurehistory.id_at(path)
+    def _history_moved(self, old: str, new: str) -> None:
+        """A figure's file renamed (File > Rename…): its history follows, History on or off (so
+        turning it on later still finds it), and so does one brought in for a figure saved before
+        History that hasn't taken it up yet. Never makes a store."""
         try:
-            svc = self._history_service()
-            if ident and svc.exists() and svc.store.record(ident):
-                svc.store.claim(ident, path, figurehistory.id_at)
-        except Exception as exc:   # noqa: BLE001 (the next save puts it right)
+            self._history_service().moved(old, new)
+        except Exception as exc:   # noqa: BLE001 (a figure with an id: its next save puts it right)
             self._history_note("following a renamed file", exc)
 
     def history(self, action: str, payload: dict | None = None):
         """The History panel's and Settings ▸ History's calls (labapp's web/history.js), as the
-        shared HistoryService answers them."""
+        shared HistoryService answers them. Backups are offered (Settings' switch, the panel's line)
+        only while this copy is set up for them and signed in to GitHub (historybackup.py): until
+        then, nothing said of them."""
         return self._history_service().handle(action, payload or {})
 
     def history_keep(self, doc: dict, path: str, note: str | None = None) -> dict:
@@ -1186,24 +1434,69 @@ class Api:
         if not ident:
             raise ValueError("Save the figure first: its history starts when it's saved.")
         path = os.path.abspath(os.path.expanduser(path))
+        if self.history_status(ident, path) == "copy":   # (the editor saves it first: app.saveCheckpoint)
+            raise ValueError("This figure is a copy of another, made outside mosaic: save it first, and "
+                             "its own history starts.")
         return svc.checkpoint(ident, figurehistory.checkpoint_files(doc, path), (note or "").strip() or None,
                               path=path, name=os.path.basename(path))
 
-    def history_unsaved(self, doc: dict, doc_path: str | None) -> dict | None:
-        """The figure's unsaved work kept as a checkpoint at once (before the History panel puts
-        another checkpoint in the editor). Its entry, or None (nothing kept)."""
-        if not self._history_on():
-            return None
-        return self._history_editing(doc, os.path.abspath(os.path.expanduser(doc_path)) if doc_path else None, now=True)
+    def history_status(self, ident: str | None, path: str | None) -> str:
+        """Where the figure open from `path` (its id `ident`) stands in History, changing nothing:
+        "off" (History off, and nothing kept of this figure); "none" (no id: its history starts when
+        it's saved); "adopt" (no id yet, but the earlier versions mosaic kept of its file were
+        brought in, and its next save takes them up); "new" (an id History doesn't know); "same"
+        (its own file, or one the person chose to have share its history); "moved" (its file
+        renamed or moved outside mosaic: its history follows at its next save); "copy" (a copy of
+        another figure's file, made outside mosaic, or a figure carrying another file's id: its own
+        history starts when it's saved, as Settings ▸ History says). Until it's saved, a copy's
+        History panel and Save Checkpoint would be the other figure's."""
+        on = self._history_on()
+        svc = self._history_service()
+        if not svc.exists():
+            return "none" if on else "off"
+        path = os.path.abspath(os.path.expanduser(path)) if path else None
+        if not ident:
+            if not on:
+                return "off"
+            return "adopt" if path and figurehistory.adopted_at(svc.store, path) else "none"
+        rec = svc.store.record(ident)
+        if rec is None:
+            return "new" if on else "off"
+        old = rec.get("path")
+        if not old or (path and figurehistory.at_home(rec, path)):
+            return "same"
+        if not path or (os.path.exists(old) and figurehistory.id_at(old) == ident):
+            return "copy"
+        return "moved"
 
-    def history_load(self, ident: str, cid: str) -> dict:
-        """A checkpoint's figure for the editor ({"doc"}), its placed files back in the cache."""
-        return {"doc": figurehistory.checkpoint_doc(self._history_service().store, ident, cid)}
+    def history_unsaved(self, doc: dict, doc_path: str | None) -> dict | None:
+        """The figure as it is in the editor (unsaved work too) kept before the History panel puts
+        another checkpoint in it (its beforeChange): History on or off, so a restore can always be
+        undone; one the same as the newest isn't kept twice. Never for a copy made outside mosaic
+        (that would go in the original's history). Its entry, or None (nothing kept)."""
+        ident = figurehistory.doc_id(doc)
+        path = os.path.abspath(os.path.expanduser(doc_path)) if doc_path else None
+        if not ident or not path or self.history_status(ident, path) not in ("same", "moved"):
+            return None
+        try:
+            return self._history_service().keep_current(ident, figurehistory.checkpoint_files(doc, path),
+                                                        name=os.path.basename(path), path=path)
+        except Exception as exc:   # noqa: BLE001 (the panel goes on; the restore itself is kept)
+            self._history_note("keeping the figure before a change from History", exc)
+            return None
+
+    def history_load(self, ident: str, cid: str, path: str | None = None) -> dict:
+        """A checkpoint's figure for the editor ({"doc"}), its placed files back in the cache and
+        its linked pictures held as they were then (figurehistory.hold_pictures; path: the
+        figure's file, to find them by)."""
+        doc = figurehistory.checkpoint_doc(self._history_service().store, ident, cid)
+        figurehistory.hold_pictures(doc, path)
+        return {"doc": doc}
 
     def history_open_copy(self, ident: str, cid: str, path: str) -> dict:
         """History's Open as Copy: the checkpoint written as a new figure at `path`, with an id of
-        its own and a history that starts with the original's up to that checkpoint. As
-        save_document returns."""
+        its own and a history that starts with the original's up to that checkpoint, its linked
+        pictures held as they were then. As save_document returns."""
         path = docfile.with_extension(os.path.abspath(os.path.expanduser(path)))
         store = self._history_service().store
         rec = store.record(ident)
@@ -1211,10 +1504,353 @@ class Api:
             raise ValueError("That's this figure's own file: choose another name for the copy "
                              "(Restore puts an earlier checkpoint back in this one).")
         doc = figurehistory.checkpoint_doc(store, ident, cid)
+        figurehistory.hold_pictures(doc, path)
         new = new_document_id()
         store.fork(ident, new, at=cid, path=path)
         figurehistory.set_id(doc, new)
         return self.save_document(doc, path)
+
+    def history_draft(self, ident: str | None) -> dict | None:
+        """The draft of the figure open now, when it isn't its first ({"id", "name"}), for the
+        status bar; None otherwise (or with no history)."""
+        if not ident:
+            return None
+        try:
+            svc = self._history_service()
+            rec = svc.store.record(ident) if svc.exists() else None
+        except Exception:   # noqa: BLE001
+            return None
+        cur = (rec or {}).get("current")
+        if not rec or not cur or cur == "v1":
+            return None
+        return {"id": cur, "name": ((rec.get("versions") or {}).get(cur) or {}).get("name") or cur}
+
+    def history_thumbnail(self, ident: str, cid: str) -> str | None:
+        """Page 1 of a checkpoint, small, as a PNG data URL (drawn once, then kept on disk:
+        figurehistory.thumbnail); None if it can't be drawn. One at a time, beside saving."""
+        try:
+            with self._thumb_lock:
+                out = figurehistory.thumbnail(self._history_service().store, ident, cid, fonts=get_font_index())
+            if not out:
+                return None
+            with open(out, "rb") as fh:
+                return "data:image/png;base64," + base64.b64encode(fh.read()).decode("ascii")
+        except Exception as exc:   # noqa: BLE001 (a row without its picture)
+            self._history_note("a checkpoint's thumbnail", exc)
+            return None
+
+    # States of a figure held to compare or combine (figuresides.py) ............................
+
+    @property
+    def sides(self):
+        if self._sides is None:
+            from .figuresides import Sessions
+            self._sides = Sessions()
+        return self._sides
+
+    def _side_doc(self, spec: dict, current: dict | None) -> tuple[dict, tuple | None]:
+        """One state: {"current": true} (the editor's figure, as given) or {"doc": id, "id":
+        checkpoint id}. (doc, where its pictures come from: (id, checkpoint) or None)."""
+        if spec.get("current"):
+            if current is None:
+                raise ValueError("The figure as it is wasn't given.")
+            return json.loads(json.dumps(current)), None
+        ident, cid = spec.get("doc"), spec.get("id")
+        if not ident or not cid:
+            raise ValueError("Which checkpoint?")
+        # (the figure only: each page's pictures are put in the cache when it's drawn)
+        doc = figurehistory.checkpoint_doc(self._history_service().store, ident, cid, pages=[])
+        return doc, (ident, cid)
+
+    def history_sides_open(self, specs: dict, current: dict | None = None) -> dict:
+        """Hold states of a figure ({name: {"current": true} | {"doc", "id"}}) to compare or combine:
+        {"token", "sides": {name: {"pages": [{"id", "name", "width", "height"}], "title"}}}."""
+        sides, origins = {}, {}
+        for name, spec in (specs or {}).items():
+            sides[name], origins[name] = self._side_doc(spec or {}, current)
+        token = self.sides.open(sides, origins=origins)
+        return {"token": token, "sides": {n: {"title": (d.get("meta") or {}).get("title") or "",
+                                               "pages": [{"id": p.get("id"), "name": p.get("name") or "",
+                                                          "width": p.get("width"), "height": p.get("height")}
+                                                         for p in d.get("pages") or []]}
+                                           for n, d in sides.items()}}
+
+    def history_sides_close(self, token: str) -> bool:
+        self.sides.close(token)
+        return True
+
+    def _side_pictures(self, token: str, name: str, index: int) -> dict:
+        """A held state with page `index`'s pictures in the cache (a checkpoint's, put there now)."""
+        s = self.sides.get(token)
+        doc = s["sides"][name]
+        origin = (s.get("origins") or {}).get(name)
+        done = s.setdefault("pictures", set())
+        if origin and (name, index) not in done:
+            figurehistory.checkpoint_doc(self._history_service().store, origin[0], origin[1], pages=[index])
+            done.add((name, index))
+        return doc
+
+    def history_side_png(self, token: str, name: str, index: int, px: int) -> str | None:
+        """A held state's page drawn about px wide: the PNG's path (the server's sides/ URL)."""
+        from . import figuresides
+        doc = self._side_pictures(token, name, index)
+        with self._side_lock:
+            return figuresides.page_png(doc, int(index), int(px), fonts=get_font_index())
+
+    def history_side_boxes(self, token: str, name: str, index: int) -> dict:
+        """A held state's page: {"size": [w, h] in points, "boxes": {object id: [x0, y0, x1, y1]}}."""
+        from . import figuresides
+        doc = self._side_pictures(token, name, index)
+        return {"size": figuresides.page_size(doc, int(index)), "boxes": figuresides.boxes(doc, int(index), fonts=get_font_index())}
+
+    def history_side_diff(self, token: str, a: str, b: str) -> dict:
+        """What changed from held state a to b, object by object (figurediff.compare)."""
+        from . import figurediff
+        return figurediff.compare(self.sides.side(token, a), self.sides.side(token, b))
+
+    # Export with History, and opening one ......................................................
+
+    def history_export(self, path: str, dest: str) -> dict:
+        """File ▸ Export with History…: the figure saved at `path` (the editor saves it first) as a
+        figure file at `dest` carrying its whole history (every draft and name; its linked pictures'
+        held marks left out). History on or off. {"path", "bytes"}."""
+        path = os.path.abspath(os.path.expanduser(path))
+        dest = docfile.with_extension(os.path.abspath(os.path.expanduser(dest)))
+        if figurehistory.same(path, dest):
+            raise ValueError("Choose another name: that's the figure's own file.")
+        ident = figurehistory.id_at(path)
+        svc = self._history_service()
+        if not ident or not svc.exists() or svc.store.record(ident) is None:
+            raise ValueError("This figure has no history yet: History keeps one once it's on and the figure is saved.")
+        tmp = f"{dest}.{os.getpid()}.export-source{docfile.EXTENSION}"
+        try:
+            figurehistory.without_held(path, tmp)
+            got = svc.export_history(ident, tmp, dest)
+        finally:
+            if os.path.exists(tmp):
+                os.remove(tmp)   # (this call's own copy)
+        return {"path": dest, "bytes": got.get("bytes", os.path.getsize(dest))}
+
+    def history_import_file(self, path: str) -> dict | None:
+        """The history a figure file carries (Export with History), taken in when it's opened: None
+        (it carries none); {"status": "off"} (History off: nothing written; the editor offers to
+        turn it on); else {"status": "new" | "joined" | "unchanged", "doc", "drafts": [names of
+        drafts that came in], "latest": the open draft's newest checkpoint when it moved ahead of
+        the file (the editor puts it in), or None}."""
+        path = os.path.abspath(os.path.expanduser(path))
+        svc = self._history_service()
+        got = svc.import_history(path)
+        if not got or got.get("status") == "off":
+            return got
+        ident = got.get("doc")
+        added = set(got.get("added") or [])
+        names = [v["name"] for v in svc.store.versions(ident) if v.get("id") in added] if ident and added else []
+        latest = svc.store.latest(ident) if got.get("reload") and ident else None
+        if latest and figurehistory.id_at(path) != ident:
+            latest = None
+        return {"status": got.get("status"), "doc": ident, "drafts": names, "latest": latest}
+
+    # Backups to GitHub (labapp's githubaccount.py and historybackup.py: self.backups) ................
+
+    def history_backup(self, action: str, payload: dict | None = None):
+        """Settings ▸ History's GitHub sign-in line (labapp's web/history.js historyAccount):
+        "status", "check", "sign_in", "sign_in_cancel", "sign_out", "list". Its words on failure."""
+        from .._labapp.historybackup import BackupError
+        try:
+            return self.backups.handle(action, payload or {})
+        except BackupError as exc:
+            raise ValueError(str(exc)) from None
+
+    def history_backups(self) -> list[dict]:
+        """File ▸ Restore from Backup…: the figures backed up to the signed-in GitHub account
+        ([{"owner", "name", "id", "title", "pushed", "updated" (the same), "url"}], newest first)."""
+        from .._labapp.historybackup import BackupError
+        try:
+            return [{**b, "updated": b.get("pushed")} for b in self.backups.list()]
+        except BackupError as exc:
+            raise ValueError(str(exc)) from None
+
+    def history_restore_backup(self, url: str) -> dict:
+        """A figure's History brought in from its backup on GitHub (History must be on): {"doc",
+        "status", "name" (the figure's), "latest" (its open draft's newest checkpoint)}. The editor
+        then asks where to keep the figure (history_backup_open). `url`: a backup's address on
+        GitHub (or owner/name), a folder or a file:// address."""
+        from .._labapp.historybackup import BackupError, parse_url
+        url = (url or "").strip()
+        if not re.match(r"^(https?://|file://|/)", url):
+            if re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", url):
+                url = f"{self.backups_web()}/{url}"
+            else:
+                raise ValueError("That isn't a backup's address (such as https://github.com/you/mosaic-figure-1a2b3c4d).")
+        svc = self._history_service()
+        if not svc.enabled():   # (said before anything is asked of GitHub)
+            raise ValueError("History is off. Turn it on in Settings ▸ History to bring a backup in.")
+        place = parse_url(url) if url.startswith(("http://", "https://")) else None
+        if url.startswith(("http://", "https://")) and not place:
+            raise ValueError("That isn't a backup's address (such as https://github.com/you/mosaic-figure-1a2b3c4d).")
+        try:
+            if place:
+                src = self.backups.source(*place)
+                got = svc.restore_backup(src["url"], src["token"], username=src["username"])
+            else:
+                got = svc.restore_backup(url, None)
+        except BackupError as exc:
+            raise ValueError(str(exc)) from None
+        ident = got.get("doc")
+        if ident and place:
+            self.backups.restored(ident, *place)
+        rec = svc.store.record(ident) if ident else None
+        return {"doc": ident, "status": got.get("status"), "name": (rec or {}).get("name"),
+                "latest": svc.store.latest(ident) if ident else None}
+
+    def backups_web(self) -> str:
+        return self.backups.account.web_base()
+
+    def history_backup_open(self, ident: str, cid: str, path: str) -> dict:
+        """A figure brought in from its backup, kept at `path` (its own id kept, so it goes on
+        with that History): as save_document returns."""
+        path = docfile.with_extension(os.path.abspath(os.path.expanduser(path)))
+        if os.path.exists(path) and figurehistory.id_at(path) not in (None, ident):
+            raise ValueError("Another figure is there: choose another name.")
+        doc = figurehistory.checkpoint_doc(self._history_service().store, ident, cid)
+        figurehistory.hold_pictures(doc, path)
+        figurehistory.set_id(doc, ident)
+        return self.save_document(doc, path)
+
+    # Combine (figurecombine.py): another draft, or a copy, brought into the figure .................
+
+    def _combine_copy(self, ident: str, copy_path: str, path: str | None) -> str:
+        """File ▸ Combine with a Copy…: the copy's id, or why it can't be combined (ValueError)."""
+        copy_path = os.path.abspath(os.path.expanduser(copy_path or ""))
+        name = os.path.basename(copy_path)
+        if not os.path.isfile(copy_path):
+            raise ValueError(f"{name} isn't there any more (moved or deleted?).")
+        if path and figurehistory.same(copy_path, path):
+            raise ValueError("That's this figure itself: choose a copy of it (one made with Save As or Open as Copy).")
+        other = figurehistory.id_at(copy_path)
+        store = self._history_service().store
+        if other == ident:
+            raise ValueError(f"{name} carries this figure's own history: it was copied outside mosaic and hasn't been "
+                             "saved in mosaic since. Open it and save it once, so its changes are in its own history.")
+        if not other or store.record(other) is None:
+            raise ValueError(f"{name} has no history: it was saved while History was off. Open it, save it with "
+                             "History on, and combine it then.")
+        latest = store.latest(other)
+        kept = json.loads(self._history_service().files(other, latest["id"])["document.json"]) if latest else None
+        if kept is None or json.loads(figurehistory.file_files(copy_path)["document.json"]) != kept:
+            raise ValueError(f"{name} has changes its history doesn't have yet (saved while History was off, or in "
+                             "an older mosaic): open it and save it, then combine it.")
+        return other
+
+    def history_combine_start(self, spec: dict, current: dict | None = None, path: str | None = None) -> dict:
+        """Combine…: the three states held (base: the checkpoint both came from; mine: the figure
+        as it is (current); theirs: another draft's checkpoint, {"doc", "theirs", "version"}, or a
+        copy's newest, {"doc", "other": its id} or {"doc", "copy": its file}), and what combining
+        them brings: {"token", "conflicts", "summary", "base", "theirs" (entries, theirs with its
+        "name"), "sides": as history_sides_open}. The panel's beforeChange has kept the figure."""
+        from . import figurecombine
+        from .._labapp.history import HistoryError
+        svc = self._history_service()
+        if not svc.enabled():
+            raise HistoryError(figurecombine.HISTORY_OFF)
+        ident = spec.get("doc") or figurehistory.doc_id(current)
+        if not ident:
+            raise ValueError("Save the figure first: its history starts when it's saved.")
+        path = os.path.abspath(os.path.expanduser(path)) if path else None
+        other = spec.get("other")
+        if spec.get("copy"):
+            other = self._combine_copy(ident, spec["copy"], path)
+        sides = svc.combine_sides(ident, theirs=spec.get("theirs"), other=other, version=spec.get("version"),
+                                  only=["document.json"])
+        if sides["base"] is None:
+            raise figurecombine.CombineError(figurecombine.NO_PAST)
+
+        def read(side):
+            d = json.loads(side["files"]["document.json"])
+            if "mosaic" not in d and "figassemble" in d:
+                d["mosaic"] = d.pop("figassemble")
+            return d
+        base, theirs = read(sides["base"]), read(sides["theirs"])
+        # (this figure as it is in the editor: what its save would keep)
+        mine = json.loads(figurehistory.checkpoint_files(current, path or "")["document.json"]) if current else read(sides["mine"])
+        got = figurecombine.merge(base, mine, theirs)
+        rec = svc.store.record(sides["theirs"]["doc"]) or {}
+        if other:
+            name = os.path.basename(spec.get("copy") or rec.get("path") or "") or rec.get("name") or "the copy"
+        else:
+            name = next((v["name"] for v in svc.store.versions(ident) if v["id"] == spec.get("version")), None) or "the other draft"
+        origins = {"base": (sides["base"]["doc"], sides["base"]["id"]), "theirs": (sides["theirs"]["doc"], sides["theirs"]["id"]),
+                   "mine": None if current else (ident, sides["mine"]["id"])}
+        token = self.sides.open({"base": base, "mine": mine, "theirs": theirs}, origins=origins,
+                                combine={"doc": ident, "other": other, "theirs": sides["theirs"]["id"],
+                                         "mine": figurehistory.checkpoint_files(current, path or "")["document.json"] if current else None})
+        if not current:   # (this figure's pictures, from its checkpoint)
+            figurehistory.checkpoint_doc(svc.store, ident, sides["mine"]["id"])
+        entry = lambda s: {k: s.get(k) for k in ("id", "t", "note", "kind", "doc")}   # noqa: E731
+        held = {n: {"title": (d.get("meta") or {}).get("title") or "",
+                    "pages": [{"id": p.get("id"), "name": p.get("name") or "", "width": p.get("width"), "height": p.get("height")}
+                              for p in d.get("pages") or []]}
+                for n, d in (("base", base), ("mine", mine), ("theirs", theirs))}
+        return {"token": token, "conflicts": got["conflicts"], "summary": got["summary"],
+                "base": entry(sides["base"]), "theirs": {**entry(sides["theirs"]), "name": name, "copy": bool(other)},
+                "sides": held}
+
+    def history_combine_finish(self, token: str, choices: dict | None, current: dict | None, path: str | None) -> dict:
+        """The combined figure, each conflict settled as chosen ({key: "mine" | "theirs"}; this
+        figure's by default), for the editor to load ({"doc"}): the other side's pictures put in
+        the cache, linked pictures held as after a restore, this figure's id and AutoSave kept.
+        Nothing is kept in History yet: the editor loads it, then history_combined."""
+        from . import figurecombine
+        s = self.sides.get(token)
+        info = s.get("combine")
+        if not info:
+            raise ValueError("That combine was closed. Open it again.")
+        path = os.path.abspath(os.path.expanduser(path)) if path else None
+        if current is not None and info.get("mine") is not None \
+                and figurehistory.checkpoint_files(current, path or "")["document.json"] != info["mine"]:
+            raise ValueError("The figure changed while Combine was open. Open Combine again.")
+        sides = s["sides"]
+        got = figurecombine.merge(sides["base"], sides["mine"], sides["theirs"], choices or {})
+        doc = got["doc"]
+        # (the pictures that come from the other side, or from the checkpoint both came from)
+        svc = self._history_service()
+        for where in ("theirs", "base"):
+            wanted = {aid for aid, w in got["pictures"].items() if w == where}
+            origin = (s.get("origins") or {}).get(where)
+            if wanted and origin:
+                pages = [i for i, p in enumerate(sides[where].get("pages") or [])
+                         if wanted & model.used_assets({**sides[where], "pages": [p]})]
+                figurehistory.checkpoint_doc(svc.store, origin[0], origin[1], pages=pages)
+        meta = doc.setdefault("meta", {})
+        for k in ("document_id", "autosave", "created"):
+            v = ((current or {}).get("meta") or {}).get(k)
+            if v is None:
+                meta.pop(k, None)
+            else:
+                meta[k] = v
+        figurehistory.set_id(doc, info["doc"])
+        figurehistory.hold_pictures(doc, path)
+        problems = model.validate(doc)
+        if problems:
+            raise ValueError("The combined figure isn't right (" + "; ".join(problems[:3]) + "), so nothing was changed.")
+        return {"doc": doc}
+
+    def history_combined(self, token: str, doc: dict, path: str) -> dict:
+        """The combined figure, as the editor now has it (before it saves it: that save then keeps
+        no second checkpoint), kept in History as a combine of the two (undone with Undo Combine).
+        History off: refused, in its words. The checkpoint's entry."""
+        s = self.sides.get(token)
+        info = s.get("combine") or {}
+        path = os.path.abspath(os.path.expanduser(path))
+        e = self._history_service().combined(info["doc"], figurehistory.checkpoint_files(doc, path), theirs=info["theirs"],
+                                             other=info.get("other"), path=path, name=os.path.basename(path))
+        self.sides.close(token)
+        return e
+
+    def history_side_looks(self, token: str, name: str, ids: list) -> dict:
+        """Enough of a held state's objects to name them in Compare's list (figurediff.looks)."""
+        from . import figurediff
+        return figurediff.looks(self.sides.side(token, name), ids)
 
     def history_offer(self, seen: bool = False) -> dict:
         """The one-time offer to turn History on, for someone with copies mosaic kept before it
@@ -1520,7 +2156,8 @@ class Api:
             doc, base, options.get("formats", ["pdf"]), pages=options.get("pages"),
             dpi=float(options.get("dpi", 600)), transparent=options.get("transparent", True),
             cmyk=options.get("cmyk", False), cmyk_profile=options.get("icc") or None,
-            doc_dir=doc_dir, embed_fonts=options.get("embed_fonts", True), progress=p), "Export")
+            doc_dir=doc_dir, embed_fonts=options.get("embed_fonts", True), progress=p,
+            separate_pdfs=bool(options.get("separate_pdfs", False))), "Export")
 
     def preflight(self, doc: dict, options: dict | None = None) -> dict:
         from ..export.preflight import preflight
@@ -1771,6 +2408,53 @@ class Api:
         self.updater.restart = False
         self.restart_asked = False
         return self.updater.status()
+
+    def selftest_github(self, spec: dict | None) -> dict:
+        """Point backups' GitHub sign-in at a stand-in GitHub on this computer (labapp's
+        fakegithub) for the editor self-test (only while testing, with MOSAIC_FAKE_CLIPBOARD):
+        spec {"set_up": bool} says whether this copy has a GitHub app to sign in with; the
+        sign-in is kept in a file in the settings folder, never the Keychain. None stops the
+        stand-in and puts everything back."""
+        if not os.environ.get("MOSAIC_FAKE_CLIPBOARD"):
+            raise PermissionError("only for the editor self-test")
+        names = ("MOSAIC_GITHUB_API", "MOSAIC_GITHUB_WEB", "MOSAIC_BACKUP_CLIENT_ID", "MOSAIC_KEYSTORE")
+        stand_in = getattr(self, "_selftest_github", None)
+        if spec is not None and spec.get("wait_sign_in"):
+            # (the sign-in under way, until GitHub, stood in for, has taken the code: in real time,
+            # which the headless self-test's clock isn't)
+            end = time.time() + 20
+            while time.time() < end and self.backups.handle("status", {}).get("state") == "waiting":
+                time.sleep(0.05)
+            return self.backups.handle("status", {})
+        if spec is None:
+            if stand_in is not None:
+                gh, saved = stand_in
+                gh.stop()
+                for name, value in saved.items():
+                    if value is None:
+                        os.environ.pop(name, None)
+                    else:
+                        os.environ[name] = value
+                self._selftest_github = None
+            self._backups = None
+            return {}
+        if stand_in is None:
+            from .._labapp.fakegithub import FakeGitHubSync
+            folder = os.path.join(config_dir(), "selftest-github")
+            os.makedirs(folder, exist_ok=True)
+            gh = FakeGitHubSync(folder, signin_login="selftest-user").start()
+            gh.install("selftest-user")
+            stand_in = self._selftest_github = (gh, {name: os.environ.get(name) for name in names})
+        gh = stand_in[0]
+        os.environ["MOSAIC_GITHUB_API"] = gh.api
+        os.environ["MOSAIC_GITHUB_WEB"] = gh.web
+        os.environ["MOSAIC_KEYSTORE"] = "file"
+        if spec.get("set_up"):
+            os.environ["MOSAIC_BACKUP_CLIENT_ID"] = gh.client_id
+        else:
+            os.environ.pop("MOSAIC_BACKUP_CLIENT_ID", None)
+        self._backups = None   # (a new sign-in, made with the above)
+        return self.backups.handle("status", {})
 
 
 def asset_preview_key(sha: str, kind: str) -> str:

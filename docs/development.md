@@ -71,6 +71,8 @@ Chrome. Besides a plot's SVG and PDF it takes PowerPoint's files from `tests/dat
 deck and a copy of it, and what PowerPoint put on the clipboard for a copied slide (`.slides`) and
 shapes (`.gvml`). `tools/ui_selftest.py ... --only slides` runs just the PowerPoint part, and
 `--only links` just linked files updating (a test figure re-saved while placed), `--only
+reloadreset` a picture reset to 100% when its file comes back at another size (Restore previous
+adjustments, undo, saving and opening, Refresh All, Replace…), `--only
 updates` the update screens (with the updater saying what each case needs), `--only
 selection` selecting several objects and Select Same, `--only windows` New and Open with
 several windows (opening a window stood in for) and a mosaic document dropped on the page, `--only
@@ -84,18 +86,48 @@ offering .mff, each dropped), `--only pageselect`
 several pages selected in the Pages list (and copied, dragged, dropped, exported), `--only
 keeping` recovery copies, AutoSave, Browse Versions and recovering as the document (about 25 s
 of waiting for autosave's 10 s pauses), `--only history` History (Settings ▸ History, Save
-Checkpoint, and in File ▸ History…: restore, a new alternate version, switching back, Open as
-Copy; `tests/test_history.py` has the engine side's glue), `--only progress` the progress bars of export (in the
+Checkpoint, and in File ▸ History…: thumbnails, restore and Undo Restore from the status bar, a
+new draft (named in the status bar), switching back, Open as Copy; a copy made outside mosaic
+saved first by Save Checkpoint; the panel while History is off; `tests/test_history.py` has the engine side's glue), `--only
+transfer` History beyond this computer (Export with History and opening it again; Settings ▸ History's backups offered only
+while signed in to GitHub, and its Sign In to GitHub…, against labapp's stand-in GitHub (`selftest_github`); the panel's backup line; Restore from Backup's question;
+`tests/test_history_transfer.py` has backups and restores against labapp's stand-in GitHub, `fakegithub.FakeGitHubSync`), `--only
+combine` History's Combine (two drafts, the Combine window with a picture of the one changed in
+both on each side, Combine, Undo Combine in the panel and the status bar, Combine with a Copy…
+refusing the figure itself; `tests/test_history_combine.py` has the merge rule by rule and the
+API's flow), `--only
+compare` History's Compare window (opened from the panel and from command search, History off too:
+the list in words, pages drawn lazily at the engine's widths, the marks, picking from the list,
+one zoom without a CSS scale, scrolling together, sides changed and swapped, closing letting the
+engine drop them; `tests/test_history_compare.py` has figurediff's cases and the held states), `--only progress` the progress bars of export (in the
 window, carried over the page, Stop) and Refresh all pictures, with the engine stood in for
 (headless Chrome's clock stands still while a request is out, so a page can't watch a job there;
 in the app's window it also watches a real export's own progress), `--only
 pictures` the Style tab's picture menus, `--only textribbon` the Home tab's Text section
 (several boxes at once, the highlighted words while typing, typing in shapes, switching to Home
 and back), and
-`--only journallabels` panel labels following a page's journal, `--only journalchecks` the
+`--only spelling` spelling (underlines while typing that leave the text alone, the right-click
+menu, Learn shared through the learned-words file, the switch, Check Spelling through every text,
+Settings ▸ Spelling, exports the same with underlines showing; `tests/test_spelling.py` has the
+engine side's glue), `--only journallabels` panel labels following a page's journal, `--only journalchecks` the
 journal's line widths, resolution by picture kind and Export window flags, and `--only zoombox`
-the zoom percentage to type into and its ▾ list (labapp's zoombox.js), and `--only cmdsearch` command
-search (⌘⇧P and ⌘/, labapp's cmdsearch.js). To run it in
+the zoom percentage to type into and its ▾ list (labapp's zoombox.js), `--only resizefit` the page
+fitting the view again as its size changes (and the switch), `--only textcombo` the text size and
+font boxes' ▾ lists (labapp's zoombox.js as a combo box), `--only textmodel` the text model's
+changes and the editor's conversion of runs to HTML and back (`tests/test_text_format.py` runs it,
+with the engine and exports' side), `--only textformat` every character setting × selection ×
+way in (Home tab, keys, panel) × way out of typing, with undo, copy and paste and save and open
+(what's shown while typing must be what's read and what's kept), `--only cmdsearch` command
+search (⌘⇧P and ⌘/, labapp's cmdsearch.js), `--only colourtools` the colour menus' This figure and
+Recent rows and the eyedropper (its buttons, ⇧I, Escape; colourtools.js; `tests/test_colour_tools.py` has the
+engine side: the settings' recent colours and the colour drawn at a point), `--only objectstyles` object styles' tick boxes for
+what each sets (made, applied, matched, edited, undone, saved and opened; the same rules run in
+Node by `tests/test_object_styles.py` where Node is installed), and `--only agents` AI agents
+(on by default: the ribbon's AI Agents tab, View ▸ AI Agents, command search, the chat beside
+Properties in step with the ribbon; a turn with stand-in agents from `tests/data/fake_agent.py`,
+never a real one, and the figure's file changed on disk taken in; switched off in Preferences:
+nothing of it anywhere). The self-tests (`MOSAIC_SMOKETEST`, and `MOSAIC_SELFTEST`, which
+`ui_selftest.py` sets) look for no agent program of their own: only the stand-ins whose paths they give. To run it in
 the app's own window (WebKit on a Mac):
 
 ```sh
@@ -114,7 +146,9 @@ the editor starts and that an edit switches on the close confirmation. On a Mac 
 every keyboard shortcut with real key events, through AppKit and pywebview as a key press goes
 (`mosaic/app/keycheck.py`), since the self-test's own key presses never leave the page;
 ⌘-clicks with real mouse events; and pastes text, a PDF, a copied file and a screenshot from the
-real clipboard (put back afterwards): `SMOKE keys: 101 of 101 passed`. A dialog open at the start
+real clipboard (put back afterwards): `SMOKE keys: 104 of 104 passed`; then bold, italic, underline, superscript and subscript from
+real key presses while typing, ended by Escape and by a click on the page, and ⌘Z/⌘⇧Z after them
+(the Edit menu's undo, as AppKit sends it): `SMOKE text formatting: 12 of 12 passed`. A dialog open at the start
 (such as the offer to recover unsaved work) is closed first, as Not now closes it. Then it hands the web view drags from PowerPoint (made up, since a
 hidden window can't be dragged onto) through the drag methods `mosaic/app/macdrag.py` wraps,
 and plays a slide drag to the `SlideWatch` that follows PowerPoint's real ones, with a scripted

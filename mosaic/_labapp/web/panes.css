@@ -1,0 +1,87 @@
+/* Panes over the glass (panes.js has the sums a splitter's drag needs). With Liquid Glass on
+   (<html data-glass> set and not "off", labapp's glass), each pane an app opts in is a raised
+   bubble: a little glass between the panes, rounded corners, a rim of light along the top and left
+   edges and a soft shadow along the bottom and right, as light from the top left would leave
+   (mosaic, 6 Dec 2026: over the glass the 1 px lines between see-through panes had all but gone).
+   light-dark() follows the page's color-scheme: a brighter rim and lighter shadow in a light theme,
+   a faint rim and deeper shadow in a dark one. With Glass Off none of this applies: the app's own
+   solid panes are as they were.
+
+   An app opts in with classes (and may set the variables to its own):
+     .labapp-panes          the row (flex or grid) that holds the panes: the gap between them and
+                            round them
+     .labapp-pane           a side panel, a tool bar or the canvas: a bubble
+     .labapp-pane-clip      a bubble whose content is cut off at its rounded corners (a canvas whose
+                            rulers or page reach its edges; a pane that scrolls itself is already)
+     .labapp-pane-top       the bar along the window's top (a ribbon): a line and a shadow under it
+     .labapp-pane-bottom    the bar along the bottom (a status bar): a rim along its top
+     .labapp-pane-splitter  a splitter in the row itself (a flex or grid item, position: relative,
+                            --pane-splitter-w wide): it sits in the middle of the gap, glass behind
+                            it, and shows a line while hovered, dragged or focused. A splitter placed
+                            over the row (position: absolute) uses --pane-splitter-inset instead:
+                            left: calc(var(--pane-splitter-inset) + <panel width> - <half its width>)
+     .labapp-pane-head      a pane's heading that stays put as it scrolls: all but solid, blurring
+                            what passes under it, a soft shadow under it
+     .labapp-pane-sticky    anything else that stays put over scrolled content (a list's day
+                            headings, a menu's note): all but solid and blurred, no shadow
+   Variables (set by the app on :root, or left as these):
+     --pane-solid           the app's solid panel colour (sticky parts are 96% of it)
+     --pane-splitter-line   the line a splitter shows (else --accent)
+     --pane-sheen           the app's own shadow on a pane or the ribbon (its imitated glass's inset
+                            sheen, Windows and Linux), set on that element: laid with the shared
+                            shadow, not lost to it. A shadow, never "none" (that would void both)
+     --pane-sticky          (on a sticky part itself) its background in place of 96% of --pane-solid:
+                            History's day headings are 96% of the app's --history-day-bg (history.css)
+   Each rule outweighs an app's own #id rules for its panes (the :not(#labapp-panes) in each), so a
+   pane's border, corners and shadow are these whatever the app's stylesheet says. No transforms:
+   a scrolling box inside a transformed one blurs in WebKit at a zoom other than 100%. */
+
+:root { --pane-gap: 0px; --pane-radius: 0px; --pane-splitter-inset: 0px; --pane-splitter-w: 8px; }
+:root[data-glass]:not([data-glass="off"], #labapp-panes) {
+  --pane-gap: 6px; --pane-radius: 10px;
+  --pane-rim: light-dark(rgba(255, 255, 255, .85), rgba(255, 255, 255, .16));
+  --pane-edge: light-dark(rgba(0, 0, 0, .13), rgba(0, 0, 0, .55));
+  --pane-shadow: light-dark(rgba(0, 0, 0, .16), rgba(0, 0, 0, .5));
+  --pane-sticky: color-mix(in srgb, var(--pane-solid, Canvas) 96%, transparent);
+  /* (a splitter over the row: the row's padding and half the gap beside the panel) */
+  --pane-splitter-inset: calc(var(--pane-gap) * 1.5);
+}
+
+/* The row: glass between the panes and round them */
+:root[data-glass]:not([data-glass="off"], #labapp-panes) .labapp-panes { gap: var(--pane-gap); padding: var(--pane-gap); }
+
+/* A pane: a raised bubble */
+:root[data-glass]:not([data-glass="off"], #labapp-panes) .labapp-pane {
+  border: 1px solid; border-color: var(--pane-rim) var(--pane-edge) var(--pane-edge) var(--pane-rim);
+  border-radius: var(--pane-radius);
+  box-shadow: var(--pane-sheen, 0 0 #0000), 1px 2px 6px -1px var(--pane-shadow), 0 0 0 .5px color-mix(in srgb, var(--pane-edge) 50%, transparent); }
+:root[data-glass]:not([data-glass="off"], #labapp-panes) .labapp-pane-clip { overflow: hidden; }
+
+/* The window's own edges: a shadow under the top bar, a rim over the bottom one. (An app's own
+   shadow on a pane or the ribbon, its frosted sheen, comes in as --pane-sheen, laid with these; with
+   none set it is a shadow of nothing, so the panes look as they did) */
+:root[data-glass]:not([data-glass="off"], #labapp-panes) .labapp-pane-top {
+  border-bottom: 1px solid var(--pane-edge); box-shadow: var(--pane-sheen, 0 0 #0000), 0 1px 6px -2px var(--pane-shadow); position: relative; z-index: 1; }
+:root[data-glass]:not([data-glass="off"], #labapp-panes) .labapp-pane-bottom { border-top: 1px solid var(--pane-rim); }
+
+/* A splitter in the row: in the middle of the gap (its margins take back its width and the two gaps
+   beside it, less the one gap it stands in), glass behind it, a line while hovered, dragged or focused */
+:root[data-glass]:not([data-glass="off"], #labapp-panes) .labapp-pane-splitter {
+  margin-left: calc((var(--pane-gap) + var(--pane-splitter-w)) / -2); margin-right: calc((var(--pane-gap) + var(--pane-splitter-w)) / -2);
+  background: transparent; border-color: transparent; }
+:root[data-glass]:not([data-glass="off"], #labapp-panes) .labapp-pane-splitter::after {
+  content: ""; position: absolute; top: 0; bottom: 0; left: calc(50% - 1px); width: 2px; background: transparent; pointer-events: none; }
+:root[data-glass]:not([data-glass="off"], #labapp-panes) :is(.labapp-pane-splitter:hover, .labapp-pane-splitter.dragging, .labapp-pane-splitter:focus-visible)::after {
+  background: var(--pane-splitter-line, var(--accent, Highlight)); }
+
+/* Nothing scrolled shows through what stays put over it: all but solid, and what little would show
+   blurred (a pane's heading also a soft shadow under it) */
+:root[data-glass]:not([data-glass="off"], #labapp-panes) :is(.labapp-pane-head, .labapp-pane-sticky) {
+  background: var(--pane-sticky);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4); }
+:root[data-glass]:not([data-glass="off"], #labapp-panes) .labapp-pane-head { box-shadow: 0 3px 6px -5px var(--pane-shadow); }
+
+@media (forced-colors: active) {
+  :root[data-glass]:not([data-glass="off"], #labapp-panes) :is(.labapp-pane-splitter:hover, .labapp-pane-splitter.dragging, .labapp-pane-splitter:focus-visible)::after {
+    background: Highlight; forced-color-adjust: none; }
+}

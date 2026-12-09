@@ -2,26 +2,32 @@
 // labelled form fields grouped in fieldsets, so they work with the keyboard and screen readers.
 
 import { rpc } from "./api.js";
+// (a font field: type a name, or ▾ for every font; labapp's zoom box as a combo box)
+import { makeComboBox, sameFont } from "../../labapp/zoombox.js";
 import {
-  SUBSCRIPT, SUPERSCRIPT, angleOf, canvas, detachMoved, findDeep, lineAngle, pageGuides, resizable, scaleTogether, shiftItem, sizeFactor,
+  angleOf, canvas, detachMoved, findDeep, lineAngle, pageGuides, resizable, scaleTogether, shiftItem, sizeFactor,
   withRegionLines,
 } from "./canvas.js";
 import { icon } from "./panels.js";
 import { contextMenu } from "./contextmenu.js";
 import { store } from "./store.js";
+import { MIXED as MIXED_LOOK, common, fontChoices, lookOf, switchState } from "./textformat.js";
+import { textRibbon } from "./textribbon.js";
 import { linked, swatchById } from "./swatches.js";
+import { colourTools, propOf } from "./colourtools.js";
 import { applyToLabel, applyToParagraph, differs, labelDiffers } from "./textstyles.js";
 import { UNIT_CHOICES, anchorFor, convert, convertLength, keepBar as keepScaleBar, measuredText, niceLength, pxPerPt, scaleText, setLabelSide } from "./scalebar.js";
 import { DEFAULT_GAP } from "./gridlayout.js";
 import { measureGaps } from "./gaps.js";
 import { copiesOf, scaleOf, symbolOf } from "./symbols.js";
-import { differs as looksDiffer, takes } from "./objectstyles.js";
+import { aspectWords, differs as looksDiffer, setsAll, takes } from "./objectstyles.js";
 import { CORNER_NAMES, asLabel, pageLabels, restyleLabels } from "./labels.js";
 import { capPicture, dashPicture, fillPicture, headPicture, joinPicture, linePicture, outlinePicture, pathPicture, reachPicture,
   routePicture, shapePicture, stylePicture, zoomShapePicture } from "./pictures.js";
 import { ZOOM_SHAPES, zoomShape } from "./zoom.js";
 import { hiddenOf, liftedFrom } from "./liftedtext.js";
 import { cropToSize, drawnShapePicture, resetCrop } from "./crop.js";
+import { previousAdjustments } from "./reloadreset.js";
 import { STAR_LABELS, across, bracketStroke, followPValues, keepBar, labelRoom, pLabels, pStyle, plainOf, retext, setLabelKey, setPlainLabel,
   setQuickP, upgradeItems } from "./brackets.js";
 import {
@@ -117,6 +123,18 @@ export const inspector = {
     });
     document.addEventListener("fa-areas", () => this.schedule());   // (an area fill's area lost or found again)
     document.addEventListener("fa-labelgap", () => this.schedule());   // (where a scale bar's letters are, from the engine)
+    // While typing in the object shown, its Text section follows the words highlighted (or the
+    // caret's look): drawn again when that look changes
+    let queued = false;
+    document.addEventListener("selectionchange", () => {
+      if (queued || !canvas.editing || !this.textLook) return;
+      queued = true;
+      requestAnimationFrame(() => {
+        queued = false;
+        const t = canvas.editing && store.selection.includes(canvas.editing.id) ? textRibbon.target() : null;
+        if (t && JSON.stringify(lookOf(textRibbon.look(t).runs)) !== this.textLook) this.schedule();
+      });
+    });
   },
   schedule() {
     if (this._raf) return;
@@ -133,6 +151,7 @@ export const inspector = {
       return this.refreshValues();
     }
     const sel = store.selected();
+    this.textLook = null;   // (set again by a Text section)
     let parts;
     if (sel.length === 0) parts = this.pageSections();
     else if (sel.length === 1) parts = this.tabbed(kindKey(sel[0]), kindName(sel[0]), this.itemTabs(sel[0]), this.sizeStrip(sel[0]));
@@ -172,7 +191,7 @@ export const inspector = {
       entries.find((x) => x.key === active).tab.focus();
     });
     show(active);
-    const head = strip || entries.length > 1 ? h("div", { class: "insp-head" }, strip, entries.length > 1 ? list : null) : null;
+    const head = strip || entries.length > 1 ? h("div", { class: "insp-head labapp-pane-head" }, strip, entries.length > 1 ? list : null) : null;
     return [h("p", { class: "insp-kind" }, title), head, ...entries.map((e) => e.panel)];
   },
   // During drags only the numbers change
@@ -460,6 +479,7 @@ export const inspector = {
     const styles = store.doc.object_styles || [], st = styles.find((x) => x.id === it.object_style);
     const kids = [pictureField("Object style", st ? st.id : "", [{ value: "", label: "None", picture: () => stylePicture(it, null) },
       ...styles.map((x) => ({ value: x.id, label: x.name, picture: () => stylePicture(it, x) }))], (v) => this.app.useObjectStyle(v))];
+    if (st && !setsAll(st)) kids.push(h("p", { class: "hint os-sets" }, `${st.name} sets only the ${aspectWords(st)}; the rest is this object's own.`));
     if (st && looksDiffer(it, st)) {
       kids.push(h("p", { class: "hint" }, `This object differs from ${st.name}.`), h("div", { class: "button-row" },
         button(`Put this object back to ${st.name}`, () => this.app.clearObjectChanges(), "Clear changes"),
@@ -467,7 +487,8 @@ export const inspector = {
           () => this.app.redefineObjectStyle(st.id, store.item(it.id)), "Update the style to match")));
     }
     kids.push(h("div", { class: "button-row" }, button("Make a new object style from this object's look", () => this.app.newObjectStyle(),
-      "New style from this object…")));
+      "New style from this object…"), st ? button(`Edit ${st.name}: its name and what it sets`, () => this.app.editObjectStyle(st.id),
+      "Edit style…") : null));
     return section("Object style", kids);
   },
   // An equation (equations.py): its maths, size, font and colour, drawn again when one changes
@@ -740,7 +761,19 @@ export const inspector = {
       isGroup ? this.looksField() : null,
       lockAspect ? h("p", { class: "hint" }, isGroup ? `Width and height scale everything in the group together, keeping its proportions; ${this.looksWords()}`
         : it.zoom?.circle ? "Width and height stay equal, so the circle stays round." : "Width and height keep the picture's proportions.") : null,
+      this.reloadRow(it),
       this.rotationRow(it));
+  },
+  // A picture reset to 100% when its file came back at another size (reloadreset.js): a way to put
+  // its crop and scale back, until it's resized or cropped by hand or its file changes again
+  reloadRow(it) {
+    if (!previousAdjustments(it)) return null;
+    const name = "Restore previous adjustments";
+    const desc = "Its file came back at another size, so it was set to 100% of the new file, uncropped. This puts back its "
+      + "crop and scale from before, on the new file: the same crop fractions and scale, from its top-left corner.";
+    return h("div", { class: "button-row reload-restore" },
+      h("button", { type: "button", class: "btn small", "aria-label": name, title: desc, "data-tip-name": name, "data-tip-desc": desc,
+        onclick: () => this.app.restoreAdjustments(it.id) }, name));
   },
   // What a page's journal asks for besides its size (panel labels, text, lines, pictures, files),
   // folded under one line so the size fields stay in view; once opened it stays open
@@ -1106,9 +1139,8 @@ export const inspector = {
       out.push(h("p", { class: "hint" }, `This label differs from ${st.name}.`), h("div", { class: "button-row" },
         button(`Put this label back to ${st.name}`, () => set("Clear label changes", (o) => applyToLabel(o, st)), "Clear changes")));
     }
-    out.push(h("datalist", { id: "label-font-list" }, ...(this.app.fonts || []).map((f) => h("option", { value: f }))),
-      textField("Font", it.font || "Helvetica", (v) => set("Label font", (o) => setLabelKey(o, "font", v || null)),
-        { list: "label-font-list", mixed: mx("font") }),
+    out.push(textField("Font", it.font || "Helvetica", (v) => set("Label font", (o) => setLabelKey(o, "font", v || null)),
+        { choices: () => fontChoices(this.app.fonts, store.doc, it.font), mixed: mx("font") }),
       row(numField("Text size", it.size ?? 6, "pt", (v) => set("Label text size", (o) => setLabelKey(o, "size", Math.max(v, 1))),
         { min: 1, step: 0.5, mixed: mx("size") }),
       h("div", { class: "button-row inline" },
@@ -1415,11 +1447,14 @@ export const inspector = {
   },
   textSection(it) {
     const body = it.text || { paragraphs: [{ runs: [] }] };
-    const first = body.paragraphs[0]?.runs?.[0] || {};
-    // (while typing in it, through the text being typed, so the change isn't lost when typing ends)
-    const target = () => (canvas.editing?.id === it.id ? { typing: true, id: it.id, whole: true } : { ids: [...store.selection] });
-    const setRuns = (label, fn) => canvas.changeText(label, { run: fn }, target());
-    const fontList = h("datalist", { id: "font-list" }, ...(this.app.fonts || []).map((f) => h("option", { value: f })));
+    // What it works on: while typing in it, the words highlighted (or, with only the caret, what's
+    // typed next), as the Home tab's Text section; otherwise all the text of the objects selected.
+    // Its fields and buttons show that text's look, "Mixed" where it differs (textRibbon.look)
+    const target = () => (canvas.editing?.id === it.id ? textRibbon.target() : { ids: [...store.selection] });
+    const runs = () => { const t = target(); return t ? textRibbon.look(t).runs : []; };
+    const look = lookOf(runs()), now = runs();
+    const mixed = (k) => look[k] === MIXED_LOOK;
+    const setRuns = (label, fn) => textRibbon.change(label, { run: fn }, target());
     const align = body.paragraphs[0]?.align || "l";
     // Its text style: the one its paragraphs use, whether this text has been changed from it
     const styles = store.doc.text_styles || [];
@@ -1438,42 +1473,54 @@ export const inspector = {
     }
     styleKids.push(h("div", { class: "button-row" }, button("Make a new text style from this text", () => this.app.newTextStyle(),
       "New style from this text…")));
+    const swatch = common(now.map((r) => r.swatch || null));
+    // Bold, italic, underline: the Home tab's switches (textRibbon.toggle, which says what it did)
+    const switchButton = (label, key, content) => {
+      const state = switchState(now, (r) => r[key]);
+      const b = button(label, () => textRibbon.toggle(key, target()), content, `toggle ${key}`);
+      b.setAttribute("aria-pressed", state === "mixed" ? "mixed" : state ? "true" : "false");
+      b.addEventListener("mousedown", (e) => e.preventDefault());   // (the words typed in stay highlighted)
+      return b;
+    };
+    this.textLook = JSON.stringify(look);
     return section("Text", [
       ...styleKids,
       button("Edit text", () => canvas.startEdit(it.id), "Edit text…"),
-      fontList,
-      textField("Font", first.font || "Helvetica", (v) => setRuns("Font", (r) => { r.font = v; }), { list: "font-list" }),
-      row(numField("Size", first.size || 6, "pt", (v) => setRuns("Text size", (r) => { r.size = Math.max(v, 0.5); }), { min: 0.5, step: 0.5 }),
-        colorField("Text colour", first.color || "#000000", (v, sw) => setRuns("Text colour", (r) => { linked(r, sw).color = v; }), first.swatch)),
+      textField("Font", mixed("font") ? null : look.font ?? "Helvetica", (v) => textRibbon.setFont(v, target()),
+        { choices: () => fontChoices(this.app.fonts, store.doc, mixed("font") ? null : look.font), mixed: mixed("font") }),
+      row(numField("Size", mixed("size") ? 6 : look.size ?? 6, "pt", (v) => textRibbon.setSize(Math.max(v, 0.5), target()),
+        { min: 0.5, step: 0.5, mixed: mixed("size") }),
+      colorField("Text colour", mixed("color") ? "#000000" : look.color ?? "#000000", (v, sw) => textRibbon.setColour(v, sw, target()),
+        // (the eyedropper colours the words highlighted when it was switched on: a click on the
+        // page to pick can move the text's selection, as the Home tab's eyedropper, textRibbon.eyedropTo)
+        swatch || null, { mixed: mixed("color"), eyedropTo: () => { const t = target(); return (c) => textRibbon.setColour(c, null, t); } })),
       h("div", { class: "button-row" },
-        toggle("Bold", !!first.bold, (on) => setRuns("Bold", (r) => { r.bold = on; }), "B", "bold"),
-        toggle("Italic", !!first.italic, (on) => setRuns("Italic", (r) => { r.italic = on; }), "I", "italic"),
-        toggle("Underline", !!first.underline, (on) => setRuns("Underline", (r) => { r.underline = on; }), "U", "underline"),
-        this.scriptButton("Superscript", "superscript", SUPERSCRIPT, first, setRuns, "x²"),
-        this.scriptButton("Subscript", "subscript", SUBSCRIPT, first, setRuns, "x₂")),
+        switchButton("Bold", "bold", "B"),
+        switchButton("Italic", "italic", "I"),
+        switchButton("Underline", "underline", "U"),
+        this.scriptButton("Superscript", 1, now, target, "x²"),
+        this.scriptButton("Subscript", -1, now, target, "x₂")),
       this.symbolsField(),
       radioField("Align", align, [["l", "Left"], ["ctr", "Centre"], ["r", "Right"]],
         (v) => canvas.changeText("Align text", { para: (p) => { p.align = v; } }, target())),
       radioField("Vertical position", body.anchor || "t", [["t", "Top"], ["ctr", "Middle"], ["b", "Bottom"]],
-        (v) => canvas.changeText("Text position", { body: (x) => { x.anchor = v; } }, target())),
+        (v) => canvas.changeText("Text position", { body: (x) => { x.anchor = v; } }, canvas.editing?.id === it.id ? { typing: true, id: it.id, whole: true } : { ids: [...store.selection] })),
       checkField("Wrap text in the box", body.wrap !== false, (on) => this.edit("Wrap", (o) => { o.text.wrap = on; })),
       checkField("Resize the box to fit the text", body.autofit === "shape", (on) => this.edit("Autofit", (o) => { o.text.autofit = on ? "shape" : "none"; })),
       // Kerning: on for text made since mosaic kerned; text from before keeps its spacing until turned on
       checkField("Kerning (letter pairs such as Ty and AV set closer, as the font says)",
         body.paragraphs.some((p) => (p.runs || []).some((r) => r.kern)),
-        (on) => setRuns(on ? "Kerning on" : "Kerning off", (r) => { if (on) r.kern = true; else delete r.kern; })),
+        (on) => canvas.changeText(on ? "Kerning on" : "Kerning off", { run: (r) => { if (on) r.kern = true; else delete r.kern; } },
+          canvas.editing?.id === it.id ? { typing: true, id: it.id, whole: true } : { ids: [...store.selection] })),
     ]);
   },
 
-  // Raised or lowered text: while typing, the selected words (the button keeps the focus in the
-  // text, and ⌘⇧= / ⌘= do the same); otherwise the whole box
-  scriptButton(label, command, base, first, setRuns, content) {
-    const b = button(label + (command === "superscript" ? ` (${this.app.mod}Shift+=)` : ` (${this.app.mod}=)`), () => {
-      if (canvas.editing) { document.execCommand(command); return; }
-      const on = (first.baseline || 0) !== base;
-      setRuns(label, (r) => { if (on) r.baseline = base; else delete r.baseline; });
-    }, content, "script");
-    b.setAttribute("aria-pressed", (first.baseline || 0) === base ? "true" : "false");
+  // Raised (dir > 0) or lowered text: the Home tab's switch (textRibbon.script), on what the
+  // section works on; ⌘⇧= and ⌘= while typing
+  scriptButton(label, dir, runs, target, content) {
+    const state = switchState(runs, (r) => (dir > 0 ? (r.baseline || 0) > 0 : (r.baseline || 0) < 0));
+    const b = button(label + (dir > 0 ? ` (${this.app.mod}Shift+=)` : ` (${this.app.mod}=)`), () => textRibbon.script(dir, target()), content, "script");
+    b.setAttribute("aria-pressed", state === "mixed" ? "mixed" : state ? "true" : "false");
     b.addEventListener("mousedown", (e) => e.preventDefault());
     return b;
   },
@@ -1860,8 +1907,25 @@ export function numField(text, valuePt, unit, onCommit, opts = {}) {
 function unitName(u) {
   return { pt: "points", mm: "millimetres", cm: "centimetres", in: "inches", px: "pixels", deg: "degrees", "%": "percent" }[u] || u;
 }
+// opts.choices: a function giving names to choose from (the fonts): a box to type in, with ▾ for
+// every one, the one there ticked (in any case: labapp's sameFont), whatever the field holds (6 Dec
+// 2026: as a <datalist>, WebKit listed only the names matching the field's text); typing narrows the
+// list to the names with it in
 export function textField(text, value, onCommit, opts = {}) {
   const id = `f${++fieldId}`;
+  if (opts.choices) {
+    let now = opts.mixed ? null : value ?? null;
+    const box = makeComboBox(document, {
+      get: () => now, set: (v) => { now = v; onCommit(v); }, parse: (t) => t.trim() || null, filter: true, same: sameFont,
+      entries: () => opts.choices().map((v) => ({ value: v })), format: (v) => v ?? "", label: text,
+      title: `${text}: type a name, or ▾ for every one`, choicesTip: `Every ${text.toLowerCase()} to choose from`,
+      done: () => box.field.blur() });
+    box.field.id = id;
+    if (opts.mixed) box.field.placeholder = "Mixed";
+    box.field.addEventListener("keydown", keepFieldKeys);
+    box.el.classList.add("field-combo");
+    return h("div", { class: "field" }, label(text, id), box.el);
+  }
   const input = h("input", { id, type: "text", value: opts.mixed ? "" : value ?? "", list: opts.list, placeholder: opts.mixed ? "Mixed" : null });
   input.addEventListener("change", () => onCommit(input.value.trim()));
   input.addEventListener("keydown", (e) => { if (e.key === "Enter") input.blur(); keepFieldKeys(e); });
@@ -1917,16 +1981,22 @@ export function selectField(text, value, options, onChange, opts = {}) {
 }
 // A colour picker with its hex code beside it; either can be edited
 // A colour picker with its hex code beside it; either can be edited, which drops a link to a
-// swatch. The swatch button picks one of the figure's swatches (and links to it), or adds one.
-// onChange(colour, swatch id or null)
-// opts.mixed: the objects selected differ, so the hex code is blank ("Mixed")
+// swatch. The swatch button picks one of the figure's swatches (and links to it), one of the colours
+// the figure uses or of those used recently (colourtools.js), or adds one; the eyedropper beside it
+// picks a colour from the page. onChange(colour, swatch id or null)
+// opts.mixed: the objects selected differ, so the hex code is blank ("Mixed"); opts.prop: the
+// colour property it sets, for I (else from its label: propOf); opts.eyedropTo(): what a colour
+// picked with the eyedropper is applied with, fixed when it's switched on (else onChange)
 function colorField(text, value, onChange, swatch = null, opts = {}) {
   const id = `f${++fieldId}`;
   const hex = parseHex(value) || "#000000";
+  const prop = opts.prop || propOf(text);
+  // (a colour applied counts as used: first in Recent; the system picker's once it rests)
+  const use = (v, sw, soon = false) => { onChange(v, sw); colourTools.used(v, prop, soon ? { soon: `${text}` } : {}); };
   const picker = h("input", { id, type: "color", value: hex });
   const code = h("input", { id: `${id}-hex`, type: "text", class: "hex", value: opts.mixed ? "" : hex.toUpperCase(), maxlength: 7,
     placeholder: opts.mixed ? "Mixed" : null, spellcheck: "false", autocomplete: "off", "aria-label": `${text} hex code` });
-  picker.addEventListener("change", () => { code.value = picker.value.toUpperCase(); onChange(picker.value, null); });
+  picker.addEventListener("change", () => { code.value = picker.value.toUpperCase(); use(picker.value, null, true); });
   const commit = () => {
     if (opts.mixed && !code.value.trim()) return;   // (left blank: each keeps its own)
     const v = parseHex(code.value);
@@ -1936,7 +2006,7 @@ function colorField(text, value, onChange, swatch = null, opts = {}) {
       return;
     }
     code.value = v.toUpperCase();
-    if (v !== picker.value || opts.mixed) { picker.value = v; onChange(v, null); }
+    if (v !== picker.value || opts.mixed) { picker.value = v; use(v, null); }
   };
   code.addEventListener("change", commit);
   code.addEventListener("keydown", (e) => {
@@ -1949,13 +2019,25 @@ function colorField(text, value, onChange, swatch = null, opts = {}) {
   choose.addEventListener("click", () => {
     const r = choose.getBoundingClientRect(), all = store.doc.swatches || [];
     contextMenu.show([
-      ...all.map((s) => ({ label: s.name, swatch: s.color, checked: s.id === swatch, run: () => onChange(s.color, s.id) })),
-      all.length ? "-" : { label: "No swatches in this figure yet", disabled: true, run: () => {} },
+      ...all.map((s) => ({ label: s.name, swatch: s.color, checked: s.id === swatch, run: () => use(s.color, s.id) })),
+      all.length ? null : { label: "No swatches in this figure yet", disabled: true, run: () => {} },
+      ...colourTools.menuRows(opts.mixed ? null : picker.value, (c) => { picker.value = c; code.value = c.toUpperCase(); use(c, null); }),
+      "-",
       { label: "Add this colour as a swatch", run: () => onChange(picker.value, inspector.app.addSwatch(picker.value)) },
       { label: "Swatches…", run: () => inspector.app.run("swatches") },
-    ], r.left, r.bottom + 2, choose);
+    ], r.left, r.bottom + 2, choose, { label: `Colours for ${text}` });
   });
-  return h("div", { class: "field color" }, label(text, id), h("div", { class: "color-row" }, picker, code, choose),
+  const drop = colourTools.button(text, prop, () => {
+    const apply = opts.eyedropTo ? opts.eyedropTo() : null;
+    return (c) => {
+      picker.value = c;
+      code.value = c.toUpperCase();
+      if (!apply) { use(c, null); return; }
+      apply(c);
+      colourTools.used(c, prop);
+    };
+  });
+  return h("div", { class: "field color" }, label(text, id), h("div", { class: "color-row" }, picker, code, choose, drop),
     sw ? h("div", { class: "swatch-link" }, `Swatch: ${sw.name}`) : null);
 }
 // Transparency in percent (0 = solid), as PowerPoint shows it; items store opacity

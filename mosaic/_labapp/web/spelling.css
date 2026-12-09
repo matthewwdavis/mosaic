@@ -1,0 +1,44 @@
+/* Spelling (labapp/web/spelling.js, shared by the apps): the wavy red underline under a misspelled
+   word while it's typed, and Check Spelling's panel and Settings section. An app may set
+   --spelling-underline to its own red. The underline is only on screen: it's drawn by the page
+   (a highlight, or a layer over the text), never part of the text. */
+
+::highlight(labapp-spelling) {
+  text-decoration-line: underline;
+  text-decoration-style: wavy;
+  text-decoration-color: var(--spelling-underline, #e0322b);
+  text-decoration-skip-ink: none;
+}
+
+/* (where a page has no highlights: a see-through layer over the text, a wavy line under each word) */
+.labapp-spelling-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 50;
+}
+.labapp-spelling-layer > i {
+  position: fixed;
+  height: 3px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='3'%3E%3Cpath d='M0 2.5 L1 0.5 L2 2.5 L3 0.5 L4 2.5' fill='none' stroke='%23e0322b' stroke-width='0.9'/%3E%3C/svg%3E") repeat-x;
+}
+
+/* Check Spelling */
+.spelling-panel { display: flex; flex-direction: column; gap: 6px; min-width: 420px; }
+.spelling-panel p { margin: 0; }
+.spelling-status { font-weight: 600; }
+.spelling-where { opacity: 0.75; font-size: 0.92em; min-height: 1.2em; }
+.spelling-context { padding: 6px 8px; border-radius: 6px; background: var(--spelling-context-bg, rgba(127, 127, 127, 0.12)); min-height: 1.4em;
+  white-space: pre-wrap; overflow-wrap: anywhere; }
+.spelling-word { background: transparent; color: inherit; font-weight: 600; text-decoration: underline wavy var(--spelling-underline, #e0322b);
+  text-decoration-skip-ink: none; }
+.spelling-row { display: flex; gap: 10px; align-items: stretch; }
+.spelling-left { display: flex; flex-direction: column; gap: 4px; flex: 1; }
+.spelling-guesses { min-height: 6.5em; }
+.spelling-buttons { display: flex; flex-direction: column; gap: 4px; min-width: 7.5em; }
+.spelling-buttons button { width: 100%; }
+
+/* Settings ▸ Spelling: the words learned */
+.spelling-learned { list-style: none; margin: 2px 0 0; padding: 0; max-height: 9em; overflow: auto; }
+.spelling-learned li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 1px 0; }
+.spelling-learned .spelling-none { opacity: 0.7; }

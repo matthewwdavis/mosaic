@@ -31,9 +31,20 @@ def run_app(document: str | None = None, browser: bool = False, port: int = 0) -
     left = threading.Lock()
 
     def leaving():
-        """mosaic is closing (once, however it closes): a downloaded update starts installing."""
+        """mosaic is closing (once, however it closes, after its windows): History closes, and a downloaded
+        update starts installing."""
         if not left.acquire(blocking=False):
             return
+        try:   # AI agents still working stop (Preferences ▸ AI agents; nothing to do while that's off)
+            api.stop_agents()
+        except Exception as exc:   # noqa: BLE001 (quitting goes on)
+            print(f"Couldn't stop the AI agents: {exc}", file=sys.stderr, flush=True)
+        # History's background work finished or stopped where safe, its store closed (before an
+        # update starts installing; a False answer, something still going, is fine: it ends with the app)
+        try:
+            api.close_history()
+        except Exception as exc:   # noqa: BLE001
+            print(f"History couldn't close: {exc}", file=sys.stderr, flush=True)
         api.updater.stop()
         try:
             api.updater.on_quit()
@@ -63,6 +74,7 @@ def run_app(document: str | None = None, browser: bool = False, port: int = 0) -
             while True:
                 time.sleep(3600)
         except KeyboardInterrupt:
+            api.stop_agents()
             return 0
     if sys.platform == "win32":
         from . import winruntime
@@ -288,6 +300,10 @@ def run_app(document: str | None = None, browser: bool = False, port: int = 0) -
                 keys = keycheck.run(window, BrowserView.instances[window.uid].window)
                 print(f"SMOKE keys: {keys['passed']} of {keys['total']} passed"
                       + (f"; failed: {json.dumps(keys['failed'])}" if keys["failed"] else ""), flush=True)
+                # Formatting while typing, with real keys (keycheck.text_formatting)
+                fmt = keycheck.text_formatting(window, BrowserView.instances[window.uid].window)
+                print(f"SMOKE text formatting: {fmt['passed']} of {fmt['total']} passed"
+                      + (f"; failed: {json.dumps(fmt['failed'], ensure_ascii=False)}" if fmt["failed"] else ""), flush=True)
                 # Slides and shapes dragged out of PowerPoint (with the repository's test files)
                 data = os.path.join(os.path.dirname(__file__), "..", "..", "tests", "data", "powerpoint")
                 if os.path.isdir(data):

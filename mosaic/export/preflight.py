@@ -395,6 +395,10 @@ def _either(names: list[str]) -> str:
     return ", ".join(names[:-1]) + " or " + names[-1] if len(names) > 1 else names[0]
 
 
+def _both(names: list[str]) -> str:
+    return ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else names[0]
+
+
 def page_kind(doc: dict, page: dict, cache=None) -> str:
     """What a whole page is as a picture (a PNG or TIFF of it): line art (graphs, text, drawings),
     a photo, or a photo with text or lines."""
@@ -434,13 +438,17 @@ def export_check(doc: dict, options: dict) -> list[dict]:
         if not rules:
             continue
         takes = rules["formats"]
-        note("info", journal, f"{jname} takes {_either([FORMAT_NAMES[f] for f in takes])} files in "
+        # Only the formats ticked are named: the ones it takes here, the ones it doesn't in a warning.
+        # (Its other formats only where none ticked will do, as what to tick instead)
+        fine = [FORMAT_NAMES[f] for f in formats if f in takes]
+        note("info", journal, f"{jname} takes {_both(fine) + ' ' if fine else ''}files in "
                               f"{COLOUR_NAMES[rules.get('colour', 'either')]} colour"
                               + ((f", at most {rules['max_mb']:g} MB each" if rules.get("firm", True) else
                                   f", under {rules['max_mb']:g} MB each where possible") if rules.get("max_mb") else ""))
         for f in formats:
             if f not in takes:
-                note("warning", journal, f"{jname} doesn't take {FORMAT_NAMES[f]} files for final figures")
+                note("warning", journal, f"{jname} doesn't take {FORMAT_NAMES[f]} files for final figures"
+                                         + ("" if fine else f"; it takes {_either([FORMAT_NAMES[t] for t in takes])}"))
         raster = [FORMAT_NAMES[f] for f in formats if f in ("png", "tiff", "jpeg") and f in takes]
         if raster:
             kind = page_kind(doc, page, cache)
@@ -459,7 +467,7 @@ def export_check(doc: dict, options: dict) -> list[dict]:
             note("warning", journal, f"{jname} asks for CMYK colour (More options)")
         elif not options.get("cmyk") and colour == "cmyk_preferred":
             note("info", journal, f"{jname} asks for CMYK colour for print (More options)")
-        if not options.get("embed_fonts", True) and rules.get("embed_fonts"):
+        if not options.get("embed_fonts", True) and rules.get("embed_fonts") and any(f in ("pdf", "eps") for f in formats):
             note("warning", journal, f"Fonts left out of placed PDFs won't be embedded; {jname} asks for embedded fonts")
         if options.get("transparent", True) and rules.get("no_alpha") and any(f in ("png", "tiff") for f in formats):
             note("warning", journal, f"{jname} takes no transparency (alpha channels): set Background to White")

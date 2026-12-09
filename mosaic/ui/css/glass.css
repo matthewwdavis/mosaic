@@ -58,3 +58,16 @@
   --panel: color-mix(in srgb, var(--glass-solid-panel) var(--glass-pop-a), transparent);
   --muted: color-mix(in srgb, var(--glass-muted-src) var(--glass-muted, 45%), var(--glass-text));
   -webkit-backdrop-filter: blur(24px) saturate(1.5); backdrop-filter: blur(24px) saturate(1.5); }
+
+/* Each pane a raised bubble over the glass, and what stays put over scrolled content all but solid:
+   labapp's panes.css, shared by the suite (index.html opts the panes in with its classes: the side
+   panels, the tool bar and the canvas are labapp-pane, the ribbon labapp-pane-top, the status bar
+   labapp-pane-bottom; the properties panel's head is labapp-pane-head and the shapes menu's note
+   labapp-pane-sticky). Its sticky parts are 96% of this, the theme's solid panel colour */
+:root[data-glass]:not([data-glass="off"]) { --pane-solid: var(--glass-solid-panel); }
+/* (the ribbon's sheen on Windows and Linux, above: panes.css lays the ribbon's shadow, so the sheen
+   comes in as --pane-sheen, laid with it; a shadow, never "none") */
+:root[data-glass]:not([data-glass="off"])[data-glass-material="css"] .topbar { --pane-sheen: inset 0 1px 0 rgba(255, 255, 255, .28); }
+/* (a History list's day headings and the list behind them, in its window: the theme's solid panel
+   colour; labapp's history.js makes the headings sticky, 96% of it and blurred, with panes.css) */
+:root[data-glass]:not([data-glass="off"]) .dialog { --history-day-bg: var(--glass-solid-panel); --history-bg: var(--glass-solid-panel); }

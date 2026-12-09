@@ -6,27 +6,30 @@
   <title>mosaic</title>
   <link rel="stylesheet" href="css/app.css">
   <link rel="stylesheet" href="css/glass.css">
+  <link rel="stylesheet" href="../labapp/panes.css">
   <link rel="stylesheet" href="../labapp/tips.css">
   <link rel="stylesheet" href="../labapp/zoombox.css">
   <link rel="stylesheet" href="../labapp/history.css">
   <link rel="stylesheet" href="../labapp/cmdsearch.css">
   <link rel="stylesheet" href="../labapp/themes.css">
+  <link rel="stylesheet" href="../labapp/spelling.css">
   <link rel="stylesheet" href="css/history.css">
+  <link rel="stylesheet" href="css/compare.css">
   <style id="theme-vars"></style>
   <script type="module" src="js/main.js"></script>
 </head>
 <body>
   <a class="skip-link" href="#stage">Skip to the page</a>
-  <header class="topbar">
+  <header class="topbar labapp-pane-top">
     <div id="ribbon" class="ribbon"></div>
   </header>
-  <div class="workspace">
-    <nav class="sidebar left" aria-label="Pages and objects">
+  <div class="workspace labapp-panes">
+    <nav class="sidebar left labapp-pane" aria-label="Pages and objects">
       <section id="pages" class="panel" aria-labelledby="pages-title"></section>
       <section id="layers" class="panel layers" aria-label="Objects on this page"></section>
     </nav>
-    <div id="toolbox" class="toolbox" role="toolbar" aria-orientation="vertical" aria-label="Drawing tools"></div>
-    <main class="stage-wrap">
+    <div id="toolbox" class="toolbox labapp-pane" role="toolbar" aria-orientation="vertical" aria-label="Drawing tools"></div>
+    <main class="stage-wrap labapp-pane labapp-pane-clip">
       <div id="stage" class="stage" tabindex="0" role="application" aria-roledescription="figure page"
            aria-label="Page" aria-describedby="stage-help"></div>
       <p id="stage-help" class="visually-hidden">
@@ -36,8 +39,8 @@
       </p>
       <div class="drop-hint" aria-hidden="true">Drop to place at true size</div>
     </main>
-    <aside id="inspector" class="sidebar right inspector" aria-label="Properties"></aside>
+    <aside id="inspector" class="sidebar right inspector labapp-pane" aria-label="Properties"></aside>
   </div>
-  <footer id="status" class="statusbar"></footer>
+  <footer id="status" class="statusbar labapp-pane-bottom"></footer>
 </body>
 </html>

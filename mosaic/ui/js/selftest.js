@@ -2,20 +2,27 @@
 // Drives the real UI through pointer and keyboard events and reports through console.log.
 
 import { rpc } from "./api.js";
-import { canvas, findDeep, visionMatrix } from "./canvas.js";
+import { canvas, findDeep, resizeStep, visionMatrix } from "./canvas.js";
 import { inspector } from "./inspector.js";
 import { panels } from "./panels.js";
 import { rulers } from "./rulers.js";
 import { store } from "./store.js";
 import { convertLength, niceLength, pageScale, parseLength } from "./scalebar.js";
-import { apply, fmt, frameMatrix, isMac, itemBBox, itemsBBox, lengthText, lineMidpoints, luminance, parseHex, shapeCatalog, toUnit } from "./util.js";
+import { apply, clone, fmt, frameMatrix, h, isMac, itemBBox, itemsBBox, lengthText, lineMidpoints, luminance, parseHex, shapeCatalog, toUnit } from "./util.js";
 import { restyle } from "./textstyles.js";
 import { sameCommand } from "./selectsame.js";
 import { glass, rgba } from "./glass.js";
 import { ringsOf, toLocal, toPageOf } from "./pen.js";
 import { cropMenu, cropToDrawnShape, cropToRatio, cropToSize, parseRatio, resetCrop } from "./crop.js";
 import { objectTab, selectionTab } from "./ribbonfollow.js";
-import { tipOf } from "../../labapp/tips.js";
+import { SIZE_LIST, parseSize, textRibbon } from "./textribbon.js";
+import { MIXED, fontChoices, formatText, insertText, lookOf, paraLength, plainParagraphs, removeRange, scriptOn, sliceText, switchState,
+  switchedOn } from "./textformat.js";
+import { fillEditor, placeMarker, readEditor, toPoint, toPosition } from "./richtext.js";
+import { keyLabel, tipOf } from "../../labapp/tips.js";
+import { compareViews } from "./compare.js";
+import { RECENT, SETTLE_MS, colourTools } from "./colourtools.js";
+import { spellingChecks } from "./selftest_spelling.js";
 
 const MMPT = 72 / 25.4;
 const gRectFor = (id, x, y, w, hh) => ({ id, type: "shape", geom: "rect", frame: [x, y, w, hh], rot: 0, flip_h: false, flip_v: false,
@@ -62,9 +69,18 @@ const log = (ok, name, detail = "") => {
   console.log(`SELFTEST ${ok ? "PASS" : "FAIL"} ${name}${detail ? ` — ${detail}` : ""}`);
 };
 const check = (cond, name, detail) => log(!!cond, name, cond ? "" : detail);
+const q = (s) => String(s).replace(/"/g, "'");   // (the Chrome runner's log cuts a detail at a double quote)
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (cond, ms = 2000) => { for (let t = 0; t < ms && !cond(); t += 20) await wait(20); return cond(); };
 const settle = async () => { await wait(60); await canvas.resolveNow(); await wait(60); };
+// The spelling part's helpers; with &shots=1 it waits at each named moment for a picture to be taken
+// (tools that drive the real window set window.__spellshotDone to the name once it's taken)
+const spellingHelpers = (params) => ({ check, until, wait, settle, info, out: params.get("out"),
+  shot: params.get("shots") === "1" ? async (name) => {
+    document.body.dataset.spellshot = name;
+    await until(() => window.__spellshotDone === name, 60000);
+    delete document.body.dataset.spellshot;
+  } : null });
 
 function screenOf(px, py) {
   const r = canvas.stage.getBoundingClientRect();
@@ -708,10 +724,11 @@ async function linkedFileChecks(app) {
     await wait(3000);   // more than one 2 s look
     const whileHidden = asset().size_pt.join();
     showing(true);
-    await soon(() => asset().size_pt[0] === 140 && live() === "Updated linked_plot.svg from its file", 8000);
-    check(status === "linked" && whileHidden === "100,50" && asset().size_pt.join() === "140,50" && frame() === "80,120,210,75"
-      && live() === "Updated linked_plot.svg from its file",
-    "a linked picture whose file is re-saved under the same name updates by itself once the window shows, keeping its place and scale",
+    await soon(() => asset().size_pt[0] === 140 && live().startsWith("Updated linked_plot.svg from its file"), 8000);
+    // (at another size: 100% of the new file, its top-left kept, its 150% kept to restore: reloadResetChecks)
+    check(status === "linked" && whileHidden === "100,50" && asset().size_pt.join() === "140,50" && frame() === "80,120,140,50"
+      && live().startsWith("Updated linked_plot.svg from its file; a picture whose file changed size is at 100% of the new size"),
+    "a linked picture whose file is re-saved under the same name updates by itself once the window shows, keeping its place, at 100% of its new size",
     `${status}; hidden ${whileHidden}; ${asset().size_pt}; ${frame()}; ${live()}`);
     // Undo asks first, naming the picture, since it rolls it back to a version its file no longer
     // has: Cancel, where focus starts, keeps the update; Roll back rolls it back
@@ -741,7 +758,7 @@ async function linkedFileChecks(app) {
     app.run("undo");
     await rpc("selftest_scratch", "linked_plot.svg", plot(120, "#339933", "third"));
     await soon(() => asset().size_pt[0] === 120, 8000);
-    check(redone === "140,50" && asset().size_pt.join() === "120,50" && frame() === "80,120,180,75",
+    check(redone === "140,50" && asset().size_pt.join() === "120,50" && frame() === "80,120,120,50",
       "redo takes the update back, and the file saved again comes in", `${redone}; ${asset().size_pt}; ${frame()}`);
   } finally {
     delete document.hidden;   // the browser's own again
@@ -797,6 +814,145 @@ async function refreshAllChecks(app) {
       "with nothing new, Refresh All says all is up to date and adds no undo step", said());
   } finally {
     delete document.hidden;
+  }
+}
+
+// A picture whose file comes back at another size (reloadreset.js): at 100% of the new file,
+// uncropped, no crop shape, its top-left corner, turn, name, group and layer kept, in one undo
+// step, by every way a file comes back (its file saved again, Refresh All Pictures, Replace…).
+// Restore previous adjustments, under its size, puts its crop, scale and crop shape back (the same
+// fractions and scale, on the new file); undo brings the offer back; it's kept through saving and
+// opening, and goes once the picture is resized or cropped by hand (not when it's moved). A file
+// back at the same size keeps the crop and scale
+async function reloadResetChecks(app) {
+  const showing = (on) => Object.defineProperty(document, "hidden", { get: () => !on, configurable: true });
+  const soon = async (cond, ms) => { const t0 = performance.now(); while (!cond() && performance.now() - t0 < ms) await wait(50); return cond(); };
+  const said = () => document.getElementById("live").textContent;
+  const plot = (w, hh, colour) => btoa(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}pt" height="${hh}pt" viewBox="0 0 ${w} ${hh}">`
+    + `<rect x="5" y="5" width="${w - 10}" height="${hh - 10}" fill="${colour}"/></svg>`);
+  const r3 = (v) => +v.toFixed(3);
+  try {
+    showing(true);
+    store.setDoc(await rpc("new_document"));
+    canvas.fit();
+    await settle();
+    const path = await rpc("selftest_scratch", "reset_plot.svg", plot(100, 50, "#336699"));
+    await app.placeFiles([path], [80, 120], false);
+    const picId = store.items().find((it) => it.type === "picture")?.id;
+    if (!picId) return check(false, "a figure is placed linked, to reset", path);
+    // Cropped, 150% across and 120% down, turned, a crop shape, a name; in a group under a rectangle
+    const adjusted = { frame: [80, 120, 100 * 0.8 * 1.5, 50 * 0.8 * 1.2], crop: [0.1, 0.2, 0.1, 0], rot: 30, name: "Panel a",
+      mask: { geom: "roundRect", rounding: 0.2 } };
+    store.update("Adjust the plot", (doc) => {
+      const items = doc.pages[store.pageIndex].items, at = items.findIndex((it) => it.id === picId);
+      const pic = Object.assign(items[at], JSON.parse(JSON.stringify(adjusted)));
+      items.splice(at, 1, { id: "rr-group", type: "group", name: "", items: [gRectFor("rr-mark", 300, 300, 10, 10), pic] });
+      items.push(gRectFor("rr-top", 60, 100, 20, 20));
+    });
+    const pic = () => findDeep(store.items(), picId);
+    const frame = () => pic().frame.map(r3).join();
+    const offer = () => document.querySelector("#inspector .reload-restore button, .reload-restore button");
+    const select = async () => { store.setScope(["rr-group"]); store.select([picId]); await settle(); inspector.render(); };
+    // Saved again by R at another size: one "Update from file" step
+    const steps = store.history.length;
+    await rpc("selftest_scratch", "reset_plot.svg", plot(140, 70, "#993333"));
+    await soon(() => store.doc.assets[pic().asset].size_pt[0] === 140, 8000);
+    await settle();
+    const top = store.items().map((it) => it.id);
+    check(frame() === "80,120,140,70" && pic().crop.every((v) => v === 0) && !pic().mask && pic().rot === 30 && pic().name === "Panel a"
+      && top.join() === "rr-group,rr-top" && store.item("rr-group").items.map((it) => it.id).join() === `rr-mark,${picId}`
+      && store.history.length === steps + 1 && store.history.at(-1).label === "Update from file"
+      && said().includes("at 100% of the new size"),
+    "a file saved again at another size puts its picture at 100% of it, uncropped, in one undo step, keeping its corner, turn, name, group and layer",
+    `${frame()}; ${pic().crop}; ${JSON.stringify(pic().mask)}; ${pic().rot}; ${top}; ${store.history.length - steps}; ${said()}`);
+    check(JSON.stringify(pic().before_reload) === JSON.stringify({ size: [100, 50], frame: [120, 48], crop: [0.1, 0.2, 0.1, 0],
+      mask: { geom: "roundRect", rounding: 0.2 }, shown: [140, 70] }), "its crop and scale from before are kept with it",
+    JSON.stringify(pic().before_reload));
+    // One undo puts the old file and every adjustment back; redo takes the reset again
+    await app.run("undo");
+    const undone = [frame(), pic().crop.join(), pic().mask?.geom, store.doc.assets[pic().asset].size_pt.join(), !!pic().before_reload];
+    await app.run("redo");
+    check(undone.join(";") === `80,120,120,48;0.1,0.2,0.1,0;roundRect;100,50;false` && frame() === "80,120,140,70" && pic().before_reload,
+      "one undo puts back the old file with its crop, scale and crop shape; redo resets it again", `${undone.join("; ")}; ${frame()}`);
+    // Restore previous adjustments: under the size fields, with a callout; the old crop fractions and
+    // scale on the new file, the crop shape back, as its own undo step
+    await select();
+    const btn = offer();
+    const tip = btn && tipOf(btn);
+    check(btn && btn.textContent === "Restore previous adjustments" && btn.closest(".insp-strip") && tip?.name === "Restore previous adjustments"
+      && /crop and scale/.test(tip?.desc || ""), "a reset picture offers Restore previous adjustments under its size, with a callout",
+    `${btn?.textContent}; ${JSON.stringify(tip)}`);
+    btn?.click();
+    await settle();
+    check(frame() === `80,120,${r3(140 * 0.8 * 1.5)},${r3(70 * 0.8 * 1.2)}` && pic().crop.join() === "0.1,0.2,0.1,0"
+      && pic().mask?.geom === "roundRect" && pic().rot === 30 && !pic().before_reload && store.history.at(-1).label === "Restore previous adjustments",
+    "Restore previous adjustments puts back the crop, the scale across and down, and the crop shape, on the new file",
+    `${frame()}; ${pic().crop}; ${JSON.stringify(pic().mask)}; ${store.history.at(-1).label}`);
+    inspector.render();
+    check(!offer(), "once restored, the offer goes", offer()?.textContent);
+    await app.run("undo");
+    await settle();
+    inspector.render();
+    check(frame() === "80,120,140,70" && pic().before_reload && offer(), "undo takes the restore back, with the offer", `${frame()}; ${!!offer()}`);
+    // Saved and opened again: still offered
+    const docPath = (await rpc("save_document", store.doc, path.replace(/reset_plot\.svg$/, "reset_figure.mff"))).path;
+    const opened = await rpc("open_document", docPath);
+    store.setDoc(opened.doc, docPath);
+    await settle();
+    await select();
+    check(frame() === "80,120,140,70" && pic().before_reload?.shown?.join() === "140,70" && offer(),
+      "the offer is kept through saving and opening the figure", `${frame()}; ${JSON.stringify(pic().before_reload)}`);
+    // Moved: still offered; resized by hand: gone (undo brings it back)
+    store.update("Move", (doc) => { findDeep(doc.pages[store.pageIndex].items, picId).frame[0] += 10; });
+    const afterMove = !!pic().before_reload;
+    store.update("Resize", (doc) => { const f = findDeep(doc.pages[store.pageIndex].items, picId).frame; f[2] *= 1.1; f[3] *= 1.1; });
+    const afterResize = !!pic().before_reload;
+    await app.run("undo");
+    const back = !!pic().before_reload;
+    resetCrop(picId);   // (the whole picture already: no change to its frame or crop)
+    cropToSize(picId, 2, 100);
+    const afterCrop = !!pic().before_reload;
+    check(afterMove && !afterResize && back && !afterCrop, "moving keeps the offer; resizing or cropping by hand drops it",
+      `moved ${afterMove}, resized ${afterResize}, undone ${back}, cropped ${afterCrop}`);
+    // The same size again: crop and scale kept, nothing to restore
+    store.update("Adjust the plot again", (doc) => {
+      Object.assign(findDeep(doc.pages[store.pageIndex].items, picId), { frame: [90, 120, 140 * 0.8 * 1.5, 70 * 0.8 * 1.2], crop: [0.1, 0.2, 0.1, 0] });
+    });
+    const kept = frame();
+    await rpc("selftest_scratch", "reset_plot.svg", plot(140, 70, "#339933"));
+    await soon(() => store.history.at(-1).label === "Update from file", 8000);
+    check(store.history.at(-1).label === "Update from file" && frame() === kept && pic().crop.join() === "0.1,0.2,0.1,0" && !pic().before_reload,
+      "a file saved again at the same size keeps its picture's crop and scale", `${frame()} vs ${kept}; ${pic().crop}`);
+    // Refresh All Pictures (⌘⇧R) at another size (the window hidden, so only it takes the file)
+    showing(false);
+    await rpc("selftest_scratch", "reset_plot.svg", plot(120, 60, "#996633"));
+    await app.run("refreshAll");
+    await soon(() => said().startsWith("Refreshed"), 3000);
+    check(frame() === "90,120,120,60" && pic().crop.every((v) => v === 0) && pic().before_reload?.crop.join() === "0.1,0.2,0.1,0"
+      && said().includes("at 100% of the new size"), "Refresh All Pictures resets a picture whose file changed size, keeping what it had",
+    `${frame()}; ${said()}`);
+    showing(true);
+    // Replace… with a file of another size: reset, restorable; of the same size: its scale kept, as before
+    store.update("Adjust the plot again", (doc) => {
+      Object.assign(findDeep(doc.pages[store.pageIndex].items, picId), { frame: [90, 120, 120 * 0.5 * 2, 60 * 2], crop: [0.25, 0, 0.25, 0] });
+    });
+    const other = await rpc("selftest_scratch", "reset_other.svg", plot(80, 40, "#333333"));
+    await select();
+    await app.replacePicture([other]);
+    await settle();
+    const replaced = frame(), record = pic().before_reload;
+    app.restoreAdjustments(picId);
+    check(replaced === "90,120,80,40" && record?.size.join() === "120,60" && frame() === `90,120,${r3(80 * 0.5 * 2)},${r3(40 * 2)}`
+      && pic().crop.join() === "0.25,0,0.25,0", "Replace… with a file of another size resets the picture, and restoring works on it too",
+    `${replaced}; ${JSON.stringify(record)}; ${frame()}`);
+    const same = await rpc("selftest_scratch", "reset_same.svg", plot(80, 40, "#666666"));
+    await app.replacePicture([same]);
+    await settle();
+    check(frame() === `90,120,${r3(80 * 2)},${r3(40 * 2)}` && !pic().before_reload,
+      "Replace… with a file of the same size keeps the scale, as before", frame());
+  } finally {
+    delete document.hidden;
+    store.setScope([]);
   }
 }
 
@@ -1672,6 +1828,50 @@ async function exportNoteChecks(app, out) {
       "with warnings it closes too, and the note lists them and stays", `open ${dlg.open}; ${warned.join(" | ") || "no note"}`);
     note()?.querySelector(".done-note-close").click();
     check(!note(), "its × closes it");
+    // Several pages as PDF: one PDF with every page, or a separate PDF for each page, named as the PNGs
+    // are; the choice shows only with PDF ticked and more than one page, and is remembered
+    await app.run("export");
+    dlg = lastDialog();
+    const pdfBox = dlg.querySelector(".pdf-pages");
+    const tick = (fmts) => {
+      for (const i of dlg.querySelectorAll(".formats input, .advanced input[value]")) i.checked = fmts.includes(i.value);
+      dlg.dispatchEvent(new Event("change"));
+    };
+    const pagesOf = () => document.getElementById([...dlg.querySelectorAll("label")].find((l) => l.textContent === "Pages").htmlFor);
+    pagesOf().value = "current";
+    tick(["pdf"]);
+    const hiddenOne = pdfBox.hidden;
+    pagesOf().value = "all";
+    tick(["png"]);
+    const hiddenPng = pdfBox.hidden;
+    tick(["pdf"]);
+    const shownPdf = !pdfBox.hidden;
+    pdfBox.querySelector("select").value = "each";
+    press(dlg, "Export…");
+    await panels.writing;
+    const each = note()?.querySelector("span")?.textContent || "";
+    check(hiddenOne && hiddenPng && shownPdf && /^Exported selftest-note_01_[^ ]+\.pdf and selftest-note_02_[^ ]+\.pdf$/.test(each)
+      && app.prefs.export?.separate_pdfs === true,
+    "with several pages and PDF ticked, Export offers a separate PDF for each page, named as the PNGs are, and remembers it",
+    `hidden for one page ${hiddenOne}, for PNG ${hiddenPng}; shown for PDF ${shownPdf}; ‹${each}›; kept ${app.prefs.export?.separate_pdfs}`);
+    note()?.querySelector(".done-note-close").click();
+    await app.run("export");
+    dlg = lastDialog();
+    const kept = dlg.querySelector(".pdf-pages select").value;
+    dlg.querySelector(".pdf-pages select").value = "one";
+    pagesOf().value = "all";
+    tick(["pdf"]);
+    press(dlg, "Export…");
+    await panels.writing;
+    const one = note()?.querySelector("span")?.textContent || "";
+    check(kept === "each" && one === "Exported selftest-note.pdf" && app.prefs.export?.separate_pdfs === false,
+      "the next Export starts on that choice, and One PDF with every page writes one", `${kept}; ‹${one}›`);
+    note()?.querySelector(".done-note-close").click();
+    // The name chosen for an export loses whatever extension it ends in (the save panel once gave back
+    // README.md, and every PNG was README.md_01_….png), not a name's own dots
+    const bases = ["/d/README.md", "/d/fig.pdf", "/d/fig.tiff", "/d/Fig.S1", "/d/fig_v1.2", "/a.b/fig", "C:\\d\\fig.png"].map((x) => app.exportBaseOf(x));
+    check(bases.join("|") === "/d/README|/d/fig|/d/fig|/d/Fig.S1|/d/fig_v1.2|/a.b/fig|C:\\d\\fig",
+      "the name an export is given loses its extension, whatever it is", bases.join("|"));
     // A plain note (fonts embedded for placed PDFs) is a plain line, and doesn't keep the note open
     panels.doneNote("Exported selftest.pdf", [`${out}/selftest.pdf`], [], ["embedded fonts the placed PDFs lacked: Helvetica"]);
     const plain = note()?.querySelector(".notes li")?.textContent, warned2 = !!note()?.querySelector(".warnings");
@@ -2174,6 +2374,118 @@ async function multiLookChecks(app) {
   inspector.render();
   check(!!document.getElementById("itab-style") && fieldFor("Line width")?.value === "0.75",
     "a group selected alone has the Style tab too, showing what its objects share", fieldFor("Line width")?.value);
+  store.select([]);
+}
+
+// Object styles' aspects (objectstyles.js; 7 Dec 2026): what a style sets is ticked when it's made
+// (all at first) and in Edit; applying it changes only that, as one undo step; whether an object
+// matches it, Clear changes and Update the style to match go by it too; old styles (no aspects)
+// set everything; the aspects are saved with the figure
+async function objectStyleChecks(app, out) {
+  store.setDoc(await rpc("new_document"));
+  canvas.fit();
+  const osLine = (id, y, stroke) => ({ id, type: "line", points: [[60, y], [160, y]], arrow_start: null, arrow_end: null, outline: null,
+    stroke: { color: "#000000", width: 1, dash: "solid", cap: "round", join: "round", opacity: 1, ...stroke } });
+  store.update("Lines for a style", (doc) => doc.pages[store.pageIndex].items.push(
+    osLine("asA", 60, { color: "#ff0000", width: 2, dash: "dash" }), osLine("asB", 90, { color: "#0000ff", cap: "flat" }),
+    osLine("asC", 120, { color: "#00aa00" })), { select: ["asA"] });
+  await settle();
+  const top = () => [...document.querySelectorAll("dialog[open]")].pop();
+  // 1. New style from this object: tick boxes by group, everything the object has ticked
+  const making = app.newObjectStyle();
+  await until(() => top()?.classList.contains("os-aspects-dialog"));
+  let dlg = top();
+  const groups = [...dlg.querySelectorAll("fieldset.os-aspects legend")].map((l) => l.textContent.trim());
+  const boxes = () => [...top().querySelectorAll("[data-aspect]")];
+  check(groups.join() === "Line,Outline,Arrowheads" && boxes().length === 10 && boxes().every((b) => b.checked),
+    "New style from this object asks what the style sets: a line's groups, everything ticked", `${groups} ${boxes().length}`);
+  check(/2 pt/.test(dlg.textContent) && /#FF0000/.test(dlg.textContent), "each tick box shows the object's value", dlg.textContent.slice(0, 200));
+  const colourBox = dlg.querySelector("[data-aspect=line_color]");
+  colourBox.checked = false;
+  colourBox.dispatchEvent(new Event("change"));
+  const lineGroup = dlg.querySelector("fieldset.os-aspects legend input");
+  check(lineGroup.indeterminate && !lineGroup.checked, "the group's own box shows it's partly ticked");
+  dlg.querySelector("input[type=text]").value = "Wide dashes";
+  [...dlg.querySelectorAll("button")].find((b) => b.textContent === "OK").click();
+  await making;
+  const style = () => (store.doc.object_styles || []).find((x) => x.name === "Wide dashes");
+  check(style() && !style().aspects.includes("line_color") && style().aspects.includes("line_width") && style().stroke.color === "#ff0000"
+    && store.item("asA").object_style === style()?.id, "the style keeps every value but sets only what's ticked", JSON.stringify(style()));
+  // 2. Applying it: the colour unticked stays the object's; one undo step
+  store.select(["asB"]);
+  const steps = store.history.length;
+  app.useObjectStyle(style().id);
+  const b = () => store.item("asB");
+  check(b().stroke.color === "#0000ff" && b().stroke.width === 2 && b().stroke.dash === "dash" && b().stroke.cap === "round"
+    && b().object_style === style().id && store.history.length === steps + 1,
+  "applying a style with its colour unticked keeps the object's colour, in one undo step", JSON.stringify(b().stroke));
+  await app.run("undo");
+  check(b().stroke.width === 1 && b().stroke.dash === "solid" && !b().object_style, "Undo takes the whole style off again", JSON.stringify(b()));
+  await app.run("redo");
+  check(b().stroke.width === 2 && b().object_style === style().id, "and Redo puts it back");
+  // 3. Matching: a colour of its own isn't a difference; a width is, and Clear changes puts back only that
+  store.update("B green", (doc) => { findDeep(doc.pages[store.pageIndex].items, "asB").stroke.color = "#00ff00"; });
+  inspector.render();
+  document.getElementById("itab-style")?.click();
+  const insp = () => document.querySelector("#inspector").textContent;
+  check(!/differs from Wide dashes/.test(insp()) && /Wide dashes sets only the line/.test(insp()),
+    "a colour of its own isn't a difference from a style that doesn't set colour; the Style tab says what it sets", insp().slice(0, 300));
+  store.update("B wider", (doc) => { findDeep(doc.pages[store.pageIndex].items, "asB").stroke.width = 4; });
+  inspector.render();
+  check(/This object differs from Wide dashes/.test(insp()), "a width of its own is");
+  app.clearObjectChanges();
+  check(b().stroke.width === 2 && b().stroke.color === "#00ff00", "Clear changes puts back what the style sets, not the colour", JSON.stringify(b().stroke));
+  // 4. Update the style to match: only what it sets; objects using it follow there, keeping their own changes
+  store.select(["asC"]);
+  app.useObjectStyle(style().id);
+  store.update("C wider", (doc) => { findDeep(doc.pages[store.pageIndex].items, "asC").stroke.width = 5; });
+  store.update("A changed", (doc) => {
+    const a = findDeep(doc.pages[store.pageIndex].items, "asA");
+    a.stroke = { ...a.stroke, color: "#123456", dash: "sysDot" };
+  });
+  app.redefineObjectStyle(style().id, store.item("asA"));
+  check(style().stroke.dash === "sysDot" && style().stroke.color === "#ff0000" && b().stroke.dash === "sysDot" && b().stroke.color === "#00ff00"
+    && store.item("asC").stroke.dash === "sysDot" && store.item("asC").stroke.width === 5,
+  "Update the style to match takes only what it sets, and the others follow there, keeping their own changes",
+  `${JSON.stringify(style().stroke)} ${JSON.stringify(b().stroke)}`);
+  // 5. Edit: the colour ticked later goes to the objects using it, in one step; the list shows what each sets
+  const editSteps = store.history.length;
+  const editing = app.editObjectStyle(style().id);
+  await until(() => top()?.classList.contains("os-aspects-dialog"));
+  dlg = top();
+  const again = dlg.querySelector("[data-aspect=line_color]");
+  check(!again.checked && dlg.querySelector("[data-aspect=line_width]").checked && /Edit object style/.test(dlg.textContent),
+    "Edit shows the style's tick boxes as they are");
+  again.checked = true;
+  again.dispatchEvent(new Event("change"));
+  [...dlg.querySelectorAll("button")].find((x) => x.textContent === "OK").click();
+  await editing;
+  check(!("aspects" in style()) && b().stroke.color === "#ff0000" && store.item("asC").stroke.color === "#ff0000"
+    && store.history.length === editSteps + 1, "an aspect ticked later goes to the objects using the style, in one step",
+  `${JSON.stringify(style())} ${b().stroke.color}`);
+  app.setObjectStyleAspects(style().id, ["line_width"]);
+  check(b().stroke.color === "#ff0000" && style().aspects.join() === "line_width", "unticking leaves the objects as they are");
+  app.run("objectStyles");
+  await until(() => top()?.querySelector(".os-pill"));
+  const pills = [...top().querySelectorAll(".os-pill")].map((p) => p.textContent);
+  const tip = tipOf(top().querySelector(".os-pills"));
+  check(pills.join() === "Line: width" && /colour/.test(tip?.desc || ""), "the Object styles list shows what each style sets, its callout what it leaves",
+    `${pills} ${JSON.stringify(tip)}`);
+  top().close();
+  // 6. Saved and opened again: the aspects come back
+  const path = (await rpc("save_document", store.doc, `${out}/selftest-style-aspects-${Date.now().toString(36)}`)).path;
+  const opened = (await rpc("open_document", path)).doc;
+  const back = opened.object_styles.find((x) => x.name === "Wide dashes");
+  check(back?.aspects?.join() === "line_width" && opened.pages[0].items.find((i) => i.id === "asB")?.object_style === back.id,
+    "the aspects are saved with the figure and come back", JSON.stringify(back));
+  // 7. An old figure's style (no aspects) sets everything, as before
+  const old = { id: "osOld", name: "Old style", stroke: { color: "#ff00ff", width: 3, dash: "solid", cap: "round", join: "round", opacity: 1 },
+    outline: null, arrow_start: null, arrow_end: null };
+  store.update("Old style", (doc) => { doc.object_styles.push(old); }, { select: ["asB"] });
+  app.useObjectStyle("osOld");
+  inspector.render();
+  check(b().stroke.color === "#ff00ff" && b().stroke.width === 3 && !/sets only/.test(insp()),
+    "an old figure's style sets everything, as before", JSON.stringify(b().stroke));
   store.select([]);
 }
 
@@ -3085,17 +3397,18 @@ async function textRibbonChecks(app) {
   btn("textRight").click();
   await settle();
   const aligned = canvas.editorModel().map((p) => p.align).join();
-  // The properties panel while typing: through the text being typed, so it stays when typing ends
+  // The properties panel while typing: through the text being typed, on the words highlighted as
+  // the Home tab is (7 Dec 2026: on all of it, whatever was highlighted), so it stays when typing ends
   inspector.render();
   [...document.querySelectorAll("#inspector button")].find((b) => b.getAttribute("aria-label") === "Italic")?.click();
   await settle();
   canvas.commitEdit();
   await settle();
   const ps = store.item("tD").text.paragraphs;
-  check(aligned === "l,r" && ps.map((p) => p.align).join() === "l,r" && ps.flatMap((p) => p.runs).every((r) => r.italic)
-    && ps[0].runs.map((r) => r.t).join("") === "Hello world!" && ps[0].runs[0].bold,
-  "alignment while typing goes to the line the words are in; the properties panel's Italic, all of it; all kept when typing ends",
-  JSON.stringify(ps.map((p) => [p.align, p.runs.map((r) => [r.t, r.size, r.bold, r.italic, r.color])])));
+  check(aligned === "l,r" && ps.map((p) => p.align).join() === "l,r" && ps[1].runs.map((r) => `${r.t}:${!!r.italic}`).join() === "Line:true, two:false"
+    && ps[0].runs.every((r) => !r.italic) && ps[0].runs.map((r) => r.t).join("") === "Hello world!" && ps[0].runs[0].bold,
+  "alignment while typing goes to the line the words are in; the properties panel's Italic, the words highlighted; all kept when typing ends",
+  JSON.stringify(ps.map((p) => [p.align, p.runs.map((r) => [r.t, r.size, r.bold, r.italic, r.color])])).replace(/"/g, "'"));
 
   // Typing in a shape: the Home tab and the whole section, as in a text box; a tab picked while
   // typing stays once typing ends, the shape still selected
@@ -3928,9 +4241,11 @@ async function keepingChecks(app, out) {
 
 // History (labapp's history.js; Settings ▸ History, File ▸ History…, File ▸ Save Checkpoint…): off,
 // it keeps nothing and its panel says so; Settings turns it on; saves keep checkpoints and Save
-// Checkpoint names one; in the panel, Restore puts an earlier one back (and saves it), a new
-// alternate version starts from another, the version switches back, and Open as Copy writes a
-// checkpoint out as a figure of its own. Browse Versions is History's while it's on. Off again at the end
+// Checkpoint names one; in the panel, each checkpoint has a picture of its page 1, Restore puts an
+// earlier one back (and saves it; the status bar offers Undo Restore), a new draft starts from
+// another (the status bar says which draft is open), the draft switches back, and Open as Copy
+// writes a checkpoint out as a figure of its own. Browse Versions is History's while it's on. Off
+// again at the end
 async function historyChecks(app, out) {
   const run = Date.now().toString(36), path = `${out}/selftest-history-${run}.mff`;
   const askText = panels.askText, pathDialog = panels.pathDialog, native = app.info.native;
@@ -3998,6 +4313,13 @@ async function historyChecks(app, out) {
     const titles = rows().map((r) => r.querySelector(".labapp-history-title").textContent);
     check(titles.join() === "Saved,First draft" && /History of selftest-history-/.test(dlg.querySelector("h2")?.textContent),
       "File ▸ History… lists the figure's checkpoints, newest first, the named one by its note", titles.join());
+    // (the first one waits for the font index, slow on a CI machine)
+    await until(() => rows().every((r) => r.querySelector(".labapp-history-thumb img")?.complete), 60000);
+    const thumbs = rows().map((r) => r.querySelector(".labapp-history-thumb img"));
+    const asked = thumbs.some((img) => !img) ? await rpc("history_thumbnail", ident, rows()[0].dataset.id).catch((e) => String(e)) : "";
+    check(thumbs.every((img) => img && /^data:image\/png/.test(img.src) && img.naturalWidth > 0 && img.naturalWidth <= 96),
+      "each checkpoint in the panel has a small picture of its page 1",
+      `${thumbs.map((img) => img?.naturalWidth).join()} ${rows().map((r) => r.querySelector(".labapp-history-thumb") ? "box" : "no box").join()} asked: ${String(asked).slice(0, 40)}`);
     rows()[1].click();
     dlg.querySelector("[data-act=restore]").click();
     await until(() => store.items().length === 1 && !store.dirty && rows().length >= 3, 8000);
@@ -4007,8 +4329,22 @@ async function historyChecks(app, out) {
       && got.entries.some((e) => e.id === twoId) && store.history.at(-1)?.label.startsWith("Put back the checkpoint"),
     "Restore puts the checkpoint back in the editor as one undo step and saves it; what was there stays in History",
     `${store.items().length} ${store.dirty} ${JSON.stringify(got.entries.map((e) => [e.kind, e.note]))}`);
+    check(got.entries[0]?.kind === "restore",
+      "the save that follows a restore keeps no second checkpoint above it", JSON.stringify(got.entries.slice(0, 2).map((e) => e.kind)));
+    const undoBar = [...(panels.historySlot?.querySelectorAll("button") || [])].find((b) => b.textContent === "Undo Restore");
+    check(undoBar && /First draft/.test(panels.historySlot.textContent),
+      "after a restore the status bar offers Undo Restore (the panel may be closed)", panels.historySlot?.textContent);
+    // (Undo Restore from the status bar: both boxes back, the notice gone; then the restore again)
+    undoBar?.click();
+    await until(() => store.items().length === 2 && !store.dirty && !panels.historySlot.textContent, 8000);
+    check(store.items().length === 2 && await fileItems() === 2 && !panels.historySlot.textContent,
+      "Undo Restore in the status bar puts back what the restore replaced, in one click", `${store.items().length} ${panels.historySlot.textContent}`);
+    await until(() => rows().some((r) => r.dataset.id === namedId));
+    rows().find((r) => r.dataset.id === namedId)?.click();
+    dlg.querySelector("[data-act=restore]").click();
+    await until(() => store.items().length === 1 && !store.dirty, 8000);
 
-    // A new alternate version from the checkpoint with both boxes, then back to the first version
+    // A new draft from the checkpoint with both boxes, then back to the first draft
     await until(() => rows().some((r) => r.dataset.id === twoId));
     rows().find((r) => r.dataset.id === twoId)?.click();
     answers.push("Two boxes");
@@ -4018,8 +4354,11 @@ async function historyChecks(app, out) {
     got = await list();
     const alt = got.current;
     check(alt !== "v1" && got.versions.find((v) => v.id === alt)?.name === "Two boxes" && store.items().length === 2 && await fileItems() === 2,
-      "a new alternate version starts from the chosen checkpoint, which is put in the editor and saved",
+      "a new draft starts from the chosen checkpoint, which is put in the editor and saved",
       `${alt} ${JSON.stringify(got.versions.map((v) => v.name))} ${store.items().length}`);
+    await app.renderDraft();
+    check(!panels.draftBadge.hidden && panels.draftBadge.textContent === "Draft: Two boxes",
+      "the status bar says which draft is open when it isn't the figure's first", `${panels.draftBadge.hidden} ${panels.draftBadge.textContent}`);
     const pick = dlg.querySelector(".labapp-history-version");
     pick.value = "v1";
     pick.dispatchEvent(new Event("change", { bubbles: true }));
@@ -4027,8 +4366,10 @@ async function historyChecks(app, out) {
     dlg.querySelector("[data-act=switch]")?.click();
     await until(() => store.items().length === 1 && !store.dirty, 8000);
     got = await list();
-    check(got.current === "v1" && store.items().length === 1 && await fileItems() === 1,
-      "switching back to the first version puts its newest checkpoint in the editor and saves it", `${got.current} ${store.items().length}`);
+    await app.renderDraft();
+    check(got.current === "v1" && store.items().length === 1 && await fileItems() === 1 && panels.draftBadge.hidden,
+      "switching back to the first draft puts its newest checkpoint in the editor and saves it (the status bar says no draft)",
+      `${got.current} ${store.items().length} ${panels.draftBadge.hidden}`);
 
     // Open as Copy: the checkpoint as a figure of its own, its history carried
     await until(() => rows().some((r) => r.dataset.id === namedId));
@@ -4047,9 +4388,48 @@ async function historyChecks(app, out) {
     "Open as Copy writes the checkpoint out as a figure with an id of its own, its history carried, and opens it",
     `${store.path} ${copyId} ${copied.entries.length} ${copied.entries.some((e) => e.id === namedId)} ${panels.lastMessage || ""}`);
 
+    // A copy made outside mosaic (as the Finder makes one, the file carrying the figure's id): File ▸
+    // History… says its own history starts when it's saved, and Save Checkpoint saves it first, as a
+    // figure of its own, so nothing goes in the original's history
+    const dupPath = `${out}/selftest-history-dup-${run}.mff`;
+    const original = (await rpc("open_document", path)).doc;
+    await app.historyCall("set_settings", { changes: { enabled: false } });
+    await rpc("save_document", original, dupPath);   // (History off: saved with the id it has)
+    await app.historyCall("set_settings", { changes: { enabled: true } });
+    for (let i = 0; i < 300 && (await app.historyCall("import")).running; i++) await wait(100);
+    const beforeDup = (await list()).entries.map((e) => e.id).join();
+    closeAll();
+    const dup = await rpc("open_document", dupPath);
+    store.setDoc(dup.doc, dup.path);
+    await app.run("history");
+    dlg = top();
+    await until(() => /copy of another figure/.test(dlg?.textContent || ""));
+    check(store.doc.meta?.document_id === ident && /copy of another figure/.test(dlg?.textContent || "")
+      && !dlg.querySelector(".labapp-history-row"),
+    "a copy made outside mosaic: File ▸ History… says its own history starts when it's saved (not the original's list)", dlg?.textContent);
+    closeAll();
+    answers.push("The copy's");
+    await app.run("saveCheckpoint");
+    const dupId = store.doc.meta?.document_id;
+    const dupList = dupId && dupId !== ident ? await app.historyCall("list", { doc: dupId }) : { entries: [] };
+    check(dupId && dupId !== ident && dupList.entries[0]?.note === "The copy's" && (await list()).entries.map((e) => e.id).join() === beforeDup,
+      "Save Checkpoint on that copy saves it first, as a figure of its own; the original's history stays as it was",
+      `${dupId} ${JSON.stringify(dupList.entries.map((e) => e.note))}`);
+
     // Off again: Save Checkpoint offers to turn it on (here: on), Browse Versions comes back when off
     await app.historyCall("set_settings", { changes: { enabled: false } });
     const offMenu = fileMenu().includes("Browse Versions…");
+    // (off, a figure with a history: its panel still looks back, restores and opens a copy, but keeps nothing new)
+    const back = await rpc("open_document", path);
+    store.setDoc(back.doc, back.path);
+    await app.run("history");
+    dlg = top();
+    await until(() => rows().length >= 1 && dlg.querySelector(".labapp-history-off"));
+    check(dlg.querySelector("[data-act=restore]") && dlg.querySelector("[data-act=copy]") && dlg.querySelector(".labapp-history-off [data-act=settings]")
+      && !dlg.querySelector("[data-act=name]") && !dlg.querySelector("[data-act=newversion]"),
+    "History off: the panel of a figure with a history still looks back, restores and opens a copy (Settings ▸ History… to turn it on)",
+    [...dlg.querySelectorAll("button[data-act]")].map((b) => b.dataset.act).join());
+    closeAll();
     answers.push(null);   // (the note: cancelled)
     await app.run("saveCheckpoint");
     check(offMenu && app.historyOn(), "History off: Browse Versions is back, and Save Checkpoint offers to turn History on", `${offMenu}`);
@@ -4057,6 +4437,420 @@ async function historyChecks(app, out) {
     panels.askText = askText;
     panels.pathDialog = pathDialog;
     app.info.native = native;
+    closeAll();
+    await app.historyCall("set_settings", { changes: { enabled: false } }).catch(() => {});
+    store.setDoc(await rpc("new_document"));
+  }
+}
+
+// History beyond this computer: File ▸ Export with History… writes a copy of the figure's file that
+// carries its History, and opening that copy (here, on the computer that has it) takes nothing in
+// twice; Settings ▸ History offers backups to GitHub only while mosaic is signed in (the updater's
+// sign-in stood in for), says which account, and the panel then has the backup line and Back Up
+// Now; File ▸ Restore from Backup… asks which backup. Off again at the end
+async function historyTransferChecks(app, out) {
+  const run = Date.now().toString(36), path = `${out}/selftest-transfer-${run}.mff`, dest = `${out}/selftest-transfer-${run} with history.mff`;
+  const pathDialog = panels.pathDialog, native = app.info.native, tell = panels.tell, picker = panels.backupPicker;
+  const top = () => [...document.querySelectorAll("dialog[open]")].pop();
+  const closeAll = () => { for (const d of document.querySelectorAll("dialog[open]")) d.close(); };
+  const told = [];
+  try {
+    await app.historyCall("set_settings", { changes: { enabled: true, backup: false } });
+    for (let i = 0; i < 300 && (await app.historyCall("import")).running; i++) await wait(100);
+    panels.tell = (title, text) => { told.push(text); };
+    store.setDoc(await rpc("new_document"));
+    store.update("Box", (doc) => doc.pages[0].items.push(gRectFor("tr1", 10, 10, 30, 20)));
+    app.info.native = false;
+    const asked = [path, dest];   // (Save first, as the figure was never saved; then where the copy goes)
+    panels.pathDialog = async () => asked.shift() || null;
+    await app.exportWithHistory();
+    const exported = await rpc("open_document", dest).catch(() => null);
+    check(/selftest-transfer-[a-z0-9]+\.mff$/.test(store.path || "") && !store.dirty && exported?.history === true
+      && exported.doc.meta?.document_id === store.doc.meta?.document_id,
+      "Export with History saves the figure, then writes a copy of its file that carries its History (and its id)",
+      `${store.path} ${exported?.history}`);
+    // (opened on the computer that has its History: nothing new comes in, nothing is said)
+    told.length = 0;
+    const took = await app.historyFromFile(dest);
+    check(took?.status === "unchanged" && !told.length, "opening it where its History is already kept takes nothing in twice",
+      `${JSON.stringify(took)} ${told.join(" | ")}`);
+    // Settings ▸ History: no GitHub app for backups in this copy yet (a stand-in GitHub, labapp's
+    // fakegithub, from here on): said so, no sign-in offered, no backups
+    const acct = () => top()?.querySelector(".labapp-history-account");
+    await rpc("selftest_github", { set_up: false });
+    await app.run("preferences");
+    let dlg = top();
+    await until(() => /isn't set up/.test(acct()?.textContent || ""));
+    check(!dlg.querySelector(".labapp-history-settings [data-key=backup]") && !acct()?.querySelector("button")
+      && /a private backup on GitHub isn't set up in this copy of mosaic yet/.test(acct()?.textContent || ""),
+    "backups not set up in this copy: Settings ▸ History says so, offers no backups and no sign-in",
+    acct()?.textContent);
+    closeAll();
+    // Set up, not signed in: no backups offered, only Sign In to GitHub…
+    await rpc("selftest_github", { set_up: true });
+    await app.run("preferences");
+    dlg = top();
+    await until(() => acct()?.querySelector("button[data-act=signin]"));
+    check(!dlg.querySelector(".labapp-history-settings [data-key=backup]")
+      && acct()?.querySelector("button[data-act=signin]")?.textContent === "Sign In to GitHub…",
+    "not signed in to GitHub: Settings ▸ History offers no backups, only Sign In to GitHub…",
+    acct()?.textContent);
+    // Sign In to GitHub…: a code to type on GitHub (the stand-in takes it), then signed in, and backups offered
+    acct().querySelector("button[data-act=signin]").click();
+    await until(() => acct()?.querySelector("button[data-act=cancel]"));
+    await rpc("selftest_github", { wait_sign_in: true });   // (GitHub takes the code, in real time)
+    await until(() => /selftest-user/.test(acct()?.textContent || "") && dlg.querySelector(".labapp-history-settings [data-key=backup]"), 20000);
+    check(dlg.querySelector(".labapp-history-settings [data-key=backup]") && dlg.querySelector(".labapp-history-settings [data-key=backup_when]")
+      && /Signed in to GitHub as selftest-user/.test(acct()?.textContent || "")
+      && !/repositor|\bgit\b|\bpush/i.test(acct()?.textContent || ""),
+    "Sign In to GitHub…: once GitHub has the code, Settings ▸ History says which account and has backups (on or off, and when)",
+    acct()?.textContent);
+    closeAll();
+    await app.historyCall("set_settings", { changes: { backup: true, backup_when: "manual" } });
+    await app.run("history");
+    dlg = top();
+    await until(() => dlg?.querySelector(".labapp-history-backup"));
+    check(/Not backed up yet/.test(dlg?.querySelector(".labapp-history-backup")?.textContent || "")
+      && [...dlg.querySelectorAll(".labapp-history-backup button")].some((b) => b.textContent === "Back Up Now"),
+    "with backups on, File ▸ History… says how the figure's backup stands, with Back Up Now", dlg?.querySelector(".labapp-history-backup")?.textContent);
+    closeAll();
+    // File ▸ Restore from Backup…: which backup (cancelled here); signed in: the account's backups listed
+    let offered = null;
+    panels.backupPicker = async (list) => { offered = list; return null; };
+    await app.run("restoreFromBackup");
+    check(Array.isArray(offered) && app.commands.restoreFromBackup && app.menuSpec().find((m) => m.title === "File").items
+      .some((it) => it.title === "Restore from Backup…"),
+    "File ▸ Restore from Backup… asks which backup (signed in: the account's backups listed, an address can be typed)", JSON.stringify(offered));
+    // Signed out: none listed
+    await rpc("history_backup", "sign_out", {});
+    offered = null;
+    await app.run("restoreFromBackup");
+    check(Array.isArray(offered) && offered.length === 0,
+      "signed out: File ▸ Restore from Backup… lists no backups (an address can still be typed)", JSON.stringify(offered));
+  } finally {
+    panels.pathDialog = pathDialog;
+    panels.tell = tell;
+    panels.backupPicker = picker;
+    app.info.native = native;
+    closeAll();
+    await rpc("history_backup", "sign_out", {}).catch(() => {});
+    await rpc("selftest_github", null).catch(() => {});
+    await app.historyCall("set_settings", { changes: { enabled: false, backup: false } }).catch(() => {});
+    store.setDoc(await rpc("new_document"));
+  }
+}
+
+// History's Combine (combine.js, figurecombine.py): two drafts of a figure, each with a change of
+// its own and one change made differently in both; File ▸ History… on the other draft offers
+// Combine…, whose window says what comes in and lists the one changed in both with a picture of it
+// on each side; "Use the other's" chosen, Combine brings it all into the editor as one undo step
+// and saves it (no second checkpoint); the panel and the status bar offer Undo Combine, which puts
+// the figure back and isn't offered again. File ▸ Combine with a Copy… refuses the figure itself.
+async function combineChecks(app, out) {
+  const run = Date.now().toString(36), path = `${out}/selftest-combine-${run}.mff`;
+  const pathDialog = panels.pathDialog, native = app.info.native, confirm = panels.confirm;
+  const top = () => [...document.querySelectorAll("dialog[open]")].pop();
+  const closeAll = () => { for (const d of document.querySelectorAll("dialog[open]")) d.close(); };
+  const get = (id) => store.doc.pages[0].items.find((i) => i.id === id);
+  const fileMenu = () => app.menuSpec().find((m) => m.title === "File").items.map((it) => it.title || it);
+  try {
+    await app.historyCall("set_settings", { changes: { enabled: true } });
+    for (let i = 0; i < 300 && (await app.historyCall("import")).running; i++) await wait(100);
+    const copyEntry = () => app.menuSpec().find((m) => m.title === "File").items.find((it) => it.action === "combineCopy");
+    check(copyEntry()?.title === "Combine with a Copy…" && copyEntry().enabled !== false && app.commands.combineCopy
+      && !/needs History/.test(app.commands.combineCopy.label),
+      "History on: File ▸ Combine with a Copy… is there, and in command search", fileMenu().join());
+    store.setDoc(await rpc("new_document"));
+    store.update("Boxes", (doc) => doc.pages[0].items.push(gRectFor("cbA", 10, 10, 30, 20), gRectFor("cbB", 60, 10, 30, 20),
+      gRectFor("cbC", 110, 10, 30, 20)));
+    store.markSaved((await app.saveTo(path)).path);
+    const ident = store.doc.meta?.document_id;
+    const list = async (version) => app.historyCall("list", { doc: ident, version });
+    const first = (await list()).entries[0]?.id;
+    // The other draft: A moved, C made green
+    const other = await app.historyCall("new_version", { doc: ident, name: "Other", from: first, switch: true });
+    store.update("There", (doc) => { doc.pages[0].items[0].frame[0] = 200; doc.pages[0].items[2].stroke.color = "#00aa00"; });
+    await app.save();
+    // Back in the first draft: B moved down, C made blue
+    await app.historyLoad(await app.historyCall("switch_version", { doc: ident, version: "v1" }));
+    store.update("Here", (doc) => { doc.pages[0].items[1].frame[1] = 80; doc.pages[0].items[2].stroke.color = "#0000ff"; });
+    await app.save();
+    const before = (await list()).entries.length;
+
+    // File ▸ History…, the other draft: Combine…
+    await app.run("history");
+    let dlg = top();
+    await until(() => dlg?.querySelector(".labapp-history-version"));
+    const pick = dlg.querySelector(".labapp-history-version");
+    pick.value = other;
+    pick.dispatchEvent(new Event("change", { bubbles: true }));
+    await until(() => dlg.querySelector("[data-act=combine]"), 5000);
+    check(dlg.querySelector("[data-act=combine]"), "File ▸ History… on another draft offers Combine…",
+      [...dlg.querySelectorAll("button[data-act]")].map((b) => b.dataset.act).join());
+    dlg.querySelector("[data-act=combine]")?.click();
+    await until(() => document.querySelector("dialog.combine-dialog[open]"), 8000);
+    const win = document.querySelector("dialog.combine-dialog[open]");
+    const rows = [...(win?.querySelectorAll(".combine-row") || [])];
+    check(win && /What comes in: 1 object changed/.test(win.querySelector(".combine-summary")?.textContent)
+      && /the draft “Other”/.test(win.textContent) && rows.length === 1 && rows[0].dataset.key === "object:cbC"
+      && /Changed in both/.test(rows[0].textContent) && rows[0].querySelector("input[value=mine]")?.checked,
+    "the Combine window says what comes in and lists the one changed in both, this figure's chosen to start",
+    `${win?.querySelector(".combine-summary")?.textContent} ${rows.map((r) => r.dataset.key).join()}`);
+    // (each side's picture: the page drawn by the engine, cropped round the object; the first waits for the font index)
+    await until(() => rows[0]?.querySelectorAll(".combine-preview img").length === 2
+      && [...rows[0].querySelectorAll(".combine-preview img")].every((img) => img.complete && img.naturalWidth > 0), 60000);
+    const imgs = [...(rows[0]?.querySelectorAll(".combine-preview img") || [])];
+    check(imgs.length === 2 && imgs.every((img) => img.naturalWidth > 0 && /\/sides\//.test(img.src))
+      && rows[0].querySelectorAll(".combine-outline").length === 2,
+    "each side of it has a picture of it, cropped from its page, the object outlined", imgs.map((i) => `${i.src} ${i.naturalWidth}`).join());
+    rows[0]?.querySelector("input[value=theirs]")?.click();
+    [...win.querySelectorAll(".dialog-actions button")].find((b) => b.textContent === "Combine")?.click();
+    // (up to 60 s: on a busy machine the save after it waits behind the previews' drawing)
+    await until(() => get("cbC")?.stroke.color === "#00aa00" && !store.dirty && panels.historySlot?.textContent, 60000);
+    let got = await list();
+    check(get("cbA")?.frame[0] === 200 && get("cbB")?.frame[1] === 80 && get("cbC")?.stroke.color === "#00aa00" && !store.dirty
+      && store.history.at(-1)?.label === "Combine with the draft “Other”",
+    "Combine brings the other draft's changes in, with the one chosen, as one undo step, and saves",
+    `${get("cbA")?.frame} ${get("cbB")?.frame} ${get("cbC")?.stroke.color} ${store.dirty} ${store.history.at(-1)?.label}`);
+    check(got.entries[0]?.kind === "combine" && got.entries.length === before + 1 && /Other/.test(got.entries[0]?.note || ""),
+      "it's kept as a combine, and the save after it keeps no second checkpoint", JSON.stringify(got.entries.slice(0, 3).map((e) => [e.kind, e.note])));
+    await until(() => dlg.querySelector("[data-act=undorestore]"), 5000);
+    const panelUndo = dlg.querySelector("[data-act=undorestore]");
+    const barUndo = [...(panels.historySlot?.querySelectorAll("button") || [])].find((b) => b.textContent === "Undo Combine");
+    check(panelUndo?.textContent === "Undo Combine" && barUndo && /Combined with the draft “Other”/.test(panels.historySlot.textContent),
+      "the panel and the status bar then offer Undo Combine", `${panelUndo?.textContent} | ${panels.historySlot?.textContent}`);
+    // Undo Combine from the status bar: the figure as it was, and not offered again
+    barUndo?.click();
+    await until(() => get("cbC")?.stroke.color === "#0000ff" && !store.dirty && !panels.historySlot.textContent, 10000);
+    await until(() => !dlg.querySelector("[data-act=undorestore]"), 5000);
+    check(get("cbA")?.frame[0] === 10 && get("cbB")?.frame[1] === 80 && get("cbC")?.stroke.color === "#0000ff" && !store.dirty
+      && !panels.historySlot.textContent && !dlg.querySelector("[data-act=undorestore]"),
+    "Undo Combine puts the figure back as it was, and isn't offered again",
+    `${get("cbA")?.frame} ${get("cbC")?.stroke.color} ${panels.historySlot.textContent} ${!!dlg.querySelector("[data-act=undorestore]")}`);
+    closeAll();
+    // Combine with a Copy… refuses the figure itself, in words
+    app.info.native = false;
+    panels.pathDialog = async () => store.path;
+    panels.lastMessage = "";
+    await app.run("combineCopy");
+    await until(() => panels.lastMessage, 5000);
+    check(/this figure itself/.test(panels.lastMessage || ""), "Combine with a Copy… says when the file chosen is the figure itself", panels.lastMessage);
+    // History off: greyed in the File menu, command search says why; run, it says why and opens Settings ▸ History
+    closeAll();
+    await app.historyCall("set_settings", { changes: { enabled: false } });
+    await until(() => !app.historyOn());
+    let asked = null;
+    panels.confirm = async (title, text) => { asked = text; return true; };
+    await app.run("combineCopy");
+    await until(() => top()?.querySelector(".history-settings"), 5000);
+    check(copyEntry()?.enabled === false && /needs History, which is off/.test(app.commands.combineCopy.label)
+      && /History is off/.test(asked || "") && top()?.querySelector(".history-settings"),
+    "History off: Combine with a Copy… is greyed in the File menu, says why in command search, and run says why and opens Settings ▸ History",
+      `${copyEntry()?.enabled} ${asked}`);
+  } finally {
+    panels.confirm = confirm;
+    panels.pathDialog = pathDialog;
+    app.info.native = native;
+    closeAll();
+    await app.historyCall("set_settings", { changes: { enabled: false } }).catch(() => {});
+    store.setDoc(await rpc("new_document"));
+  }
+}
+
+// History's Compare (compare.js): from the History panel, a checkpoint beside the figure as it is
+// (unsaved changes too): its list says what changed in words, page by page; the pages are drawn
+// only as they come into view, at the engine's set widths; added, removed and changed objects
+// are outlined where they are; a line in the list picks its object out on both sides (↓ the next);
+// the zoom sizes both sides alike with no CSS scale; scrolling one side scrolls the other (unless
+// unticked); the sides can be changed and swapped; closing lets the engine drop them. With History
+// off it still looks; a figure never saved has nothing to compare
+async function compareChecks(app, out) {
+  const run = Date.now().toString(36), path = `${out}/selftest-compare-${run}.mff`;
+  const top = () => [...document.querySelectorAll("dialog[open]")].pop();
+  const closeAll = () => { for (const d of document.querySelectorAll("dialog[open]")) d.close(); };
+  const text = (id, x, t) => ({ id, type: "shape", geom: "rect", textbox: true, frame: [x, 20, 60, 14], rot: 0, flip_h: false, flip_v: false,
+    stroke: null, fill: null, text: { paragraphs: [{ align: "l", runs: [{ t, font: "Helvetica", size: 8, bold: false, italic: false, color: "#000000" }] }],
+      insets: [0, 0, 0, 0], wrap: false, anchor: "t", autofit: "none" } });
+  const confirming = app.autoConfirm;
+  try {
+    // A figure never saved: nothing to compare yet
+    app.autoConfirm = true;
+    store.setDoc(await rpc("new_document"));
+    panels.lastMessage = "";
+    await app.run("compareCheckpoint");
+    check(!top() && /hasn't been saved yet/.test(panels.lastMessage || ""), "Compare with a Checkpoint on a figure never saved says its history starts when it's saved",
+      panels.lastMessage);
+
+    await app.historyCall("set_settings", { changes: { enabled: true } });
+    for (let i = 0; i < 300 && (await app.historyCall("import")).running; i++) await wait(100);
+    // Checkpoint 1: boxes cmpA and cmpB, text "one"; checkpoint 2: cmpA moved, cmpB gone, cmpC added, the
+    // text "two"; then, unsaved, three more pages
+    store.setDoc(await rpc("new_document"));
+    store.update("Compare parts", (doc) => doc.pages[0].items.push(gRectFor("cmpA", 20, 60, 60, 40), gRectFor("cmpB", 120, 60, 60, 40), text("cmpT", 20, "one")));
+    store.markSaved((await app.saveTo(path)).path);
+    const ident = store.doc.meta?.document_id;
+    store.update("Compare edits", (doc) => {
+      const items = doc.pages[0].items;
+      items.find((it) => it.id === "cmpA").frame[0] += 40;
+      items.splice(items.findIndex((it) => it.id === "cmpB"), 1);
+      items.push(gRectFor("cmpC", 60, 160, 50, 30));
+      items.find((it) => it.id === "cmpT").text.paragraphs[0].runs[0].t = "two";
+    });
+    await app.save();
+    for (let i = 0; i < 3; i++) app.addPage();   // (pages 2 to 4: the last far out of view)
+    await settle();
+    const listed = await app.historyCall("list", { doc: ident });
+    check(listed.entries.length === 2 && store.dirty, "two checkpoints made, and unsaved work after them", JSON.stringify(listed.entries.map((e) => e.kind)));
+    const [second, first] = listed.entries;
+
+    // From the History panel: the older checkpoint beside the figure as it is now
+    await app.run("history");
+    let hist = top();
+    const rows = () => [...(hist?.querySelectorAll(".labapp-history-row") || [])];
+    await until(() => rows().length === 2);
+    rows().find((r) => r.dataset.id === first.id)?.click();
+    hist.querySelector("[data-act=compare]")?.click();
+    await until(() => compareViews.last && top()?.classList.contains("compare-dialog"), 8000);
+    let view = compareViews.last;
+    await view?.ready;
+    const dlg = top();
+    const lines = () => [...dlg.querySelectorAll(".compare-line")].map((l) => l.textContent);
+    check(dlg?.classList.contains("compare-dialog") && view.pickers.left.value === `${listed.current}|${first.id}` && view.pickers.right.value === "now",
+      "History's Compare… opens the Compare window: the chosen checkpoint on the left, the figure as it is now on the right",
+      `${view?.pickers.left.value} ${view?.pickers.right.value}`);
+    const said = lines().join(" | ");
+    check(lines().includes("Rectangle — moved") && lines().includes("Rectangle — removed") && lines().includes("Rectangle — added")
+      && lines().includes("Text box “two” — text changed") && lines().some((l) => /^Page 2 — Page added$/.test(l))
+      && lines()[0] === "Page 1",
+    "the list says what changed in words, page by page (moved, removed, added, text changed, a page added)", said);
+
+    // Pages drawn only as they come into view, at the engine's set widths; marks over them
+    const slots = (side) => [...view.sheets[side].querySelectorAll(".compare-slot")];
+    const img = (side, i) => slots(side)[i]?.querySelector("img");
+    // (and, should the fit have asked for a larger drawing meanwhile, until that one is in)
+    const drawnAt = (side) => img(side, 0)?.complete && img(side, 0).naturalWidth > 0
+      && img(side, 0).naturalWidth === Number(new URL(img(side, 0).src).searchParams.get("w"));
+    await until(() => drawnAt("left") && drawnAt("right"), 60000);
+    const w0 = new URL(img("right", 0)?.src || "http://x/").searchParams.get("w");
+    check(img("left", 0)?.naturalWidth > 0 && [240, 480, 960, 1920].includes(Number(w0)) && Number(w0) === img("right", 0).naturalWidth
+      && /\/sides\/[0-9a-f]+\/right\/0\?w=/.test(img("right", 0).src),
+    "each side's page is drawn by the engine, at one of its set widths", `${img("left", 0)?.naturalWidth} ${img("right", 0)?.src}`);
+    check(slots("left")[1]?.classList.contains("empty") && /page added/.test(slots("left")[1]?.textContent),
+      "a page only on one side is shown beside an empty slot", slots("left")[1]?.outerHTML.slice(0, 120));
+    await until(() => view.sheets.right.querySelector(".compare-mark[data-id=cmpC]") && view.sheets.left.querySelector(".compare-mark[data-id=cmpB]"), 20000);
+    const markOf = (side, id) => view.sheets[side].querySelector(`.compare-mark[data-id="${id}"]`);
+    const kk = view.state.zoom * (4 / 3);
+    const mA = markOf("right", "cmpA");
+    check(markOf("right", "cmpC")?.classList.contains("kind-added") && markOf("left", "cmpB")?.classList.contains("kind-removed")
+      && !markOf("right", "cmpB") && !markOf("left", "cmpC") && markOf("left", "cmpA")?.classList.contains("kind-changed") && mA?.classList.contains("kind-changed")
+      && near(parseFloat(mA.style.left), 59.5 * kk, 2) && near(parseFloat(mA.style.width), 61 * kk, 2)
+      && markOf("right", "cmpA").textContent === "moved" && markOf("left", "cmpB").textContent === "removed",
+    "what was added is outlined on the right, what was removed on the left, what changed on both, where each is, with a word",
+    `${mA?.style.left} ${mA?.style.width} at ${kk}: ${[...dlg.querySelectorAll(".compare-mark")].map((m) => `${m.dataset.id}:${m.className}`).join(" ")}`);
+    const widths = new Set([...dlg.querySelectorAll(".compare-mark")].map((m) => getComputedStyle(m).borderTopWidth));
+    check(widths.size === 1, "every outline is the same line weight", [...widths].join());
+    await wait(300);
+    check(img("right", 3) && !img("right", 3).getAttribute("src") && slots("right")[3].offsetTop > view.panes.right.clientHeight + 300,
+      "a page out of view isn't drawn until it comes into view", `${img("right", 3)?.getAttribute("src")} ${slots("right")[3]?.offsetTop}`);
+
+    // A line in the list picks its object out on both sides; ↓ the next one
+    const lineFor = (id) => dlg.querySelector(`.compare-line[data-id="${id}"]`);
+    lineFor("cmpA").click();
+    await wait(100);
+    check(markOf("left", "cmpA").classList.contains("selected") && markOf("right", "cmpA").classList.contains("selected")
+      && !markOf("right", "cmpC").classList.contains("selected") && lineFor("cmpA").getAttribute("aria-selected") === "true"
+      && getComputedStyle(markOf("right", "cmpA")).borderTopWidth === [...widths][0],
+    "clicking a line picks its object out on both sides (filled in, the same line weight)", lineFor("cmpA").className);
+    view.list.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    await wait(100);
+    const next = dlg.querySelector(".compare-line.selected");
+    check(next && next !== lineFor("cmpA") && next.dataset.id && view.state.selected === next.dataset.id,
+      "↓ in the list goes to the next difference", next?.textContent);
+
+    // Zoom: both sides alike, by size (no CSS scale anywhere in the window); scrolling together
+    view.setZoom(2);
+    await settle();
+    const pw = store.doc.pages[0].width * (4 / 3) * 2;
+    check(near(parseFloat(img("left", 0).style.width), pw, 1.5) && near(parseFloat(img("right", 0).style.width), pw, 1.5)
+      && view.zoomBox.field.value === "200%" && [...dlg.querySelectorAll("*")].every((el) => getComputedStyle(el).transform === "none"),
+    "the zoom sizes both sides' pages alike, by their width (no CSS scale)", `${img("left", 0).style.width} ${pw} ${view.zoomBox.field.value}`);
+    await until(() => Number(new URL(img("right", 0).src).searchParams.get("w")) >= Math.min(1920, pw), 3000);
+    check(Number(new URL(img("right", 0).src).searchParams.get("w")) >= Math.min(1920, Math.round(pw)),
+      "zoomed in, a page in view is asked for again at a larger set width", img("right", 0).src);
+    view.panes.left.scrollTop = 300;
+    view.panes.left.scrollLeft = 40;
+    view.panes.left.dispatchEvent(new Event("scroll"));
+    await until(() => near(view.panes.right.scrollTop, view.panes.left.scrollTop, 1.5), 2000);
+    check(near(view.panes.right.scrollTop, view.panes.left.scrollTop, 1.5) && near(view.panes.right.scrollLeft, view.panes.left.scrollLeft, 1.5),
+      "scrolling one side scrolls the other with it", `${view.panes.left.scrollTop} ${view.panes.right.scrollTop}`);
+    const together = dlg.querySelectorAll(".compare-switch input")[1];
+    together.checked = false;
+    together.dispatchEvent(new Event("change"));
+    view.panes.left.scrollTop = 0;
+    view.panes.left.dispatchEvent(new Event("scroll"));
+    await wait(150);
+    check(view.panes.right.scrollTop > 100, "Scroll together unticked: each side scrolls on its own", `${view.panes.right.scrollTop}`);
+    view.panes.right.scrollTop = view.panes.right.scrollHeight;
+    view.panes.right.dispatchEvent(new Event("scroll"));   // (headless Chrome draws no frames to send it)
+    await until(() => img("right", 3)?.getAttribute("src"), 5000);
+    check(img("right", 3)?.getAttribute("src"), "a page scrolled into view is drawn then", `${img("right", 3)?.getAttribute("src")}`);
+
+    // The sides changed: both checkpoints (no page 2 now), then swapped
+    const token1 = view.state.token;
+    view.pickers.right.value = `${listed.current}|${second.id}`;
+    view.pickers.right.dispatchEvent(new Event("change"));
+    await view.ready;
+    check(!lines().some((l) => /Page added/.test(l)) && lines().includes("Rectangle — added") && view.state.token !== token1,
+      "choosing another checkpoint for a side compares that one", lines().join(" | "));
+    const closed1 = await rpc("history_side_diff", token1, "left", "right").then(() => "open", () => "closed");
+    check(closed1 === "closed", "the comparison it replaced is let go", closed1);
+    // (a side chosen twice quickly: the latest choice is what's shown, whichever answer comes first)
+    const shown = lines().join(" | "), token1b = view.state.token;
+    view.pickers.right.value = "now";
+    view.pickers.right.dispatchEvent(new Event("change"));
+    view.pickers.right.value = `${listed.current}|${second.id}`;
+    view.pickers.right.dispatchEvent(new Event("change"));
+    await view.ready;
+    const closed1b = await rpc("history_side_diff", token1b, "left", "right").then(() => "open", () => "closed");
+    check(lines().join(" | ") === shown && view.state.token !== token1b && closed1b === "closed" && !dlg.querySelector(".loading"),
+      "a side chosen again before the last choice was shown: the latest choice is shown, the one it replaced let go",
+      `${lines().join(" | ")} ${closed1b}`);
+    dlg.querySelector(".compare-swap").click();
+    await view.ready;
+    check(view.pickers.left.value === `${listed.current}|${second.id}` && view.pickers.right.value === `${listed.current}|${first.id}`
+      && lines().includes("Rectangle — added") && lines().includes("Rectangle — removed") && lines().includes("Text box “one” — text changed"),
+    "Swap Sides swaps them, and what was added is now what was removed", lines().join(" | "));
+    const token2 = view.state.token;
+    dlg.querySelector(".dialog-actions button[value=close]").click();   // (Close)
+    await wait(100);
+    const closed2 = await rpc("history_side_diff", token2, "left", "right").then(() => "open", () => "closed");
+    check(closed2 === "closed" && top() === hist, "closing the Compare window lets the engine drop both sides (History stays open)", `${closed2} ${top() === hist}`);
+    closeAll();
+
+    // History off: still looks (Compare with a Checkpoint: the newest, the figure having unsaved work)
+    await app.historyCall("set_settings", { changes: { enabled: false } });
+    await app.run("compareCheckpoint");
+    view = compareViews.last;
+    await until(() => top()?.classList.contains("compare-dialog"), 8000);
+    await view.ready;
+    check(top()?.classList.contains("compare-dialog") && view.pickers.left.value === `${listed.current}|${second.id}` && view.pickers.right.value === "now"
+      && [...top().querySelectorAll(".compare-line")].some((l) => /Page added/.test(l.textContent)),
+    "with History off, Compare with a Checkpoint still compares the newest with the figure as it is",
+    `${view.pickers.left.value} ${[...(top()?.querySelectorAll(".compare-line") || [])].map((l) => l.textContent).join(" | ")}`);
+    check(app.commands.compareCheckpoint && !app.commands.compareCheckpoint.hidden, "Compare with a Checkpoint is in command search", "");
+    // In the File menu with its shortcut (⌥⌘C, Ctrl+Alt+C), which opens it
+    const cmpEntry = app.menuSpec().find((m) => m.title === "File").items.find((it) => it.action === "compareCheckpoint");
+    closeAll();
+    const mac = /Mac/.test(navigator.platform);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: mac ? "ç" : "c", code: "KeyC", altKey: true, metaKey: mac, ctrlKey: !mac,
+      bubbles: true, cancelable: true }));
+    await until(() => top()?.classList.contains("compare-dialog"), 8000);
+    check(cmpEntry?.title === "Compare with a Checkpoint…" && cmpEntry.keys === app.commands.compareCheckpoint.keys && /C$/.test(cmpEntry.keys || "")
+      && top()?.classList.contains("compare-dialog"),
+    "File ▸ Compare with a Checkpoint… is in the File menu with its shortcut, which opens it", `${cmpEntry?.keys}`);
+    await compareViews.last?.ready;
+  } finally {
+    app.autoConfirm = confirming;
     closeAll();
     await app.historyCall("set_settings", { changes: { enabled: false } }).catch(() => {});
     store.setDoc(await rpc("new_document"));
@@ -5514,9 +6308,392 @@ async function zoomBoxChecks(app) {
   canvas.fit();
 }
 
+// The view's size changing (6 Dec 2026: the window made bigger left the page small in the top
+// left): at Fit the page fits the new size; a zoom of one's own stays, the middle of the view kept in
+// the middle; View > Fit on Window Resize off keeps Fit's zoom too. The view's size is changed here
+// by the properties panel's width (the window's own size can't be in headless Chrome); the stage's
+// ResizeObserver sees either
+async function resizeFitChecks(app) {
+  store.setDoc(await rpc("new_document"));
+  store.update("Wide page", (doc) => { doc.pages[0].width = 500; doc.pages[0].height = 120; });   // (its zoom set by the view's width)
+  await settle();
+  // What a size change does, worked out
+  check(resizeStep([800, 600], [800, 600], true, true) === null && resizeStep([800, 600], [800.3, 600], true, true) === null
+    && resizeStep([800, 600], [1200, 900], true, true) === "fit"
+    && JSON.stringify(resizeStep([800, 600], [1200, 900], false, true)) === "[200,150]"
+    && JSON.stringify(resizeStep([800, 600], [600, 500], true, false)) === "[-100,-50]",
+  "Fit on resize: no change, a refit at Fit, else the zoom kept and the middle of the view kept in the middle", "");
+  const ws = document.querySelector(".workspace"), keepW = ws.style.getPropertyValue("--right-w");
+  const widthTo = async (rem) => {
+    const was = canvas.viewSize?.join();
+    ws.style.setProperty("--right-w", `${rem}rem`);
+    // (the ResizeObserver's turn; where the page draws no frames, headless, it's done for it)
+    observed = await until(() => canvas.viewSize?.join() !== was, 1000) || observed;
+    if (canvas.viewSize?.join() === was) canvas.layout();
+  };
+  let observed = false;
+  const view = () => { const r = canvas.stage.getBoundingClientRect(); return [r.width, r.height]; };
+  const fitFor = () => {   // (the zoom Fit gives the view as it is, and the page's middle on screen)
+    const p = store.page(), [w, h] = view();
+    return Math.min((w - 64) / (p.width * 96 / 72), (h - 64) / (p.height * 96 / 72));
+  };
+  const middle = () => canvas.toScreen(store.page().width / 2, store.page().height / 2);
+  await app.savePrefs({ fit_on_resize: true });
+  await widthTo(30);
+  canvas.fit();
+  const small = canvas.zoom;
+  await widthTo(15);
+  const [w1, h1] = view(), [mx, my] = middle();
+  check(canvas.atFit() && canvas.zoom > small && near(canvas.zoom, fitFor(), 1e-6) && near(mx, w1 / 2, 0.5) && near(my, h1 / 2, 0.5),
+    "Fit on resize: at Fit, a bigger view fits the page to it again, in the middle", `${small} → ${canvas.zoom} (${fitFor()}), middle ${mx},${my} of ${w1}x${h1}`);
+  canvas.setZoom(0.5);
+  const at = canvas.toPage(...view().map((v) => v / 2));
+  await widthTo(30);
+  const after = canvas.toPage(...view().map((v) => v / 2));
+  check(canvas.zoom === 0.5 && !canvas.atFit() && near(at[0], after[0], 0.5) && near(at[1], after[1], 0.5),
+    "Fit on resize: a zoom of one's own stays as the view changes, the point in the middle of the view staying there",
+    `${canvas.zoom} ${at} → ${after}`);
+  await widthTo(15);
+  canvas.fit();
+  await app.run("toggleFitOnResize");
+  const pressed = document.querySelector('#ribbon [data-pref="fit_on_resize"]')?.getAttribute("aria-pressed");
+  const fitted = canvas.zoom;
+  await widthTo(30);
+  check(app.prefs.fit_on_resize === false && pressed === "false" && app.menuChecks().toggleFitOnResize === false
+    && canvas.zoom === fitted && near(middle()[0], view()[0] / 2, 0.5),
+  "Fit on resize: switched off (View tab, View menu), Fit's zoom stays as the view changes, the page still in the middle",
+  `${app.prefs.fit_on_resize} ${pressed} ${fitted} → ${canvas.zoom}`);
+  await app.run("toggleFitOnResize");
+  check(app.prefs.fit_on_resize === true && document.querySelector('#ribbon [data-pref="fit_on_resize"]')?.getAttribute("aria-pressed") === "true",
+    "Fit on resize: and switched on again", "");
+  if (keepW) ws.style.setProperty("--right-w", keepW); else ws.style.removeProperty("--right-w");
+  await wait(120);
+  canvas.fit();
+}
+
+// The text size and font boxes (6 Dec 2026: as <datalist>s, WebKit listed only the choices that
+// matched the field's text, so after a change the size list came up with one size or none): ▾ lists
+// every size (4 to 72 pt) or every font, before and after a change, whatever was typed; typing a
+// font narrows its list; any size can be typed, decimals too. The properties panel's Font the same
+async function textComboChecks(app) {
+  store.setDoc(await rpc("new_document"));
+  await settle();
+  store.update("Text", (doc) => {
+    doc.pages[0].items.push({ id: "tcA", type: "shape", geom: "rect", textbox: true, frame: [40, 40, 120, 30], rot: 0, stroke: null, fill: null,
+      text: { paragraphs: [{ align: "l", runs: [{ t: "Size me", font: "Helvetica", size: 6 }] }], insets: [0, 0, 0, 0], wrap: false, anchor: "t", autofit: "shape" } });
+  }, { select: ["tcA"] });
+  document.getElementById("rtab-home")?.click();
+  await settle();
+  const size = document.querySelector("#rpanel-home .text-size"), font = document.querySelector("#rpanel-home .text-font");
+  const arrowOf = (f) => f?.parentElement.querySelector(".labapp-zoombox-arrow");
+  const run = () => store.item("tcA").text.paragraphs[0].runs[0];
+  const listed = () => [...(document.querySelector(".labapp-zoombox-list")?.querySelectorAll(".labapp-zoombox-item") || [])];
+  const open = (f) => {
+    arrowOf(f).dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+    arrowOf(f).click();
+    const items = listed();
+    return { names: items.map((l) => l.textContent), ticked: items.find((l) => l.getAttribute("aria-selected") === "true")?.textContent };
+  };
+  const close = (f) => f.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  const typeIn = async (f, value) => {
+    f.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+    f.value = value;
+    f.dispatchEvent(new Event("input", { bubbles: true }));
+    f.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await settle();
+  };
+  const sizes = SIZE_LIST.map((v) => fmt(v, 2)).join();
+  check(SIZE_LIST.length >= 20 && SIZE_LIST[0] === 4 && SIZE_LIST.at(-1) === 72 && parseSize("7,5") === 7.5 && parseSize("9 pt") === 9
+    && parseSize("13.25") === 13.25 && parseSize("abc") === null && parseSize("0.2") === null,
+  "Text size box: 4 to 72 pt to choose from, and any size typed (7,5, 9 pt, 13.25), but not words or under 0.5 pt", sizes);
+  let o = open(size);
+  check(o.names.join() === sizes && o.ticked === "6", "Text size box: ▾ lists every size, the one now ticked", JSON.stringify(o));
+  listed().find((l) => l.textContent === "14")?.click();
+  await settle();
+  check(run().size === 14 && size.value === "14" && !document.querySelector(".labapp-zoombox-list"),
+    "Text size box: a size chosen from the list sizes the text", `${run().size} ${size.value}`);
+  o = open(size);
+  close(size);
+  check(o.names.join() === sizes && o.ticked === "14", "Text size box: after a change ▾ still lists every size, the new one ticked", JSON.stringify(o));
+  await typeIn(size, "13.5");
+  o = open(size);
+  close(size);
+  check(run().size === 13.5 && o.names.join() === sizes && o.ticked === undefined,
+    "Text size box: a size typed (13.5) sizes the text, and ▾ still lists every size", `${run().size} ${JSON.stringify(o)}`);
+  await typeIn(size, "huge");
+  check(run().size === 13.5 && size.value === "13.5", "Text size box: words that aren't a size change nothing", `${run().size} ${size.value}`);
+  // The font: every font, the one now ticked; typing narrows the list; ▾ shows them all again.
+  // Every font: this computer's, with Helvetica (every new text's) and the figure's, wherever it
+  // runs (7 Dec 2026: Windows and Linux have no Helvetica, and ▾ ticked nothing)
+  const fonts = fontChoices(app.fonts, store.doc);
+  o = open(font);
+  close(font);
+  check(fonts.length > 0 && fonts.includes("Helvetica") && o.names.join() === fonts.join() && o.ticked === "Helvetica",
+    "Font box: ▾ lists every font, the one now ticked", `${o.names.length} of ${fonts.length}, ${o.ticked}`);
+  // (as on a computer without Helvetica, and with a figure's font from another: both listed, the
+  // text's ticked, typing finds them; and with no font list at all, Helvetica still there)
+  const installed = app.fonts;
+  let away;
+  try {
+    app.fonts = ["DejaVu Sans", "Liberation Sans", "Noto Sans"];
+    store.update("Text", (doc) => {
+      doc.pages[0].items.push({ id: "tcB", type: "shape", geom: "rect", textbox: true, frame: [40, 90, 120, 30], rot: 0, stroke: null, fill: null,
+        text: { paragraphs: [{ align: "l", runs: [{ t: "From a Mac", font: "Avenir Next", size: 6 }] }], insets: [0, 0, 0, 0], wrap: false, anchor: "t", autofit: "shape" } });
+    }, { select: ["tcA"] });
+    await settle();
+    const elsewhere = open(font);
+    close(font);
+    font.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+    font.value = "helv";
+    font.dispatchEvent(new Event("input", { bubbles: true }));
+    const found = listed().map((l) => l.textContent);
+    close(font);
+    close(font);
+    app.fonts = [];
+    const none = open(font);
+    close(font);
+    away = { elsewhere, found, none };
+  } finally {
+    app.fonts = installed;
+    store.update("Text", (doc) => { doc.pages[0].items = doc.pages[0].items.filter((it) => it.id !== "tcB"); }, { select: ["tcA"] });
+    await settle();
+  }
+  check(away.elsewhere.names.join() === "Avenir Next,DejaVu Sans,Helvetica,Liberation Sans,Noto Sans" && away.elsewhere.ticked === "Helvetica"
+    && away.found.join() === "Helvetica" && away.none.names.join() === "Avenir Next,Helvetica" && away.none.ticked === "Helvetica" && run().font === "Helvetica",
+  "Font box: on a computer without Helvetica, ▾ still lists it, ticked, with the figure's fonts from another computer",
+  `${away.elsewhere.names.join("/")} ticked ${away.elsewhere.ticked}; helv: ${away.found.join("/")}; none: ${away.none.names.join("/")} ticked ${away.none.ticked}; ${run().font}`);
+  const other = fonts.find((f) => !/helv/i.test(f)) || "Arial";
+  await typeIn(font, other);
+  o = open(font);
+  close(font);
+  check(run().font === other && o.names.join() === fontChoices(app.fonts, store.doc).join() && o.ticked === other,
+    "Font box: after a change ▾ still lists every font, the new one ticked", `${run().font} ${o.names.length} ${o.ticked}`);
+  font.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+  font.value = "helv";
+  font.dispatchEvent(new Event("input", { bubbles: true }));
+  const narrowed = listed().map((l) => l.textContent);
+  close(font);
+  close(font);
+  check(narrowed.length > 0 && narrowed.length < fonts.length && narrowed.every((n) => /helv/i.test(n)) && run().font === other,
+    "Font box: typing narrows the list to the fonts with it in their names", narrowed.slice(0, 5).join());
+  // The properties panel's Font: the same box
+  canvas.stage.focus();
+  inspector.render();
+  await settle();
+  const pf = [...document.querySelectorAll("#inspector label")].find((l) => l.textContent === "Font");
+  const field = pf && document.getElementById(pf.htmlFor);
+  o = field ? open(field) : { names: [] };
+  listed().find((l) => l.textContent === "Helvetica")?.click();
+  await settle();
+  inspector.render();
+  await settle();
+  const field2 = document.getElementById([...document.querySelectorAll("#inspector label")].find((l) => l.textContent === "Font")?.htmlFor);
+  const o2 = field2 ? open(field2) : { names: [] };
+  if (field2) close(field2);
+  check(o.names.join() === fontChoices(app.fonts, store.doc).join() && run().font === "Helvetica" && o2.names.join() === o.names.join()
+    && o2.ticked === "Helvetica",
+    "Properties panel's Font: ▾ lists every font, before and after a change", `${o.names.length} ${run().font} ${o2.names.length} ${o2.ticked}`);
+  store.select([]);
+}
+
 // Command search (labapp's web/cmdsearch.js, shared with prose; Matthew, 2 Dec 2026): ⌘⇧P opens
 // it as prose's does, ⌘/ still does; every command with its shortcut and menu; letters in order
 // find one; the ones used lately on top; Return runs, Escape closes; Help ▸ Search Commands… shows ⌘⇧P
+// AI agents (Preferences ▸ AI agents, agents.js): on by default, the ribbon's AI Agents tab after
+// View (Chat, the agent picker, the slider, New conversation, Stop, Settings), View ▸ AI Agents,
+// command search, and the chat beside Properties, compact and in step with the ribbon; a turn with a
+// stand-in agent (agentbin: a folder of stand-ins named claude, codex, gemini and myagent, never a
+// real agent), the figure's file changed on disk taken in as one undo step; switched off, nothing
+// of it anywhere (the panel as it was) and kept off as a choice; on again, back
+async function agentsChecks(app, params) {
+  if (!store.doc) { store.setDoc(await rpc("new_document")); await settle(); }
+  for (const d of document.querySelectorAll("dialog[open]")) d.close();
+  const loaded = () => performance.getEntriesByType("resource").map((r) => r.name).filter((n) => /agentchat|agents\.(js|css)/.test(n));
+  const viewMenu = () => app.menuSpec().find((m) => m.title === "View").items.filter(Boolean);
+  const agentsMenu = () => viewMenu().find((i) => i.title === "AI Agents");
+  const aside = document.getElementById("inspector");
+  const ribbonTabs = () => [...document.querySelectorAll(".ribbon-tabs [role=tab]")].map((t) => t.textContent);
+  const rpanel = () => document.getElementById("rpanel-agents");
+  const rb = (cmd) => rpanel()?.querySelector(`[data-cmd="${cmd}"]`);
+  const searchIds = () => { const box = panels.commandSearch(); const ids = box ? box.shown().map((it) => it.id) : []; box?.close(); return ids; };
+  const noTrace = () => !app.prefs.agents && !document.querySelector(".pane-tabs, #ipane-agents, .labapp-agentchat, #rtab-agents, #rpanel-agents, [data-cmd=toggleAgents], link[data-agents]")
+    && !["toggleAgents", "agentsNew", "agentsStop", "agentsSettings"].some((c) => app.commands[c]) && !agentsMenu() && !window.FA.agentsTab() && inspector.root === aside;
+  // On by default: the ribbon's tab after View, the commands, the menu, the chat's code loaded at the start
+  await until(() => window.FA.agentsTab()?.ctl && rpanel(), 8000);
+  const tab = window.FA.agentsTab();
+  const tabs = ribbonTabs();
+  const ids0 = searchIds();
+  const level0 = rpanel()?.querySelector(".agentchat-level-ribbon .agentchat-slider");
+  check(app.prefs.agents === true && app.prefs.agentsChosen === false && tabs.indexOf("AI Agents") === tabs.indexOf("View") + 1
+    && rb("toggleAgents") && rpanel().querySelector("select.agentchat-picker") && level0 && rb("agentsNew")?.disabled && rb("agentsStop")?.disabled && rb("agentsSettings")
+    && [...rpanel().querySelectorAll(".rgroup-label")].map((l) => l.textContent).join("|") === "Agent|What it may do|Conversation|Settings"
+    && !document.querySelector(".quick [data-cmd=toggleAgents]") && loaded().length > 0
+    && JSON.stringify(agentsMenu()?.items.map((i) => i?.title || i)) === JSON.stringify(["Chat", "New Agent Conversation", "Stop the Agent", "-", "AI Agents Settings…"])
+    && ids0.includes("toggleAgents") && ids0.includes("agentsSettings") && !ids0.includes("agentsStop") && !ids0.includes("agentsNew"),
+  "AI agents on by default: the ribbon's AI Agents tab after View (Chat, the agent picker, the slider, New conversation and Stop greyed, Settings), "
+    + "View ▸ AI Agents and command search have it (Stop and New only while they'd do something), the chat's code loaded at the start, the old ribbon button gone",
+    `${app.prefs.agents} ${app.prefs.agentsChosen} ${tabs} ${JSON.stringify(agentsMenu()?.items.map((i) => i?.title || i))} ${ids0.filter((i) => /gent/.test(i))} ${loaded().length}`);
+  // The panel: Properties and AI agents tabs, Properties showing
+  inspector.render();
+  const ptabs = [...document.querySelectorAll("#inspector > .pane-tabs [role=tab]")];
+  check(ptabs.map((t) => t.textContent).join("|") === "Properties|AI agents" && ptabs[0].getAttribute("aria-selected") === "true"
+    && inspector.root === document.getElementById("ipane-properties") && document.querySelector("#ipane-properties .insp-kind, #ipane-properties .section")
+    && document.getElementById("ipane-agents").hidden,
+  "and the properties panel has Properties and AI agents tabs over it (Properties showing)",
+    `${ptabs.map((t) => `${t.textContent}:${t.getAttribute("aria-selected")}`)} root ${inspector.root?.id}`);
+  const bin = params.get("agentbin");
+  if (!bin) { log(true, "AI agents: the chat itself not tried (no stand-in agents given: agentbin)", ""); return; }
+  // Only the stand-ins: Claude Code, Codex and Gemini CLI's paths and the custom command are theirs
+  // (the self-test looks for no program itself: api.py)
+  const sep = bin.includes("\\") ? "\\" : "/";
+  await rpc("agentchat", "settings", { agent: "custom", level: "ask",
+    custom: { name: "Echo", command: `${bin}${sep}myagent` },
+    paths: { claude: `${bin}${sep}claude`, codex: `${bin}${sep}codex`, gemini: `${bin}${sep}gemini` } });
+  await rpc("agentchat", "detect", { refresh: true });
+  await tab.ctl.reload();
+  await app.refreshPrefs();
+  // Preferences ▸ AI agents: the switch on, each agent program found (here the stand-ins)
+  panels.preferencesDialog("agents");
+  const box = document.getElementById("pref-agents");
+  await until(() => document.querySelector(".agents-settings .agent-row"), 8000);
+  const rows = [...document.querySelectorAll(".agents-settings .agent-row")].map((r) => r.textContent);
+  check(box?.checked && rows.length === 3 && rows.every((r) => !/not found/.test(r) && r.includes(bin)) && document.getElementById("pref-agent-custom-command")?.value.endsWith("myagent")
+    && document.querySelector(".agents-contract-text")?.textContent.includes("{prompt}"),
+  "Preferences ▸ AI agents: on, each agent program found (here the stand-ins) with a path box, the custom command and what it must do",
+    `${box?.checked} ${JSON.stringify(rows)}`);
+  for (const d of document.querySelectorAll("dialog[open]")) d.close();
+  // The ribbon's picker lists them; the panel's line follows it and the slider, and its Change… shows the tab
+  panels.showTab("agents", false);
+  const picker = rpanel().querySelector("select.agentchat-picker");
+  await until(() => [...picker.options].some((o) => o.value === "custom" && o.textContent === "Echo") && picker.options.length === 4, 4000);
+  const pickList = [...picker.options].map((o) => o.textContent);
+  app.run("toggleAgents");
+  const pane = document.getElementById("ipane-agents");
+  const words = () => pane.querySelector(".agentchat-summary-words")?.textContent || "";
+  const compact = await until(() => words() === "Echo · It may: Ask me first", 4000)
+    && !pane.querySelector(".agentchat-picker, .agentchat-slider, .agentchat-new") && rb("toggleAgents").getAttribute("aria-pressed") === "true";
+  const slider = rpanel().querySelector(".agentchat-slider");
+  slider.value = "0";
+  slider.dispatchEvent(new Event("input"));
+  slider.dispatchEvent(new Event("change"));
+  const synced = await until(() => words() === "Echo · It may: Look only", 3000) && (await rpc("prefs_get")).agentChatLevel === "look";
+  await tab.ctl.setLevel("ask");
+  const back = await until(() => words() === "Echo · It may: Ask me first" && slider.value === "1", 3000);
+  // Codex can't stop to ask inside the app: its "Edit files" stop greyed on the ribbon's slider, the panel's note says why
+  picker.value = "codex";
+  picker.dispatchEvent(new Event("change"));
+  const greyed = await until(() => rpanel().querySelectorAll(".agentchat-tick-off").length === 1 && /Codex/.test(words())
+    && !pane.querySelector(".agentchat-level-note, .agentchat-summary-note")?.hidden, 3000);
+  if (params.get("agentsShow") === "ribbon") { document.body.dataset.agentsShot = "ready"; return; }   // (left showing, for a screenshot)
+  picker.value = "custom";
+  picker.dispatchEvent(new Event("change"));
+  await until(() => /^Echo/.test(words()), 3000);
+  panels.showTab("home", false);
+  pane.querySelector(".agentchat-change").click();
+  const change = panels.ribbonTab === "agents";
+  app.run("toggleAgents");
+  check(pickList.join("|") === "Claude Code|Codex|Gemini CLI|Echo" && compact && synced && back && greyed && change,
+  "the ribbon's picker lists the agents found; the chat beside Properties is compact (its line: the agent and what it may do), in step with the ribbon's "
+    + "picker and slider both ways; Codex greys “Edit files” and the panel says why; Change… shows the ribbon's tab",
+    `${pickList} compact ${compact} (${words()}) synced ${synced} back ${back} greyed ${greyed} change ${change}`);
+  // A figure never saved: no folder for the agent (it would be the home folder), so the tab asks
+  // for the figure to be saved first and Send is off
+  const doc0 = store.doc;
+  store.setDoc(await rpc("new_document"));
+  await settle();
+  window.FA.agentsTab().ctl.update();
+  app.run("toggleAgents");
+  const chat = window.FA.agentsTab().chat;
+  await until(() => chat.state().settings, 4000);
+  const panel = pane.querySelector(".labapp-agentchat");
+  const saveFirst = pane.querySelector(".agentchat-blocked"), sendButton = pane.querySelector(".agentchat-send");
+  check(!pane.hidden && document.getElementById("ipane-properties").hidden && app.menuChecks().toggleAgents === true
+    && document.activeElement === pane.querySelector(".agentchat-input") && chat.state().settings.agent === "custom"
+    && panel.scrollWidth <= panel.clientWidth + 1,
+  "the AI agents tab shows the chat (the message box ready), ticked in the View menu, with nothing cut off at the panel's width",
+    `${pane.hidden} ${chat.state().settings?.agent} ${panel.scrollWidth}/${panel.clientWidth}`);
+  const typed = pane.querySelector(".agentchat-input");
+  typed.value = "hello unsaved";
+  typed.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  await settle();
+  check(!store.path && saveFirst && !saveFirst.hidden && /^Save the figure first/.test(saveFirst.textContent) && sendButton.disabled
+    && !chat.conversation() && !/HELLO/.test(chat.text()) && typed.value === "hello unsaved",
+  "an unsaved figure: the tab asks for it to be saved first, Send is off and Return sends nothing (the message stays)",
+    `${saveFirst?.hidden} ${saveFirst?.textContent} ${sendButton.disabled} ${chat.conversation()} ${typed.value}`);
+  if (params.get("agentsShow") === "unsaved") { document.body.dataset.agentsShot = "ready"; return; }   // (left showing, for a screenshot)
+  typed.value = "";
+  // Saved in a folder of its own: Send on, and the agent works there
+  const pathA = await rpc("selftest_scratch", "agents-a.mff", "");
+  const a = await app.saveTo(pathA);
+  store.markSaved(a.path);
+  await settle();
+  check(saveFirst.hidden && !sendButton.disabled && pane.querySelector(".agentchat-where")?.textContent.startsWith("In "),
+    "saved, Send comes on at once and the line under the box says the figure's folder",
+    `${saveFirst.hidden} ${sendButton.disabled} ${pane.querySelector(".agentchat-where")?.textContent}`);
+  // The selection goes to the agent as "The selected objects"
+  const ctx = (await import("./agents.js")).agentContext();
+  check(ctx.selectionHeading === "The selected objects" && ctx.path === a.path,
+    "what the agent is told: the figure's file, and the selection under “The selected objects”", JSON.stringify(ctx));
+  // A plain key typed there stays there (Delete, a tool's letter): the page's objects are left alone
+  const before = store.items().length;
+  pane.querySelector(".agentchat-input").dispatchEvent(new KeyboardEvent("keydown", { key: "r", bubbles: true, cancelable: true }));
+  check(canvas.tool === "select" && store.items().length === before, "keys typed in the chat stay in it (R doesn't choose the rectangle tool)", canvas.tool);
+  // A turn, with the stand-in: the reply, in the figure's folder; the context says the figure
+  const input = pane.querySelector(".agentchat-input");
+  input.value = "hello mosaic";
+  pane.querySelector(".agentchat-send").click();
+  // (headless Chrome's clock runs ahead between requests while the stand-in starts: a long wait on it,
+  // over as soon as the reply is in)
+  const sent = performance.now();
+  await until(() => /HELLO\s+MOSAIC/.test(chat.text()) && chat.state().state === "idle", 90000);
+  info.agentTurnMs = Math.round(performance.now() - sent);
+  const folder = pathA.slice(0, pathA.lastIndexOf(sep));
+  check(/HELLO\s+MOSAIC/.test(chat.text()) && chat.text().includes("working in") && chat.state().state === "idle"
+    && pane.querySelector(".agentchat-where")?.textContent.startsWith("In "),
+  "a message to the agent (a stand-in) gets its reply, working in the figure's folder", `${chat.text()} | ${folder}`);
+  // The figure's own file changed on disk meanwhile: its version taken in as one undo step
+  const other = JSON.parse(JSON.stringify(store.doc));
+  other.meta = { ...(other.meta || {}), title: "Changed by the agent" };
+  const pathB = await rpc("selftest_scratch", "agents-b.mff", "");
+  await rpc("save_document", other, pathB, false, null, null, false);
+  await rpc("selftest_scratch", "agents-a.mff", await rpc("selftest_read", pathB));
+  const historyBefore = store.history.length;
+  await window.FA.agentsTab().checkFile(store.path);
+  check(store.doc.meta.title === "Changed by the agent" && !store.dirty && store.history.length === historyBefore + 1
+    && store.history.at(-1).label === "Open the file's version",
+  "the figure's file changed on disk while the agent worked: its version is offered, and taken in as one undo step", `${store.doc.meta.title} ${store.dirty}`);
+  app.undo();
+  await settle();
+  check(store.doc.meta.title !== "Changed by the agent", "Undo puts back what the editor had", store.doc.meta.title);
+  // From the ribbon: New conversation on once there's one, and it clears it
+  const newOn = rb("agentsNew")?.disabled === false && app.commands.agentsNew && !app.commands.agentsNew.hidden();
+  rb("agentsNew").click();
+  const cleared = await until(() => !chat.conversation() && !/HELLO/.test(chat.text()) && rb("agentsNew").disabled, 3000);
+  check(newOn && cleared && rb("agentsStop").disabled, "the ribbon's New conversation, on after a turn, starts again; Stop stays off while nothing runs",
+    `${newOn} ${cleared} ${rb("agentsStop")?.disabled}`);
+  // Back to Properties, and off (Preferences): the panel exactly as it was, and none of it anywhere
+  app.run("toggleAgents");
+  check(!document.getElementById("ipane-properties").hidden && app.menuChecks().toggleAgents === false, "the command goes back to Properties");
+  if (params.get("agentsShow")) { app.run("toggleAgents"); document.body.dataset.agentsShot = "ready"; return; }   // (left showing, for a screenshot)
+  panels.preferencesDialog("agents");
+  document.getElementById("pref-agents").click();
+  await until(() => noTrace(), 4000);
+  for (const d of document.querySelectorAll("dialog[open]")) d.close();
+  inspector.render();
+  const ids1 = searchIds();
+  const stored = await rpc("prefs_get");
+  check(noTrace() && aside.querySelector(":scope > .insp-kind, :scope > .section") && !ids1.some((i) => /gents/.test(i))
+    && stored.agents === false && stored.agentsChosen === true && (await rpc("agentchat", "state", { wait: false })).on === false,
+  "switched off in Preferences: the ribbon's tab, the panel's tabs, the commands, View ▸ AI Agents and command search's entries gone, the properties panel as it was; kept as a choice",
+    `${noTrace()} ${ids1.filter((i) => /gents/.test(i))} ${stored.agents} ${stored.agentsChosen}`);
+  // On again: back
+  await app.savePrefs({ agents: true });
+  const again = await until(() => window.FA.agentsTab()?.ctl && rpanel() && ribbonTabs().indexOf("AI Agents") === ribbonTabs().indexOf("View") + 1, 8000);
+  check(again && app.commands.toggleAgents && agentsMenu(), "on again: the ribbon's tab, its commands and View ▸ AI Agents are back");
+  store.setDoc(doc0);
+  await settle();
+}
+
 async function commandSearchChecks(app) {
   if (!store.doc) { store.setDoc(await rpc("new_document")); await settle(); }
   for (const d of document.querySelectorAll("dialog[open]")) d.close();
@@ -5632,6 +6809,855 @@ async function visionChecks(app) {
     JSON.stringify(viewMenu?.items.map((it) => it.title || it)));
 }
 
+
+// The text model and its conversions on their own (textformat.js, richtext.js): runs changed over a
+// range, the switches' rule, a selection's look; copying, cutting and pasting runs; and a text put in
+// the editor and read back unchanged, figures from before included (every setting kept, settings
+// the editor doesn't show too), whatever HTML the browser adds read as it shows, positions and the
+// caret's marker. tests/test_text_format.py runs this part in headless Chrome
+async function textModelChecks() {
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const P = (...runs) => ({ align: "l", runs: runs.map(([t, more]) => ({ t, ...more })) });
+  // formatText over part of a paragraph, the rest untouched, neighbours of one look merged
+  const t1 = { paragraphs: [P(["Hello ", { bold: true }], ["world", {}])] };
+  formatText(t1, { start: [0, 3], end: [0, 8] }, { run: (r) => { r.bold = false; } });
+  check(same(t1.paragraphs[0].runs, [{ t: "Hel", bold: true }, { t: "lo wo", bold: false }, { t: "rld" }]),
+    "model: a change over part of the text cuts the runs there (not bold kept as bold: false)", q(JSON.stringify(t1.paragraphs[0].runs)));
+  // The switches: on unless all of it has it; a selection's look, mixed where it differs
+  const runs = [{ t: "a", bold: true }, { t: "b" }];
+  check(switchedOn(runs, "bold") && !switchedOn([{ t: "a", bold: true }], "bold") && switchedOn([], "bold")
+    && scriptOn([{ t: "x", baseline: 0.3 }, { t: "y" }], 0.3) && !scriptOn([{ t: "x", baseline: 0.3 }], 0.3)
+    && switchState(runs, (r) => r.bold) === "mixed" && switchState([{ bold: true }], (r) => r.bold) === true
+    && switchState([{}], (r) => r.bold) === false,
+  "model: a switch turns on unless all of it has it already; its button shows on, mixed or off");
+  const look = lookOf([{ t: "a", bold: true, color: "#D55E00", size: 7 }, { t: "b", color: "#d55e00", size: 8 }]);
+  check(look.bold === MIXED && look.color === "#d55e00" && look.size === MIXED && look.font === "Helvetica" && lookOf([]).bold === undefined,
+    "model: a selection's look: what all of it shares, mixed where it differs", q(JSON.stringify(look)));
+  // Copy, cut and paste: every range cut out and pasted back gives the text again
+  const doc3 = [P(["One ", { bold: true }], ["two", { color: "#0072b2" }]), P(["", { size: 9 }]), P(["Three", { italic: true, size: 8 }], [" four", {}])];
+  const plain = (ps) => ps.map((p) => p.runs.map((r) => r.t).join("")).join("\n");
+  const norm = (ps) => JSON.stringify(ps.map((p) => ({ ...p, runs: p.runs.filter((r, i, all) => r.t || all.every((x) => !x.t)) })));
+  let bad = [];
+  const spots = [];
+  doc3.forEach((p, i) => { for (let c = 0; c <= paraLength(p); c++) spots.push([i, c]); });
+  for (const a of spots) {
+    for (const b of spots) {
+      if (b[0] < a[0] || (b[0] === a[0] && b[1] < a[1])) continue;
+      const ps = clone(doc3), range = { start: a, end: b }, piece = sliceText(ps, range);
+      const at = removeRange(ps, range), end = insertText(ps, at, piece);
+      if (norm(ps) !== norm(doc3) || !same(end, b)) bad.push(`${a}-${b}: ${plain(ps)}`);
+    }
+  }
+  check(!bad.length, `model: all ${spots.length * (spots.length + 1) / 2} ranges of a three-line text cut out and pasted back give it again, the caret after them`,
+    q(bad.slice(0, 3).join(" | ")));
+  const pasted = [P(["ab", {}])];
+  const end2 = insertText(pasted, [0, 1], plainParagraphs("X\nY", { bold: true, t: "zz" }));
+  check(plain(pasted) === "aX\nYb" && same(end2, [1, 1]) && pasted[0].runs[1].bold && pasted[1].runs[0].bold && !pasted[1].runs[1].bold,
+    "model: plain text of two lines pasted in the middle of a line, in one look", q(JSON.stringify(pasted)));
+
+  // The editor: a text filled in and read back
+  const k = 1.7;
+  // (as the editor: its own size the first run's, canvas.positionEditor)
+  const root = h("div", { class: "text-editor", contenteditable: "true", style: { position: "fixed", left: "-2000px", top: "0", whiteSpace: "pre-wrap",
+    fontSize: `${6 * k}px` } });
+  document.body.append(root);
+  const sorted = (v) => JSON.stringify(v, (key, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort()) : x));
+  const roundTrip = (text) => {
+    fillEditor(root, text, k);
+    return readEditor(root, text, k).paragraphs;
+  };
+  const legacy = { paragraphs: [
+    { align: "ctr", line_spacing: { pct: 1.15 }, style: "tsAxis", space_after: 2,
+      runs: [{ t: "Old ", font: "Arial", size: 7, bold: false, italic: false, underline: false, color: "#000000", kern: true },
+        { t: "bold", font: "Arial", size: 7, bold: true, color: "#D55E00", swatch: "swRed", opacity: 0.8 },
+        { t: "2", font: "Arial", size: 7, baseline: 0.3 }, { t: "i", font: "Arial", size: 7, baseline: -0.25, italic: true }] },
+    { align: "r", runs: [{ t: "", size: 12, font: "Times New Roman" }] },
+    { runs: [{ t: "line\nbreak", font: "Font \"Quoted\" Name", size: 5.5, underline: true }, { t: " end", size: 6 }] },
+  ] };
+  const back = roundTrip(legacy);
+  const want = clone(legacy.paragraphs);
+  want[2].align = "l";
+  check(sorted(back) === sorted(want), "editor: a figure's text from before (every setting, those not shown too) is read back exactly as filled in",
+    q(`${JSON.stringify(back)} vs ${JSON.stringify(want)}`));
+  // What the browser adds as it types, read as it shows
+  fillEditor(root, { paragraphs: [P(["Bold", { bold: true, size: 6 }], ["Plain", { size: 6, color: "#0072b2" }])] }, k);
+  const line = root.firstChild, [boldSpan, plainSpan] = line.querySelectorAll("span[data-run]");
+  boldSpan.style.fontWeight = "";   // (execCommand's bold taken off: the span's look gone, its data-run still bold)
+  plainSpan.append(h("b", {}, "1"), h("i", {}, "2"), h("u", {}, "3"), h("sup", {}, "4"), h("font", { color: "#e69f00", face: "Courier" }, "5"),
+    h("span", { style: { fontSize: `${9 * k}px` } }, "6"), h("span", { "data-decor": "", style: { textDecoration: "underline wavy red" } }, "7"));
+  line.append(h("span", { style: { fontWeight: "700", color: "rgb(204, 121, 167)", fontFamily: "Georgia" } }, "8"));
+  const read = readEditor(root, { paragraphs: [P(["x", { size: 6 }])] }, k).paragraphs[0].runs;
+  const by = Object.fromEntries(read.flatMap((r) => [...r.t].map((c) => [c, r])));
+  const sum = (c) => { const r = by[c] || {}; return [r.bold ? "B" : "-", r.italic ? "I" : "-", r.underline ? "U" : "-", r.baseline > 0 ? "^" : "-",
+    String(r.color || "#000000").toLowerCase(), r.font || "Helvetica", r.size ?? 6].join(","); };
+  const got = ["o", "P", "1", "2", "3", "4", "5", "6", "7", "8"].map(sum);
+  // (raised by <sup>: drawn at 2/3 of 7.5 pt, the 5 pt it shows at)
+  const wanted = ["-,-,-,-,#000000,Helvetica,6", "-,-,-,-,#0072b2,Helvetica,6", "B,-,-,-,#0072b2,Helvetica,6", "-,I,-,-,#0072b2,Helvetica,6",
+    "-,-,U,-,#0072b2,Helvetica,6", "-,-,-,^,#0072b2,Helvetica,7.5", "-,-,-,-,#e69f00,Courier,6", "-,-,-,-,#0072b2,Helvetica,9",
+    "-,-,-,-,#0072b2,Helvetica,6", "B,-,-,-,#cc79a7,Georgia,6"];
+  check(got.join(" | ") === wanted.join(" | "),
+    "editor: what the browser adds (its bold taken off, b, i, u, sup, font, sizes, styled spans) is read as it shows; marks over words aren't text's look",
+    q(`${got.join(" | ")} want ${wanted.join(" | ")}`));
+  // Positions: every point in the text and back
+  fillEditor(root, legacy, k);
+  const info = readEditor(root, legacy, k);
+  bad = [];
+  info.paragraphs.forEach((p, i) => {
+    for (let c = 0; c <= paraLength(p); c++) {
+      const [node, off] = toPoint(info, [i, c]), pos = toPosition(info, root, node, off);
+      if (!same(pos, [i, c])) bad.push(`${i},${c} -> ${pos}`);
+    }
+  });
+  check(!bad.length, "editor: every position in a text found in the editor and back", bad.slice(0, 4).join(" | "));
+  // The caret's marker: put between runs, not inside one (an underline would carry on under it)
+  fillEditor(root, { paragraphs: [P(["Under", { underline: true, size: 6 }])] }, k);
+  const tn = root.querySelector("span").firstChild, r0 = document.createRange();
+  r0.setStart(tn, 2);
+  const marker = placeMarker(root, r0, { size: 6, underline: false }, k);
+  marker.firstChild.textContent += "x";
+  const runs2 = readEditor(root, { paragraphs: [P(["Under", { underline: true, size: 6 }])] }, k).paragraphs[0].runs;
+  check(marker.parentNode === root.firstChild && runs2.map((r) => `${r.t}:${!!r.underline}`).join() === "Un:true,x:false,der:true",
+    "editor: a look for what's typed next goes between the runs at the caret; typed there, it's only what's typed",
+    q(JSON.stringify(runs2)));
+  root.remove();
+}
+
+// Text formatting, every way it's done (7 Dec 2026: bold taken off while typing came back when
+// typing ended, and text colour the same: the browser's own commands changed the editor's HTML, not
+// the runs). For each character setting (bold, italic, underline, raised and lowered text, size,
+// font, colour), on a box that hasn't it, has it, or has it on one word; over all the text, a word,
+// words part with and part without it, or only the caret (then typing); from the Home tab, the
+// keys and the properties panel; typing ended by a click elsewhere, Escape, or the focus going
+// away first: what's shown while typing, what the document gets and what the engine draws must be
+// the same, letter by letter, and the buttons must show it (pressed, or "mixed" for some). Then
+// the same on boxes only selected, several at once, a bracket's bold label with one letter not
+// bold, undo, copying and pasting, the browser's own formatting, and the figure saved and reopened
+async function textFormatChecks(app, out) {
+  store.setDoc(await rpc("new_document"));
+  canvas.fit();
+  await settle();
+  store.update("Swatch", (doc) => { doc.swatches = [{ id: "swRed", name: "Vermilion", color: "#d55e00" }]; }, { select: [] });
+  const mod = isMac ? { metaKey: true } : { ctrlKey: true };
+  const group = document.querySelector("#rpanel-home .text-group"), btn = (cmd) => group.querySelector(`[data-cmd="${cmd}"]`);
+  const flush = async () => { await canvas.resolveNow(); };
+
+  // A character's look, as a key: font|size|B|I|U|colour|sup/sub
+  const hex = (css) => {
+    const m = /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/.exec(css || "");
+    return m ? `#${m.slice(1, 4).map((v) => Math.round(+v).toString(16).padStart(2, "0")).join("")}` : String(css || "").toLowerCase();
+  };
+  const keyOf = (l) => [String(l.font).toLowerCase(), +(+l.size).toFixed(2), l.bold ? "B" : "-", l.italic ? "I" : "-", l.underline ? "U" : "-",
+    String(l.color).toLowerCase(), l.baseline > 0 ? "sup" : l.baseline < 0 ? "sub" : "-"].join("|");
+  const lookOfRun = (r, dflt = {}) => ({ font: r.font ?? dflt.font ?? "Helvetica", size: r.size ?? dflt.size ?? 6, bold: !!(r.bold ?? dflt.bold),
+    italic: !!(r.italic ?? dflt.italic), underline: !!(r.underline ?? dflt.underline), color: String(r.color ?? dflt.color ?? "#000000").toLowerCase(),
+    baseline: r.baseline || 0 });
+  // Letters and their looks, from runs ([[t, settings]...]) or paragraphs of runs
+  const charsOf = (paragraphs, dflt) => paragraphs.flatMap((p) => (p.runs || []).flatMap((r) => [...(r.t || "")].filter((c) => c !== "\n")
+    .map((c) => ({ c, look: lookOfRun(r, dflt) }))));
+  const said = (chars) => {
+    const parts = [];
+    for (const { c, look } of chars) {
+      const k = keyOf(look);
+      if (parts.length && parts.at(-1).k === k) parts.at(-1).t += c;
+      else parts.push({ t: c, k });
+    }
+    return parts.map((p) => `${p.t}[${p.k}]`).join("");
+  };
+  // What the editor shows, worked out here from the browser's computed styles (not richtext.js)
+  const shown = () => {
+    const out = [], root = canvas.editor, k = canvas.editing?.k || canvas.k;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const t = n.textContent.replace(/​/g, "");
+      if (!t) continue;
+      const el = n.parentElement, cs = getComputedStyle(el);
+      let underline = false, base = 0;
+      for (let e = el; e && e !== root.parentElement; e = e.parentElement) {
+        const s = getComputedStyle(e);
+        if (/underline/.test(s.textDecorationLine || "")) underline = true;
+        if (!base && e !== root && s.verticalAlign !== "baseline") base = /super/.test(s.verticalAlign) || parseFloat(s.verticalAlign) > 0 ? 1 : -1;
+      }
+      const weight = cs.fontWeight === "bold" ? 700 : cs.fontWeight === "normal" ? 400 : Number(cs.fontWeight);
+      const look = { font: cs.fontFamily.split(",")[0].replace(/["']/g, "").trim(), size: parseFloat(cs.fontSize) / k / (base ? 2 / 3 : 1),
+        bold: weight >= 600, italic: /italic|oblique/.test(cs.fontStyle), underline, color: hex(cs.color), baseline: base };
+      for (const c of t.replace(/ /g, " ")) out.push({ c, look });
+    }
+    return out;
+  };
+  const committed = (id, dflt) => charsOf(store.item(id).text.paragraphs, dflt);
+  // What the engine drew (the page's SVG from it): letters but spaces, each with bold, italic,
+  // underline, colour and drawn size
+  const drawnKey = (l) => [l.bold ? "B" : "-", l.italic ? "I" : "-", l.underline ? "U" : "-", String(l.color).toLowerCase(),
+    +((l.size * (l.baseline ? 2 / 3 : 1)).toFixed(2))].join("|");
+  const drawn = (id) => {
+    const out = [];
+    for (const el of canvas.els.get(id)?.g.querySelectorAll("text") || []) {
+      const st = el.getAttribute("style") || "";
+      const k = [/font-weight:\s*bold/.test(st) ? "B" : "-", /font-style:\s*italic/.test(st) ? "I" : "-", /text-decoration:\s*underline/.test(st) ? "U" : "-",
+        (/fill:\s*(#[0-9a-fA-F]{6})/.exec(st)?.[1] || "").toLowerCase(), +(+(/font-size:\s*([\d.]+)px/.exec(st)?.[1] || 0)).toFixed(2)].join("|");
+      for (const c of el.textContent) if (c.trim()) out.push(`${c}${k}`);
+    }
+    return out.join(" ");
+  };
+  const expectDrawn = (chars) => chars.filter(({ c }) => c.trim()).map(({ c, look }) => `${c}${drawnKey(look)}`).join(" ");
+
+  let n = 0;
+  const box = (runs, y) => {
+    const id = `tf${++n}`;
+    store.update("Text", (doc) => doc.pages[store.pageIndex].items.push({ id, type: "shape", geom: "rect", textbox: true,
+      frame: [20 + (n % 4) * 120, 20 + (Math.floor(n / 4) % 20) * 26, 110, 20], rot: 0, flip_h: false, flip_v: false, stroke: null, fill: null,
+      text: { paragraphs: [{ align: "l", runs: runs.map(([t, more]) => ({ t, font: "Helvetica", size: 6, ...more })) }],
+        insets: [0, 0, 0, 0], wrap: false, anchor: "t", autofit: "shape" } }), { select: [id] });
+    return id;
+  };
+
+  // The settings to switch, and the box's look with each
+  const SWITCHES = {
+    bold: { cmd: "textBold", label: "Bold", key: { key: "b" }, on: { bold: true }, has: (l) => l.bold, set: (l, on) => { l.bold = on; } },
+    italic: { cmd: "textItalic", label: "Italic", key: { key: "i" }, on: { italic: true }, has: (l) => l.italic, set: (l, on) => { l.italic = on; } },
+    underline: { cmd: "textUnderline", label: "Underline", key: { key: "u" }, on: { underline: true }, has: (l) => l.underline,
+      set: (l, on) => { l.underline = on; } },
+    superscript: { cmd: "textSuperscript", label: "Superscript", key: { key: "+", shiftKey: true }, on: { baseline: 0.3 },
+      has: (l) => l.baseline > 0, set: (l, on) => { l.baseline = on ? 0.3 : 0; } },
+    subscript: { cmd: "textSubscript", label: "Subscript", key: { key: "=" }, on: { baseline: -0.25 }, has: (l) => l.baseline < 0,
+      set: (l, on) => { l.baseline = on ? -0.25 : 0; } },
+  };
+  const STARTS = { plain: (sw) => [["Hello world", {}]], on: (sw) => [["Hello world", sw.on]], half: (sw) => [["Hello ", sw.on], ["world", {}]] };
+  // Where the words are highlighted: [from, to) in "Hello world"; caret: at the end, then "!" typed
+  const SELECTIONS = { whole: [0, 11], word: [6, 11], mixed: [3, 8], caret: [11, 11], twice: [0, 11] };
+  const VIAS = ["ribbon", "keys", "panel"];
+  const ENDS = ["click", "escape", "focus"];
+  // A field in the properties panel's Text section, by its label
+  const textPanelField = (text) => {
+    inspector.render();
+    const body = document.querySelector('#inspector .section-body[aria-label="Text"]');
+    const l = [...(body?.querySelectorAll("label") || [])].find((x) => x.textContent === text);
+    return l ? document.getElementById(l.htmlFor) : null;
+  };
+  const panelButton = (label) => {
+    inspector.render();
+    return [...document.querySelectorAll("#inspector button")].find((b) => (b.getAttribute("aria-label") || "").startsWith(label));
+  };
+  const switchBy = async (sw, via) => {
+    if (via === "ribbon") btn(sw.cmd).click();
+    else if (via === "panel") panelButton(sw.label)?.click();
+    else if (canvas.editing) canvas.editor.dispatchEvent(new KeyboardEvent("keydown", { ...mod, ...sw.key, bubbles: true, cancelable: true }));
+    else if (sw.key.key.length === 1 && /[a-z]/.test(sw.key.key)) key(sw.key.key, mod);
+    else btn(sw.cmd).click();   // (raised and lowered text have keys only while typing)
+  };
+  const endTyping = async (how) => {
+    if (how === "escape") canvas.editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    else {
+      // the focus gone to the ribbon first (Tab, or a click on a field), then a click on the page
+      if (how === "focus") group.querySelector(".text-font").focus();
+      const at = screenOf(store.page().width - 4, store.page().height - 4);
+      pointer("pointerdown", at);
+      pointer("pointerup", at, { buttons: 0 });
+      if (how === "focus") group.querySelector(".text-font").blur();
+    }
+    await flush();
+  };
+  const select = (from, to) => canvas.setEditorRange({ start: [0, from], end: [0, to] });
+  const stateOf = (el) => el?.getAttribute("aria-pressed");
+  const want = (chars, from, to) => chars.slice(from, to);
+  // The switch's state over letters: true, "mixed" or false
+  const stateFor = (sw, chars) => {
+    const k = chars.filter(({ look }) => sw.has(look)).length;
+    return k && k === chars.length ? "true" : k ? "mixed" : "false";
+  };
+
+  // 1. While typing, every switch × start × selection, the ways of switching and of ending typing
+  // taken in turn
+  let i = 0, typingBad = 0, typingAll = 0;
+  for (const [name, sw] of Object.entries(SWITCHES)) {
+    for (const [start, runs] of Object.entries(STARTS)) {
+      for (const [how, [from, to]] of Object.entries(SELECTIONS)) {
+        const via = VIAS[i % 3], end = ENDS[Math.floor(i / 3) % 3];
+        i++;
+        const id = box(runs(sw), 0);
+        await flush();
+        canvas.startEdit(id);
+        select(from, to);
+        // What it should become
+        const exp = charsOf([{ runs: runs(sw).map(([t, more]) => ({ t, ...more })) }]);
+        const sel = how === "caret" ? [exp[from - 1]] : want(exp, from, to);
+        const on = !sel.every(({ look }) => sw.has(look));
+        const before = stateFor(sw, sel);
+        textRibbon.refresh();
+        const ribbonBefore = stateOf(btn(sw.cmd)), panelBefore = stateOf(panelButton(sw.label));
+        await switchBy(sw, via);
+        if (how === "twice") await switchBy(sw, via);
+        if (how === "caret") {
+          document.execCommand("insertText", false, "!");
+          const typed = { c: "!", look: { ...exp[from - 1].look } };
+          sw.set(typed.look, on);
+          exp.splice(from, 0, typed);
+        } else {
+          for (const ch of want(exp, from, to)) sw.set(ch.look, on);
+          // (twice: switched again, by the same rule: off if all of it has it now)
+          const again = !want(exp, from, to).every(({ look }) => sw.has(look));
+          if (how === "twice") for (const ch of want(exp, from, to)) sw.set(ch.look, again);
+        }
+        textRibbon.refresh();
+        const seen = said(shown()), ribbonAfter = stateOf(btn(sw.cmd));
+        const afterSel = how === "caret" ? [exp[from]] : want(exp, from, to);
+        await endTyping(end);
+        const got = said(committed(id)), wanted = said(exp), draw = drawn(id), drawWant = expectDrawn(exp);
+        const ok = !canvas.editing && seen === wanted && got === wanted && draw === drawWant && ribbonBefore === before
+          && panelBefore === before && ribbonAfter === stateFor(sw, afterSel);
+        typingAll++;
+        if (!ok) typingBad++;
+        if (!ok || typingBad === 0 && i === 1) {
+          check(ok, `typing: ${name}, ${start} box, ${how} (${via}, ended by ${end}): shown, committed and drawn alike, the buttons showing it`,
+            q(`want ${wanted} | shown ${seen} | committed ${got} | drawn ${draw} (want ${drawWant}) | buttons before ${ribbonBefore}/${panelBefore} (want ${before}), after ${ribbonAfter} (want ${stateFor(sw, afterSel)})`));
+        }
+      }
+    }
+  }
+  check(typingBad === 0, `typing: all ${typingAll} cases of switching bold, italic, underline, superscript and subscript agree (shown = committed = drawn)`,
+    `${typingBad} differ (each reported above)`);
+
+  // 2. Size, font and colour while typing: over all of it, a word, part of two words, or the caret
+  const VALUES = {
+    size: { value: 9, set: (l) => { l.size = 9; }, ribbon: async () => { const f = group.querySelector(".text-size"); f.focus(); f.value = "9";
+      f.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); },
+    panel: async () => { const f = textPanelField("Size"); f.value = "9"; f.dispatchEvent(new Event("change", { bubbles: true })); } },
+    font: { set: (l) => { l.font = "Courier"; }, ribbon: async () => { const f = group.querySelector(".text-font"); f.focus(); f.value = "Courier";
+      f.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); },
+    panel: async () => { const f = textPanelField("Font"); f.focus(); f.value = "Courier";
+      f.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); f.blur(); } },
+    colour: { set: (l) => { l.color = "#d55e00"; }, ribbon: async () => { btn("textColour").click();
+      [...document.querySelectorAll(".context-menu .menu-item")].find((b) => b.textContent.includes("Vermilion"))?.click(); },
+    panel: async () => { const f = document.getElementById(`${textPanelField("Text colour").id}-hex`); f.value = "#D55E00"; f.dispatchEvent(new Event("change", { bubbles: true })); } },
+  };
+  let valueBad = 0, valueAll = 0;
+  for (const [name, v] of Object.entries(VALUES)) {
+    for (const [how, [from, to]] of Object.entries(SELECTIONS)) {
+      if (how === "twice") continue;
+      for (const via of ["ribbon", "panel"]) {
+        const end = ENDS[i++ % 3];
+        const id = box([["Hello ", { bold: true }], ["world", { color: "#0072b2" }]], 0);
+        await flush();
+        canvas.startEdit(id);
+        select(from, to);
+        if (via === "panel") inspector.render();
+        await v[via]();
+        canvas.restoreSelection();
+        const exp = charsOf([{ runs: [{ t: "Hello ", bold: true }, { t: "world", color: "#0072b2" }] }]);
+        if (how === "caret") {
+          document.execCommand("insertText", false, "!");
+          const typed = { c: "!", look: { ...exp[from - 1].look } };
+          v.set(typed.look);
+          exp.splice(from, 0, typed);
+        } else for (const ch of want(exp, from, to)) v.set(ch.look);
+        const seen = said(shown());
+        await endTyping(end);
+        const got = said(committed(id)), wanted = said(exp), draw = drawn(id), drawWant = expectDrawn(exp);
+        const ok = !canvas.editing && seen === wanted && got === wanted && draw === drawWant;
+        valueAll++;
+        if (!ok) {
+          valueBad++;
+          check(false, `typing: ${name} over ${how} (${via}, ended by ${end}): shown, committed and drawn alike`,
+            q(`want ${wanted} | shown ${seen} | committed ${got} | drawn ${draw} (want ${drawWant})`));
+        }
+      }
+    }
+  }
+  check(valueBad === 0, `typing: all ${valueAll} cases of size, font and colour (Home tab and properties panel) agree`, `${valueBad} differ`);
+
+  // 3. Boxes only selected: the switches on all their text, from the Home tab, the keys and the panel
+  let selBad = 0, selAll = 0;
+  for (const [name, sw] of Object.entries(SWITCHES)) {
+    for (const [start, runs] of Object.entries(STARTS)) {
+      for (const via of VIAS) {
+        const id = box(runs(sw), 0);
+        await flush();
+        const exp = charsOf([{ runs: runs(sw).map(([t, more]) => ({ t, ...more })) }]);
+        textRibbon.refresh();
+        const before = stateOf(btn(sw.cmd)), panelBefore = stateOf(panelButton(sw.label)), wantBefore = stateFor(sw, exp);
+        const on = !exp.every(({ look }) => sw.has(look));
+        await switchBy(sw, via);
+        await flush();
+        for (const ch of exp) sw.set(ch.look, on);
+        textRibbon.refresh();
+        const got = said(committed(id)), wanted = said(exp), draw = drawn(id), drawWant = expectDrawn(exp);
+        const ok = got === wanted && draw === drawWant && before === wantBefore && panelBefore === wantBefore
+          && stateOf(btn(sw.cmd)) === stateFor(sw, exp);
+        selAll++;
+        if (!ok) {
+          selBad++;
+          check(false, `selected: ${name}, ${start} box (${via}): committed and drawn as switched, the buttons showing it`,
+            q(`want ${wanted} | committed ${got} | drawn ${draw} (want ${drawWant}) | buttons ${before}/${panelBefore} (want ${wantBefore}), after ${stateOf(btn(sw.cmd))}`));
+        }
+      }
+    }
+  }
+  check(selBad === 0, `selected (not typing): all ${selAll} cases of switching agree`, `${selBad} differ`);
+  // Two boxes, one bold: the button half pressed; Bold puts it on for both, again takes it off
+  const a = box([["Bold", { bold: true }]]), b = box([["Plain", {}]]);
+  store.select([a, b]);
+  textRibbon.refresh();
+  const twoMixed = stateOf(btn("textBold"));
+  btn("textBold").click();
+  const bothOn = [a, b].every((id) => committed(id).every(({ look }) => look.bold));
+  btn("textBold").click();
+  check(twoMixed === "mixed" && bothOn && [a, b].every((id) => committed(id).every(({ look }) => !look.bold)),
+    "two boxes, one bold: Bold shows mixed, puts it on for both, then takes it off", `${twoMixed}, ${bothOn}`);
+
+  // 4. While typing, the buttons follow the caret and the words highlighted, the panel too
+  const fol = box([["Hello ", { bold: true, italic: true }], ["world", { color: "#0072b2" }]]);
+  await flush();
+  canvas.startEdit(fol);
+  const states = [];
+  for (const [from, to] of [[2, 2], [8, 8], [3, 8], [0, 6]]) {
+    select(from, to);
+    textRibbon.refresh();
+    inspector.render();
+    states.push([stateOf(btn("textBold")), stateOf(panelButton("Bold")), group.querySelector(".colour-bar").classList.contains("mixed") ? "mixed" : "one"].join("/"));
+  }
+  await endTyping("escape");
+  check(states.join(" ") === "true/true/one false/false/one mixed/mixed/mixed true/true/one",
+    "while typing, Bold and the colour follow the caret and the words highlighted, in the Home tab and the properties panel", states.join(" "));
+
+  // 5. Undo while typing: ⌘Z right after Bold takes just that back, typing carries on; ⌘⇧Z puts
+  // it back; after typing ends one undo takes the bold off and the words stay
+  const un = box([["Hello world", {}]]);
+  await flush();
+  canvas.startEdit(un);
+  document.execCommand("insertText", false, "Hi there");
+  select(0, 2);
+  canvas.editor.dispatchEvent(new KeyboardEvent("keydown", { key: "b", ...mod, bubbles: true, cancelable: true }));
+  const boldNow = said(shown());
+  canvas.editor.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ...mod, bubbles: true, cancelable: true }));
+  const undone = said(shown()), stillTyping = !!canvas.editing;
+  canvas.editor.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ...mod, shiftKey: true, bubbles: true, cancelable: true }));
+  const redone = said(shown());
+  await endTyping("escape");
+  const afterEnd = said(committed(un));
+  await app.undo();
+  await flush();
+  const afterUndo = said(committed(un));
+  const B = "helvetica|6|B|-|-|#000000|-", P = "helvetica|6|-|-|-|#000000|-";
+  check(boldNow === `Hi[${B}] there[${P}]` && undone === `Hi there[${P}]` && stillTyping && redone === boldNow && afterEnd === boldNow
+    && afterUndo === undone, `${isMac ? "⌘Z" : "Ctrl+Z"} right after Bold while typing takes it back and typing carries on; redo puts it back; after typing ends, Undo takes the bold off and keeps the words`,
+  q([boldNow, undone, redone, afterEnd, afterUndo].join(" || ")));
+
+  // 6. Copying and pasting while typing: words copied in mosaic keep their look; another app's
+  // HTML comes in plain, in the look where it goes; cutting takes the words out
+  const src = box([["Hello ", {}], ["world", { bold: true, color: "#0072b2", size: 8 }]]), dst = box([["Text ", { italic: true }]]);
+  await flush();
+  canvas.startEdit(src);
+  select(6, 11);
+  const dt = new DataTransfer();
+  canvas.editor.dispatchEvent(new ClipboardEvent("copy", { clipboardData: dt, bubbles: true, cancelable: true }));
+  await endTyping("escape");
+  canvas.startEdit(dst);
+  select(5, 5);
+  canvas.editor.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+  const html = new DataTransfer();
+  html.setData("text/html", "<b style='color:red'>X</b>");
+  html.setData("text/plain", "X");
+  canvas.editor.dispatchEvent(new ClipboardEvent("paste", { clipboardData: html, bubbles: true, cancelable: true }));
+  const pasted = said(shown());
+  await endTyping("click");
+  const I = "helvetica|6|-|I|-|#000000|-", W = "helvetica|8|B|-|-|#0072b2|-";
+  check(pasted === `Text [${I}]worldX[${W}]` && said(committed(dst)) === pasted && dt.getData("text/plain") === "world",
+    "copied words paste with their look (bold, colour, size); another app's HTML comes in plain, as the letters before it",
+    q(`${pasted} | committed ${said(committed(dst))} | copied ${dt.getData("text/plain")}`));
+  canvas.startEdit(src);
+  select(0, 6);
+  canvas.editor.dispatchEvent(new ClipboardEvent("cut", { clipboardData: new DataTransfer(), bubbles: true, cancelable: true }));
+  await endTyping("escape");
+  check(said(committed(src)) === `world[${W}]`, "cutting takes the words out, the rest keeping its look", q(said(committed(src))));
+
+  // 7. The browser's own formatting (its Font menu on a right-click): through the runs too; and
+  // whatever HTML the browser makes as it types (a deleted selection's look carried on, its own
+  // bold), what's committed is what was shown
+  const own = box([["Hello world", { bold: true }]]);
+  await flush();
+  canvas.startEdit(own);
+  select(0, 5);
+  const menuBold = new InputEvent("beforeinput", { inputType: "formatBold", bubbles: true, cancelable: true });
+  canvas.editor.dispatchEvent(menuBold);
+  const viaMenu = said(shown());
+  select(6, 11);
+  document.execCommand("bold");   // (the browser's own, as before 7 Dec 2026: what it shows must be what's committed)
+  document.execCommand("styleWithCSS", false, true);
+  document.execCommand("foreColor", false, "#009e73");
+  const line = canvas.editor.querySelector("div");
+  line.append(h("span", { style: { color: "rgb(204, 121, 167)", fontWeight: "700", fontStyle: "italic", fontSize: `${8 * canvas.k}px` } }, "Z"));
+  line.append(h("font", { color: "#e69f00" }, "Q"));
+  line.append(h("u", {}, "U"));
+  const seenOwn = said(shown());
+  await endTyping("click");
+  check(menuBold.defaultPrevented && viaMenu === `Hello[${P}] world[${B}]` && said(committed(own)) === seenOwn && drawn(own) === expectDrawn(committed(own)),
+    "the browser's Font menu goes through the runs; whatever HTML the browser makes itself, what's committed and drawn is what was shown",
+    q(`${viaMenu} | shown ${seenOwn} | committed ${said(committed(own))} | drawn ${drawn(own)} (want ${expectDrawn(committed(own))})`));
+  // Zooming while letters the browser styled itself are in the text: they keep their size in points
+  const zoomed = box([["Size", {}]]);
+  await flush();
+  canvas.startEdit(zoomed);
+  canvas.editor.querySelector("div").append(h("span", { style: { fontSize: `${10 * canvas.k}px` } }, "Ten"));
+  const z0 = canvas.zoom;
+  canvas.setZoom(z0 * 1.5);
+  const zoomSeen = said(shown());
+  canvas.setZoom(z0);
+  await endTyping("escape");
+  check(zoomSeen === `Size[${P}]Ten[helvetica|10|-|-|-|#000000|-]` && said(committed(zoomed)) === zoomSeen,
+    "zooming while typing keeps every letter's size in points, the browser's own too", q(`${zoomSeen} | ${said(committed(zoomed))}`));
+
+  // 8. With only the caret, in an empty new box: Bold, then typing, is bold; underline taken off
+  // inside underlined words applies to what's typed there, not to what's either side
+  store.update("Shape", (doc) => { doc.pages[store.pageIndex].items.push({ ...gRectFor("tfNew", 300, 500, 60, 20), textbox: true, stroke: null }); },
+    { select: ["tfNew"] });
+  await flush();
+  canvas.startEdit("tfNew", true);
+  btn("textBold").click();
+  document.execCommand("insertText", false, "Bold");
+  await endTyping("click");
+  const und = box([["Underlined", { underline: true }]]);
+  await flush();
+  canvas.startEdit(und);
+  select(5, 5);
+  canvas.editor.dispatchEvent(new KeyboardEvent("keydown", { key: "u", ...mod, bubbles: true, cancelable: true }));
+  document.execCommand("insertText", false, "x");
+  const undSeen = said(shown());
+  await endTyping("escape");
+  const U = "helvetica|6|-|-|U|#000000|-";
+  check(committed("tfNew").map(({ c }) => c).join("") === "Bold" && committed("tfNew").every(({ look }) => look.bold)
+    && undSeen === `Under[${U}]x[${P}]lined[${U}]` && said(committed(und)) === undSeen,
+  "with only the caret: Bold in a new box is bold typing; underline off inside underlined words is off for what's typed only",
+  q(`${said(committed("tfNew"))} | ${undSeen} | ${said(committed(und))}`));
+
+  // 9. A bracket's label in bold, one letter not: the letter keeps "not bold" (a run's own setting
+  // over the whole label's), committed, drawn and saved
+  store.update("Bracket", (doc) => doc.pages[store.pageIndex].items.push({ id: "tfBr", type: "bracket", frame: [300, 560, 60, 14], rot: 0, dir: "up",
+    label: "***", bold: true, size: 8, stroke: { color: "#000000", width: 0.5, dash: "solid", cap: "flat", join: "miter", opacity: 1 } }), { select: ["tfBr"] });
+  await flush();
+  canvas.startEdit("tfBr");
+  select(1, 2);
+  canvas.editor.dispatchEvent(new KeyboardEvent("keydown", { key: "b", ...mod, bubbles: true, cancelable: true }));
+  const brSeen = shown().map(({ look }) => (look.bold ? "B" : "-")).join("");
+  await endTyping("click");
+  const brRuns = store.item("tfBr").text?.paragraphs?.[0]?.runs || [];
+  const brDrawn = [...canvas.els.get("tfBr").g.querySelectorAll("text")].map((t) => /font-weight:\s*bold/.test(t.getAttribute("style")) ? "B".repeat(t.textContent.length) : "-".repeat(t.textContent.length)).join("");
+  check(brSeen === "B-B" && brRuns.map((r) => `${r.t}:${r.bold ?? "label"}`).join() === "*:label,*:false,*:label" && brDrawn === "B-B",
+    "a bracket's bold label with one star made not bold: shown, kept (bold: false over the label's bold) and drawn so",
+    q(`${brSeen} | ${JSON.stringify(brRuns)} | ${brDrawn}`));
+
+  // 10. A figure from before: typing in a box and ending without a change changes nothing (no
+  // undo step, the runs exactly as they were)
+  const oldRuns = [["Old ", { bold: false, italic: false, color: "#000000", kern: true }], ["style", { bold: true, swatch: "swRed", color: "#d55e00" }],
+    ["²", { baseline: 0.3, size: 7 }]];
+  const old = box(oldRuns);
+  await flush();
+  const oldText = JSON.stringify(store.item(old).text), steps = store.history.length;
+  canvas.startEdit(old);
+  select(2, 2);
+  await endTyping("escape");
+  check(JSON.stringify(store.item(old).text) === oldText && store.history.length === steps,
+    "typing in an older box and ending without a change leaves its runs exactly as they were", JSON.stringify(store.item(old).text).slice(0, 300));
+
+  // 11. Saved and opened again: every box's runs the same, drawn the same
+  const texts = (doc) => JSON.stringify(doc.pages[0].items.filter((it) => it.text).map((it) => [it.id, it.text, it.bold]));
+  const drawnAll = () => store.items().filter((it) => it.text).map((it) => `${it.id}:${drawn(it.id)}`).join("\n");
+  const before = texts(store.doc), drawnBefore = drawnAll();
+  const path = out ? (await rpc("save_document", store.doc, `${out}/selftest-textformat.mff`).catch(() => null))?.path : null;
+  const reopened = path ? (await rpc("open_document", path)).doc : null;
+  if (reopened) {
+    store.setDoc(reopened);
+    canvas.fit();
+    await flush();
+  }
+  check(reopened && texts(reopened) === before && drawnAll() === drawnBefore,
+    "saved and opened again: every box's runs and how they're drawn are the same", reopened ? "" : "couldn't save");
+  store.select([]);
+}
+
+// Colour tools (colourtools.js, 7 Dec 2026): every colour menu ends with "This figure" (the figure's
+// colours, most used first) and "Recent" (the last ten colours applied anywhere, newest first, each
+// once, kept in the settings), each a row of chips with a callout; a colour counts when applied, the
+// system picker's once it rests. The eyedropper beside every colour picks one from the page (the
+// engine's colour there, a placed plot's too); I starts it for the colour last changed in the
+// selection (else its fill, line or text), or for Recent with nothing selected; Escape cancels
+async function colourToolChecks(app) {
+  store.setDoc(await rpc("new_document"));
+  canvas.fit();
+  await settle();
+  colourTools.stop();
+  colourTools.last = null;
+  await app.savePrefs({ recent_colours: [] });
+  const filled = (id, x, y, fill) => ({ ...gRectFor(id, x, y, 120, 80), fill: { color: fill, opacity: 1 } });
+  const textBox = { id: "ctT", type: "shape", geom: "rect", textbox: true, frame: [40, 300, 160, 24], rot: 0, flip_h: false, flip_v: false,
+    stroke: null, fill: null, text: { paragraphs: [{ align: "l", runs: [{ t: "Colour me", font: "Helvetica", size: 6, color: "#000000" }] }],
+      insets: [0, 0, 0, 0], wrap: false, anchor: "t", autofit: "shape" } };
+  store.update("Colour tools", (doc) => {
+    doc.pages[store.pageIndex].items.push(filled("ctA", 40, 40, "#e69f00"), filled("ctB", 220, 40, "#cc79a7"), textBox);
+    doc.swatches = [{ id: "swBlue", name: "Okabe blue", color: "#0072b2" }];
+  }, { select: ["ctA"] });
+  await settle();
+  const recent = () => (app.prefs.recent_colours || []).join();
+  const menuOpen = () => document.querySelector(".context-menu");
+  const closeMenu = () => document.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+  const openFillMenu = () => {
+    inspector.render();
+    document.querySelector('#inspector [aria-label="Swatches for Fill colour"]')?.click();
+    return menuOpen();
+  };
+  const lastRow = (m) => [...(m?.querySelectorAll(".menu-chips") || [])].pop();
+  const rowsOf = (menu) => [...(menu?.querySelectorAll(".menu-chips") || [])].map((r) => [...r.querySelectorAll(".menu-chip")].map((b) => b.dataset.colour));
+
+  // The expanded menu: swatches, then This figure and Recent under the colours, then the commands
+  let menu = openFillMenu();
+  const order = [...(menu?.children || [])].map((el) => (el.classList.contains("menu-heading") ? `[${el.textContent}]`
+    : el.classList.contains("menu-chips") ? "chips" : el.classList.contains("menu-sep") ? "-" : el.querySelector(".menu-label")?.textContent || ""));
+  check(order.join("|") === "Okabe blue|-|[This figure]|chips|[Recent]|None yet: colours you use appear here|-|Add this colour as a swatch|Swatches…",
+    "colour menu: This figure and Recent rows under the swatches, above the commands (Recent empty at first)", order.join("|"));
+  let rows = rowsOf(menu);
+  // (black: both rectangles' lines and the text; then the fills in the order they're met)
+  check(rows[0]?.join() === "#000000,#e69f00,#cc79a7", "This figure: the figure's colours, most used first, each once", JSON.stringify(rows));
+  const ticked = menu?.querySelector('.menu-chip[aria-checked="true"]')?.dataset.colour;
+  check(ticked === "#e69f00", "the field's own colour is ticked among them", ticked);
+  const tip = tipOf(menu?.querySelector('.menu-chip[data-colour="#cc79a7"]'));
+  check(tip?.name === "#CC79A7" && /Used once in this figure/.test(tip?.desc || ""), "a chip's callout names its colour and says how it's used",
+    JSON.stringify(tip));
+  // A chip applies its colour, which goes first in Recent (here and in the settings)
+  menu?.querySelector('.menu-chip[data-colour="#cc79a7"]')?.click();
+  await settle();
+  check(store.item("ctA").fill.color === "#cc79a7" && !menuOpen() && recent() === "#cc79a7",
+    "clicking a chip colours the fill and puts the colour in Recent", `${store.item("ctA").fill.color} ${recent()}`);
+  await colourTools.saving;
+  let saved = (await rpc("prefs_get")).recent_colours || [];
+  check(saved.join() === "#cc79a7", "Recent is kept in the settings (shared by every figure, kept between launches)", saved.join());
+  // A hex code typed counts; a colour used again moves to the front, never twice
+  inspector.render();
+  const hex = document.querySelector('#inspector input[aria-label="Fill colour hex code"]');
+  hex.value = "#123456";
+  hex.dispatchEvent(new Event("change", { bubbles: true }));
+  await settle();
+  menu = openFillMenu();
+  lastRow(menu)?.querySelector('.menu-chip[data-colour="#cc79a7"]')?.click();
+  await settle();
+  check(recent() === "#cc79a7,#123456", "Recent: newest first, a colour used again moves to the front, no duplicates", recent());
+  // Swatches, the figure's colours and Recent in one menu: a swatch chosen counts too, with its name in its chip
+  menu = openFillMenu();
+  [...(menu?.querySelectorAll(".menu-item") || [])].find((b) => b.querySelector(".menu-label")?.textContent === "Okabe blue")?.click();
+  await settle();
+  menu = openFillMenu();
+  rows = rowsOf(menu);
+  const named = tipOf(lastRow(menu)?.querySelector('.menu-chip[data-colour="#0072b2"]'));
+  check(rows[1]?.[0] === "#0072b2" && named?.name === "Okabe blue #0072B2" && store.item("ctA").fill.swatch === "swBlue",
+    "a swatch chosen goes first in Recent; a chip with a swatch's colour is named after it", `${JSON.stringify(rows)} ${JSON.stringify(named)}`);
+  // Keys in the menu: → along a row, ↓ off it
+  const chips0 = [...(menu?.querySelectorAll(".menu-chips")[0]?.querySelectorAll(".menu-chip") || [])];
+  chips0[0]?.focus();
+  chips0[0]?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+  const right = document.activeElement === chips0[1];
+  document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+  check(right && document.activeElement?.parentElement !== chips0[0]?.parentElement && document.activeElement?.classList.contains("menu-chip"),
+    "keys in the colour menu: → moves along a row of chips, ↓ to the next row", document.activeElement?.className);
+  closeMenu();
+  // Ten at most, newest first
+  for (let i = 0; i < 14; i++) colourTools.used(`#0000${i.toString(16).padStart(2, "0")}`);
+  const ten = app.prefs.recent_colours || [];
+  check(ten.length === RECENT && ten[0] === "#00000d" && ten[9] === "#000004", "Recent keeps the newest ten", ten.join());
+  await colourTools.saving;
+  saved = (await rpc("prefs_get")).recent_colours || [];
+  check(saved.length === RECENT && saved[0] === "#00000d", "and so do the settings", saved.join());
+  // The system picker sends a change for every step of a drag: only the colour it rests on counts
+  await app.savePrefs({ recent_colours: [] });
+  const well = fieldByLabel("Fill colour");
+  for (const c of ["#110000", "#220000", "#330000", "#440000"]) {
+    well.value = c;
+    well.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  const during = recent();
+  await wait(SETTLE_MS);
+  await until(() => recent() === "#440000", 6000);
+  check(during === "" && recent() === "#440000" && store.item("ctA").fill.color === "#440000",
+    "a drag in the system picker counts once, the colour it rests on (not every step)", `${during} → ${recent()}`);
+
+  // The eyedropper beside the colour: its callout; on, then Escape cancels with nothing changed
+  inspector.render();
+  const dropBtn = document.querySelector('#inspector .field.color .eyedrop-btn');
+  const dropTip = dropBtn && tipOf(dropBtn);
+  check(dropBtn?.parentElement.classList.contains("color-row") && dropTip?.name === "Pick the fill colour from the page" && dropTip?.keys === keyLabel("⇧I"),
+    "an eyedropper button beside the colour, its callout naming it and its key", JSON.stringify(dropTip));
+  const steps = store.history.length;
+  dropBtn?.click();
+  check(document.body.classList.contains("eyedropping") && dropBtn?.getAttribute("aria-pressed") === "true" && colourTools.active?.label === "Fill colour",
+    "clicking it turns the eyedropper on (the pointer a pipette over the page, the button lit)", document.body.className);
+  key("Escape");
+  await settle();
+  check(!document.body.classList.contains("eyedropping") && store.history.length === steps && store.selection.join() === "ctA",
+    "Escape cancels it: nothing changed, the selection kept", `${document.body.className} ${store.selection}`);
+  // A click on the page picks the colour drawn there (the other rectangle's fill) for this field
+  inspector.render();
+  document.querySelector('#inspector .field.color .eyedrop-btn')?.click();
+  pointer("pointerdown", screenOf(280, 80));
+  pointer("pointerup", screenOf(280, 80), { buttons: 0 });
+  await until(() => !document.body.classList.contains("eyedropping") && store.item("ctA").fill.color === "#cc79a7", 8000);
+  check(store.item("ctA").fill.color === "#cc79a7" && store.selection.join() === "ctA" && recent().startsWith("#cc79a7")
+    && store.history[store.history.length - 1]?.label === "Fill colour",
+  "a click on the page picks the colour there for the fill, the selection kept, the colour first in Recent",
+  `${store.item("ctA").fill.color} ${store.selection} ${recent()}`);
+
+  // ⇧I: the eyedropper for the colour last changed (here the line), on the selection (I stays Insert picture's)
+  const shiftIKeys = `${isMac ? "⇧" : "Shift+"}I`;
+  check(app.commands.eyedropper?.keys === shiftIKeys && app.commands.insertPicture.keys === "I"
+    && Object.values(app.commands).filter((c) => c.keys === shiftIKeys).length === 1
+    && Object.values(app.commands).filter((c) => c.keys === "I").length === 1,
+  "⇧I is the eyedropper's alone, I Insert picture's alone", `${app.commands.eyedropper?.keys} ${app.commands.insertPicture.keys}`);
+  const plainI = new KeyboardEvent("keydown", { key: "i" }), shiftI = new KeyboardEvent("keydown", { key: "I", shiftKey: true });
+  const shiftIMatches = Object.entries(app.commands).filter(([, c]) => c.match?.(shiftI)).map(([k]) => k);
+  check(app.commands.insertPicture.match(plainI) && !app.commands.eyedropper.match(plainI) && app.commands.eyedropper.match(shiftI)
+    && !app.commands.insertPicture.match(shiftI) && shiftIMatches.join() === "eyedropper",
+  "I inserts a picture, ⇧I starts the eyedropper (and nothing else)", shiftIMatches.join());
+  const editMenu = app.menuSpec().find((m) => m.title === "Edit")?.items || [];
+  check(editMenu.some((it) => it.action === "eyedropper" && it.keys === shiftIKeys), `the Edit menu has Pick Colour from Page (${shiftIKeys})`, "");
+  const iKeyDown = (k) => key(k === "I" ? "I" : "i", k === "I" ? { shiftKey: true } : {});
+  store.select(["ctB"]);
+  colourTools.last = "line";
+  iKeyDown("I");
+  check(colourTools.active?.label === "Line colour", "⇧I: the eyedropper for the colour changed last (the line)", colourTools.active?.label);
+  pointer("pointerdown", screenOf(100, 80));
+  pointer("pointerup", screenOf(100, 80), { buttons: 0 });
+  await until(() => !colourTools.active && store.item("ctB").stroke.color === "#cc79a7", 8000);
+  check(store.item("ctB").stroke.color === "#cc79a7" && store.item("ctB").fill.color === "#cc79a7"
+    && store.history[store.history.length - 1]?.label === "Line colour", "…which takes the colour picked, one undo step",
+  JSON.stringify(store.item("ctB").stroke));
+  // With no colour changed yet, the selection's main colour: a shape's fill, a text box's text
+  colourTools.last = null;
+  iKeyDown("I");
+  const forShape = colourTools.active?.label;
+  iKeyDown("I");
+  const againOff = !colourTools.active;
+  store.select(["ctT"]);
+  iKeyDown("I");
+  const forText = colourTools.active?.label;
+  key("Escape");
+  check(forShape === "Fill colour" && againOff && forText === "Text colour" && !colourTools.active,
+    "⇧I with no colour changed yet: a shape's fill, a text box's text; ⇧I again cancels", `${forShape} ${againOff} ${forText}`);
+  // Nothing selected: a colour for Recent only; a click off the page keeps it on, one outside the page's view cancels
+  store.select([]);
+  iKeyDown("I");
+  const before = JSON.stringify(store.doc.pages[store.pageIndex].items);
+  pointer("pointerdown", screenOf(-40, 80));
+  const stillOn = !!colourTools.active;
+  pointer("pointerdown", screenOf(500, 600));
+  await until(() => !colourTools.active, 8000);
+  check(stillOn && recent().startsWith("#ffffff") && JSON.stringify(store.doc.pages[store.pageIndex].items) === before,
+    "⇧I with nothing selected: off the page it waits; on it, the colour goes to Recent and nothing changes", `${stillOn} ${recent()}`);
+  iKeyDown("I");
+  document.querySelector("#inspector")?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+  check(!colourTools.active && !document.body.classList.contains("eyedropping"), "a click outside the page cancels it", "");
+
+  // The text: the Home tab's Text colour menu has the rows too; its eyedropper picks for the words
+  store.update("Fill", (doc) => { findDeep(doc.pages[store.pageIndex].items, "ctA").fill.color = "#123456"; }, { select: ["ctT"] });
+  await settle();
+  const group = document.querySelector("#rpanel-home .text-group");
+  const ribbonDrop = group?.querySelector(".eyedrop-btn");
+  check(ribbonDrop && !ribbonDrop.disabled && ribbonDrop.previousElementSibling?.dataset.cmd === "textColour",
+    "the Home tab's Text section has an eyedropper beside Text colour", ribbonDrop?.previousElementSibling?.dataset.cmd);
+  await app.run("textColour");
+  menu = menuOpen();
+  const heads = [...(menu?.querySelectorAll(".menu-heading") || [])].map((x) => x.textContent).join();
+  lastRow(menu)?.querySelector('.menu-chip[data-colour="#cc79a7"]')?.click();
+  await settle();
+  const run0 = () => store.item("ctT").text.paragraphs[0].runs[0].color;
+  check(heads === "This figure,Recent" && run0() === "#cc79a7", "the text colour menu has This figure and Recent; a chip colours the text",
+    `${heads} ${run0()}`);
+  ribbonDrop?.click();
+  pointer("pointerdown", screenOf(100, 60));
+  await until(() => !colourTools.active, 8000);
+  await settle();
+  check(run0() === "#123456", "the ribbon's eyedropper colours the text", run0());
+  colourTools.stop();
+
+  // While typing (with the text model, richtext.js): a chip and the eyedropper colour the words
+  // highlighted through the runs, typing carrying on with them still highlighted, and ⌘Z right
+  // after takes the change back; with only the caret, the colour is for what's typed next; I typed
+  // is a letter; Escape cancels the eyedropper and typing carries on
+  store.update("Text", (doc) => {
+    findDeep(doc.pages[store.pageIndex].items, "ctT").text.paragraphs[0].runs = [{ t: "Colour me", font: "Helvetica", size: 6, color: "#000000" }];
+  }, { select: ["ctT"] });
+  await settle();
+  const typedRuns = () => (canvas.editorModel()[0]?.runs || []).filter((r) => r.t).map((r) => `${r.t}:${(r.color || "#000000").toLowerCase()}`).join("|");
+  const typingOn = () => canvas.editing?.id === "ctT" && document.activeElement === canvas.editor;
+  const rangeNow = () => JSON.stringify(canvas.editorRange());
+  canvas.startEdit("ctT");
+  canvas.setEditorRange({ start: [0, 7], end: [0, 9] });
+  textRibbon.refresh();
+  await app.run("textColour");
+  menu = menuOpen();
+  menu?.querySelector('.menu-chip[data-colour="#cc79a7"]')?.click();
+  await settle();
+  const chipRuns = typedRuns(), chipTyping = typingOn(), chipRange = rangeNow();
+  const chipBar = group.querySelector(".colour-bar").style.background;
+  check(chipRuns === "Colour :#000000|me:#cc79a7" && chipTyping && chipRange === '{"start":[0,7],"end":[0,9]}' && /204, 121, 167|cc79a7/i.test(chipBar),
+    "typing: a chip colours only the words highlighted, typing carries on with them highlighted, the button showing the colour",
+    `${chipRuns} ${chipTyping} ${chipRange} ${chipBar}`);
+  canvas.setEditorRange({ start: [0, 5], end: [0, 9] });
+  textRibbon.refresh();
+  check(group.querySelector(".colour-bar").classList.contains("mixed"), "typing: words of two colours highlighted show the colour mixed", "");
+  const undone = canvas.undoTyping(false);
+  check(undone && typedRuns() === "Colour me:#000000" && typingOn(), "typing: ⌘Z right after takes the colour back, typing carrying on",
+    `${undone} ${typedRuns()}`);
+  // The ribbon's eyedropper on "Colour": picked from the rectangle (#123456), typing carries on
+  canvas.setEditorRange({ start: [0, 0], end: [0, 6] });
+  textRibbon.refresh();
+  ribbonDrop.click();
+  const dropOn = !!colourTools.active;
+  pointer("pointerdown", screenOf(100, 60));
+  await until(() => !colourTools.active && typedRuns() !== "Colour me:#000000", 8000);
+  await settle();
+  const dropRuns = typedRuns(), dropTyping = typingOn(), dropRange = rangeNow();
+  check(dropOn && dropRuns === "Colour:#123456| me:#000000" && dropTyping && dropRange === '{"start":[0,0],"end":[0,6]}' && recent().startsWith("#123456"),
+    "typing: the eyedropper colours the words highlighted, without ending typing; the colour first in Recent",
+    `${dropOn} ${dropRuns} ${dropTyping} ${dropRange} ${recent()}`);
+  // Only the caret: the colour picked is for what's typed next
+  canvas.setEditorRange({ start: [0, 9], end: [0, 9] });
+  textRibbon.refresh();
+  ribbonDrop.click();
+  pointer("pointerdown", screenOf(280, 80));
+  await until(() => !colourTools.active, 8000);
+  await settle();
+  const caretTyping = typingOn();
+  document.execCommand("insertText", false, "!");
+  check(caretTyping && typedRuns() === "Colour:#123456| me:#000000|!:#cc79a7",
+    "typing: the eyedropper with only the caret colours what's typed next", `${caretTyping} ${typedRuns()}`);
+  // The properties panel's Text colour eyedropper, on "me"
+  canvas.setEditorRange({ start: [0, 7], end: [0, 9] });
+  inspector.render();
+  const panelDrop = document.querySelector('#inspector .section-body[aria-label="Text"] .eyedrop-btn');
+  panelDrop?.click();
+  const panelOn = colourTools.active?.label === "Text colour";
+  canvas.setEditorRange({ start: [0, 2], end: [0, 2] });   // (as a real click on the page can move the text's selection)
+  pointer("pointerdown", screenOf(100, 60));
+  await until(() => !colourTools.active, 8000);
+  await settle();
+  check(panelOn && typedRuns() === "Colour:#123456| :#000000|me:#123456|!:#cc79a7" && typingOn(),
+    "typing: the properties panel's eyedropper colours the words highlighted when it was switched on", `${panelOn} ${typedRuns()}`);
+  // I and ⇧I typed are letters (no picture inserted, no eyedropper); Escape with the eyedropper on cancels it, typing carrying on
+  const insertsBefore = app.commands.insertPicture.run;
+  let inserted = false;
+  app.commands.insertPicture.run = () => { inserted = true; };
+  for (const [k, shiftKey] of [["i", false], ["I", true]]) {
+    canvas.editor.dispatchEvent(new KeyboardEvent("keydown", { key: k, shiftKey, bubbles: true, cancelable: true }));
+  }
+  app.commands.insertPicture.run = insertsBefore;
+  const iStarted = !!colourTools.active || inserted;
+  ribbonDrop.click();
+  canvas.editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  check(!iStarted && !colourTools.active && !!canvas.editing, "typing: I and ⇧I are letters (no picture, no eyedropper); Escape cancels the eyedropper and typing carries on",
+    `${iStarted} ${!!canvas.editing}`);
+  canvas.editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  await settle();
+  const kept = store.item("ctT").text.paragraphs[0].runs.filter((r) => r.t).map((r) => `${r.t}:${(r.color || "#000000").toLowerCase()}`).join("|");
+  check(!canvas.editing && kept === "Colour:#123456| :#000000|me:#123456|!:#cc79a7", "typing ended: the document has the colours as shown", kept);
+  colourTools.stop();
+}
+
 export async function run(app, params) {
   let keepAids = false;
   const given = (params.get("files") || "").split(",").filter(Boolean);
@@ -5672,18 +7698,28 @@ export async function run(app, params) {
     if (params.get("only") === "glass") { await glassChecks(app); throw ONLY; }
     if (params.get("only") === "tips") { await tipsChecks(app); throw ONLY; }
     if (params.get("only") === "zoombox") { await zoomBoxChecks(app); throw ONLY; }
+    if (params.get("only") === "resizefit") { await resizeFitChecks(app); throw ONLY; }
+    if (params.get("only") === "textcombo") { await textComboChecks(app); throw ONLY; }
     if (params.get("only") === "cmdsearch") { await commandSearchChecks(app); throw ONLY; }
+    if (params.get("only") === "colourtools") { await colourToolChecks(app); throw ONLY; }
+    if (params.get("only") === "agents") { await agentsChecks(app, params); throw ONLY; }
     if (params.get("only") === "rename") { await renameChecks(app, out); throw ONLY; }
     if (params.get("only") === "keeping") { await keepingChecks(app, out); throw ONLY; }
     if (params.get("only") === "history") { await historyChecks(app, out); throw ONLY; }
+    if (params.get("only") === "transfer") { await historyTransferChecks(app, out); throw ONLY; }
+    if (params.get("only") === "combine") { await combineChecks(app, out); throw ONLY; }
+    if (params.get("only") === "compare") { await compareChecks(app, out); throw ONLY; }
     if (params.get("only") === "pagedrag") { await pageDragChecks(app); throw ONLY; }
     if (params.get("only") === "pageselect") { await pageSelectChecks(app); throw ONLY; }
     if (params.get("only") === "clickthrough") { await clickThroughChecks(app); throw ONLY; }
+    if (params.get("only") === "textformat") { await textFormatChecks(app, out); throw ONLY; }
+    if (params.get("only") === "textmodel") { await textModelChecks(); throw ONLY; }
     if (params.get("only") === "textribbon") { await textRibbonChecks(app); throw ONLY; }
     if (params.get("only") === "journallabels") { await journalLabelChecks(app); throw ONLY; }
     if (params.get("only") === "journalchecks") { await journalCheckChecks(app); throw ONLY; }
     if (params.get("only") === "dangerous") { await dangerousModeChecks(app); throw ONLY; }
     if (params.get("only") === "refresh") { await refreshAllChecks(app); throw ONLY; }
+    if (params.get("only") === "reloadreset") { await reloadResetChecks(app); throw ONLY; }
     if (params.get("only") === "arrangetab") { await arrangeTabChecks(app); throw ONLY; }
     if (params.get("only") === "sizestrip") { await sizeStripChecks(app); throw ONLY; }
     if (params.get("only") === "groupresize") { await groupResizeChecks(app); throw ONLY; }
@@ -5695,8 +7731,10 @@ export async function run(app, params) {
     if (params.get("only") === "turnflip") { await turnFlipChecks(app); throw ONLY; }
     if (params.get("only") === "dashspacing") { await dashSpacingChecks(app); throw ONLY; }
     if (params.get("only") === "multilook") { await multiLookChecks(app); throw ONLY; }
+    if (params.get("only") === "spelling") { await spellingChecks(app, spellingHelpers(params)); throw ONLY; }
     if (params.get("only") === "freeform") { await freeformChecks(app); throw ONLY; }
     if (params.get("only") === "areagap") { await areaGapChecks(app); throw ONLY; }
+    if (params.get("only") === "objectstyles") { await objectStyleChecks(app, out); throw ONLY; }
     // In a 1440 px window (the app's own size) each ribbon tab is one row, the drawing tools fit
     // down the side without scrolling, and nothing spills off the window
     const ribbonTabs = [...document.querySelectorAll(".rtab")];
@@ -5710,7 +7748,8 @@ export async function run(app, params) {
     });
     openTab.click();
     const toolbox = document.getElementById("toolbox");
-    check(ribbonTabs.length === 5 && tabRows.every((n) => n === 1) && toolbox.scrollHeight <= toolbox.clientHeight + 1
+    // (five, and AI Agents after them while Preferences ▸ AI agents is on, its default)
+    check(ribbonTabs.length === (app.prefs.agents ? 6 : 5) && tabRows.every((n) => n === 1) && toolbox.scrollHeight <= toolbox.clientHeight + 1
       && document.body.scrollWidth <= window.innerWidth + 1, "each ribbon tab fits on one row and the tools fit down the side",
     `rows ${tabRows}; tools ${toolbox.scrollHeight}/${toolbox.clientHeight}; width ${document.body.scrollWidth}`);
     check(near(store.page().width, 210 * MMPT) && near(store.page().height, 297 * MMPT), "new pages are A4", pageSize());
@@ -6980,18 +9019,28 @@ export async function run(app, params) {
     await glassChecks(app);
     await tipsChecks(app);
     await zoomBoxChecks(app);
+    await resizeFitChecks(app);
+    await textComboChecks(app);
     await commandSearchChecks(app);
+    await colourToolChecks(app);
+    await agentsChecks(app, params);
     if (out) await renameChecks(app, out);
     if (out) await keepingChecks(app, out);
     if (out) await historyChecks(app, out);
+    if (out) await historyTransferChecks(app, out);
+    if (out) await combineChecks(app, out);
+    if (out) await compareChecks(app, out);
     await pageDragChecks(app);
     await pageSelectChecks(app);
     await clickThroughChecks(app);
     await textRibbonChecks(app);
+    await textModelChecks();
+    await textFormatChecks(app, out);
     await journalLabelChecks(app);
     await journalCheckChecks(app);
     await dangerousModeChecks(app);
     await refreshAllChecks(app);
+    await reloadResetChecks(app);
     await arrangeTabChecks(app);
     await sizeStripChecks(app);
     await groupResizeChecks(app);
@@ -7005,6 +9054,7 @@ export async function run(app, params) {
     await multiLookChecks(app);
     await freeformChecks(app);
     await areaGapChecks(app);
+    await objectStyleChecks(app, out);
     store.setDoc(keepDoc);
     store.autosaveKey = keepKey;
     store.dirty = keepDirty;
@@ -7817,6 +9867,15 @@ export async function run(app, params) {
     prefDlg.close();
 
     await macMenuChecks(app);
+    {
+      // Spelling (selftest_spelling.js), on figures of its own; this figure back afterwards
+      const keptDoc = store.doc, keptPage = store.pageIndex;
+      await spellingChecks(app, { ...spellingHelpers(params), shot: null });
+      store.setDoc(keptDoc);
+      store.setPage(keptPage);
+      canvas.fit();
+      await settle();
+    }
 
     // Export, save and reopen
     if (out) {

@@ -24,9 +24,12 @@ import { spacedStarts } from "./gaps.js";
 import { panels } from "./panels.js";
 import { citeDialog } from "./cite.js";
 import { textRibbon } from "./textribbon.js";
+import { colourTools } from "./colourtools.js";
+import { historyNotice, restoreNotice } from "../../labapp/history.js";   // (History's notices in the status bar)
 import { installTips } from "../../labapp/tips.js";   // (a button's callout, shared with prose: labapp's web/tips.js)
 import { isSearchKey } from "../../labapp/cmdsearch.js";   // (command search's ⌘⇧P, shared with prose)
 import { updates } from "./updates.js";
+import { spelling } from "./spelling.js";   // (spelling while typing and Check Spelling, shared with prose: labapp's web/spelling.js)
 import { rulers } from "./rulers.js";
 import { splitters } from "./splitters.js";
 import { findItem, store } from "./store.js";
@@ -38,11 +41,13 @@ import { dropLost, hiddenOf, liftedFrom, lostAfterUpdate, putBack } from "./lift
 import { followPValues, pStyle, stackLevels, upgradeDoc } from "./brackets.js";
 import { colourHolders, swatchById } from "./swatches.js";
 import { PARA_FORMAT, RUN_FORMAT, applyTextStyle, applyToParagraph, formatOf, restyle, labelItems, setFormat } from "./textstyles.js";
-import { KEYS as LOOK, applyObjectStyle, formatOf as lookOf, restyle as restyleObjects } from "./objectstyles.js";
+import { applyAspects, applyObjectStyle, formatOf as lookOf, restyle as restyleObjects, setAspects, styledObjects, takeLook,
+  tickedAspects } from "./objectstyles.js";
 import { installDialogDrag } from "./dragdialog.js";
 import { GLASS_LEVELS, glass, glassLevel } from "./glass.js";
 import { canMove, containerAt, moveItems } from "./layers.js";
 import { cropToDrawnShape, drawnPair, ratioEntries, selectedPicture } from "./crop.js";
+import { previousAdjustments, restoreAdjustments, sourceSize, takeNewFile } from "./reloadreset.js";
 import {
   MOD, UNIT_LABEL, announce, clone, describeItem, display, fmt, h, isMac, itemBBox, itemLabel, itemsBBox, lengthText, lineMidpoints,
   roundStep, shapeCatalog, toUnit, uid,
@@ -51,7 +56,7 @@ import {
 // Settings each window keeps for itself, though saved for the next window to start with: the
 // view switches and the interface's state (tabs, folded sections, panel widths). The rest are
 // the app's, the same in every window
-const WINDOW_PREFS = ["show_rulers", "show_grid", "show_guides", "snap", "show_page_edge", "dim_off_page", "ribbon_tab", "inspector_tabs",
+const WINDOW_PREFS = ["show_rulers", "show_grid", "show_guides", "snap", "show_page_edge", "dim_off_page", "fit_on_resize", "ribbon_tab", "inspector_tabs",
   "inspector_closed", "panel_widths"];
 
 const app = {
@@ -106,16 +111,22 @@ const app = {
         { title: "Close", selector: "performClose:", keys: `${M}W` }, c("Save", "save"), c("Save As…", "saveAs"),
         c("Save Checkpoint…", "saveCheckpoint"), c("Rename…", "rename"), tick("AutoSave", "toggleAutoSave"),
         // (History replaces Browse Versions while it's on: labapp's history.js, Settings ▸ History)
-        c("History…", "history"), ...(this.historyOn() ? [] : [c("Browse Versions…", "browseVersions")]), "-",
+        // (Combine with a Copy greyed while History is off: run from command search, it says why)
+        c("History…", "history"), c("Compare with a Checkpoint…", "compareCheckpoint"),
+        c("Combine with a Copy…", "combineCopy", { enabled: this.historyOn() }),
+        ...(this.historyOn() ? [] : [c("Browse Versions…", "browseVersions")]),
+        c("Restore from Backup…", "restoreFromBackup"), "-",
         c("Refresh All Pictures", "refreshAll"), "-",
-        c("Export…", "export"), c("Check Before Export…", "preflight"), c("Figure Report…", "figureReport")] },
+        c("Export…", "export"), c("Export with History…", "exportWithHistory"), c("Check Before Export…", "preflight"),
+        c("Figure Report…", "figureReport")] },
       { title: "Edit", items: [c("Undo", "undo"), c("Redo", "redo"), "-",
         c("Cut", "cut"), c("Copy", "copy"), c("Paste", "paste"), c("Paste as Picture", "pastePicture"),
         c("Duplicate", "duplicate"), c("Transform Again", "transformAgain"), c("Delete", "delete"), c("Select All", "selectAll"),
         { title: "Select Same", items: SAME.map(([what, name]) => c(name.replace(/\b(?!and\b|of\b)\w/g, (ch) => ch.toUpperCase()), sameCommand(what))) }, "-",
-        c("Copy Style", "copyStyle"), c("Paste Style", "pasteStyle")] },
+        c("Copy Style", "copyStyle"), c("Paste Style", "pasteStyle"), c("Pick Colour from Page", "eyedropper"), "-",
+        c("Check Spelling…", "checkSpelling"), tick("Check Spelling While Typing", "toggleSpelling")] },
       { title: "View", items: [c("Zoom In", "zoomIn"), c("Zoom Out", "zoomOut"), c("True Size", "zoom100"),
-        c("Fit Page in Window", "zoomFit"), c("Centre Page", "centrePage"), "-",
+        c("Fit Page in Window", "zoomFit"), tick("Fit on Window Resize", "toggleFitOnResize"), c("Centre Page", "centrePage"), "-",
         tick("Rulers", "toggleRulers"), tick("Grid", "toggleGrid"), tick("Guides", "toggleGuides"), tick("Snap", "toggleSnap"),
         tick("Arrow Keys Follow the Zoom", "toggleNudgeZoom"), tick("Scale Text and Lines with Groups", "toggleScaleTextLines"),
         tick("Dangerous Mode", "toggleDangerous"), "-",
@@ -123,6 +134,11 @@ const app = {
         { title: "Glass", items: GLASS_LEVELS.map(([k, name]) => tick(name, `glass_${k}`)) },
         { title: "Colour-Vision Preview", items: [...VISION.map(([mode, title]) => tick(title, `vision:${mode}`)), "-",
           c("Side by Side…", "compareVision")] }, "-",
+        // (only while Preferences ▸ AI agents is on: agents.js adds the commands)
+        ...(this.commands.toggleAgents ? [{ title: "AI Agents", items: [tick("Chat", "toggleAgents"),
+          c("New Agent Conversation", "agentsNew", { enabled: !this.commands.agentsNew.hidden() }),
+          c("Stop the Agent", "agentsStop", { enabled: !this.commands.agentsStop.hidden() }), "-",
+          c("AI Agents Settings…", "agentsSettings")] }, "-"] : []),
         { title: "Enter Full Screen", selector: "toggleFullScreen:", keys: "⌃⌘F" }] },
       { title: "Window", window: true },
       { title: "Help", help: true, items: [c("Keyboard Shortcuts and Help", "shortcuts"), c("Search Commands…", "commandSearch"), "-",
@@ -136,11 +152,12 @@ const app = {
   menuChecks() {
     const vision = canvas.colourVision || "normal";
     return { toggleRulers: !!this.prefs.show_rulers, toggleGrid: !!this.prefs.show_grid, toggleGuides: !!this.prefs.show_guides,
-      toggleSnap: !!this.prefs.snap, toggleNudgeZoom: !!this.prefs.nudge_zoom, toggleDangerous: !!this.dangerous,
-      toggleScaleTextLines: !!this.prefs.scale_text_lines,
+      toggleSnap: !!this.prefs.snap, toggleNudgeZoom: !!this.prefs.nudge_zoom, toggleFitOnResize: this.prefs.fit_on_resize !== false, toggleDangerous: !!this.dangerous,
+      toggleScaleTextLines: !!this.prefs.scale_text_lines, toggleSpelling: this.prefs.spelling !== false,
       togglePageEdge: this.prefs.show_page_edge !== false, toggleDimOffPage: this.prefs.dim_off_page !== false,
       togglePreview: !!canvas.preview, toggleAutoSave: !!store.doc?.meta?.autosave,
       ...Object.fromEntries(GLASS_LEVELS.map(([k]) => [`glass_${k}`, glassLevel(this.prefs.glass) === k])),
+      ...(this.commands.toggleAgents ? { toggleAgents: !!agentsTab?.showing } : {}),
       ...Object.fromEntries(VISION.map(([mode]) => [`vision:${mode}`, vision === mode])) };
   },
   syncMenus() {
@@ -157,6 +174,12 @@ const app = {
   // Cut, Copy, Paste, Undo, Redo, Select All or Delete from the Mac menu bar: true when a text
   // field has the focus (it does them itself, from AppKit), else the editor's command
   menuEdit(action) {
+    // Typing in a box: Undo and Redo take back a change from the ribbon first, as ⌘Z does there
+    // (canvas.undoTyping; the web view's own undo can't see it: 7 Dec 2026). Not twice for one
+    // press that the page's key handling took already
+    if ((action === "undo" || action === "redo") && canvas.editing) {
+      if (performance.now() - (canvas.editing.keyUndoAt ?? -1e9) < 400 || canvas.undoTyping(action === "redo")) return false;
+    }
     if (isField(document.activeElement)) return true;
     this.menu(action);
     return false;
@@ -267,6 +290,7 @@ const app = {
     if (res.report?.length) panels.reportDialog("Imported from PowerPoint", res.report);
     announce(`Opened ${res.doc.meta?.title || "document"}, ${res.doc.pages.length} pages`);
     if (res.newer) updates.newerDocument(res.newer);
+    if (res.history && res.path) this.historyFromFile(res.path);   // (exported with its history: taken in, not waited for)
     return true;
   },
   // Documents double-clicked in the Finder (or chosen with Open With, or dropped on the Dock
@@ -332,7 +356,9 @@ const app = {
   async autoSaveFile(version) {
     const path = store.path;
     try {
-      if (!(await this.saveTo(path, { auto: true }))) {
+      const res = await this.saveTo(path, { auto: true });
+      if (res?.outside) announce(`AutoSave saved ${path.split(/[\\/]/).pop()}${this.outsideNote(res)}`);
+      if (!res) {
         // (History's question about a copy made outside mosaic, cancelled: AutoSave waits for a save)
         this.autoSaveHeld = path;
         announce(`AutoSave waits until ${path.split(/[\\/]/).pop()} is saved (${this.commands.save.keys}); a recovery copy is kept meanwhile`);
@@ -385,7 +411,11 @@ const app = {
     store.markSaved(res.path);
     this.autoSaveHeld = null;
     rpc("discard_autosave", store.autosaveKey).catch(() => {});
-    announce(`Saved ${res.path.split(/[\\/]/).pop()}` + (res.warnings.length ? `, with ${res.warnings.length} warnings` : ""));
+    announce(`Saved ${res.path.split(/[\\/]/).pop()}` + (res.warnings.length ? `, with ${res.warnings.length} warnings` : "")
+      + this.outsideNote(res));
+    // (History's size notice comes from its upkeep after the save: asked for here too, for a page
+    // with no window of its own to be told, as the browser's)
+    if (this.historyOn()) setTimeout(() => this.historyNotices(), 2500);
     if (res.warnings.length) panels.reportDialog("Saved, with warnings", res.warnings);
   },
   // Save the figure to a file (save_document). With History on, the figure's id comes back (given
@@ -407,9 +437,38 @@ const app = {
     return res;
   },
 
+  // A save that went over a file changed on disk since mosaic last read or wrote it (another
+  // program, an AI agent): where that version was kept first (save_document)
+  outsideNote(res) {
+    if (!res?.outside) return "";
+    return `; its file had been changed outside mosaic, and that version was kept first (${this.historyOn() ? "File ▸ History…" : "File ▸ Browse Versions…"})`;
+  },
+  // The figure as its file now is on disk (changed there by another program, an AI agent), in place
+  // of what the editor has, as one undo step: Undo puts that back. Saved, then, as the file is
+  async takeFileVersion(label = "Open the file's version") {
+    if (!store.path) return false;
+    const res = await rpc("open_document", store.path);
+    upgradeDoc(res.doc);   // (as a document opened is)
+    store.update(label, (doc) => {
+      for (const k of Object.keys(doc)) delete doc[k];
+      Object.assign(doc, finishEdits(res.doc));
+    });
+    store.setPage(store.pageIndex);
+    store.markSaved(res.path);
+    announce(`${label}: the figure is as ${res.path.split(/[\\/]/).pop()} now holds it. Undo puts back what you had`);
+    return true;
+  },
+
   // History (labapp's history.js: File ▸ History…, File ▸ Save Checkpoint…, Settings ▸ History).
   // The editor's side: its calls, a checkpoint put in the editor, a copy of one, Save Checkpoint
   historyOn() { return !!this.prefs.history?.enabled; },
+  // A History-only command run while History is off: why it can't, and the way to Settings ▸ History
+  async historyNeeded(title, why) {
+    if (await panels.confirm(title, `${why} Turn it on in Settings ▸ History.`, "Open Settings ▸ History")) {
+      panels.preferencesDialog("history");
+    }
+    return null;
+  },
   async historyCall(action, payload = {}) {
     // (a figure never saved has no history yet: the panel's buttons say so rather than fail)
     if (payload && "doc" in payload && !payload.doc && action !== "list") throw new Error("Save the figure first: its history starts when it's saved.");
@@ -422,16 +481,19 @@ const app = {
     if (action === "set_settings") await this.refreshPrefs();   // (History on or off: the menus follow)
     return got;
   },
-  // Before the History panel changes what's open: unsaved work kept as a checkpoint first
+  // Before the History panel changes what's open: the figure as it is kept first (unsaved work
+  // too, and History on or off, so a restore can always be undone: HistoryService.keep_current)
   async historyBeforeChange() {
-    if (store.dirty) await rpc("history_unsaved", store.doc, store.path || null).catch(() => null);
+    await rpc("history_unsaved", store.doc, store.path || null).catch(() => null);
     return true;
   },
-  // A checkpoint (restored, or another alternate version's newest) in the editor, as one undo
-  // step, then saved so the file is that checkpoint. AutoSave and the figure's id stay as they are
+  // A checkpoint (restored, or another draft's newest) in the editor, as one undo step, then
+  // saved so the file is that checkpoint. AutoSave and the figure's id stay as they are; its
+  // linked pictures stay as they were then until their files change again (history_load holds
+  // them). After a restore, the status bar offers Undo Restore too (the panel may be closed)
   async historyLoad(entry) {
     const ident = store.doc.meta?.document_id, autosave = store.doc.meta?.autosave;
-    const res = await rpc("history_load", ident, entry.id);
+    const res = await rpc("history_load", ident, entry.id, store.path || null);
     upgradeDoc(res.doc);   // (as a document opened is: a checkpoint can be from before a change of form)
     const when = new Date(entry.t * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
     const label = `Put back the checkpoint from ${when}`;
@@ -448,6 +510,107 @@ const app = {
     canvas.fit();
     if (store.path) await this.save();
     announce(`${label}${store.path ? ", and saved" : ""}. Undo puts the figure back as it was`);
+    // (an Undo Restore is a restore too, of what that restore replaced: not offered to be undone again)
+    // (Undo Combine is one too: this.restoreShown is the combine's id then, historyCombine)
+    const undone = this.restoreShown && entry.replaced === this.restoreShown;
+    this.restoreShown = entry.kind === "restore" && ident && !undone ? entry.id : null;
+    this.historyStatusNotice(this.restoreShown ? restoreNotice(entry, ident) : null);
+    // (undone from the status bar with the History panel open: its Undo Combine / Undo Restore goes too)
+    if (undone && panels.historyView?.el?.isConnected) panels.historyView.clearRestored?.();
+    this.renderDraft();
+  },
+  // History's Combine (combine.js's window, figurecombine.py's merge): another draft's checkpoint
+  // ({doc, theirs, version}) or a copy ({doc, copy: its file}) brought into the figure. The figure
+  // as it is is kept first (beforeChange); the window shows what comes in and what changed on both
+  // sides, to choose; then the result goes in the editor as one undo step, is kept in History as a
+  // combine (before the save, so the save keeps no second checkpoint) and saved. The panel (when
+  // it's open) and the status bar then offer Undo Combine. The combine's entry, or null (cancelled)
+  async historyCombine(spec, panel = null) {
+    const ident = store.doc.meta?.document_id;
+    if (!ident || !store.path) throw new Error("Save the figure first: its history starts when it's saved.");
+    await this.historyBeforeChange();
+    let got;
+    try {
+      got = await rpc("history_combine_start", spec, store.doc, store.path);
+    } catch (err) {
+      throw new Error(plainError(err));
+    }
+    const choices = await panels.combineDialog(got);
+    if (!choices) { rpc("history_sides_close", got.token).catch(() => {}); return null; }
+    let res;
+    try {
+      res = await rpc("history_combine_finish", got.token, choices, store.doc, store.path);
+    } catch (err) {
+      rpc("history_sides_close", got.token).catch(() => {});
+      throw new Error(plainError(err));
+    }
+    upgradeDoc(res.doc);
+    const autosave = store.doc.meta?.autosave, page = store.pageIndex;
+    const label = got.theirs.copy ? `Combine with “${got.theirs.name}”` : `Combine with the draft “${got.theirs.name}”`;
+    store.update(label, (doc) => {
+      for (const k of Object.keys(doc)) delete doc[k];
+      Object.assign(doc, finishEdits(res.doc));
+      doc.meta = { ...(doc.meta || {}), document_id: ident };
+      if (autosave === undefined) delete doc.meta.autosave;
+      else doc.meta.autosave = autosave;
+    });
+    store.setPage(Math.min(page, store.doc.pages.length - 1));
+    let e;
+    try {
+      e = await rpc("history_combined", got.token, store.doc, store.path);
+    } catch (err) {   // (History turned off meanwhile, say: nothing combined)
+      store.undo();
+      throw new Error(plainError(err));
+    }
+    await this.save();
+    announce(`${label}, and saved. Undo Combine puts the figure back as it was`);
+    this.restoreShown = e.id;
+    this.historyStatusNotice(restoreNotice(e, ident));
+    await panel?.combined(e);
+    this.renderDraft();
+    return e;
+  },
+  // File ▸ Combine with a Copy…: a copy of this figure (Save As, Open as Copy, or a Finder copy
+  // saved since in mosaic) chosen, and its changes brought back in (historyCombine)
+  async historyCombineCopy() {
+    if (!this.historyOn()) return this.historyNeeded("Combine with a Copy", "Combining works from what History kept of both "
+      + "figures, and History is off.");
+    const ident = store.doc.meta?.document_id;
+    if (!ident || !store.path) return panels.tell("Combine with a Copy", "Save the figure first: its history starts when it's saved.");
+    const dir = dirOf(store.path);
+    const path = this.info.native ? (await rpc("open_dialog", "document"))?.[0]
+      : await panels.pathDialog("Combine with a copy: the copy's file", `${dir ? `${dir}/` : ""}`);
+    if (!path) return null;
+    try {
+      return await this.historyCombine({ doc: ident, copy: path });
+    } catch (err) {
+      await panels.tell("Combine with a Copy", err.message);
+      return null;
+    }
+  },
+  // A History notice in the status bar (one at a time; null: none): a restore's, with Undo
+  // Restore, or the one-time notice that all history passed the size set in Settings ▸ History
+  historyStatusNotice(notice, timeout = 0) {
+    const slot = panels.historySlot;
+    if (!slot) return;
+    slot.replaceChildren();
+    if (!notice) return;
+    slot.append(historyNotice(document, notice, {
+      call: (action, payload) => this.historyCall(action, payload), load: (entry) => this.historyLoad(entry),
+      beforeChange: () => this.historyBeforeChange(), message: (title, text) => panels.tell(title, text),
+      openSettings: () => panels.preferencesDialog("history"), timeout }));
+  },
+  // History's notices not shown yet (the size notice): the service tells each window to ask
+  async historyNotices() {
+    const got = await rpc("history", "notices", {}).catch(() => []);
+    for (const n of got || []) this.historyStatusNotice(n);
+  },
+  // The draft open, in the status bar, when it isn't the figure's first (History ▸ Drafts)
+  async renderDraft() {
+    const ident = store.doc?.meta?.document_id;
+    const got = ident ? await rpc("history_draft", ident).catch(() => null) : null;
+    if (store.doc?.meta?.document_id !== ident) return;   // (another figure meanwhile)
+    panels.renderDraft(got);
   },
   // History's Open as Copy: asks where, writes the checkpoint there as a figure of its own (its
   // history starting with this one's, up to that checkpoint) and opens it. True when it did
@@ -484,9 +647,13 @@ const app = {
     const note = await panels.askText("Save Checkpoint", "A note for this checkpoint, such as what it was for. "
       + "A checkpoint with a note is kept until you delete it.", "", "Sent to the journal");
     if (note === null) return;
-    if (!store.path || store.dirty) {
+    // (saved first too when the file has no id yet, or is a copy of another figure made outside
+    // mosaic: its own history starts with that save, and the checkpoint never goes in the other's)
+    const placed = async () => ["same", "moved", "new"].includes(
+      await rpc("history_status", store.doc.meta?.document_id || null, store.path || null).catch(() => "same"));
+    if (!store.path || store.dirty || !(await placed())) {
       await this.save();
-      if (!store.path || store.dirty) return;
+      if (!store.path || store.dirty || !(await placed())) return;
     }
     try {
       const e = await rpc("history_keep", store.doc, store.path, note);
@@ -496,6 +663,104 @@ const app = {
       panels.reportDialog("Couldn't save the checkpoint", [plainError(err)]);
     }
     return null;
+  },
+  // File ▸ Export with History…: the figure saved, then a copy of its file that carries its whole
+  // History (every draft and checkpoint name) written where the person says. Opening that copy
+  // on another computer brings its History in (historyFromFile)
+  async exportWithHistory() {
+    if (!store.path || store.dirty) {
+      await this.save();
+      if (!store.path || store.dirty) return null;
+    }
+    const suggested = `${stripDocExt(docName())} with history${docExtOf(store.path) || docExt()}`;
+    const dir = dirOf(store.path);
+    const dest = this.info.native ? await rpc("save_dialog", suggested, dir)
+      : await panels.pathDialog("Export with History: save the copy as", `${dir ? `${dir}/` : ""}${suggested}`);
+    if (!dest) return null;
+    announce("Exporting with History…");
+    try {
+      const got = await rpc("history_export", store.path, dest);
+      announce(`Exported ${got.path.split(/[\\/]/).pop()} with its History (${Math.max(1, Math.round(got.bytes / 1048576))} MB)`);
+      return got;
+    } catch (err) {
+      panels.reportDialog("Couldn't export with History", [plainError(err)]);
+      return null;
+    }
+  },
+  // File ▸ Restore from Backup…: a figure's History brought in from its backup on GitHub (the
+  // signed-in account's figures listed, or a backup's address typed), then the figure kept where
+  // the person says, with that History, and opened. History must be on (offered if it's off)
+  async restoreFromBackup() {
+    if (!this.historyOn()) {
+      const ok = await panels.confirm("Turn On History?", "Backups are brought in by History, which is off. Turn it on? "
+        + "Settings ▸ History has every option.", "Turn On History");
+      if (!ok) return null;
+      await this.historyCall("set_settings", { changes: { enabled: true } });
+    }
+    // (mosaic's GitHub sign-in for backups: Settings ▸ History's line)
+    const account = await rpc("history_backup", "status", {}).catch(() => ({}));
+    let list = [];
+    if (account.signed_in) {
+      announce("Looking for backups on GitHub…");
+      list = await rpc("history_backups").catch((err) => { panels.tell("Restore from Backup", plainError(err)); return null; });
+      if (list === null) return null;
+    }
+    const url = await panels.backupPicker(list);
+    if (!url) return null;
+    announce("Bringing in the backup…");
+    let got;
+    try {
+      got = await rpc("history_restore_backup", url);
+    } catch (err) {
+      panels.reportDialog("Couldn't bring in the backup", [plainError(err)
+        + (account.signed_in ? "" : " (A private backup needs mosaic to be signed in to GitHub: Settings ▸ History.)")]);
+      return null;
+    }
+    if (!got.latest) return panels.tell("Restore from Backup", "Its History came in, but it holds no checkpoint to open.");
+    const suggested = `${stripDocExt(got.name || "Figure")}${docExt()}`;
+    const dir = dirOf(store.path);
+    const path = this.info.native ? await rpc("save_dialog", suggested, dir)
+      : await panels.pathDialog("Restore from Backup: keep the figure as", `${dir ? `${dir}/` : ""}${suggested}`);
+    if (!path) {
+      announce("Its History came in: open the figure's file, or Restore from Backup again to keep a copy of it");
+      return got;
+    }
+    try {
+      const res = await rpc("history_backup_open", got.doc, got.latest.id, path);
+      await this.open(res.path, { reuse: true });
+      announce(`Opened ${res.path.split(/[\\/]/).pop()}, with its History from the backup`);
+      return res;
+    } catch (err) {
+      panels.reportDialog("Couldn't keep the figure", [plainError(err)]);
+      return null;
+    }
+  },
+  // A figure exported with its History, just opened: its History taken in (once: opening it again
+  // changes nothing). With History off, an offer to turn it on first. Drafts that came in, and a
+  // newer checkpoint than the file's (put in the editor and saved, as a restore is), are said
+  async historyFromFile(path) {
+    const take = () => rpc("history_import_file", path).catch((err) => {
+      panels.reportDialog("Couldn't bring in the figure's History", [plainError(err)]);
+      return null;
+    });
+    let got = await take();
+    if (got?.status === "off") {
+      const ok = await panels.confirm("Bring In Its History?", `${path.split(/[\\/]/).pop()} carries its History (it was exported with it). `
+        + "History is off: turn it on to bring that History in? Settings ▸ History has every option.", "Turn On History");
+      if (!ok) return null;
+      await this.historyCall("set_settings", { changes: { enabled: true } });
+      got = await take();
+    }
+    if (!got || got.status === "off" || store.path !== path) return got;
+    const drafts = got.drafts?.length ? ` Its other ${got.drafts.length === 1 ? "draft" : "drafts"} came in as ${got.drafts.map((n) => `“${n}”`).join(", ")}.` : "";
+    if (got.latest && store.doc?.meta?.document_id === got.doc) {
+      await this.historyLoad(got.latest);
+      panels.tell("History", `Its History came in, with a newer checkpoint than the file had: that's open now, and saved.${drafts} File ▸ History… lists it all.`);
+    } else if (got.status !== "unchanged") {
+      panels.tell("History", `${got.status === "new" ? "Its History came in" : "Its History came in, joined with what this computer had"}: File ▸ History… lists it.${drafts}`);
+    }
+    this.renderDraft();
+    return got;
   },
   // Once, for someone with earlier versions mosaic kept and History never set: an offer to turn
   // it on (which brings them in). Not now keeps it off; Settings ▸ History switches it any time
@@ -567,15 +832,25 @@ const app = {
     const stem = named ? stripDocExt(named.split(/[\\/]/).pop()) : (store.doc.meta?.title || "").replace(/[^\w.-]+/g, "_");
     return stem || "figure";   // (a file's own name as it is; only a title is made safe for one)
   },
-  async chooseExportBase() {
+  // Where Export writes: the path chosen without its extension, the files' own added to it. The save
+  // panel offers the name with the first format's extension (a PNG export was offered name.pdf). Any
+  // extension the name ends in goes, not only the formats': README.md came back once from the panel
+  // (a file clicked in its list fills in its name) and every PNG was named README.md_01_….png
+  async chooseExportBase(formats = ["pdf"]) {
     const title = this.exportStem();
+    const ext = { pdf: "pdf", svg: "svg", png: "png", tiff: "tif", jpeg: "jpg", eps: "eps", pptx: "pptx" }[formats[0]] || "pdf";
     if (this.info.native) {
-      const p = await rpc("save_dialog", `${title}.pdf`, dirOf(store.path));
-      return p ? p.replace(/\.(pdf|svg|png|tiff?|jpe?g|eps)$/i, "") : null;
+      const p = await rpc("save_dialog", `${title}.${ext}`, dirOf(store.path));
+      return p ? this.exportBaseOf(p) : null;
     }
     const dir = dirOf(store.path) || "~/Desktop";
     const p = await panels.pathDialog("Export to (path without extension)", `${dir}/${title}`);
-    return p ? p.replace(/\.(pdf|svg|png|tiff?|jpe?g|eps)$/i, "") : null;
+    return p ? this.exportBaseOf(p) : null;
+  },
+  // A chosen path without the extension its name ends in (letters only, up to four: fig.pdf, README.md;
+  // not Fig.S1 or fig_v1.2), which the export's own replace
+  exportBaseOf(path) {
+    return path.replace(/([^\\/])\.[A-Za-z]{1,4}$/, "$1");
   },
 
   async chooseReportBase() {
@@ -923,19 +1198,38 @@ const app = {
     const [r] = await rpc("add_files", [paths[0]], false);
     if (r.error) return panels.reportDialog("Couldn't replace", [r.error]);
     const old = store.doc.assets[it.asset];
+    let reset = false;
     store.update("Replace picture", (doc) => {
       doc.assets[r.asset_id] = r.asset;
       const o = findDeep(doc.pages[store.pageIndex].items, it.id);
-      const scale = o.frame[2] / (old.size_pt[0] * (1 - o.crop[0] - o.crop[2]));
+      const was = sourceSize(old, o.page_index), now = sourceSize(r.asset, o.page_index);
+      // A file of another size: 100% of it, uncropped, its old crop and scale kept to restore
+      // (reloadreset.js); one of the same size: at the same scale, uncropped, as before
+      if (Math.abs(was[0] - now[0]) > 1e-3 || Math.abs(was[1] - now[1]) > 1e-3) reset = takeNewFile(o, was, now);
+      else {
+        const scale = o.frame[2] / (old.size_pt[0] * (1 - o.crop[0] - o.crop[2]));
+        delete o.before_reload;
+        o.crop = [0, 0, 0, 0];
+        o.frame = [o.frame[0], o.frame[1], r.asset.size_pt[0] * scale, r.asset.size_pt[1] * scale];
+      }
       o.asset = r.asset_id;
       o.name = r.asset.name;
-      o.crop = [0, 0, 0, 0];
-      o.frame = [o.frame[0], o.frame[1], r.asset.size_pt[0] * scale, r.asset.size_pt[1] * scale];
     });
-    announce(`Replaced with ${r.asset.name}`);
+    announce(`Replaced with ${r.asset.name}` + (reset ? `, at 100% of its size${RESET_NOTE}` : ""));
+  },
+  // Restore previous adjustments (the size fields, inspector.js): the crop, scale and crop shape a
+  // picture had before its file came back at another size, put back for the new file (reloadreset.js)
+  restoreAdjustments(id = store.selected()[0]?.id) {
+    const it = id && store.item(id);
+    if (!previousAdjustments(it)) return announce("Nothing to restore: the picture's size or crop has changed since its file did");
+    const size = sourceSize(store.doc.assets[it.asset], it.page_index);
+    store.update("Restore previous adjustments", (doc) => {
+      restoreAdjustments(findDeep(doc.pages[store.pageIndex].items, id), size);
+    });
+    announce("Restored its crop and scale from before its file changed size");
   },
 
-  // Linked files that change on disk refresh in place, keeping each picture's scale (not while
+  // Linked files that change on disk refresh in place, as takeUpdates says (not while
   // dragging; the next look takes it). An update that was undone stays undone until the file
   // is saved again (declined: asset id -> that version's copies)
   declined: {},
@@ -952,19 +1246,22 @@ const app = {
       return !!store.doc.assets[id];
     });
     if (!ids.length) return;
-    const dropped = await this.takeUpdates(changed, ids);
-    if (dropped === null) return;
+    const took = await this.takeUpdates(changed, ids);
+    if (took === null) return;
     announce(`Updated ${ids.map((id) => changed[id].name).join(", ")} from ${ids.length === 1 ? "its file" : "their files"}`
-      + this.droppedNote(dropped));
+      + this.resetNote(took.reset) + this.droppedNote(took.dropped));
   },
-  // Pictures' files read again: each picture keeps its place and scale, as one undo step. Texts
-  // lifted out of these plots in dangerous mode are lifted out of the new files too; those no
-  // longer there are dropped (liftedtext.js). The dropped edits, or null if a drag began meanwhile
+  // Pictures' files read again, as one undo step: each picture keeps its place; one whose file
+  // came back at another size goes to 100% of it, uncropped, with its old crop and scale kept to
+  // restore (reloadreset.js), and one at the same size keeps its crop and scale. Texts lifted out
+  // of these plots in dangerous mode are lifted out of the new files too; those no longer there
+  // are dropped (liftedtext.js). {dropped: the dropped edits, reset: the pictures reset}, or null
+  // if a drag began meanwhile
   async takeUpdates(changed, ids) {
     const lost = {};
     for (const id of ids) Object.assign(lost, await lostAfterUpdate(store.doc, id, changed[id]));
     if (store._live) return null;
-    let dropped = [];
+    let dropped = [], reset = 0;
     store.update(UPDATE_FROM_FILE, (doc) => {
       dropped = dropLost(doc, lost);
       for (const id of ids) {
@@ -973,14 +1270,18 @@ const app = {
         const walk = (items) => items.forEach((it) => {
           if (it.type === "group") walk(it.items);
           if (it.type !== "picture" || it.asset !== id) return;
-          const [ow, oh] = old.size_pt, [nw, nh] = neu.size_pt;
-          it.frame = [it.frame[0], it.frame[1], it.frame[2] * nw / ow, it.frame[3] * nh / oh];
+          if (takeNewFile(it, sourceSize(old, it.page_index), sourceSize(neu, it.page_index))) reset += 1;
         });
         doc.pages.forEach((p) => walk(p.items));
         doc.assets[id] = neu;
       }
     });
-    return dropped;
+    return { dropped, reset };
+  },
+  resetNote(n) {
+    if (!n) return "";
+    return `; ${n === 1 ? "a picture whose file changed size is" : `${n} pictures whose files changed size are`} at 100% of the new `
+      + `size${RESET_NOTE}`;
   },
   droppedNote(dropped) {
     const one = dropped.length === 1;
@@ -1014,8 +1315,8 @@ const app = {
     const { changed, added, missing } = got;
     const ids = Object.keys(changed).filter((id) => store.doc.assets[id]);
     for (const id of Object.keys(linked)) delete this.declined[id];
-    const dropped = ids.length ? await this.takeUpdates(changed, ids) : [];
-    if (dropped === null) return announce("Not refreshed: something was being dragged");
+    const took = ids.length ? await this.takeUpdates(changed, ids) : { dropped: [], reset: 0 };
+    if (took === null) return announce("Not refreshed: something was being dragged");
     const name = (id) => linked[id]?.name || id;
     const copies = Object.entries(added || {}).flatMap(([id, kinds]) => kinds.map((k) => `${k.toUpperCase()} of ${name(id)}`));
     const n = Object.keys(linked).length;
@@ -1023,7 +1324,7 @@ const app = {
       + (ids.length ? `${ids.map(name).join(", ")} updated` : "all up to date")
       + (copies.length ? `; new copies found: ${copies.join(", ")}` : "")
       + (missing?.length ? `; file not found for ${missing.map(name).join(", ")} (using the stored copy)` : "")
-      + this.droppedNote(dropped));
+      + this.resetNote(took.reset) + this.droppedNote(took.dropped));
   },
   // Undo and redo. Undoing an update from a linked file keeps the version before it until the
   // file is saved again (refreshLinks); redoing it takes the update back. That undo asks first,
@@ -1142,13 +1443,16 @@ const app = {
     await this.savePrefs({ swatch_library: (this.prefs.swatch_library || []).filter((p) => p.name !== name) });
   },
   // Object styles (objectstyles.js): named looks for lines and shapes; objects using one follow
-  // it, except where changed
+  // it, except where changed, in the aspects it sets (ticked when it's made: all at first), the
+  // rest staying their own
   async newObjectStyle() {
     const it = store.selected().find((x) => x.type === "line" || x.type === "shape");
     if (!it) return announce("Select a line or shape to make a style from");
-    const name = await panels.promptDialog("New object style", "Style name", "", "For example: Thin grey line, Highlight box");
-    if (!name) return;
-    const style = { id: uid("os"), name, ...lookOf(it) };
+    const look = lookOf(it);
+    const got = await panels.objectStyleDialog({ title: "New object style", look });
+    if (!got) return;
+    const { name } = got;
+    const style = setAspects({ id: uid("os"), name, ...look }, got.aspects);
     store.update("New object style", (doc) => {
       doc.object_styles = [...(doc.object_styles || []), style];
       for (const id of store.selection) {
@@ -1169,16 +1473,37 @@ const app = {
       }
     });
   },
-  // The style takes this object's look; objects using it follow, keeping their own changes
+  // The style takes this object's look, in what it sets; objects using it follow, keeping their
+  // own changes
   redefineObjectStyle(id, item) {
     store.update("Update object style", (doc) => {
       const st = (doc.object_styles || []).find((x) => x.id === id);
       if (!st) return;
-      const old = clone(st), f = lookOf(item);
-      for (const k of LOOK) if (k in f) st[k] = f[k];
+      const old = clone(st);
+      takeLook(st, item);
       restyleObjects(doc, old, st);
     });
     announce("Updated the style, and the objects using it");
+  },
+  // A style's name and what it sets, changed in one step: objects using it take the aspects ticked
+  // now that weren't; those unticked stay as the objects have them
+  async editObjectStyle(id) {
+    const st = (store.doc.object_styles || []).find((x) => x.id === id);
+    if (!st) return;
+    const got = await panels.objectStyleDialog({ title: "Edit object style", name: st.name, look: st,
+      aspects: tickedAspects(st).map((a) => a.key), edit: true });
+    if (got) this.setObjectStyleAspects(id, got.aspects, got.name);
+  },
+  setObjectStyleAspects(id, aspects, name = null) {
+    store.update("Edit object style", (doc) => {
+      const style = (doc.object_styles || []).find((x) => x.id === id);
+      if (!style) return;
+      if (name) style.name = name;
+      const before = new Set(tickedAspects(style).map((a) => a.key));
+      setAspects(style, aspects);
+      const added = tickedAspects(style).map((a) => a.key).filter((k) => !before.has(k));
+      if (added.length) for (const it of styledObjects(doc)) if (it.object_style === id) applyAspects(it, style, added);
+    });
   },
   clearObjectChanges() {
     store.update("Clear changes", (doc) => {
@@ -2683,6 +3008,7 @@ const KEEP_QUIET = 10000;      // ms after the last change before unsaved work i
 const KEEP_AT_LEAST = 60000;   // ms: kept this often too while changes go on without a pause
 // The undo step of a picture updated from its linked file
 const UPDATE_FROM_FILE = "Update from file";
+const RESET_NOTE = ", uncropped (Restore previous adjustments, under its size, brings back its crop and scale)";
 // Which version of its files a picture shows: its copies' (PDF, SVG, PNG…) content hashes, in a fixed order
 function fileVersion(asset) { return Object.keys(asset.variants).sort().map((k) => asset.variants[k].sha256); }
 function reidPage(p) { p.id = uid("pg"); p.items = copyItems(p.items); return p; }
@@ -2800,14 +3126,33 @@ app.commands = {
   toggleAutoSave: cmd("AutoSave: save this figure into its file as you work", () => app.toggleAutoSave(), null, null, "AutoSave"),
   browseVersions: { ...cmd("Browse versions: earlier saved versions of this figure, and copies kept while editing",
     () => app.browseVersions(), null, null, "Versions"), hidden: () => app.historyOn() },   // (History replaces it while it's on)
-  history: cmd("History: this figure's checkpoints, to go back to one, name one or keep alternate versions",
+  history: cmd("History: this figure's checkpoints, to go back to one, name one or keep drafts",
     () => panels.historyDialog(), `${M}${S}H`, key("h", { shift: true }), "History"),
   saveCheckpoint: cmd("Save checkpoint: keep the figure as it is now in its History, with a note", () => app.saveCheckpoint(),
     `${M}${A}S`, (e) => mod(e) && e.altKey && !e.shiftKey && (e.code === "KeyS" || e.key.toLowerCase() === "s"), "Checkpoint"),
+  // (History's: greyed in the File menu while History is off; command search says why, and
+  // running it offers Settings ▸ History)
+  combineCopy: { ...cmd("", () => app.historyCombineCopy(), null, null, "Combine with a Copy"),
+    get label() {
+      return `Combine with a copy${app.historyOn() ? "" : " (needs History, which is off: Settings ▸ History)"}: `
+        + "bring the changes made in a copy of this figure (Save As, Open as Copy) back into it";
+    } },
+  compareCheckpoint: cmd("Compare with a checkpoint: the figure as it is beside an earlier checkpoint (or two checkpoints), what changed marked",
+    () => import("./compare.js").then((m) => m.openCompare(panels)), `${M}${A}C`,
+    (e) => mod(e) && e.altKey && !e.shiftKey && (e.code === "KeyC" || e.key.toLowerCase() === "c"), "Compare"),   // (compare.js)
   rename: cmd("Rename the document's file", () => app.rename(), null, null, "Rename"),
   export: cmd("Export", () => panels.exportDialog(), `${M}E`, key("e"), "Export"),
+  restoreFromBackup: cmd("Restore from backup: bring a figure's History in from its backup on GitHub (a new computer, say)",
+    () => app.restoreFromBackup(), null, null, "Restore from Backup"),
+  exportWithHistory: cmd("Export with history: a copy of the figure's file that carries its whole History, to send or move to another computer",
+    () => app.exportWithHistory(), null, null, "Export with History"),
   preflight: cmd("Check before export", () => panels.preflightDialog(), `${M}${S}E`, key("e", { shift: true }), "Check"),
   insertPicture: cmd("Insert picture", () => app.insertPicture(), "I", (e) => plain(e) && !e.shiftKey && e.key.toLowerCase() === "i", "Picture"),
+  // The eyedropper (colourtools.js): a colour from the page for the colour last changed in the
+  // selection (else its fill, line or text); with nothing selected, a colour for the Recent row.
+  // ⇧I on every platform (7 Dec 2026: Matthew kept I for Insert picture)
+  eyedropper: cmd("Eyedropper: pick a colour from the page for the selection (the colour you changed last, else its fill, line or text)",
+    () => colourTools.pickForSelection(), `${S}I`, (e) => plain(e) && e.shiftKey && e.key.toLowerCase() === "i", "Eyedropper"),
   undo: cmd("Undo", () => app.undo(), `${M}Z`, key("z"), "Undo"),
   redo: cmd("Redo", () => app.redo(), `${M}${S}Z`,
     (e) => key("z", { shift: true })(e) || (!isMac && key("y")(e)), "Redo"),
@@ -2890,6 +3235,12 @@ app.commands = {
   detachLabel: cmd("Detach label: let the selected label stay put when its panel moves", () => app.detachLabel(), null, null, "Detach label"),
   copyStyle: cmd("Copy style", () => app.copyStyle(), `${M}${S}C`, key("c", { shift: true }), "Copy style"),
   pasteStyle: cmd("Paste style", () => app.pasteStyle(), `${M}${S}V`, key("v", { shift: true }), "Paste style"),
+  // Spelling (spelling.js): ⌥⌘L as Word's on a Mac; F7 as Word's and LibreOffice's on Windows and Linux
+  checkSpelling: cmd("Check spelling: every text in the figure, one misspelled word at a time", () => spelling.checkSpelling(),
+    isMac ? `${M}${A}L` : "F7", (e) => (isMac ? e.metaKey && e.altKey && !e.shiftKey && !e.ctrlKey && (e.code === "KeyL" || e.key.toLowerCase() === "l")
+      : plain(e) && !e.shiftKey && e.key === "F7"), "Spelling"),
+  toggleSpelling: cmd("Check spelling while typing: misspelled words underlined in red as you type in a text box", () => spelling.toggle(),
+    null, null, "As you type"),
   formatPainter: cmd("Format painter: click it, then click an object to give it the selected object's style "
     + "(double-click it to keep painting)", () => app.formatPainter(), null, null, "Painter"),
   transformAgain: cmd("Transform again: repeat the last move, resize or turn", () => app.transformAgain(), `${M}${S}D`,
@@ -2930,6 +3281,10 @@ app.commands = {
   zoomOut: cmd("Zoom out", () => canvas.setZoom(canvas.zoom / 1.25), `${M}−`, (e) => mod(e) && (e.key === "-" || e.key === "_"), "Zoom out"),
   zoomFit: cmd("Fit page in window", () => canvas.fit(), `${M}0`,
     (e) => mod(e) && !e.shiftKey && (e.key === "0" || e.code === "Digit0"), "Fit"),
+  toggleFitOnResize: cmd("Fit on window resize: at Fit, the page fits the window again when it's resized, zoomed or made full screen "
+    + "(a zoom of your own is kept, the page staying in the middle)", () => app.togglePref("fit_on_resize",
+    "The page fits the window again when it's resized, while the zoom is Fit",
+    "The page keeps its zoom when the window is resized"), null, null, "Fit on resize"),
   centrePage: cmd("Centre page", () => { canvas.centre(); announce("Page centred"); }, `${M}${S}0`,
     (e) => mod(e) && e.shiftKey && !e.altKey && (e.key === "0" || e.key === ")" || e.code === "Digit0"), "Centre"),
   zoom100: cmd("True size (100%)", () => canvas.setZoom(1), `${M}1`, (e) => mod(e) && e.key === "1", "100%"),
@@ -3056,7 +3411,7 @@ document.addEventListener("keydown", (e) => {
   // Drawing with the pen or editing points: Enter, Escape and Delete are theirs (pen.js)
   if (!inField && canvas.penKey(e)) { e.preventDefault(); return; }
   // In text fields only the document-level commands are ours; everything else stays native
-  const always = ["save", "saveAs", "open", "new", "export"];
+  const always = ["save", "saveAs", "open", "new", "export", "checkSpelling"];
   for (const [name, c] of Object.entries(app.commands)) {
     if (!c.match || !c.match(e)) continue;
     if (inField && !always.includes(name)) return;
@@ -3317,6 +3672,27 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
   inspector.render();
 });
 
+// The AI agents tab (agents.js): imported, and its tab and command made, only while Preferences ▸
+// AI agents is on; taken away again when it goes off (in this window or, on coming to the front,
+// another's). Off, nothing of it is loaded and no call is made
+let agentsTab = null, agentsWanted = false;
+async function followAgents() {
+  const on = !!app.prefs.agents;
+  if (on === agentsWanted) return;
+  agentsWanted = on;
+  if (on) {
+    const { agents } = await import("./agents.js");
+    if (!agentsWanted) return;
+    agentsTab = agents;
+    await agents.start(app, { inspector, panels });
+    if (!agentsWanted) agents.stop();
+  } else if (agentsTab) {
+    agentsTab.stop();
+    agentsTab = null;
+  }
+  if (app.macMenus) rpc("set_menus", app.menuSpec()).catch(() => {});   // (View ▸ AI Agents comes and goes)
+}
+
 // Start-up ------------------------------------------------------------------------------------
 
 async function start() {
@@ -3346,6 +3722,9 @@ async function start() {
     if (name) app.run(name);
     return !!name;
   };
+  // While typing: bold, italic, underline and raised or lowered text from their keys (and the
+  // browser's own Font menu), through the ribbon's commands, which change the runs (canvas.editorKey)
+  canvas.typingCommand = (name) => app.run(name);
   rulers.init(document.querySelector(".stage-wrap"));
   // Dragging a new guide out of a ruler shows the guides if they were hidden, and ends Preview
   rulers.onNeedGuides = () => {
@@ -3358,11 +3737,13 @@ async function start() {
   canvas.onPreview = (on) => app.togglePreview(on);   // (the Stop button on its note)
   rulers.onMenu = (axis, index, x, y) => app.guideMenu(axis, index, x, y);
   panels.init(app);
+  spelling.install(app, (...a) => panels.dialog(...a));   // (underlines while typing, their menu, Check Spelling: spelling.js)
   // A button's name, shortcut and what it does when the pointer rests on it for ¾ second (Preferences ▸ Interface)
   app.tips = installTips(document, { enabled: () => app.prefs?.button_tips !== false });
   updates.init(app, panels);   // the status bar's note when a new version is ready
   splitters.init(app);
   inspector.init(document.getElementById("inspector"), app);
+  colourTools.init(app);   // (the colour menus' Recent row and the eyedropper)
   rpc("fonts").then((f) => { app.fonts = f; }).catch(() => {});
   let state = null;
   store.on((what) => {
@@ -3413,7 +3794,7 @@ async function start() {
   window.addEventListener("blur", () => app.keepNow());   // (to another app or window)
   window.addEventListener("beforeunload", (e) => { if (store.dirty && !app.info.native) { e.preventDefault(); e.returnValue = ""; } });
   window.addEventListener("focus", () => app.refreshPrefs());   // Settings changed in another window
-  Object.assign(window.FA, { app, store, canvas, panels, inspector, updates });   // for the smoke test's checks
+  Object.assign(window.FA, { app, store, canvas, panels, inspector, updates, agentsTab: () => agentsTab });   // for the smoke test's checks
   app.offerRecovery = offerRecovery;
   if (app.info.native && app.info.platform === "darwin") {
     // The Mac menu bar: File, Edit, View, Window and Help (macmenu.py), ticks kept up to date
@@ -3421,6 +3802,8 @@ async function start() {
     rpc("set_menus", app.menuSpec()).catch(() => {});
     document.addEventListener("fa-colour-vision", () => app.syncMenus());
   }
+  document.addEventListener("fa-prefs", () => followAgents().catch((err) => console.error(err)));
+  followAgents().catch((err) => console.error(err));
   document.body.classList.add("ready");
   announce("mosaic is ready. Drop figure files onto the page, or press I to insert a picture.");
   if (params.get("selftest")) import("./selftest.js").then((m) => m.run(app, params));

@@ -30,10 +30,7 @@ from .keys import normal_title
 CLOSE = 0.93
 
 
-def norm_doi(doi) -> str:
-    d = str(doi or "").strip()
-    d = re.sub(r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)", "", d, flags=re.I)
-    return d.rstrip(".,;)").strip().lower()
+norm_doi = fmt.norm_doi   # (a DOI lower case, without doi.org: one rule for the whole format)
 
 
 def arxiv_id(csl: dict) -> str:

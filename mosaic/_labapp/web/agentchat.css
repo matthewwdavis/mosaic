@@ -1,0 +1,153 @@
+/* The AI agents tab's panel (agentchat.js). Shared by prose, mosaic and archive: their own colours
+   where the page has them (--agentchat-* to set them outright; else prose's, mosaic's or archive's
+   names for the same things), these otherwise. It fills the container the app gives it. */
+.labapp-agentchat { display: flex; flex-direction: column; height: 100%; min-height: 0; box-sizing: border-box;
+  font: inherit; color: var(--agentchat-ink, var(--ink, var(--text, #1d1d22))); }
+.labapp-agentchat *, .labapp-agentchat *::before, .labapp-agentchat *::after { box-sizing: border-box; }
+.labapp-agentchat [hidden] { display: none !important; }
+.agentchat-main { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 8px; padding: 8px; }
+.agentchat-head { display: flex; align-items: center; gap: 8px; }
+.agentchat-agent-label { display: inline-flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
+.agentchat-picker { flex: 1; min-width: 0; font: inherit; }
+.labapp-agentchat button { font: inherit; }
+.agentchat-level { padding: 6px 8px; border-radius: 6px;
+  background: var(--agentchat-panel, var(--chrome-2, var(--panel, rgba(0, 0, 0, .035)))); }
+.agentchat-level-top { display: flex; gap: 4px; align-items: baseline; }
+.agentchat-level-label { flex: none; white-space: nowrap; color: var(--agentchat-ink-2, var(--ink-2, var(--muted, #5c5c66))); }
+.agentchat-level-name { min-width: 0; font-weight: 600; }
+/* The level slider: a pill-shaped bar (both ends round, the filled part too) and a round knob with a
+   dimple pressed into it. The knob's box is 24 px across, for the hit area; the circle drawn in it is
+   18 px (a 3 px clear border). agentchat.js sets --agentchat-fill (0 to 1, the level over the top level);
+   the fill ends under the knob's centre, is empty at the first stop and full at the last. --agentchat-knob, -track and
+   -fill colour it outright. */
+.agentchat-slider { --ac-fill: var(--agentchat-fill-color, var(--agentchat-accent, var(--accent, var(--sel, #2b5fc7))));
+  --ac-track: var(--agentchat-track, color-mix(in srgb, currentColor 20%, transparent));
+  --ac-knob: var(--agentchat-knob, #f4f4f6); --ac-knob-top: #fff; --ac-knob-edge: rgba(0, 0, 0, .3);
+  --ac-dimple-floor: rgba(0, 0, 0, .05); --ac-dimple: rgba(0, 0, 0, .14); --ac-dimple-shade: rgba(0, 0, 0, .42); --ac-dimple-lip: #fff;
+  --ac-end: calc((12px + var(--agentchat-fill, 0) * (100% - 24px)) * min(1, var(--agentchat-fill, 0) * 1000)
+    + 12px * clamp(0, (var(--agentchat-fill, 0) - .999) * 1000, 1));
+  -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 24px; margin: 6px 0 2px; padding: 0;
+  background: transparent; cursor: pointer; accent-color: var(--ac-fill); }
+@supports (color: light-dark(#000, #fff)) {
+  .agentchat-slider { --ac-knob: var(--agentchat-knob, light-dark(#f4f4f6, #c9c9d0)); --ac-knob-top: light-dark(#fff, #e4e4e9);
+    --ac-knob-edge: light-dark(rgba(0, 0, 0, .3), rgba(0, 0, 0, .6)); --ac-dimple-lip: light-dark(#fff, #ececf0); } }
+.agentchat-slider:focus-visible { outline: none; }
+.agentchat-slider::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; border: 0;
+  background: linear-gradient(to right, var(--ac-fill) 0 var(--ac-end), var(--ac-track) var(--ac-end) 100%); }
+.agentchat-slider::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; box-sizing: border-box;
+  width: 24px; height: 24px; margin-top: -9px; border: 3px solid transparent; border-radius: 50%; background-clip: padding-box;
+  /* The dimple: a dark rim shadowed at the top, a floor a little below the centre, a light lip at the bottom edge */
+  background-image:
+    radial-gradient(circle at 50% calc(50% + 1px), var(--ac-dimple-floor) 0, var(--ac-dimple) 3.2px, transparent 3.9px),
+    radial-gradient(circle at 50% 50%, var(--ac-dimple-shade) 0 4px, transparent 4.7px),
+    radial-gradient(circle at 50% calc(50% + 1.1px), var(--ac-dimple-lip) 0 4px, transparent 4.8px),
+    linear-gradient(var(--ac-knob-top), var(--ac-knob));
+  background-color: var(--ac-knob);
+  box-shadow: inset 0 0 0 1px var(--ac-knob-edge), inset 0 -1.5px 2px rgba(0, 0, 0, .12); }
+.agentchat-slider:focus-visible::-webkit-slider-thumb {
+  box-shadow: inset 0 0 0 1px var(--ac-knob-edge), inset 0 -1.5px 2px rgba(0, 0, 0, .12), 0 0 0 2px var(--ac-fill); }
+.agentchat-slider::-moz-range-track { height: 6px; border-radius: 3px; border: 0; background: var(--ac-track); }
+.agentchat-slider::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--ac-fill); }
+.agentchat-slider::-moz-range-thumb { box-sizing: border-box; width: 24px; height: 24px; border: 3px solid transparent; border-radius: 50%;
+  background-clip: padding-box;
+  background-image:
+    radial-gradient(circle at 50% calc(50% + 1px), var(--ac-dimple-floor) 0, var(--ac-dimple) 3.2px, transparent 3.9px),
+    radial-gradient(circle at 50% 50%, var(--ac-dimple-shade) 0 4px, transparent 4.7px),
+    radial-gradient(circle at 50% calc(50% + 1.1px), var(--ac-dimple-lip) 0 4px, transparent 4.8px),
+    linear-gradient(var(--ac-knob-top), var(--ac-knob));
+  background-color: var(--ac-knob);
+  box-shadow: inset 0 0 0 1px var(--ac-knob-edge), inset 0 -1.5px 2px rgba(0, 0, 0, .12); }
+.agentchat-slider:focus-visible::-moz-range-thumb {
+  box-shadow: inset 0 0 0 1px var(--ac-knob-edge), inset 0 -1.5px 2px rgba(0, 0, 0, .12), 0 0 0 2px var(--ac-fill); }
+/* Each stop's name under it, on one line (agentchat.js sets --agentchat-tick, 0 to 1): the first from the
+   left edge, the last to the right one, the others centred under their stop */
+.agentchat-ticks { position: relative; height: 1.2em; font-size: .78em; line-height: 1.2;
+  color: var(--agentchat-ink-2, var(--ink-2, var(--muted, #5c5c66))); }
+.agentchat-ticks span { position: absolute; top: 0; white-space: nowrap;
+  left: calc(12px + var(--agentchat-tick, 0) * (100% - 24px)); transform: translateX(-50%); }
+.agentchat-ticks span:first-child { left: 0; transform: none; }
+.agentchat-ticks span:last-child { left: auto; right: 0; transform: none; }
+/* A stop the agent can't honour (agentchat.js: .agentchat-tick-off, data-off = why): its name greyed,
+   a hollow ring on the bar where its stop would be (the slider skips it), and why in a callout under
+   it while the level box is hovered or the slider has the focus. The same words are read with the
+   slider (.agentchat-level-off, its aria-describedby), which is otherwise hidden */
+.agentchat-ticks span.agentchat-tick-off { color: color-mix(in srgb, var(--agentchat-ink-2, var(--ink-2, var(--muted, #5c5c66))) 50%, transparent);
+  text-decoration: line-through; cursor: help; }
+.agentchat-ticks span.agentchat-tick-off::before { content: ""; position: absolute; left: 50%; top: -18px; width: 8px; height: 8px;
+  margin-left: -4px; border-radius: 50%; border: 1.5px solid currentColor; background: var(--agentchat-panel, var(--chrome-2, var(--panel, #f2f2f4))); }
+.agentchat-ticks span.agentchat-tick-off::after { content: attr(data-off); display: none; position: absolute; z-index: 3; top: 100%; left: 50%;
+  transform: translateX(-70%); width: max-content; margin-top: 3px; padding: 3px 7px; border-radius: 5px; white-space: nowrap; text-decoration: none;
+  font-size: 1.1em; color: var(--agentchat-ink, var(--ink, var(--text, #1d1d22)));
+  /* (solid, whatever the app's see-through colours: what's under it never shows through) */
+  background: var(--agentchat-callout-bg, light-dark(#fff, #2c2c31));
+  border: 1px solid var(--agentchat-line, var(--line-color, var(--line, rgba(0, 0, 0, .22)))); box-shadow: 0 2px 6px rgba(0, 0, 0, .18); }
+.agentchat-level { position: relative; }
+.agentchat-level:hover .agentchat-tick-off::after, .agentchat-level:focus-within .agentchat-tick-off::after { display: block; }
+.agentchat-level-off { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0);
+  white-space: nowrap; border: 0; }
+.agentchat-level-dropped { margin-top: 4px; font-size: .88em; padding: 4px 6px; border-radius: 4px;
+  background: var(--agentchat-note-bg, rgba(214, 150, 0, .14)); }
+.agentchat-level-desc { margin-top: 4px; font-size: .9em; }
+.agentchat-level-note { margin-top: 4px; font-size: .88em; padding: 4px 6px; border-radius: 4px;
+  background: var(--agentchat-note-bg, rgba(214, 150, 0, .14)); }
+/* The panel whose controls are on the app's ribbon (mountAgentChat controls: "summary"): one line
+   saying which agent and what it may do, with a "Change…" button, and this agent's note under it */
+.agentchat-summary { display: flex; flex-direction: column; gap: 4px; }
+.agentchat-summary-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.agentchat-summary-words { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .92em; }
+.agentchat-summary-agent, .agentchat-summary-level { font-weight: 600; }
+.agentchat-summary-sep { color: var(--agentchat-ink-2, var(--ink-2, var(--muted, #5c5c66))); }
+.agentchat-summary .agentchat-level-note, .agentchat-summary .agentchat-level-dropped { margin-top: 0; }
+.agentchat-change { flex: none; white-space: nowrap; }
+.agentchat-looking { font-weight: 400; color: var(--agentchat-ink-2, var(--ink-2, var(--muted, #5c5c66))); }
+/* The slider on an app's ribbon (levelControl variant "ribbon"): the same knob and bar, no box round
+   it, its name over it and the stops' short names under it, small enough for a ribbon two buttons
+   high. Why a stop is greyed is in the slider's callout (tips.js) and tooltip there, not the panel's
+   own callout under the stop (a ribbon would cut it off) */
+.agentchat-level.agentchat-level-ribbon { width: var(--agentchat-ribbon-width, 248px); padding: 0 2px; background: none; border-radius: 0;
+  font-size: 11.5px; line-height: 1.15; }
+.agentchat-level-ribbon .agentchat-level-top { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.agentchat-level-ribbon .agentchat-slider { margin: 1px 0 2px; }
+.agentchat-level-ribbon .agentchat-slider:disabled { cursor: default; opacity: .5; }
+.agentchat-level-ribbon .agentchat-ticks { font-size: 10px; height: 12px; }
+.agentchat-level-ribbon .agentchat-tick-off::after { display: none !important; }
+.agentchat-log { flex: 1; min-height: 80px; overflow: auto; display: flex; flex-direction: column; gap: 6px; padding: 2px; outline: none; }
+.agentchat-log:focus-visible { outline: 2px solid var(--agentchat-accent, var(--accent, var(--sel, #2b5fc7))); outline-offset: 1px; }
+.agentchat-msg { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.4; user-select: text; -webkit-user-select: text; }
+.agentchat-user { align-self: flex-end; max-width: 88%; padding: 6px 9px; border-radius: 10px;
+  background: var(--agentchat-user-bg, var(--accent, var(--sel, #2b5fc7))); color: var(--agentchat-user-ink, var(--accent-text, #fff)); }
+.agentchat-msg.agentchat-agent { padding: 2px 2px; }
+.agentchat-start { font-size: .82em; text-align: center; color: var(--agentchat-ink-2, var(--ink-2, var(--muted, #5c5c66))); }
+.agentchat-msg.agentchat-note { font-size: .88em; color: var(--agentchat-ink-2, var(--ink-2, var(--muted, #5c5c66))); background: none; }
+.agentchat-msg.agentchat-error { color: var(--agentchat-warn, #b3261e); }
+.agentchat-activity { font-size: .86em; color: var(--agentchat-ink-2, var(--ink-2, var(--muted, #5c5c66))); }
+.agentchat-activity summary { cursor: default; list-style-position: inside; }
+.agentchat-activity.agentchat-failed summary { color: var(--agentchat-warn, #b3261e); }
+.agentchat-detail { margin: 3px 0 0 1.1em; padding: 4px 6px; max-height: 14em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+  font: .9em/1.35 var(--agentchat-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); border-radius: 4px;
+  background: var(--agentchat-code-bg, rgba(0, 0, 0, .05)); }
+.agentchat-ask { padding: 8px; border-radius: 8px; border: 1px solid var(--agentchat-accent, var(--accent, var(--sel, #2b5fc7)));
+  background: var(--agentchat-ask-bg, var(--page, var(--panel, transparent))); }
+.agentchat-ask-words { font-weight: 600; }
+.agentchat-ask-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+.agentchat-allow { font-weight: 600; }
+.agentchat-answered { margin-top: 4px; font-size: .88em; color: var(--agentchat-ink-2, var(--ink-2, var(--muted, #5c5c66))); }
+.agentchat-status { min-height: 1.2em; font-size: .86em; color: var(--agentchat-ink-2, var(--ink-2, var(--muted, #5c5c66))); }
+.agentchat-status.agentchat-failed { color: var(--agentchat-warn, #b3261e); }
+.agentchat-foot { display: flex; flex-direction: column; gap: 6px; }
+.agentchat-input { width: 100%; resize: vertical; min-height: 3.2em; font: inherit; padding: 6px 8px; border-radius: 6px;
+  border: 1px solid var(--agentchat-line, var(--line-color, var(--line, rgba(0, 0, 0, .22))));
+  background: var(--agentchat-field-bg, var(--page, var(--field, #fff))); color: inherit; }
+.agentchat-blocked { font-size: .88em; line-height: 1.35; padding: 5px 7px; border-radius: 4px;
+  background: var(--agentchat-note-bg, rgba(214, 150, 0, .14)); }
+.agentchat-buttons { display: flex; align-items: center; gap: 8px; }
+.agentchat-where { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .82em;
+  color: var(--agentchat-ink-2, var(--ink-2, var(--muted, #5c5c66))); }
+.agentchat-empty { padding: 12px; line-height: 1.45; }
+.agentchat-empty-title { font-weight: 600; }
+.agentchat-empty ul { padding-left: 1.2em; }
+.agentchat-empty-buttons { display: flex; gap: 8px; }
+@media (forced-colors: active) { .agentchat-ask { border: 2px solid Highlight; } .agentchat-user { border: 1px solid CanvasText; } 
+  .agentchat-slider { forced-color-adjust: none; --ac-fill: Highlight; --ac-track: GrayText; --ac-knob: ButtonFace; --ac-knob-edge: ButtonText;
+    --ac-knob-top: ButtonFace;
+    --ac-dimple-floor: ButtonText; --ac-dimple: ButtonText; --ac-dimple-shade: ButtonText; --ac-dimple-lip: ButtonFace; } }

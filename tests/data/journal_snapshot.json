@@ -2565,21 +2565,21 @@
     {
      "level": "info",
      "journal": "bioRxiv",
-     "message": "bioRxiv takes PDF, SVG, PNG, TIFF, JPEG, EPS or PowerPoint files in RGB or CMYK colour"
+     "message": "bioRxiv takes PDF files in RGB or CMYK colour"
     }
    ],
    "tiff": [
     {
      "level": "info",
      "journal": "bioRxiv",
-     "message": "bioRxiv takes PDF, SVG, PNG, TIFF, JPEG, EPS or PowerPoint files in RGB or CMYK colour"
+     "message": "bioRxiv takes TIFF files in RGB or CMYK colour"
     }
    ],
    "svg": [
     {
      "level": "info",
      "journal": "bioRxiv",
-     "message": "bioRxiv takes PDF, SVG, PNG, TIFF, JPEG, EPS or PowerPoint files in RGB or CMYK colour"
+     "message": "bioRxiv takes SVG files in RGB or CMYK colour"
     }
    ]
   },
@@ -2588,14 +2588,14 @@
     {
      "level": "info",
      "journal": "Cell",
-     "message": "Cell takes TIFF, PDF, EPS or JPEG files in RGB colour, at most 20 MB each"
+     "message": "Cell takes PDF files in RGB colour, at most 20 MB each"
     }
    ],
    "tiff": [
     {
      "level": "info",
      "journal": "Cell",
-     "message": "Cell takes TIFF, PDF, EPS or JPEG files in RGB colour, at most 20 MB each"
+     "message": "Cell takes TIFF files in RGB colour, at most 20 MB each"
     },
     {
      "level": "warning",
@@ -2607,12 +2607,12 @@
     {
      "level": "info",
      "journal": "Cell",
-     "message": "Cell takes TIFF, PDF, EPS or JPEG files in RGB colour, at most 20 MB each"
+     "message": "Cell takes files in RGB colour, at most 20 MB each"
     },
     {
      "level": "warning",
      "journal": "Cell",
-     "message": "Cell doesn't take SVG files for final figures"
+     "message": "Cell doesn't take SVG files for final figures; it takes TIFF, PDF, EPS or JPEG"
     }
    ]
   },
@@ -2621,14 +2621,14 @@
     {
      "level": "info",
      "journal": "G3",
-     "message": "G3 takes TIFF, PDF, EPS, SVG or PNG files in RGB (preferred) or CMYK colour"
+     "message": "G3 takes PDF files in RGB (preferred) or CMYK colour"
     }
    ],
    "tiff": [
     {
      "level": "info",
      "journal": "G3",
-     "message": "G3 takes TIFF, PDF, EPS, SVG or PNG files in RGB (preferred) or CMYK colour"
+     "message": "G3 takes TIFF files in RGB (preferred) or CMYK colour"
     },
     {
      "level": "warning",
@@ -2640,7 +2640,7 @@
     {
      "level": "info",
      "journal": "G3",
-     "message": "G3 takes TIFF, PDF, EPS, SVG or PNG files in RGB (preferred) or CMYK colour"
+     "message": "G3 takes SVG files in RGB (preferred) or CMYK colour"
     }
    ]
   },
@@ -2649,14 +2649,14 @@
     {
      "level": "info",
      "journal": "Genetics",
-     "message": "Genetics takes TIFF, PDF, EPS, SVG or PNG files in RGB (preferred) or CMYK colour"
+     "message": "Genetics takes PDF files in RGB (preferred) or CMYK colour"
     }
    ],
    "tiff": [
     {
      "level": "info",
      "journal": "Genetics",
-     "message": "Genetics takes TIFF, PDF, EPS, SVG or PNG files in RGB (preferred) or CMYK colour"
+     "message": "Genetics takes TIFF files in RGB (preferred) or CMYK colour"
     },
     {
      "level": "warning",
@@ -2668,7 +2668,7 @@
     {
      "level": "info",
      "journal": "Genetics",
-     "message": "Genetics takes TIFF, PDF, EPS, SVG or PNG files in RGB (preferred) or CMYK colour"
+     "message": "Genetics takes SVG files in RGB (preferred) or CMYK colour"
     }
    ]
   },
@@ -2677,26 +2677,26 @@
     {
      "level": "info",
      "journal": "Genome Biology",
-     "message": "Genome Biology takes PDF, EPS, PowerPoint, TIFF, JPEG or PNG files in RGB or CMYK colour, at most 10 MB each"
+     "message": "Genome Biology takes PDF files in RGB or CMYK colour, at most 10 MB each"
     }
    ],
    "tiff": [
     {
      "level": "info",
      "journal": "Genome Biology",
-     "message": "Genome Biology takes PDF, EPS, PowerPoint, TIFF, JPEG or PNG files in RGB or CMYK colour, at most 10 MB each"
+     "message": "Genome Biology takes TIFF files in RGB or CMYK colour, at most 10 MB each"
     }
    ],
    "svg": [
     {
      "level": "info",
      "journal": "Genome Biology",
-     "message": "Genome Biology takes PDF, EPS, PowerPoint, TIFF, JPEG or PNG files in RGB or CMYK colour, at most 10 MB each"
+     "message": "Genome Biology takes files in RGB or CMYK colour, at most 10 MB each"
     },
     {
      "level": "warning",
      "journal": "Genome Biology",
-     "message": "Genome Biology doesn't take SVG files for final figures"
+     "message": "Genome Biology doesn't take SVG files for final figures; it takes PDF, EPS, PowerPoint, TIFF, JPEG or PNG"
     }
    ]
   },
@@ -2705,14 +2705,14 @@
     {
      "level": "info",
      "journal": "Genome Research",
-     "message": "Genome Research takes TIFF, EPS, PDF or JPEG files in RGB colour"
+     "message": "Genome Research takes PDF files in RGB colour"
     }
    ],
    "tiff": [
     {
      "level": "info",
      "journal": "Genome Research",
-     "message": "Genome Research takes TIFF, EPS, PDF or JPEG files in RGB colour"
+     "message": "Genome Research takes TIFF files in RGB colour"
     },
     {
      "level": "warning",
@@ -2724,12 +2724,12 @@
     {
      "level": "info",
      "journal": "Genome Research",
-     "message": "Genome Research takes TIFF, EPS, PDF or JPEG files in RGB colour"
+     "message": "Genome Research takes files in RGB colour"
     },
     {
      "level": "warning",
      "journal": "Genome Research",
-     "message": "Genome Research doesn't take SVG files for final figures"
+     "message": "Genome Research doesn't take SVG files for final figures; it takes TIFF, EPS, PDF or JPEG"
     }
    ]
   },
@@ -2738,31 +2738,31 @@
     {
      "level": "info",
      "journal": "Heredity",
-     "message": "Heredity takes PDF, EPS or PowerPoint files in RGB colour, under 50 MB each where possible"
+     "message": "Heredity takes PDF files in RGB colour, under 50 MB each where possible"
     }
    ],
    "tiff": [
     {
      "level": "info",
      "journal": "Heredity",
-     "message": "Heredity takes PDF, EPS or PowerPoint files in RGB colour, under 50 MB each where possible"
+     "message": "Heredity takes files in RGB colour, under 50 MB each where possible"
     },
     {
      "level": "warning",
      "journal": "Heredity",
-     "message": "Heredity doesn't take TIFF files for final figures"
+     "message": "Heredity doesn't take TIFF files for final figures; it takes PDF, EPS or PowerPoint"
     }
    ],
    "svg": [
     {
      "level": "info",
      "journal": "Heredity",
-     "message": "Heredity takes PDF, EPS or PowerPoint files in RGB colour, under 50 MB each where possible"
+     "message": "Heredity takes files in RGB colour, under 50 MB each where possible"
     },
     {
      "level": "warning",
      "journal": "Heredity",
-     "message": "Heredity doesn't take SVG files for final figures"
+     "message": "Heredity doesn't take SVG files for final figures; it takes PDF, EPS or PowerPoint"
     }
    ]
   },
@@ -2771,14 +2771,14 @@
     {
      "level": "info",
      "journal": "Horticulture Research",
-     "message": "Horticulture Research takes TIFF, EPS, PDF, SVG or PNG files in RGB (preferred) or CMYK colour"
+     "message": "Horticulture Research takes PDF files in RGB (preferred) or CMYK colour"
     }
    ],
    "tiff": [
     {
      "level": "info",
      "journal": "Horticulture Research",
-     "message": "Horticulture Research takes TIFF, EPS, PDF, SVG or PNG files in RGB (preferred) or CMYK colour"
+     "message": "Horticulture Research takes TIFF files in RGB (preferred) or CMYK colour"
     },
     {
      "level": "warning",
@@ -2790,7 +2790,7 @@
     {
      "level": "info",
      "journal": "Horticulture Research",
-     "message": "Horticulture Research takes TIFF, EPS, PDF, SVG or PNG files in RGB (preferred) or CMYK colour"
+     "message": "Horticulture Research takes SVG files in RGB (preferred) or CMYK colour"
     }
    ]
   },
@@ -2799,14 +2799,14 @@
     {
      "level": "info",
      "journal": "Molecular Biology and Evolution",
-     "message": "Molecular Biology and Evolution takes TIFF, EPS, PowerPoint, PDF or JPEG files in RGB (preferred) or CMYK colour"
+     "message": "Molecular Biology and Evolution takes PDF files in RGB (preferred) or CMYK colour"
     }
    ],
    "tiff": [
     {
      "level": "info",
      "journal": "Molecular Biology and Evolution",
-     "message": "Molecular Biology and Evolution takes TIFF, EPS, PowerPoint, PDF or JPEG files in RGB (preferred) or CMYK colour"
+     "message": "Molecular Biology and Evolution takes TIFF files in RGB (preferred) or CMYK colour"
     },
     {
      "level": "warning",
@@ -2818,12 +2818,12 @@
     {
      "level": "info",
      "journal": "Molecular Biology and Evolution",
-     "message": "Molecular Biology and Evolution takes TIFF, EPS, PowerPoint, PDF or JPEG files in RGB (preferred) or CMYK colour"
+     "message": "Molecular Biology and Evolution takes files in RGB (preferred) or CMYK colour"
     },
     {
      "level": "warning",
      "journal": "Molecular Biology and Evolution",
-     "message": "Molecular Biology and Evolution doesn't take SVG files for final figures"
+     "message": "Molecular Biology and Evolution doesn't take SVG files for final figures; it takes TIFF, EPS, PowerPoint, PDF or JPEG"
     }
    ]
   },
@@ -2832,14 +2832,14 @@
     {
      "level": "info",
      "journal": "Molecular Plant",
-     "message": "Molecular Plant takes TIFF, EPS, PDF, PowerPoint or JPEG files in RGB colour, at most 20 MB each"
+     "message": "Molecular Plant takes PDF files in RGB colour, at most 20 MB each"
     }
    ],
    "tiff": [
     {
      "level": "info",
      "journal": "Molecular Plant",
-     "message": "Molecular Plant takes TIFF, EPS, PDF, PowerPoint or JPEG files in RGB colour, at most 20 MB each"
+     "message": "Molecular Plant takes TIFF files in RGB colour, at most 20 MB each"
     },
     {
      "level": "warning",
@@ -2851,12 +2851,12 @@
     {
      "level": "info",
      "journal": "Molecular Plant",
-     "message": "Molecular Plant takes TIFF, EPS, PDF, PowerPoint or JPEG files in RGB colour, at most 20 MB each"
+     "message": "Molecular Plant takes files in RGB colour, at most 20 MB each"
     },
     {
      "level": "warning",
      "journal": "Molecular Plant",
-     "message": "Molecular Plant doesn't take SVG files for final figures"
+     "message": "Molecular Plant doesn't take SVG files for final figures; it takes TIFF, EPS, PDF, PowerPoint or JPEG"
     }
    ]
   },
@@ -2865,26 +2865,26 @@
     {
      "level": "info",
      "journal": "Nature",
-     "message": "Nature takes PDF, EPS or SVG files in RGB (preferred) or CMYK colour, under 50 MB each where possible"
+     "message": "Nature takes PDF files in RGB (preferred) or CMYK colour, under 50 MB each where possible"
     }
    ],
    "tiff": [
     {
      "level": "info",
      "journal": "Nature",
-     "message": "Nature takes PDF, EPS or SVG files in RGB (preferred) or CMYK colour, under 50 MB each where possible"
+     "message": "Nature takes files in RGB (preferred) or CMYK colour, under 50 MB each where possible"
     },
     {
      "level": "warning",
      "journal": "Nature",
-     "message": "Nature doesn't take TIFF files for final figures"
+     "message": "Nature doesn't take TIFF files for final figures; it takes PDF, EPS or SVG"
     }
    ],
    "svg": [
     {
      "level": "info",
      "journal": "Nature",
-     "message": "Nature takes PDF, EPS or SVG files in RGB (preferred) or CMYK colour, under 50 MB each where possible"
+     "message": "Nature takes SVG files in RGB (preferred) or CMYK colour, under 50 MB each where possible"
     }
    ]
   },
@@ -2893,14 +2893,14 @@
     {
      "level": "info",
      "journal": "New Phytologist",
-     "message": "New Phytologist takes PDF, EPS, TIFF, PNG, JPEG or PowerPoint files in RGB colour, under 10 MB each where possible"
+     "message": "New Phytologist takes PDF files in RGB colour, under 10 MB each where possible"
     }
    ],
    "tiff": [
     {
      "level": "info",
      "journal": "New Phytologist",
-     "message": "New Phytologist takes PDF, EPS, TIFF, PNG, JPEG or PowerPoint files in RGB colour, under 10 MB each where possible"
+     "message": "New Phytologist takes TIFF files in RGB colour, under 10 MB each where possible"
     },
     {
      "level": "warning",
@@ -2912,12 +2912,12 @@
     {
      "level": "info",
      "journal": "New Phytologist",
-     "message": "New Phytologist takes PDF, EPS, TIFF, PNG, JPEG or PowerPoint files in RGB colour, under 10 MB each where possible"
+     "message": "New Phytologist takes files in RGB colour, under 10 MB each where possible"
     },
     {
      "level": "warning",
      "journal": "New Phytologist",
-     "message": "New Phytologist doesn't take SVG files for final figures"
+     "message": "New Phytologist doesn't take SVG files for final figures; it takes PDF, EPS, TIFF, PNG, JPEG or PowerPoint"
     }
    ]
   },
@@ -2926,19 +2926,19 @@
     {
      "level": "info",
      "journal": "Plant Cell",
-     "message": "Plant Cell takes TIFF, JPEG or EPS files in RGB colour"
+     "message": "Plant Cell takes files in RGB colour"
     },
     {
      "level": "warning",
      "journal": "Plant Cell",
-     "message": "Plant Cell doesn't take PDF files for final figures"
+     "message": "Plant Cell doesn't take PDF files for final figures; it takes TIFF, JPEG or EPS"
     }
    ],
    "tiff": [
     {
      "level": "info",
      "journal": "Plant Cell",
-     "message": "Plant Cell takes TIFF, JPEG or EPS files in RGB colour"
+     "message": "Plant Cell takes TIFF files in RGB colour"
     },
     {
      "level": "warning",
@@ -2950,12 +2950,12 @@
     {
      "level": "info",
      "journal": "Plant Cell",
-     "message": "Plant Cell takes TIFF, JPEG or EPS files in RGB colour"
+     "message": "Plant Cell takes files in RGB colour"
     },
     {
      "level": "warning",
      "journal": "Plant Cell",
-     "message": "Plant Cell doesn't take SVG files for final figures"
+     "message": "Plant Cell doesn't take SVG files for final figures; it takes TIFF, JPEG or EPS"
     }
    ]
   },
@@ -2964,19 +2964,19 @@
     {
      "level": "info",
      "journal": "PLOS Genetics",
-     "message": "PLOS Genetics takes TIFF or EPS files in RGB colour, at most 10 MB each"
+     "message": "PLOS Genetics takes files in RGB colour, at most 10 MB each"
     },
     {
      "level": "warning",
      "journal": "PLOS Genetics",
-     "message": "PLOS Genetics doesn't take PDF files for final figures"
+     "message": "PLOS Genetics doesn't take PDF files for final figures; it takes TIFF or EPS"
     }
    ],
    "tiff": [
     {
      "level": "info",
      "journal": "PLOS Genetics",
-     "message": "PLOS Genetics takes TIFF or EPS files in RGB colour, at most 10 MB each"
+     "message": "PLOS Genetics takes TIFF files in RGB colour, at most 10 MB each"
     },
     {
      "level": "warning",
@@ -2988,12 +2988,12 @@
     {
      "level": "info",
      "journal": "PLOS Genetics",
-     "message": "PLOS Genetics takes TIFF or EPS files in RGB colour, at most 10 MB each"
+     "message": "PLOS Genetics takes files in RGB colour, at most 10 MB each"
     },
     {
      "level": "warning",
      "journal": "PLOS Genetics",
-     "message": "PLOS Genetics doesn't take SVG files for final figures"
+     "message": "PLOS Genetics doesn't take SVG files for final figures; it takes TIFF or EPS"
     }
    ]
   },
@@ -3002,14 +3002,14 @@
     {
      "level": "info",
      "journal": "PNAS",
-     "message": "PNAS takes TIFF, EPS, PDF or PowerPoint files in RGB colour"
+     "message": "PNAS takes PDF files in RGB colour"
     }
    ],
    "tiff": [
     {
      "level": "info",
      "journal": "PNAS",
-     "message": "PNAS takes TIFF, EPS, PDF or PowerPoint files in RGB colour"
+     "message": "PNAS takes TIFF files in RGB colour"
     },
     {
      "level": "warning",
@@ -3021,12 +3021,12 @@
     {
      "level": "info",
      "journal": "PNAS",
-     "message": "PNAS takes TIFF, EPS, PDF or PowerPoint files in RGB colour"
+     "message": "PNAS takes files in RGB colour"
     },
     {
      "level": "warning",
      "journal": "PNAS",
-     "message": "PNAS doesn't take SVG files for final figures"
+     "message": "PNAS doesn't take SVG files for final figures; it takes TIFF, EPS, PDF or PowerPoint"
     }
    ]
   },
@@ -3035,7 +3035,7 @@
     {
      "level": "info",
      "journal": "Science",
-     "message": "Science takes PDF, EPS or TIFF files in CMYK (preferred for print) or RGB colour"
+     "message": "Science takes PDF files in CMYK (preferred for print) or RGB colour"
     },
     {
      "level": "info",
@@ -3047,7 +3047,7 @@
     {
      "level": "info",
      "journal": "Science",
-     "message": "Science takes PDF, EPS or TIFF files in CMYK (preferred for print) or RGB colour"
+     "message": "Science takes TIFF files in CMYK (preferred for print) or RGB colour"
     },
     {
      "level": "info",
@@ -3059,12 +3059,12 @@
     {
      "level": "info",
      "journal": "Science",
-     "message": "Science takes PDF, EPS or TIFF files in CMYK (preferred for print) or RGB colour"
+     "message": "Science takes files in CMYK (preferred for print) or RGB colour"
     },
     {
      "level": "warning",
      "journal": "Science",
-     "message": "Science doesn't take SVG files for final figures"
+     "message": "Science doesn't take SVG files for final figures; it takes PDF, EPS or TIFF"
     },
     {
      "level": "info",
@@ -3078,14 +3078,14 @@
     {
      "level": "info",
      "journal": "The Plant Journal",
-     "message": "The Plant Journal takes PDF, EPS, TIFF, PNG, JPEG or PowerPoint files in RGB or CMYK colour, under 10 MB each where possible"
+     "message": "The Plant Journal takes PDF files in RGB or CMYK colour, under 10 MB each where possible"
     }
    ],
    "tiff": [
     {
      "level": "info",
      "journal": "The Plant Journal",
-     "message": "The Plant Journal takes PDF, EPS, TIFF, PNG, JPEG or PowerPoint files in RGB or CMYK colour, under 10 MB each where possible"
+     "message": "The Plant Journal takes TIFF files in RGB or CMYK colour, under 10 MB each where possible"
     },
     {
      "level": "warning",
@@ -3097,12 +3097,12 @@
     {
      "level": "info",
      "journal": "The Plant Journal",
-     "message": "The Plant Journal takes PDF, EPS, TIFF, PNG, JPEG or PowerPoint files in RGB or CMYK colour, under 10 MB each where possible"
+     "message": "The Plant Journal takes files in RGB or CMYK colour, under 10 MB each where possible"
     },
     {
      "level": "warning",
      "journal": "The Plant Journal",
-     "message": "The Plant Journal doesn't take SVG files for final figures"
+     "message": "The Plant Journal doesn't take SVG files for final figures; it takes PDF, EPS, TIFF, PNG, JPEG or PowerPoint"
     }
    ]
   }

@@ -432,12 +432,17 @@ def refresh_asset(asset: dict, cache: AssetCache, doc_dir: str | None = None, fo
             continue
         if not force and var.get("mtime") == st.st_mtime and var.get("bytes") == st.st_size:
             continue
+        # (a picture put back from History is held as it was while its file stays as it was then:
+        # figurehistory.hold_pictures; a change to the file, or Refresh All, reads it again)
+        if not force and var.get("held") == [st.st_mtime, st.st_size]:
+            continue
         new = make_variant(src, cache, link=True)
         if new["sha256"] != var["sha256"]:
             asset["variants"][kind] = new
             changed.append(kind)
         else:
             var["mtime"], var["bytes"] = st.st_mtime, st.st_size
+            var.pop("held", None)
     if force:
         changed += _new_copies(asset, cache, doc_dir)
     if changed:
@@ -484,6 +489,8 @@ class SourceResolver:
         self.cache = cache or get_cache()
         self.doc_dir = doc_dir
         self.notes: list[str] = []
+        # What a PDF made here is for, in its notes: "PDF", or the files drawn from it ("PNG")
+        self.purpose = "PDF"
         self.bleed: dict[str, dict] = {}   # asset id -> what cleaning its see-through pixels found (alphableed)
 
     def asset(self, asset_id: str) -> dict:
@@ -516,7 +523,8 @@ class SourceResolver:
         sha = self.asset(asset_id)["variants"][kind]["sha256"]
         if kind == "svg":
             name = self.asset(asset_id).get("name", asset_id)
-            self.notes.append(f"{name}: converted SVG to PDF (no PDF copy found)")
+            self.notes.append(f"{name}: converted SVG to PDF (no PDF copy found)" if self.purpose == "PDF"
+                              else f"{name}: converted its SVG to draw the {self.purpose}")
             kind, path, sha = "pdf", self.svg_to_pdf(path, sha), sha + ".rsvg"
         # The colour hidden under see-through pixels, filled from the visible ones (alphableed.py)
         from . import alphableed

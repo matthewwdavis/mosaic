@@ -1,21 +1,41 @@
-// History: the panel listing a document's checkpoints, its alternate versions, and History's
-// settings. Shared by prose and mosaic (labapp/web, served as labapp/history.js and history.css);
-// each app puts the panel in its own dialog and says how to do the parts that are its own.
-// The words are plain ones (checkpoint, alternate version, restore): never git's.
+// History: the panel listing a document's checkpoints, its drafts, and History's settings.
+// Shared by prose and mosaic (labapp/web, served as labapp/history.js and history.css); each app
+// puts the panel in its own dialog and says how to do the parts that are its own.
+// The words are plain ones (checkpoint, draft, restore): never git's. ("Draft" is History's word
+// for an alternate version of the document; the engine calls them versions.)
 //
 // The app gives:
 //   call(action, payload)  its API's history(action, payload) → HistoryService.handle (Python)
 //   docId, docName         the open document's id and name
-//   beforeChange()         keep the document's unsaved work as a checkpoint before the panel changes
-//                          what's open (restore, switch version); false stops the change
+//   beforeChange()         keep the document as it is in the editor (unsaved work too) before the
+//                          panel changes what's open (restore, undo restore, switch draft): the app
+//                          calls HistoryService.keep_current(doc, files) — it keeps it with History
+//                          off too, so a restore made then can be undone; false stops the change
 //   load(entry)            open that checkpoint's content in the editor (and save the file), after a
-//                          restore or a switch of version
+//                          restore or a switch of draft
 //   openCopy(entry)        write that checkpoint out as a new document (the app asks where)
 //   compare(entry)         optional: compare that checkpoint with the document as it is
+//   combine(entry)         optional: combine another draft's checkpoint (entry.version: its draft)
+//                          into the open one: the app asks HistoryService.combine_sides for the
+//                          three sides, merges, opens the result and keeps it with
+//                          HistoryService.combined; then panel.combined(result) offers Undo Combine
+// The panel returned: {el, refresh(), combined(entry), clearRestored()} (clearRestored takes the
+// Undo Restore / Undo Combine line away, for an app that has moved on)
+//   thumbnail(entry)       optional: a small picture of that checkpoint → Promise<url|null> (asked
+//                          for rows as they scroll into view, once per checkpoint)
+//   openSettings()         optional: open Settings ▸ History (the line shown while History is off)
 //   confirm(title, text)   a yes/no question → Promise<boolean>
 //   ask(title, prompt, value, placeholder)  a line of text → Promise<string|null>
 //   message(title, text)   tell the person something → Promise
 //   close()                close the panel's dialog
+//
+// Backups (HistoryService's backup_target): the panel's foot says when the document was last backed
+// up, or why not, with Back Up Now; Settings offers them only when the app can (backup_available).
+// Settings ▸ History's GitHub sign-in line is historyAccount (below), the same in every app.
+//
+// While History is off (and the document has a history), the panel can look, Restore, Undo
+// Restore and Open as Copy; naming, deleting and changing drafts wait for History to be on (the
+// service refuses them too).
 
 const DAY = 86400;
 
@@ -79,7 +99,11 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 export function historyPanel(doc = document, o) {
   const el = doc.createElement("div");
   el.className = "labapp-history";
-  const state = { namedOnly: false, editing: true, selected: null, version: null, data: null };
+  const state = { namedOnly: false, editing: true, selected: null, version: null, data: null, restored: null };
+  const thumbs = new Map();   // checkpoint id -> Promise<url|null> (asked once each)
+  const seen = typeof IntersectionObserver === "function" && o.thumbnail
+    ? new IntersectionObserver((rows) => { for (const r of rows) if (r.isIntersecting) { seen.unobserve(r.target); thumb(r.target); } }, { root: null })
+    : null;
 
   const say = async (e) => { await (o.message ? o.message("History", e?.message || String(e)) : null); };
   const run = async (fn) => { try { return await fn(); } catch (e) { await say(e); return null; } };
@@ -108,7 +132,7 @@ export function historyPanel(doc = document, o) {
   function draw() {
     const d = state.data;
     if (!d.enabled && !d.known) {
-      el.innerHTML = `<p class="labapp-history-note">History is off. When it's on, ${esc(o.appName || "the app")} keeps checkpoints of your documents on this computer, so you can go back to an earlier one, keep alternate versions and compare them.</p>`
+      el.innerHTML = `<p class="labapp-history-note">History is off. When it's on, ${esc(o.appName || "the app")} keeps checkpoints of your documents on this computer, so you can go back to an earlier one, keep drafts and compare them.</p>`
         + `<p><button type="button" data-act="on">Turn On History…</button></p>`;
       el.querySelector("[data-act=on]").onclick = () => turnOn();
       return;
@@ -118,12 +142,15 @@ export function historyPanel(doc = document, o) {
     if (state.selected && !entries.some((e) => e.id === state.selected)) state.selected = null;
     if (!state.selected && entries.length) state.selected = entries[0].id;
     const vopts = versions.map((v) => `<option value="${esc(v.id)}"${v.id === state.version ? " selected" : ""}>${esc(v.name)}${v.current ? " (open)" : ""}</option>`).join("");
+    const on = d.enabled;   // (off: look, Restore, Open as Copy only)
+    const pic = o.thumbnail ? `<span class="labapp-history-thumb" aria-hidden="true"></span>` : "";
     let rows = "";
     for (const g of byDay(entries)) {
-      rows += `<div class="labapp-history-day" role="presentation">${esc(g.day)}</div>`;
+      rows += `<div class="labapp-history-day labapp-pane-sticky" role="presentation">${esc(g.day)}</div>`;
       for (const e of g.entries) {
         const sel = e.id === state.selected;
         rows += `<div class="labapp-history-row${e.named ? " named" : ""}${e.kind === "editing" ? " editing" : ""}${sel ? " selected" : ""}" role="option" aria-selected="${sel}" data-id="${esc(e.id)}" tabindex="${sel ? 0 : -1}">`
+          + pic
           + `<span class="labapp-history-time">${esc(clock(e.t))}</span>`
           + `<span class="labapp-history-title">${esc(title(e))}</span>`
           + `<span class="labapp-history-detail">${esc(detail(e, o.docName))}</span></div>`;
@@ -131,29 +158,52 @@ export function historyPanel(doc = document, o) {
     }
     if (!entries.length) rows = `<p class="labapp-history-note">${state.namedOnly ? "No named checkpoints yet: Save Checkpoint keeps the document as it is now under a name." : "No checkpoints yet: one is kept each time you save."}</p>`;
     const viewingOther = state.version && state.version !== d.current;
+    const r = state.restored;
     el.innerHTML = (d.importing?.running ? `<p class="labapp-history-busy">Bringing in earlier versions… ${esc(d.importing.step || "")}</p>` : "")
-      + (!d.enabled ? `<p class="labapp-history-note">History is off: nothing new is kept. <button type="button" data-act="on">Turn On…</button></p>` : "")
+      + (!on ? `<p class="labapp-history-note labapp-history-off">History is off: you can look back, restore and open a copy, but nothing new is kept. `
+        + `<button type="button" data-act="${o.openSettings ? "settings" : "on"}">${o.openSettings ? "Settings ▸ History…" : "Turn On…"}</button></p>` : "")
+      + (r ? `<p class="labapp-history-notice" role="status">${esc(restoredText(r))} <button type="button" data-act="undorestore">${r.kind === "combine" ? "Undo Combine" : "Undo Restore"}</button></p>` : "")
       + `<div class="labapp-history-bar">`
-      + `<label>Version <select class="labapp-history-version" aria-label="Alternate version">${vopts}</select></label>`
-      + (viewingOther ? `<button type="button" data-act="switch">Switch to This Version</button>` : "")
-      + `<button type="button" data-act="newversion" title="An alternate version of the document, starting from the selected checkpoint">New Alternate Version…</button>`
-      + `<button type="button" data-act="renameversion">Rename…</button>`
-      + (versions.length > 1 && !viewingOther ? "" : versions.length > 1 ? `<button type="button" data-act="deleteversion">Delete Version…</button>` : "")
-      + ((d.deleted || []).length ? `<button type="button" data-act="undelete">Bring Back a Version…</button>` : "")
+      + `<label>Draft <select class="labapp-history-version" aria-label="Draft">${vopts}</select></label>`
+      + (viewingOther && on ? `<button type="button" data-act="switch">Switch to This Draft</button>` : "")
+      + (on ? `<button type="button" data-act="newversion" title="A draft of the document: another line of work, starting from the selected checkpoint">New Draft…</button>`
+        + `<button type="button" data-act="renameversion">Rename Draft…</button>`
+        + (viewingOther && versions.length > 1 ? `<button type="button" data-act="deleteversion">Delete Draft…</button>` : "")
+        + ((d.deleted || []).length ? `<button type="button" data-act="undelete">Bring Back a Draft…</button>` : "") : "")
       + `</div>`
       + `<div class="labapp-history-bar">`
       + `<button type="button" data-act="restore"${viewingOther ? " disabled" : ""} title="Make the selected checkpoint the document as it is (what's there now stays in History)">Restore</button>`
       + `<button type="button" data-act="copy" title="Open the selected checkpoint as a new document">Open as Copy…</button>`
       + (o.compare ? `<button type="button" data-act="compare" title="Compare the selected checkpoint with the document as it is">Compare…</button>` : "")
-      + `<button type="button" data-act="name">Name…</button>`
-      + `<button type="button" data-act="delete">Delete…</button>`
+      + (o.combine && on && viewingOther ? `<button type="button" data-act="combine" title="Bring this draft's changes since the two parted into the draft that's open">Combine…</button>` : "")
+      + (on ? `<button type="button" data-act="name">Name…</button><button type="button" data-act="delete">Delete…</button>` : "")
       + `<span class="labapp-history-filters">`
       + `<label><input type="checkbox" data-filter="editing"${state.editing ? " checked" : ""}> While editing</label>`
       + `<label><input type="checkbox" data-filter="namedOnly"${state.namedOnly ? " checked" : ""}> Named only</label></span>`
       + `</div>`
-      + `<div class="labapp-history-list" role="listbox" aria-label="Checkpoints" tabindex="-1">${rows}</div>`
+      + `<div class="labapp-history-list${o.thumbnail ? " with-thumbs" : ""}" role="listbox" aria-label="Checkpoints" tabindex="-1">${rows}</div>`
+      + (d.backup && d.backup.on && d.backup.available
+        ? `<p class="labapp-history-backup labapp-history-note">${esc(backupText(d.backup))}`
+          + (on ? ` <button type="button" data-act="backup"${d.backup.running ? " disabled" : ""}>Back Up Now</button>` : "") + `</p>` : "")
       + `<p class="labapp-history-room labapp-history-note"></p>`;
     wire();
+    if (seen) for (const row of el.querySelectorAll(".labapp-history-row")) seen.observe(row);
+    else if (o.thumbnail) for (const row of el.querySelectorAll(".labapp-history-row")) thumb(row);
+  }
+
+  // A row's picture: asked for once per checkpoint, drawn into its fixed-size box (no shift)
+  function thumb(row) {
+    const id = row.dataset.id, box = row.querySelector(".labapp-history-thumb");
+    const e = (state.data?.entries || []).find((x) => x.id === id);
+    if (!box || !e) return;
+    if (!thumbs.has(id)) thumbs.set(id, Promise.resolve().then(() => o.thumbnail(e)).catch(() => null));
+    thumbs.get(id).then((url) => {
+      if (!url || !box.isConnected) return;
+      const img = doc.createElement("img");
+      img.alt = "";
+      img.src = url;
+      box.replaceChildren(img);
+    });
   }
 
   const selectedEntry = () => (state.data?.entries || []).find((e) => e.id === state.selected) || null;
@@ -195,17 +245,33 @@ export function historyPanel(doc = document, o) {
 
   async function act(what) {
     const d = state.data, e = selectedEntry();
+    const viewingOther = state.version && state.version !== d.current;
     const when = e ? `${dayLabel(e.t)} at ${clock(e.t)}` : "";
     if (what === "on") return turnOn();
+    if (what === "settings") return o.openSettings();
     if (what === "restore" && e) {
-      if (!await o.confirm("Restore", `Make the checkpoint from ${when}${e.note ? ` (“${e.note}”)` : ""} the document as it is? What's there now stays in History, so this can be undone by restoring it.`)) return;
+      if (!await o.confirm("Restore", `Make the checkpoint from ${when}${e.note ? ` (“${e.note}”)` : ""} the document as it is? What's there now stays in History, so this can be undone.`)) return;
       if (o.beforeChange && (await o.beforeChange()) === false) return;
       const got = await run(() => o.call("restore", { doc: o.docId, id: e.id }));
-      if (got) { await o.load(got); state.selected = got.id; await refresh(); }
+      if (got) { await o.load(got); state.selected = got.id; state.restored = got; await refresh(); }
       return;
+    }
+    if (what === "undorestore" && state.restored) {
+      if (o.beforeChange && (await o.beforeChange()) === false) return;
+      const got = await run(() => o.call("undo_restore", { doc: o.docId, id: state.restored.id }));
+      state.restored = null;
+      if (got) { await o.load(got); state.selected = got.id; }
+      return refresh();
+    }
+    state.restored = null;   // (Undo Restore is offered until the next thing done in the panel)
+    if (what === "backup") {
+      await run(() => o.call("backup_now", { doc: o.docId }));
+      setTimeout(() => { if (el.isConnected) refresh(); }, 3000);
+      return refresh();
     }
     if (what === "copy" && e) return run(() => o.openCopy(e));
     if (what === "compare" && e) return run(() => o.compare(e));
+    if (what === "combine" && e) return run(() => o.combine({ ...e, doc: o.docId, version: state.version }));
     if (what === "name" && e) {
       const v = await o.ask(e.named ? "Rename the Checkpoint" : "Name the Checkpoint", `A name for the checkpoint from ${when} (named ones are kept until you delete them; empty: no name)`, e.named ? e.note : "", "Submitted to the journal");
       if (v === null) return;
@@ -220,9 +286,10 @@ export function historyPanel(doc = document, o) {
       return refresh();
     }
     if (what === "newversion") {
-      const name = await o.ask("New Alternate Version", `A name for an alternate version starting from ${e ? `the checkpoint from ${when}` : "the document as it is"}. The version open now stays as it is.`, "", "Shorter abstract");
+      const name = await o.ask("New Draft", `A name for a draft starting from ${e ? `the checkpoint from ${when}` : "the document as it is"}. The draft open now stays as it is.`, "", "Shorter abstract");
       if (!name || !name.trim()) return;
-      const fromOlder = e && d.entries[0] && e.id !== d.entries[0].id;
+      // (the editor shows the open version's newest: from anything else, it opens what the new version starts from)
+      const fromOlder = e && (viewingOther || (d.entries[0] && e.id !== d.entries[0].id));
       if (o.beforeChange && (await o.beforeChange()) === false) return;
       const vid = await run(() => o.call("new_version", { doc: o.docId, name: name.trim(), from: e ? e.id : null, switch: true }));
       if (!vid) return;
@@ -238,14 +305,14 @@ export function historyPanel(doc = document, o) {
     }
     if (what === "renameversion") {
       const v = (d.versions || []).find((x) => x.id === state.version);
-      const name = await o.ask("Rename the Version", "A new name for this alternate version", v?.name || "", "");
+      const name = await o.ask("Rename Draft", "A new name for this draft", v?.name || "", "");
       if (!name || !name.trim()) return;
       await run(() => o.call("rename_version", { doc: o.docId, version: state.version, name: name.trim() }));
       return refresh();
     }
     if (what === "deleteversion") {
       const v = (d.versions || []).find((x) => x.id === state.version);
-      if (!await o.confirm("Delete Version", `Delete the alternate version “${v?.name}”? It can be brought back for 30 days.`)) return;
+      if (!await o.confirm("Delete Draft", `Delete the draft “${v?.name}”? It can be brought back for 30 days.`)) return;
       await run(() => o.call("delete_version", { doc: o.docId, version: state.version }));
       state.version = d.current;
       return refresh();
@@ -253,7 +320,7 @@ export function historyPanel(doc = document, o) {
     if (what === "undelete") {
       const gone = d.deleted || [];
       const names = gone.map((g) => g.name).join(", ");
-      const pick = gone.length === 1 ? gone[0].name : await o.ask("Bring Back a Version", `Which one? (${names})`, gone[gone.length - 1].name, "");
+      const pick = gone.length === 1 ? gone[0].name : await o.ask("Bring Back a Draft", `Which one? (${names})`, gone[gone.length - 1].name, "");
       const g = gone.find((x) => x.name === (pick || "").trim());
       if (!g) return;
       const vid = await run(() => o.call("undelete_version", { doc: o.docId, ref: g.ref }));
@@ -263,8 +330,85 @@ export function historyPanel(doc = document, o) {
     return null;
   }
 
+  // The app combined (o.combine): show the open draft, its result selected, with Undo Combine
+  async function combined(entry) {
+    state.version = null;
+    state.selected = entry?.id || null;
+    state.restored = entry || null;
+    await refresh();
+  }
+
+  // The Undo Restore / Undo Combine line taken away (the app has moved on: another document, a save)
+  function clearRestored() {
+    if (!state.restored) return;
+    state.restored = null;
+    if (state.data) draw();
+  }
+
   refresh();
-  return { el, refresh };
+  return { el, refresh, combined, clearRestored };
+}
+
+// A document's backup, in a line (handle("list").backup): when it was last made, or why not
+export function backupText(b, now = Date.now() / 1000) {
+  if (!b) return "";
+  if (b.running) return "Backing up to GitHub…";
+  const at = (t) => `${dayLabel(t, now).replace(/^(Today|Yesterday)$/, (w) => w.toLowerCase())} at ${clock(t)}`;
+  if (b.last_error) {
+    return `Not backed up: ${b.last_error}`.replace(/\.?$/, ".")
+      + (b.next_try && !b.refused ? ` Trying again ${at(b.next_try)}.` : "")
+      + (b.last_ok ? ` Last backed up ${at(b.last_ok)}.` : "");
+  }
+  if (b.last_ok) return `Backed up to GitHub ${at(b.last_ok)}.` + (b.lfs_bytes ? ` Its large files there: ${bytes(b.lfs_bytes)}.` : "");
+  return b.when === "manual" ? "Not backed up yet: Back Up Now sends it." : "Not backed up yet.";
+}
+
+// What's said after a restore or a combine (beside its Undo Restore / Undo Combine)
+export function restoredText(entry) {
+  return entry?.note ? `${entry.note}.` : entry?.kind === "combine" ? "Combined." : "Restored.";
+}
+
+// A restore or a combine as a notice for historyNotice (an app that closes the panel after one shows it)
+export function restoreNotice(entry, docId) {
+  const combine = entry?.kind === "combine";
+  return { kind: combine ? "combined" : "restored", text: restoredText(entry), doc: docId, id: entry.id, action: "undo_restore" };
+}
+
+// A quiet notice in the app's status bar or along its window's foot: the size notice
+// (HistoryService's notify / handle("notices"): action "settings") or a restore's (restoreNotice:
+// action "undo_restore"). Returns the element (the app puts it where it shows such messages);
+// it goes when closed, when its button has done its work, or after o.timeout ms (0: stays).
+//   o.openSettings()  Settings ▸ History      o.call / o.load / o.beforeChange  as the panel's
+export function historyNotice(doc = document, notice, o = {}) {
+  const el = doc.createElement("div");
+  el.className = "labapp-history-notice labapp-history-toast";
+  el.setAttribute("role", "status");
+  const label = notice.action === "settings" ? "Settings ▸ History…" : notice.action === "undo_restore" ? (notice.kind === "combined" ? "Undo Combine" : "Undo Restore") : "";
+  el.innerHTML = `<span>${esc(notice.text)}</span>`
+    + (label ? ` <button type="button" data-act="go">${esc(label)}</button>` : "")
+    + ` <button type="button" data-act="close" aria-label="Close" title="Close">×</button>`;
+  const close = () => el.remove();
+  el.querySelector("[data-act=close]").onclick = close;
+  const go = el.querySelector("[data-act=go]");
+  if (go) go.onclick = async () => {
+    try {
+      if (notice.action === "settings") { close(); if (o.openSettings) await o.openSettings(); return; }
+      if (o.beforeChange && (await o.beforeChange()) === false) return;
+      const got = await o.call("undo_restore", { doc: notice.doc, id: notice.id });
+      close();
+      if (got && o.load) await o.load(got);
+    } catch (e) { if (o.message) await o.message("History", e?.message || String(e)); }
+  };
+  if (o.timeout) setTimeout(close, o.timeout);
+  return el;
+}
+
+// A number typed into a setting's box, or null when it isn't one (empty, letters, below 0)
+export function numberSetting(text) {
+  const s = String(text ?? "").trim().replace(",", ".");
+  if (!s) return null;
+  const n = Number(s);
+  return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
 // History's settings (every knob), for the app's Settings. Returns {el, refresh()}.
@@ -287,9 +431,12 @@ export function historySettings(doc = document, o) {
       + ` then one an hour up to ${num("hourly_days", r.hourly_days)} days old, one a day up to ${num("daily_days", r.daily_days)} days,`
       + ` one a week up to ${num("weekly_days", r.weekly_days)} days, then ${pick("after", r.after, [["monthly", "one a month"], ["delete", "none"]])}.`
       + ` Named checkpoints are kept until you delete them.</div>`
+      + `<label><input type="checkbox" data-key="compact"${r.compact ? " checked" : ""}> Keep history compact: about once a day, in the background, store each checkpoint as its changes from a similar one (much less room; done only where this computer can)</label>`
       + `<label><input type="checkbox" data-key="thin_imported"${r.thin_imported ? " checked" : ""}> Thin out versions brought in from before History too</label>`
       + `<label>A document copied outside ${esc(o.appName || "the app")}: ${pick("duplicates", r.duplicates, [["own", "its own history, starting with the original's"], ["share", "shares the original's history"], ["empty", "its own history, starting empty"], ["ask", "ask me"]])}</label>`
       + `<label>Tell me when all history passes ${num("warn_gb", r.warn_gb)} GB (0: never)</label>`
+      + (got.backup_available ? `<label><input type="checkbox" data-key="backup"${r.backup ? " checked" : ""}> Back up each document to a private backup on GitHub (each document its own)</label>`
+        + `<label>Back up: ${pick("backup_when", r.backup_when, [["named", "after each named checkpoint"], ["daily", "once a day"], ["manual", "only when I ask"]])}</label>` : "")
       + `</fieldset>`
       + `<p class="labapp-history-room labapp-history-note"></p>`
       + `<p><button type="button" data-act="cleanup"${off && !got.exists ? " disabled" : ""}>Clean Up Now</button></p>`;
@@ -308,8 +455,9 @@ export function historySettings(doc = document, o) {
 
   async function change(c) {
     const k = c.dataset.key;
-    let v = c.type === "checkbox" ? c.checked : c.type === "number" ? Number(c.value) : c.value;
+    let v = c.type === "checkbox" ? c.checked : c.type === "number" ? numberSetting(c.value) : c.value;
     if (k === "every_minutes") v = Number(v);
+    if (v === null) return refresh();   // (a box emptied or not a number: nothing changes, never 0 = thin it all)
     if (k === "enabled" && v && o.confirm && !await o.confirm("Turn On History", `${o.appName || "The app"} will keep checkpoints of your documents on this computer. Earlier versions it kept are brought in too.`)) { c.checked = false; return; }
     try { await o.call("set_settings", { changes: { [k]: v } }); } catch (e) { if (o.message) await o.message("History", e.message); }
     refresh();
@@ -325,5 +473,86 @@ export function historySettings(doc = document, o) {
   }
 
   refresh();
+  return { el, refresh };
+}
+
+// Settings ▸ History's GitHub sign-in (labapp/historybackup.py Backups.handle, through the app's API):
+// one line saying where backups go, or why they can't yet, with its buttons. The app gives:
+//   call(action, payload)  its API's history_backup(action, payload) → Backups.handle (Python):
+//                          "status", "check", "sign_in", "sign_in_cancel", "sign_out"
+//   openUrl(url)           open a web address in the browser (GitHub's code page, the install page)
+//   confirm(title, text, button)  a yes/no question → Promise<boolean>
+//   message(title, text)   tell the person something → Promise
+//   changed(st)            optional: signed in or out (the app refreshes historySettings, its menus)
+//   showNotSetUp           optional: say so when this copy has no GitHub app (default: nothing shown)
+//   noBrowser              optional: never open the browser (the self-test, which stands in for GitHub)
+// Returns {el, refresh(check)}. The words come from Python (githubaccount.status: "text"); none are git's.
+
+// The line for an account's state: {text, acts: [[act, label, title]], code} (acts in the order shown)
+export function accountRow(st, o = {}) {
+  if (!st) return { text: "", acts: [] };
+  const s = st.state, acts = [];
+  if (s === "not_set_up") return { text: o.showNotSetUp ? st.text : "", acts };
+  if (s === "waiting") {
+    acts.push(["open", "Open GitHub", "Open GitHub's page to type the code"], ["cancel", "Cancel", "Stop signing in"]);
+    return { text: st.text, acts, code: st.signin && st.signin.user_code };
+  }
+  if (s === "signed_out") {
+    acts.push(["signin", "Sign In to GitHub…", "Sign in with a code typed on GitHub, once on this computer"]);
+    return { text: st.text, acts };
+  }
+  if ((s === "not_installed" || s === "missing_permission") && st.install_url) {
+    acts.push(["install", s === "not_installed" ? "Install on GitHub…" : "Review on GitHub…", "Open GitHub's page for the app on your account"]);
+  }
+  if (s !== "signed_in") acts.push(["check", "Check Again", "Ask GitHub again whether backing up can go ahead"]);
+  acts.push(["signout", "Sign Out of GitHub", "Forget the GitHub sign-in on this computer (the backups there stay)"]);
+  return { text: st.text, acts };
+}
+
+export function historyAccount(doc = document, o) {
+  const el = doc.createElement("div");
+  el.className = "labapp-history-account";
+  let timer = null, was = null, st = null;
+
+  const draw = () => {
+    const row = accountRow(st, o);
+    if (!row.text) { el.innerHTML = ""; return; }
+    const text = row.code ? esc(row.text).replace(esc(row.code), `<b class="labapp-history-code">${esc(row.code)}</b>`) : esc(row.text);
+    el.innerHTML = `<p class="labapp-history-note">${text}`
+      + row.acts.map(([act, label, tip]) => ` <button type="button" data-act="${act}" title="${esc(tip)}">${esc(label)}</button>`).join("")
+      + `</p>`;
+    for (const b of el.querySelectorAll("[data-act]")) b.onclick = () => act(b.dataset.act);
+  };
+
+  async function ask(action, payload = {}) {
+    try { st = await o.call(action, payload); } catch (e) {
+      if (o.message) await o.message("Back Up to GitHub", e?.message || String(e));
+      try { st = await o.call("status", {}); } catch { /* (left as it was) */ }
+    }
+    draw();
+    clearTimeout(timer);
+    if (st && st.state === "waiting") timer = setTimeout(() => { if (el.isConnected !== false) ask("status"); }, 1000);
+    const signed = !!(st && st.signed_in), before = was;
+    was = st && st.state === "waiting" ? "waiting" : signed;
+    if (before !== null && (before === "waiting" ? signed : before !== signed) && o.changed) o.changed(st);
+    if (before === "waiting" && signed) await ask("check");   // (just signed in: is the app installed, allowed?)
+  }
+
+  const browse = (url) => { if (url && !o.noBrowser && o.openUrl) o.openUrl(url); };
+  async function act(what) {
+    if (what === "signin") { await ask("sign_in"); browse(st && st.signin && st.signin.uri); }
+    else if (what === "open") browse(st && st.signin && st.signin.uri);
+    else if (what === "cancel") await ask("sign_in_cancel");
+    else if (what === "install") browse(st && st.install_url);
+    else if (what === "check") await ask("check", { force: true });
+    else if (what === "signout") {
+      if (o.confirm && !(await o.confirm("Sign Out of GitHub", `${st?.app || "The app"} stops backing up to GitHub on this computer. The private backups already there stay on GitHub.`, "Sign Out"))) return;
+      await ask("sign_out");
+    }
+  }
+
+  // refresh(true): ask GitHub too (when Settings opens); else only what's known here
+  const refresh = (check = false) => ask(check ? "check" : "status", check ? { force: false } : {});
+  refresh(true);
   return { el, refresh };
 }

@@ -68,6 +68,7 @@ def test_new_documents_start_at_the_size_settings_give(tmp_path, monkeypatch):
 
 
 def test_old_settings_files_switch_to_centimetres(tmp_path, monkeypatch):
+    from mosaic.app import api as api_mod
     from mosaic.app.api import Api
     monkeypatch.setenv("MOSAIC_HOME", str(tmp_path))
     # Version 1 wrote every default, including points, alongside real choices
@@ -76,7 +77,7 @@ def test_old_settings_files_switch_to_centimetres(tmp_path, monkeypatch):
     prefs = api.prefs_get()
     assert prefs["units"] == "cm" and prefs["theme"] == "dark"
     stored = json.loads((tmp_path / "prefs.json").read_text())
-    assert stored == {"theme": "dark", "prefs_version": 2}
+    assert stored == {"theme": "dark", "prefs_version": api_mod.PREFS_VERSION}
     # A real choice of points sticks; choosing the default again removes it from the file
     assert api.prefs_set({"units": "pt"})["units"] == "pt"
     assert api.prefs_set({"units": "cm"})["units"] == "cm"
