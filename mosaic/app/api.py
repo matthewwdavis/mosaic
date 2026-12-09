@@ -93,6 +93,10 @@ PREFS_DEFAULTS = {
     "spelling": True, "spelling_language": "en-US",
 }
 PREFS_VERSION = 3   # (3, 8 Dec 2026: AI agents on by default; a file from before is read once, _prefs)
+# Settings no version uses any more, dropped from the settings file when it's next read: spacing_gap
+# was Arrange ▸ Spacing's one remembered gap (19 Nov 2026), unused since Gap across and Gap down
+# (25 Nov) show the gaps themselves
+RETIRED_PREFS = ("spacing_gap",)
 
 
 RECENT_COLOURS = 10
@@ -143,7 +147,8 @@ def _write_prefs_file(stored: dict) -> None:
 
 def _choices_only(stored: dict) -> dict:
     """Keep only settings that differ from the defaults, so changing a default reaches everyone."""
-    return {k: v for k, v in stored.items() if k == "prefs_version" or PREFS_DEFAULTS.get(k, ...) != v}
+    return {k: v for k, v in stored.items()
+            if k == "prefs_version" or (k not in RETIRED_PREFS and PREFS_DEFAULTS.get(k, ...) != v)}
 
 
 def _same_file(path: str) -> str:
@@ -647,6 +652,9 @@ class Api(SpellingApi, agentchat.AgentChatApi):
                     stored.update({"agents": False, agentchat.CHOSEN: True})
             stored = _choices_only(stored)
             stored["prefs_version"] = PREFS_VERSION
+            _write_prefs_file(stored)
+        elif any(k in stored for k in RETIRED_PREFS):
+            stored = _choices_only(stored)   # (a retired setting left by an older version: dropped, the rest kept)
             _write_prefs_file(stored)
         prefs = dict(PREFS_DEFAULTS)
         prefs.update({k: v for k, v in stored.items() if k != "prefs_version"})
