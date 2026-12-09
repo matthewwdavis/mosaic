@@ -118,7 +118,7 @@ def _block(theme_id: str) -> str:
 def css(theme: str = "system", day: str = "light", night: str = "dark") -> str:
     """The interface's colours for a theme id, or "system" (day and night themes by the system's mode)."""
     # (Asked for more contrast in the system settings: hints as strong as the text)
-    return shared.css(theme, day, night, _block, more_contrast="--muted: var(--text);")
+    return shared.css(theme, day, night, _block, more_contrast="--muted: var(--text); --muted-pressed: var(--text);")
 
 
 def catalog() -> list[dict]:

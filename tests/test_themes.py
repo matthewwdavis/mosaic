@@ -73,3 +73,14 @@ def test_grey_words_on_a_selected_row_are_readable():
     assert low == []
     # Every other theme's grey is as it was there
     assert sum(t["colors"]["muted_pressed"] != t["colors"]["muted"] for t in themes.THEMES) == 3
+
+
+def test_selected_row_grey_follows_the_glass_and_more_contrast():
+    # The selected page row's grey (--muted-pressed) is set once for the page; where the glass or the
+    # system's Increase Contrast make the grey stronger (--muted), it must follow, or that row's grey
+    # comes out lighter than every other row's (2026-12-09 integration: the guide pictures showed it)
+    with open(os.path.join(UI, "css", "glass.css"), encoding="utf-8") as f:
+        glass = f.read()
+    for block in re.findall(r"\{[^{}]*--muted: color-mix[^{}]*\}", glass):
+        assert "--muted-pressed: var(--muted)" in block
+    assert "--muted-pressed: var(--text)" in themes.css("light")

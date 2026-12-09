@@ -45,6 +45,7 @@
   --panel-2: color-mix(in srgb, var(--glass-panel-2) var(--glass-a), transparent);
   --hover: color-mix(in srgb, var(--glass-hover) var(--glass-a), transparent);
   --muted: color-mix(in srgb, var(--glass-muted-src) var(--glass-muted, 45%), var(--glass-text));
+  --muted-pressed: var(--muted);
 }
 
 /* Windows and Linux: frosted, a sheen on top and a fine light edge, as glass catches the light */
@@ -57,6 +58,7 @@
 :root[data-glass]:not([data-glass="off"]) :is(.popup-menu, .shape-menu, .dialog) {
   --panel: color-mix(in srgb, var(--glass-solid-panel) var(--glass-pop-a), transparent);
   --muted: color-mix(in srgb, var(--glass-muted-src) var(--glass-muted, 45%), var(--glass-text));
+  --muted-pressed: var(--muted);
   -webkit-backdrop-filter: blur(24px) saturate(1.5); backdrop-filter: blur(24px) saturate(1.5); }
 
 /* Each pane a raised bubble over the glass, and what stays put over scrolled content all but solid:
