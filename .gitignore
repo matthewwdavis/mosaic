@@ -15,3 +15,7 @@ claude-commands.log
 
 # Git worktrees of this repo (git worktree add .worktrees/<name>)
 .worktrees/
+
+# R session leftovers (demo/)
+.Rhistory
+Rplots.pdf
