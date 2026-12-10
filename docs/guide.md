@@ -115,9 +115,9 @@ object, so you can see the object's own edges while you move and resize it.
 **The menu bar** (Mac): along the top of the screen, as for any Mac app.
 - **mosaic:** About mosaic, Settings… (⌘,), Hide, Quit.
 - **File:** New, Open…, Open Recent, Close, Save, Save As…, Save Checkpoint…, Rename…, AutoSave,
-  History… (Browse Versions… while [History](#history) is off, or still bringing in what mosaic kept
-  before it), Refresh All Pictures, Export…, Check
-  Before Export…, Figure Report…. New and Open open a window of their own (see
+  [History…](#history), Compare with a Checkpoint…, Combine with a Copy…, Restore from Backup…,
+  Refresh All Pictures, Export…, Export with History…, Check Before Export…, Figure Report…. New
+  and Open open a window of their own (see
   [Saving](#saving-linked-files-and-recovery)), and the menus work in the window in front.
 - **Edit:** Undo, Redo, Cut, Copy, Paste, Paste as Picture, Duplicate, Transform Again, Delete,
   Select All, Select Same, Copy Style, Paste Style, Pick Colour from Page (the
@@ -1575,32 +1575,36 @@ under one name. As with exporting, the window then closes and a note names the f
 - **Recovery:** unsaved work is copied 10 seconds after you stop changing things, at once when
   you switch to another app or window, at least once a minute while you keep working, and as a
   window closes without saving. If mosaic closes unexpectedly, it offers the work back next time:
-  **Recover** opens it as the document it was (Save puts it back in its file), and **Earlier
-  copies…** offers it as it was a while before. Every 10 minutes of editing, a copy is kept in a
-  history (the last 3 hours' worth, for 2 weeks). That window can also **Delete** copies you
-  don't need, one at a time or all together. **Settings → Unsaved work** shows how many copies
-  are kept and can delete them. Deleting always asks first, since these are the only copies of
-  work that was never saved.
+  **Recover** opens it as the document it was (Save puts it back in its file). This works the
+  same with [History](#history) on or off. **Earlier copies…** lists the copies an earlier mosaic
+  kept every 10 minutes while you edited (until December 2026); a saved figure's earlier states
+  are in File ▸ History… now. That window can also **Delete** copies you don't need, one at a time
+  or all together. **Settings → Unsaved work** shows how many copies are kept and can delete
+  them. Deleting always asks first, since these are the only copies of work that was never
+  saved.
 - **AutoSave:** the **AutoSave** switch in the status bar (or **File ▸ AutoSave**) saves the
   figure into its file as you work, 10 seconds after you stop changing things and when you
   switch away. It's the figure's own switch, saved with it, so it's on
   again next time. A figure never saved is saved first. Closing it saves without asking.
   Turning it off saves once more.
-- **Earlier versions** (while [History](#history) is off, and the only ones then): each time a figure is saved over, the
-  file as it was is kept first (its last 10; with AutoSave, at most one every 10 minutes). **File ▸
-  Browse Versions…** lists them,
-  with the copies kept while editing, and **Put back** replaces the figure with one: Undo brings
-  it back as it was, and the file only changes when it's saved. Renaming the file keeps its
-  versions. Versions and copies are kept in the `.mosaic` folder in your home folder, 2 GB at
-  most all together (the oldest go first). With History on, History keeps checkpoints instead.
+- **Earlier versions:** [History](#history) keeps them, on unless you turn it off. The earlier
+  versions mosaic kept before History (until December 2026: the file as it was each time a figure
+  was saved over, and copies every 10 minutes while you edited) are brought into History, and
+  File ▸ History… shows them.
 
 ## History
 
 History keeps each figure's past on this computer, so you can go back to any point, name the
-ones that matter and keep drafts side by side. It's off until you turn it on in
-**Settings ▸ History** (or when **File ▸ Save Checkpoint…** asks). If mosaic has kept earlier
-versions of your figures, it offers once to turn it on.
+ones that matter and keep drafts side by side. It's on unless you turn it off in **Settings ▸
+History**. If you used mosaic before History was on for everyone (December 2026), a notice in the
+status bar says once that it's on now, with **Settings ▸ History…** to turn it off; if you had
+turned it off, it stays off, and the notice says so.
 
+- **History off:** nothing new is kept: no checkpoint when you save or edit, and no earlier
+  version of any other kind (Settings ▸ History says so beside its switch, and asks the first time
+  you turn it off). The one exception: a figure's file changed by another program is still kept
+  before mosaic saves over it (below). What History already has stays: File ▸ History… still
+  shows it, restores it and opens a copy of it.
 - **Checkpoints:** with History on, mosaic keeps a checkpoint of the figure each time you save it
   (with AutoSave, at most one every 10 minutes) and every 10 minutes while you edit without
   saving (Settings ▸ History sets those 10 minutes for both: 5, 10, 30 or never). Saving a figure that hasn't changed keeps none. Checkpoints are kept in the `.mosaic`
@@ -1667,22 +1671,25 @@ versions of your figures, it offers once to turn it on.
   was off, or a Finder copy not yet saved in mosaic: open it and save it once), has changes its
   history doesn't have yet (open it and save it), or shares no past with this figure.
   Renaming the file (File ▸ Rename…) keeps its history.
-- **Turning History on** brings in the earlier versions and the copies kept while editing that
-  mosaic kept before, with their dates. They stay where they were too, untouched, and **File ▸
-  Browse Versions…** still shows them until History has brought them all in; then it gives way to
-  **History…**. While History is on, no more of those are kept, and none are removed. A figure saved
-  before History lists them once it's saved again (its file then takes them up, even if you
-  renamed or moved it in the Finder meanwhile); Save As before then carries them into the new
-  file's history too. Turned off, nothing new goes into History and mosaic keeps earlier versions
-  as before; what History has kept stays, and File ▸ History… still looks back, restores and opens
-  a copy. Turned on again, or on another day, whatever mosaic kept meanwhile is brought in too
-  (when it's turned on, and each time mosaic starts while some are waiting).
+- **What mosaic kept before History** (until December 2026: the earlier versions of a file saved
+  over, and the copies kept every 10 minutes while you edited) is brought into History when mosaic
+  starts, History on or off, with their dates. It happens in the background: you can open and
+  save figures meanwhile, and quitting part way is fine (it goes on at the next start). If it
+  takes more than a few seconds, the status bar shows how far it is ("Bringing earlier versions
+  into History: 120 of 2,400…"). The old copies stay where they were, untouched (in the `.mosaic`
+  folder in your home folder: `versions`, `autosave/history` and `kept-assets`); mosaic never
+  changes or removes them, and no more are kept. A figure saved before History shows them in File
+  ▸ History… straight away; its file takes them up when it's next saved (even if you renamed or
+  moved it in the Finder meanwhile), and that first save keeps the file as it was first. Save As
+  before then carries them into the new file's history too. Copies an older mosaic keeps later
+  (on another computer sharing the folder, say) are brought in at the next start.
 - **Settings ▸ History** has every option: a checkpoint each time you save; one while you edit
   every 5, 10 or 30 minutes, or never; how many to keep as they age (or none past a year); whether
   the versions brought in from before History thin out too (they're kept as they were unless you
   tick it); copies made outside mosaic; a notice when all history together passes a size (2 GB;
-  0 never; said once, in the status bar); and **Clean Up Now**, which thins every figure's checkpoints by those rules and frees
-  the room nothing uses any more.
+  0 never; said once, in the status bar: nothing is deleted to stay under it, and thinning keeps
+  each figure's history from growing without end); and **Clean Up Now**, which thins every
+  figure's checkpoints by those rules and frees the room nothing uses any more.
 - **File ▸ Export with History…** saves the figure, then writes a copy of its file that carries
   its whole History (every draft, checkpoint and name), to send to someone or move to another
   computer. It opens like any figure, in any mosaic. Opened where History is on, its History
@@ -1826,8 +1833,9 @@ commands it runs show in the chat as it works. The next message carries on the s
   saves it again; Undo (⌘Z) puts the picture back.
 - If it changes **the figure's own file**, mosaic asks when it has finished: **Open the File's
   Version** shows its version in the window (Undo puts yours back), or keep yours. If you keep
-  yours, the file's version isn't lost: the next save keeps it first, in [History](#history) (or
-  File ▸ Browse Versions while History is off), and the status bar says so.
+  yours, the file's version isn't lost: the next save keeps it first, in [History](#history), on or
+  off (a file that isn't a figure any more is copied beside it as “… (changed outside mosaic
+  <date>)”), and the status bar says so.
 
 **Settings ▸ AI agents**, while it's on, lists each agent program mosaic found and where (with a
 box for its place, if mosaic can't find it) and **Look Again**; a **custom command** (its name and
@@ -1883,7 +1891,7 @@ The gear button (⌘,):
 - **Spelling:** check spelling as you type (on unless you turn it off), the English the words are
   checked in, and the words learned, with Forget (see [Spelling](#spelling)).
 - **Unsaved work:** recovery copies kept from earlier sessions, with Delete all.
-- **History:** keep a history of your figures (off until you turn it on), and every option for
+- **History:** keep a history of your figures (on unless you turn it off), and every option for
   it (see [History](#history)).
 - **Updates:** whether new versions install by themselves, ask first or aren't looked for; test
   versions; going back a version (see [Updates](#updates)).
@@ -2048,9 +2056,9 @@ opening mosaic:
 Rscript make_plots.R && mosaic build main_figures.mff -f pdf,png
 ```
 
-The document itself is left as it is; add `--save` to save it with the new plots too (the file
-as it was is kept under **File ▸ Browse Versions**, or with [History](#history) on, the save
-keeps a checkpoint). A plot whose file isn't found uses the copy
+The document itself is left as it is; add `--save` to save it with the new plots too (with
+[History](#history) on, the save keeps a checkpoint; its first save keeps the file as it was
+first). A plot whose file isn't found uses the copy
 stored in the document, with a warning. `--journal`, `--pages`, `-o` and the rest work as for
 `mosaic export`, and `--json` reports what changed.
 

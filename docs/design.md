@@ -361,15 +361,18 @@ pre-export check says so.
     a history of recovery copies (one per 10 minutes, the last 18, 14 days) and each file saved
     over as an earlier version (its last 10, by the file's own time; AutoSave's saves at most one
     per 10 minutes), within 2 GB all together, oldest first; renaming moves versions along.
-    File > Browse Versions lists both; Put back replaces the figure as one undo step. AutoSave is
+    File > Browse Versions lists both; Put back replaces the figure as one undo step. *(Retired
+    2026-12-09 with History on by default: kept.py only reads what it kept, for History's import
+    and the Recover dialog's Earlier copies…; below.)* AutoSave is
     the figure's switch (`meta.autosave`, the status bar and File menu): `keepNow` saves into the
     file instead (`save_document(auto)`), changes made meanwhile staying unsaved; closing saves
     without asking (closing.ask, from doc_state's `autosave`); a failed save keeps a recovery copy
     and says so in the status bar.
   - *History (2026-12-01):* checkpoints, the History panel, drafts and Open as Copy,
     shared with prose (the shared library's history.py, historyservice.py and web/history.js;
-    mosaic's side is `mosaic/app/figurehistory.py`). Off until turned on in Settings ▸ History
-    (every rule a setting there); while it's on, kept.py's earlier versions and editing history
+    mosaic's side is `mosaic/app/figurehistory.py`). *(Until 2026-12-09, then on by default and
+    the older keeping retired: "History on by default" below.)* Off until turned on in Settings ▸
+    History (every rule a setting there); while it's on, kept.py's earlier versions and editing history
     stop (their folders stay as they are) and Browse Versions gives way to File > History…
     (⇧⌘H) and Save Checkpoint… (⌥⌘S). *(Phase 7, 2026-12-09, Matthew's decisions:)* History is
     the one way while it's on: nothing in versions/, autosave/history/ or kept-assets/ is written
@@ -416,8 +419,8 @@ pre-export check says so.
     at `sides/<token>/<side>/<page>`) and gives each object's box. Restores keep their checkpoint
     as mosaic's next save makes it (`figurehistory.normalise`). Export with History saves first
     and exports a copy without `held` marks; opening a file that carries `history.bundle` takes it
-    in after the figure is open (`history_import_file`), offering to turn History on; kept copies
-    leave the bundle out (`kept._slim`). Backups use labapp's shared
+    in after the figure is open (`history_import_file`), offering to turn History on; what History
+    keeps of a file as it is (`figurehistory.file_files`) leaves the bundle out. Backups use labapp's shared
     GitHub sign-in and backups (`_labapp/githubaccount.py`, `_labapp/historybackup.py`; api
     `backups`): a sign-in of their own ("mosaic GitHub sign-in (backups)", apart from updates'),
     through the suite's GitHub App; one private repository per figure,
@@ -431,6 +434,30 @@ pre-export check says so.
     (`history_backup_open`). All of it is inert until the App's client ID is in labapp's
     `githubapp.json` (or `MOSAIC_BACKUP_CLIENT_ID`); the self-test stands in for GitHub with
     `selftest_github` (labapp's `fakegithub`, only with MOSAIC_FAKE_CLIPBOARD).
+    *History on by default (2026-12-09, Matthew: "Lets make history on by default so we can remove
+    old code"; reverses 12-01's off-until-turned-on):* the preferences' "history" is read whole
+    (`figurehistory.rules` = labapp's `history.settings`): on unless the person turned it off;
+    "chosen" says the switch is theirs (settings from 8 Dec without it: an "enabled" there was only
+    ever written by the switch, so it counts). The older keeping is retired: kept.py's earlier
+    versions, copies kept while editing, thinning and pruning, File > Browse Versions
+    (`kept_copies`, `kept_waiting`, `browseVersions`, `versionsDialog`), the one-time offer
+    (`history_offer`, pref `history_offered`, now in RETIRED_PREFS). kept.py only reads (`load`,
+    `is_kept`, `history_of` for the Recover dialog's Earlier copies…); crash recovery (`autosave`,
+    `autosaved`, `delete_autosaves`, `discard_autosave`, locks) is api.py's and the same on or off.
+    `app_info` runs the import for everyone at the first editor's start, in a thread of its own
+    (`_history_starting`: counting 1,800 copies takes over a second; `close_history` sets
+    `_history_quitting` so a count that ends after it begins nothing) (`resume_import`: on or off,
+    whenever copies wait; Store.claim_for_import claims each figure's record first so a save of it
+    meanwhile takes it up), then `welcome`: one status-bar notice for someone who used mosaic before
+    (never chosen: History is now on; off by choice: it stays off), fetched by the page at its start
+    (`historyNotices`); a long import's progress joins it (`importing` count/total, `import`
+    notice), news queued behind restores (`historyStatusNotice`). With History off nothing new is
+    kept except a file changed outside mosaic (`_keep_outside`: HistoryService.keep_outside, the
+    figure given the id History would give it; one that isn't a figure any more copied beside it).
+    The first save with History at a file (an id given or taken up) keeps the file as it was first
+    (`_keep_first`, HistoryService.keep_first): mosaic kept the file saved over before, History
+    keeps saves. A figure without an id but with an imported history shows it in File > History…,
+    on or off (`history_adopted`); the panel's beforeChange gives the figure that id first.
     *Combine (2026-12-07):* `mosaic/app/figurecombine.py` merges three ways by id (base: the
     engine's `ancestor`; mine: the editor's figure; theirs: the other draft's checkpoint or a
     copy's newest): objects (a group's own keys apart from its objects; dicts key by key, a
