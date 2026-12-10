@@ -122,6 +122,35 @@ def test_document_round_trip_embeds_assets(fixtures, cache, tmp_path):
         assert var["src_rel"] == os.path.join("Figures", f"plot.{kind}")
 
 
+def test_font_codes_read_without_every_path_operator(monkeypatch):
+    # A dense R plot: thousands of points drawn, a few labels. The codes each font shows are read with
+    # only the text and form operators handed to Python (all of them took 35 of main_figures_v8.mff's
+    # 40 s of PDF export, 9 Dec 2026), and every way of showing text is still read, in nested forms too
+    from mosaic.export import pdffix
+    pdf = pikepdf.new()
+    font = pdf.make_indirect(pikepdf.Dictionary(Type=pikepdf.Name.Font, Subtype=pikepdf.Name.Type1, BaseFont=pikepdf.Name.Helvetica))
+    bold = pdf.make_indirect(pikepdf.Dictionary(Type=pikepdf.Name.Font, Subtype=pikepdf.Name.Type1, BaseFont=pikepdf.Name("/Helvetica-Bold")))
+    inner = pdf.make_stream(b"BT /F2 6 Tf (in) Tj ET", Type=pikepdf.Name.XObject, Subtype=pikepdf.Name.Form,
+                            BBox=[0, 0, 10, 10], Resources=pikepdf.Dictionary(Font=pikepdf.Dictionary(F2=bold)))
+    points = b"".join(b"%d %d 0.5 0.5 re f\n" % (i % 97, i % 89) for i in range(5000))
+    content = points + b"BT /F1 8 Tf (ab) Tj [(c) -20 (d)] TJ (e) ' 1 2 (f) \" ET /Fm1 Do q 1 0 0 1 3 3 cm Q"
+    form = pdf.make_stream(content, Type=pikepdf.Name.XObject, Subtype=pikepdf.Name.Form, BBox=[0, 0, 100, 100],
+                           Resources=pikepdf.Dictionary(Font=pikepdf.Dictionary(F1=font), XObject=pikepdf.Dictionary(Fm1=inner)))
+    seen_by_python = []
+    real = pikepdf.parse_content_stream
+
+    def counting(obj, operators=""):
+        got = real(obj, operators)
+        seen_by_python.append(len(got))
+        return got
+    monkeypatch.setattr(pdffix.pikepdf, "parse_content_stream", counting)
+    used: dict = {}
+    pdffix.collect_codes(form, form.get("/Resources"), used, set())
+    codes = {str(v["font"].BaseFont): bytes(sorted(v["codes"])) for v in used.values()}
+    assert codes == {"/Helvetica": b"abcdef", "/Helvetica-Bold": b"in"}
+    assert sum(seen_by_python) < 20                                  # (10 000 without the filter)
+
+
 def test_unembedded_fonts_in_placed_pdfs_get_embedded(cache, tmp_path):
     # A plot like R's pdf() writes: Type1 Helvetica, WinAnsi + Differences, no font program
     src = pikepdf.new()

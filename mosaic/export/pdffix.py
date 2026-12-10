@@ -93,6 +93,12 @@ def _strings(operands) -> list[bytes]:
     return out
 
 
+# The operators collect_codes reads. pikepdf passes on only these (QPDF skips the rest in C++), so a
+# dense R plot's millions of path operators never become Python objects: main_figures_v8.mff's PDF
+# export spent 35 of its 40 s here reading every operator, 0.7 s like this (9 Dec 2026)
+TEXT_OPERATORS = "Tf Tj TJ ' \" Do"
+
+
 def collect_codes(obj, resources, used: dict, seen: set) -> None:
     """Character codes shown with each font (keyed by font objgen), recursing into forms."""
     key = obj.objgen if obj.is_indirect else id(obj)
@@ -102,7 +108,7 @@ def collect_codes(obj, resources, used: dict, seen: set) -> None:
     fonts = resources.get("/Font", {}) if resources is not None else {}
     xobjects = resources.get("/XObject", {}) if resources is not None else {}
     current = None
-    for operands, op in pikepdf.parse_content_stream(obj):
+    for operands, op in pikepdf.parse_content_stream(obj, TEXT_OPERATORS):
         o = str(op)
         if o == "Tf":
             current = fonts.get(operands[0])
