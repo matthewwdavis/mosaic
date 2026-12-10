@@ -303,16 +303,16 @@ export const agents = {
   },
 
   // The agent changed the open figure's own file: open that version here (one undo step), or keep
-  // the editor's (its next save keeps the file's version first: History, or File ▸ Browse Versions)
+  // the editor's (its next save keeps the file's version first, in History, on or off: api._keep_outside)
   async checkFile(path) {
     if (path !== store.path || !this.app) return;
     const got = await rpc("document_changed", path);
     const stamp = JSON.stringify(got?.stamp || null);
     if (!got?.changed || stamp === this.declined) return;
-    const name = baseName(path), keptIn = this.app.historyOn() ? "its History" : "File ▸ Browse Versions";
+    const name = baseName(path);
     const take = await this.panels.confirm(`${name} was changed on disk`, `While the agent worked, ${name} was changed on disk, `
       + `so what this window shows is not what the file now holds. Open the file's version here? Undo puts back what you had. `
-      + `Or keep yours: when you next save, the file's version is kept first, in ${keptIn}.`, "Open the File's Version");
+      + "Or keep yours: when you next save, the file's version is kept first, in File ▸ History….", "Open the File's Version");
     if (take) await this.app.takeFileVersion();
     else this.declined = stamp;
   },

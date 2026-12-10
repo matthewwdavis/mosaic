@@ -106,11 +106,12 @@ def test_restoring_a_figure_brought_in_from_before_history_makes_no_second_check
 # Export with History, and opening one -----------------------------------------------------------
 
 def other_computer(tmp_path, monkeypatch, on=True):
-    """A second mosaic with a settings folder of its own (another computer)."""
+    """A second mosaic with a settings folder of its own (another computer); on=False: History
+    turned off there by the person (it's on by default)."""
     monkeypatch.setenv("MOSAIC_HOME", str(tmp_path / "home2"))
     b = Api()
+    b.history("set_settings", {"changes": {"enabled": on}})
     if on:
-        b.history("set_settings", {"changes": {"enabled": True}})
         wait(lambda: b._history.importing["done"])
     return b
 
@@ -180,17 +181,19 @@ def test_export_with_history_refuses_a_figure_without_one_and_its_own_file(api, 
     assert on.history_import_file(plain) is None
 
 
-def test_a_kept_copy_of_an_export_leaves_its_history_out(on, docs, tmp_path):
-    from mosaic.app import kept
+def test_an_exports_file_kept_as_it_was_leaves_its_history_out(on, docs, tmp_path):
+    # (what History keeps of a file as it is, before a first save over it or when it was changed
+    # outside mosaic: figurehistory.file_files; until 9 Dec 2026 mosaic's kept copies, kept.py)
+    from mosaic.app import figurehistory
     api = on
     path = str(docs / "fig.mff")
     api.save_document(figure(boxes=1), path)
     dest = str(tmp_path / "fig with history.mff")
     api.history_export(path, dest)
-    copy = str(tmp_path / "kept.mff")
-    kept._slim(dest, copy)
-    with zipfile.ZipFile(copy) as z:
-        assert "history.bundle" not in z.namelist() and "document.json" in z.namelist()
+    with zipfile.ZipFile(dest) as z:
+        assert "history.bundle" in z.namelist()
+    files = figurehistory.file_files(dest)
+    assert "document.json" in files and all(k == "document.json" or k.startswith("assets/") for k in files)
 
 
 # Backups to GitHub (labapp's githubaccount.py + historybackup.py, against its stand-in GitHub) -----

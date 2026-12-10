@@ -319,42 +319,45 @@ def _doc(title):
     return d
 
 
-def _titles(folder):
-    """The titles of the earlier versions kept in a folder (File > Browse Versions)."""
+def _kept_outside(api, ident):
+    """The titles of the versions kept of a figure's file as something else changed it (named
+    checkpoints in its History, on or off: api._keep_outside), newest first."""
     out = []
-    for f in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
-        if f.endswith(docfile.EXTENSION):
-            with zipfile.ZipFile(os.path.join(folder, f)) as z:
-                out.append(json.loads(z.read(docfile.DOC_NAME))["meta"]["title"])
+    for e in api.history("list", {"doc": ident})["entries"]:
+        if e["named"] and (e["note"] or "").startswith("Its file as changed outside mosaic"):
+            out.append(json.loads(api._history.files(ident, e["id"])["document.json"])["meta"]["title"])
     return out
 
 
-def test_a_file_changed_outside_is_kept_before_mosaic_saves_over_it(home, tmp_path):
+@pytest.mark.parametrize("on", [True, False])
+def test_a_file_changed_outside_is_kept_before_mosaic_saves_over_it(home, tmp_path, on):
     api = Api()
+    api.history("set_settings", {"changes": {"enabled": on}})   # (History on, the default, or off)
     path = str(tmp_path / "fig.mff")
-    folder = os.path.join(kept.versions_root(), kept.file_key(path))
     api.save_document(_doc("Mine"), path)
-    api.save_document(_doc("Mine, saved again"), path)   # ("Mine" kept: a version only minutes old now)
-    assert _titles(folder) == ["Mine"]
+    api.save_document(_doc("Mine, saved again"), path)
     assert api.document_changed(path) == {"changed": False, "stamp": api_mod._stamp(path)}
     mine = os.stat(path).st_mtime_ns
     docfile.save(_doc("The agent's"), path)   # (written by something else)
     # Its date: later than mosaic's save, by the file system's own clock (os.utime with no time), never
     # ahead of it. Linux dates files by a coarse clock running a few ms behind time.time_ns(), so a date
-    # of time.time_ns() + 5 ms could still be ahead when mosaic saves next, and the earlier version kept
-    # would look newer than that save: AutoSave's 10 minutes would not seem to have started.
+    # of time.time_ns() + 5 ms could still be ahead when mosaic saves next
     deadline = time.monotonic() + 10
     while os.stat(path).st_mtime_ns <= mine and time.monotonic() < deadline:
         time.sleep(0.002)
         os.utime(path)
     assert api.document_changed(path)["changed"] is True
-    # AutoSave's own save keeps an earlier version only every 10 minutes: this one is kept anyway
-    got = api.save_document(_doc("Mine, autosaved"), path, auto=True)
-    assert got["outside"] is True
-    assert "The agent's" in _titles(folder)
+    # AutoSave's own save keeps a checkpoint only every few minutes: this one is kept anyway, History on or off
+    doc = _doc("Mine, autosaved")
+    got = api.save_document(doc, path, auto=True)
+    assert got["outside"] is True and got["document_id"]
+    assert _kept_outside(api, got["document_id"]) == ["The agent's"]
     assert api.document_changed(path)["changed"] is False   # (mosaic wrote it last now)
-    assert "outside" not in api.save_document(_doc("Mine, autosaved again"), path, auto=True)
-    assert "Mine, autosaved" not in _titles(folder)   # (AutoSave's own pace otherwise, as before)
+    doc["meta"]["document_id"] = got["document_id"]
+    doc["meta"]["title"] = "Mine, autosaved again"
+    assert "outside" not in api.save_document(doc, path, auto=True)
+    assert _kept_outside(api, got["document_id"]) == ["The agent's"]   # (nothing else kept that way)
+    api.close_history()
 
 
 def test_with_history_on_it_is_a_named_checkpoint(home, tmp_path):
@@ -398,18 +401,21 @@ def test_only_a_files_date_changing_is_no_change(home, tmp_path):
     assert "outside" not in api.save_document(_doc("Mine"), path)
 
 
-def test_with_history_on_a_file_history_cant_take_is_kept_in_browse_versions(home, tmp_path):
+def test_a_file_history_cant_take_is_copied_beside_it(home, tmp_path):
     """The file changed outside is no figure any more (an agent wrote something else there): History
-    can't checkpoint it, so it is kept as an earlier version instead of being saved over unkept."""
+    can't checkpoint it, so it is copied beside it, as it is, instead of being saved over unkept
+    (until 9 Dec 2026 it went in File ▸ Browse Versions, retired since)."""
     api = Api()
-    api.history("set_settings", {"changes": {"enabled": True}})
     path = str(tmp_path / "fig.mff")
     doc = _doc("Mine")
     doc.setdefault("meta", {})["document_id"] = api.save_document(doc, path)["document_id"]
     with open(path, "w", encoding="utf-8") as fh:
         fh.write("not a figure any more")
     os.utime(path, ns=(time.time_ns(), time.time_ns() + 5_000_000))
-    assert api.save_document(doc, path)["outside"] is True
-    folder = os.path.join(kept.versions_root(), kept.file_key(path))
-    copies = [os.path.join(folder, f) for f in os.listdir(folder)] if os.path.isdir(folder) else []
-    assert any(open(c, encoding="utf-8", errors="replace").read() == "not a figure any more" for c in copies)
+    got = api.save_document(doc, path)
+    assert got["outside"] is True and os.path.dirname(got["outside_copy"]) == str(tmp_path)
+    assert os.path.basename(got["outside_copy"]).startswith("fig (changed outside mosaic ") and got["outside_copy"].endswith(".mff")
+    with open(got["outside_copy"], encoding="utf-8") as fh:
+        assert fh.read() == "not a figure any more"
+    assert not os.path.exists(kept.versions_root())
+    api.close_history()

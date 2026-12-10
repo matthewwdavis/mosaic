@@ -4033,7 +4033,7 @@ async function themeReadabilityChecks(app, out) {
   } finally {
     closeAll();
     panels.askText = askText;
-    await app.historyCall("set_settings", { changes: { enabled: false } });
+    await app.historyCall("set_settings", { changes: { enabled: true } });   // (on: the default)
     await app.savePrefs({ theme: keep.theme || "system", glass: keep.glass || "standard" });
     if (window.FA.agentsTab()?.showing) app.run("toggleAgents");   // (Properties showing again)
     panels.showTab("home");
@@ -4284,9 +4284,9 @@ async function extensionChecks(app, out) {
 
 // Keeping work safe: a recovery copy (saying which file it's of) 10 s after the last change, and
 // at once when the window loses focus; AutoSave (the status bar's switch, File > AutoSave) saves
-// into the file instead, keeping the file it saves over as an earlier version; Browse Versions
-// puts one back as one undo step; a recovery copy recovers as the document it was of, or as an
-// earlier copy of it
+// into the file instead; History (on unless turned off) keeps the figure's saves, and there's no
+// other keeping (File ▸ Browse Versions went on 9 Dec 2026); a recovery copy recovers as the
+// document it was of (its Earlier copies… are those kept before 9 Dec 2026: none here)
 async function keepingChecks(app, out) {
   const run = Date.now().toString(36);
   store.setDoc(await rpc("new_document"));
@@ -4317,18 +4317,14 @@ async function keepingChecks(app, out) {
   const saved = (await rpc("open_document", path)).doc;
   check(on && dirtyAfter && !store.dirty && saved.pages[0].items.length === 3 && saved.meta.autosave === true && !(await ours()),
     "AutoSave saves into the file as you work, and the recovery copy goes", `${on} ${dirtyAfter} ${store.dirty} ${saved.pages[0].items.length}`);
-  // Browse Versions: the file as it was before AutoSave saved over it, put back as one undo step
-  await app.run("browseVersions");
-  const dlg = [...document.querySelectorAll("dialog[open]")].pop();
-  const lists = [...dlg.querySelectorAll(".versions-list")];
-  const versionRows = lists[0]?.querySelectorAll("li").length || 0, historyRows = lists[1]?.querySelectorAll("li").length || 0;
-  lists[0]?.querySelector("li:last-child button").click();   // (the oldest: the empty figure first saved)
-  await until(() => store.items().length === 0);
-  const putBack = store.items().length === 0 && !dlg.open && store.doc.meta.autosave === true;
-  app.undo();
-  check(versionRows >= 1 && historyRows >= 1 && putBack && store.items().length === 3,
-    "Browse Versions lists the file's earlier versions and the copies kept, and puts one back as one undo step",
-    `${versionRows} versions, ${historyRows} copies; ${putBack}; ${store.items().length}`);
+  // History, on by default, keeps the figure's saves (the first one's too); Browse Versions is gone
+  const ident = store.doc.meta?.document_id;
+  const keptHere = ident ? (await app.historyCall("list", { doc: ident })).entries : [];
+  const fileMenu = app.menuSpec().find((m) => m.title === "File").items.map((it) => it.title || it);
+  check(app.historyOn() && keptHere.length >= 1 && keptHere.every((e) => e.kind === "save") && !fileMenu.includes("Browse Versions…")
+    && !app.commands.browseVersions && fileMenu.includes("History…"),
+    "History is on by default and keeps the figure's saves (File ▸ History…); File ▸ Browse Versions is gone",
+    `${app.historyOn()} ${keptHere.length} ${fileMenu.join()}`);
   sw.click();   // AutoSave off: saved once more, as off
   await until(() => !store.doc.meta?.autosave && !store.dirty);
   check(!(await rpc("open_document", path)).doc.meta.autosave && sw.getAttribute("aria-pressed") === "false",
@@ -4342,11 +4338,13 @@ async function keepingChecks(app, out) {
   const earlierBtn = [...rec.querySelectorAll("button")].find((b) => b.textContent === "Earlier copies…");
   earlierBtn.click();
   await until(() => rec.querySelector(".recovery-earlier li"));
-  const earlier = rec.querySelectorAll(".recovery-earlier li button").length;
+  const earlier = rec.querySelectorAll(".recovery-earlier li button").length, none = rec.querySelector(".recovery-earlier .hint")?.textContent || "";
   [...rec.querySelectorAll("button")].find((b) => b.textContent === "Recover").click();
   await until(() => store.autosaveKey === other && store.items().length === 2);
-  check(earlier === 1 && store.path === path && store.dirty && store.items().length === 2 && document.title.startsWith(`${file} — edited`),
-    "a recovery copy recovers as the document it was of (Save puts it back), with its earlier copies offered", `${earlier} ${store.path}`);
+  check(earlier === 0 && /File ▸ History…/.test(none) && store.path === path && store.dirty && store.items().length === 2
+    && document.title.startsWith(`${file} — edited`),
+    "a recovery copy recovers as the document it was of (Save puts it back); no earlier copies are kept of it now (History has a saved figure's)",
+    `${earlier} ${none} ${store.path}`);
   store.markSaved(path);
   await rpc("discard_autosave", other);
 }
@@ -4356,8 +4354,8 @@ async function keepingChecks(app, out) {
 // Checkpoint names one; in the panel, each checkpoint has a picture of its page 1, Restore puts an
 // earlier one back (and saves it; the status bar offers Undo Restore), a new draft starts from
 // another (the status bar says which draft is open), the draft switches back, and Open as Copy
-// writes a checkpoint out as a figure of its own. Browse Versions is History's while it's on. Off
-// again at the end
+// writes a checkpoint out as a figure of its own. Turned off, Settings says plainly that nothing
+// new is kept. On again at the end (the default)
 async function historyChecks(app, out) {
   const run = Date.now().toString(36), path = `${out}/selftest-history-${run}.mff`;
   const askText = panels.askText, pathDialog = panels.pathDialog, native = app.info.native;
@@ -4370,14 +4368,19 @@ async function historyChecks(app, out) {
   const fileMenu = () => app.menuSpec().find((m) => m.title === "File").items.map((it) => it.title || it);
   try {
     await app.historyCall("set_settings", { changes: { enabled: false } });
-    // Off: the panel says so (offering to turn it on), and nothing is kept, not even History's folder
+    // Off: the panel says so (offering to turn it on), and nothing is kept: a figure saved gets no
+    // id (History's folder isn't even made, where nothing made it before)
+    const hadStore = (await app.historyCall("settings")).exists;
+    store.setDoc(await rpc("new_document"));
+    const offSave = await rpc("save_document", store.doc, `${out}/selftest-history-off-${run}.mff`);
     store.setDoc(await rpc("new_document"));
     await app.run("history");
     let dlg = top();
     await until(() => dlg?.querySelector(".labapp-history [data-act=on]"));
     check(dlg?.classList.contains("history-dialog") && /History is off/.test(dlg.textContent) && dlg.querySelector("[data-act=on]")
-      && !(await app.historyCall("settings")).exists && fileMenu().includes("Browse Versions…") && fileMenu().includes("History…"),
-    "History off: File ▸ History… says so and offers to turn it on; nothing is kept; Browse Versions is there", dlg?.textContent);
+      && !("document_id" in offSave) && (hadStore || !(await app.historyCall("settings")).exists)
+      && !fileMenu().includes("Browse Versions…") && fileMenu().includes("History…"),
+    "History off: File ▸ History… says so and offers to turn it on; nothing is kept (and there's no other keeping)", dlg?.textContent);
     closeAll();
     // Settings ▸ History: every knob, off until its switch is ticked
     await app.run("preferences");
@@ -4385,9 +4388,11 @@ async function historyChecks(app, out) {
     await until(() => dlg?.querySelector(".labapp-history-settings [data-key=enabled]"));
     const master = dlg?.querySelector(".labapp-history-settings [data-key=enabled]");
     const knobs = [...(dlg?.querySelectorAll(".labapp-history-settings [data-key]") || [])].map((c) => c.dataset.key);
+    const offNote = dlg?.querySelector(".labapp-history-offnote")?.textContent || "";
     check(master && !master.checked && dlg.querySelector(".labapp-history-settings fieldset")?.disabled
-      && ["on_save", "every_minutes", "keep_all_hours", "duplicates", "warn_gb", "thin_imported"].every((k) => knobs.includes(k)),
-    "Settings has a History section: off, with every knob greyed out until it's on", knobs.join());
+      && ["on_save", "every_minutes", "keep_all_hours", "duplicates", "warn_gb", "thin_imported"].every((k) => knobs.includes(k))
+      && /nothing new is kept/.test(offNote) && /changed by another program is still kept/.test(offNote),
+    "Settings has a History section: off, every knob greyed out until it's on, and beside the switch what off means", `${knobs.join()} | ${offNote}`);
     master.checked = true;
     master.dispatchEvent(new Event("change", { bubbles: true }));
     await until(() => app.historyOn() && !dlg.querySelector(".labapp-history-settings fieldset")?.disabled, 5000);
@@ -4396,14 +4401,9 @@ async function historyChecks(app, out) {
     closeAll();
     // (the copies mosaic kept before History, from the parts before, brought in first)
     for (let i = 0; i < 300 && (await app.historyCall("import")).running; i++) await wait(100);
-    // Browse Versions stays while copies kept before History wait to be brought in (they can
-    // always be read), and goes once History has them all
-    app.keptWaiting = 2;
-    const whileWaiting = fileMenu().includes("Browse Versions…") && app.commands.browseVersions.hidden?.() === false;
-    const left = await app.checkKeptWaiting();
-    check(whileWaiting && left === 0 && !fileMenu().includes("Browse Versions…") && app.commands.browseVersions.hidden?.() === true,
-    "History on: Browse Versions stays while copies kept before it wait to be brought in, and goes from the File menu and command search once they're in",
-    `${whileWaiting} ${left} ${fileMenu().join()}`);
+    // The earlier versions mosaic kept before History are History's: command search finds it by "versions"
+    check(!app.commands.browseVersions && /earlier versions/.test(app.commands.history.label) && !fileMenu().includes("Browse Versions…"),
+    "History has the earlier versions: command search finds History by “versions”, and there's no Browse Versions", app.commands.history.label);
 
     // Saving keeps checkpoints; Save Checkpoint names one
     store.setDoc(await rpc("new_document"));
@@ -4535,9 +4535,9 @@ async function historyChecks(app, out) {
       "Save Checkpoint on that copy saves it first, as a figure of its own; the original's history stays as it was",
       `${dupId} ${JSON.stringify(dupList.entries.map((e) => e.note))}`);
 
-    // Off again: Save Checkpoint offers to turn it on (here: on), Browse Versions comes back when off
+    // Off again: Save Checkpoint offers to turn it on (here: on); nothing else comes back
     await app.historyCall("set_settings", { changes: { enabled: false } });
-    const offMenu = fileMenu().includes("Browse Versions…");
+    const offMenu = !fileMenu().includes("Browse Versions…");
     // (off, a figure with a history: its panel still looks back, restores and opens a copy, but keeps nothing new)
     const back = await rpc("open_document", path);
     store.setDoc(back.doc, back.path);
@@ -4551,13 +4551,13 @@ async function historyChecks(app, out) {
     closeAll();
     answers.push(null);   // (the note: cancelled)
     await app.run("saveCheckpoint");
-    check(offMenu && app.historyOn(), "History off: Browse Versions is back, and Save Checkpoint offers to turn History on", `${offMenu}`);
+    check(offMenu && app.historyOn(), "History off: Save Checkpoint offers to turn History on (no other keeping comes back)", `${offMenu}`);
   } finally {
     panels.askText = askText;
     panels.pathDialog = pathDialog;
     app.info.native = native;
     closeAll();
-    await app.historyCall("set_settings", { changes: { enabled: false } }).catch(() => {});
+    await app.historyCall("set_settings", { changes: { enabled: true } }).catch(() => {});   // (on: the default)
     store.setDoc(await rpc("new_document"));
   }
 }
@@ -4664,7 +4664,7 @@ async function historyTransferChecks(app, out) {
     closeAll();
     await rpc("history_backup", "sign_out", {}).catch(() => {});
     await rpc("selftest_github", null).catch(() => {});
-    await app.historyCall("set_settings", { changes: { enabled: false, backup: false } }).catch(() => {});
+    await app.historyCall("set_settings", { changes: { enabled: true, backup: false } }).catch(() => {});   // (on: the default)
     store.setDoc(await rpc("new_document"));
   }
 }
@@ -4781,7 +4781,7 @@ async function combineChecks(app, out) {
     panels.pathDialog = pathDialog;
     app.info.native = native;
     closeAll();
-    await app.historyCall("set_settings", { changes: { enabled: false } }).catch(() => {});
+    await app.historyCall("set_settings", { changes: { enabled: true } }).catch(() => {});   // (on: the default)
     store.setDoc(await rpc("new_document"));
   }
 }
@@ -4981,7 +4981,7 @@ async function compareChecks(app, out) {
   } finally {
     app.autoConfirm = confirming;
     closeAll();
-    await app.historyCall("set_settings", { changes: { enabled: false } }).catch(() => {});
+    await app.historyCall("set_settings", { changes: { enabled: true } }).catch(() => {});   // (on: the default)
     store.setDoc(await rpc("new_document"));
   }
 }

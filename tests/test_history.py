@@ -1,7 +1,9 @@
 """History in mosaic (app/figurehistory.py and the Api around it; the shared engine and service have
-their own tests in labapp): the figure's id, checkpoints on saving and while editing, Save As and
-copies made outside mosaic, renames, the old kept copies stopping while History is on, the panel's
-calls and the one-time offer. Every test in a settings folder of its own (MOSAIC_HOME)."""
+their own tests in labapp): on unless the person turns it off (since 9 Dec 2026), the figure's id,
+checkpoints on saving and while editing, Save As and copies made outside mosaic, renames, nothing
+new kept while it's off, the panel's calls, and what mosaic kept before History brought in for
+everyone (made by mosaic 0.2.0's own code: tests/data/v020_kept), with the one notice. Every test
+in a settings folder of its own (MOSAIC_HOME)."""
 import json
 import os
 import shutil
@@ -29,8 +31,16 @@ def api(tmp_path, monkeypatch):
 
 @pytest.fixture
 def on(api):
+    """History on, as the person's choice (on by default too)."""
     api.history("set_settings", {"changes": {"enabled": True}})
-    wait(lambda: api._history.importing["done"])
+    wait(lambda: not api._history.importing["running"])
+    return api
+
+
+@pytest.fixture
+def off(api):
+    """History turned off by the person (Settings ▸ History's switch)."""
+    api.history("set_settings", {"changes": {"enabled": False}})
     return api
 
 
@@ -39,6 +49,14 @@ def docs(tmp_path):
     d = tmp_path / "docs"
     d.mkdir()
     return d
+
+
+def start(api):
+    """The editor's start (app_info), and History's start after it, which runs in the background
+    (the import begun, the one notice given), finished."""
+    got = api.app_info()
+    api._history_starting.join(20)
+    return got
 
 
 def wait(cond, secs=20):
@@ -88,20 +106,33 @@ def test_the_id_is_meta_any_mosaic_reads_and_keeps(tmp_path):
     assert figurehistory.id_at(path) == "abc123" and figurehistory.id_at(str(tmp_path / "none.mff")) is None
 
 
-def test_with_history_off_a_figure_saves_as_before(api, docs):
+def test_history_is_on_for_someone_new_and_their_first_save_keeps_a_checkpoint(api, docs):
+    rules = api.prefs_get()["history"]
+    assert rules["enabled"] is True and rules["chosen"] is False and rules["backup"] is False
+    assert rules["warn_gb"] == 2.0 and rules["after"] == "monthly"   # (bounded by thinning; a notice past 2 GB)
+    path = str(docs / "fig.mff")
+    got = api.save_document(figure("one", boxes=1), path)
+    assert got["document_id"] and figurehistory.id_at(path) == got["document_id"]
+    assert [e["kind"] for e in entries(api, got["document_id"])] == ["save"]
+    assert not os.path.exists(kept.versions_root())   # (nothing kept the old way: retired)
+
+
+def test_with_history_off_nothing_new_is_kept(off, docs):
+    api = off
     path = str(docs / "fig.mff")
     d = figure("one")
     got = api.save_document(d, path)
     assert "document_id" not in got and figurehistory.id_at(path) is None   # no id added
     api.save_document(figure("two"), path)
-    assert len(kept.listing(path)["versions"]) == 1                          # earlier versions kept as before
+    assert not os.path.exists(kept.versions_root())                          # no earlier version (retired 9 Dec 2026)
     d = figure("three")
     figurehistory.set_id(d, "given")
     api.save_document(d, path)
     assert figurehistory.id_at(path) == "given"                              # an id it has stays
     api.autosave(figure("edit"), "doc-off1", path)
-    assert api.recovery_history("doc-off1")                                  # and so does the editing history
+    assert api.recovery_history("doc-off1") == [] and not os.path.exists(kept.history_root())   # nor copies while editing
     assert not os.path.exists(figurehistory.root())                         # History wrote nothing
+    assert api.prefs_get()["history"] == {**api.prefs_get()["history"], "enabled": False, "chosen": True}
 
 
 # Saving and editing with History on ---------------------------------------------------------
@@ -252,15 +283,17 @@ def test_a_finder_copy_never_puts_a_checkpoint_in_the_originals_history(on, docs
     assert api.save_document(docfile.load(a), a)["document_id"] == first
 
 
-def test_history_status_says_where_a_figure_stands(api, docs):
-    path = str(docs / "fig.mff")
-    assert api.history_status(None, path) == "off"
-    api.save_document(figure("one"), path)
-    api.save_document(figure("two"), path)
-    api.history("set_settings", {"changes": {"enabled": True}})
+def test_history_status_says_where_a_figure_stands(off, tmp_path):
+    api = off
+    home, docs = v020_home(tmp_path)
+    path, other = str(docs / "Figure A.mff"), str(docs / "other.mff")
+    assert api.history_status(None, path) == "off"                    # (off, nothing brought in yet)
+    start(api)                                                        # (the start: brought in, History on or off)
     assert wait(lambda: api._history.importing["done"])
-    assert api.history_status(None, path) == "adopt"                 # (earlier versions brought in, not taken up)
-    assert api.history_status(None, str(docs / "other.mff")) == "none"
+    assert api.history_status(None, path) == "adopt"                 # (off too: the panel shows them)
+    assert api.history_status(None, other) == "off"
+    api.history("set_settings", {"changes": {"enabled": True}})
+    assert api.history_status(None, path) == "adopt" and api.history_status(None, other) == "none"
     assert api.history_status("unknown1", path) == "new"
     ident = api.save_document(docfile.load(path), path)["document_id"]
     assert api.history_status(ident, path) == "same"
@@ -280,36 +313,41 @@ def test_a_renamed_file_keeps_its_history(on, docs):
 
 # Bringing in what mosaic kept before History ------------------------------------------------------
 
-def test_turning_history_on_brings_in_earlier_versions_which_the_file_then_takes_up(api, docs):
-    path = str(docs / "fig.mff")
-    for k in range(3):
-        api.save_document(figure(str(k), boxes=k), path)
-        t = time.time() - 3600 + k * 60
-        os.utime(path, (t, t))
-    assert len(kept.listing(path)["versions"]) == 2
-    assert api.history_offer() == {"offer": True, "copies": 2}
-    api.history("set_settings", {"changes": {"enabled": True}})
+def test_the_first_save_takes_up_what_was_brought_in_and_keeps_the_file_as_it_was_first(api, tmp_path):
+    """A figure saved before History: its earlier versions were brought in, not the file as it is
+    (mosaic kept the file saved over each time): the first save with History keeps that first
+    (HistoryService.keep_first), so it never goes over something History hasn't got."""
+    home, docs = v020_home(tmp_path)
+    path = str(docs / "Figure B.mff")
+    as_it_was = docfile.load(path)
+    start(api)
     assert wait(lambda: api._history.importing["done"])
-    assert api._history.importing["report"]["checkpoints"] == 2
-    assert api.history_offer()["offer"] is False    # (History set now: never offered)
+    [ident] = [d for d, p in api._history.importing["report"]["paths"].items() if p == path]
+    assert [e["kind"] for e in entries(api, ident)] == ["save"]       # (Figure B's one earlier version)
     d = docfile.load(path)
-    assert figurehistory.doc_id(d) is None
-    ident = api.save_document(d, path)["document_id"]
-    assert [e["kind"] for e in entries(api, ident)] == ["save", "save", "save"]   # the two brought in, then this save
+    assert figurehistory.doc_id(d) is None and api.history_adopted(path) == ident
+    d["pages"][0]["items"].append(model.text_item("today's edit", 10, 60))
+    saved_at = os.path.getmtime(path)
+    assert api.save_document(d, path)["document_id"] == ident
+    es = entries(api, ident)
+    assert [e["kind"] for e in es] == ["save", "save", "save"]        # this save, the file as it was, the one brought in
+    kept_first = json.loads(api._history.files(ident, es[1]["id"])["document.json"])
+    assert len(kept_first["pages"][0]["items"]) == len(as_it_was["pages"][0]["items"])
+    assert es[1]["t"] == pytest.approx(saved_at, abs=1)               # (at the file's own time)
+    # Saved again: no second copy of the file as it was
+    d["pages"][0]["items"].append(model.text_item("more", 10, 80))
+    api.save_document(d, path)
+    assert [e["kind"] for e in entries(api, ident)] == ["save"] * 4
 
 
-def test_save_as_of_a_figure_saved_before_history_carries_what_was_brought_in(api, docs):
-    # (main_figures_v7 saved as main_figures_v8 the first time after turning History on: v8's
-    # history starts with v7's earlier versions, and v7 still takes up its own when next saved)
-    path, new = str(docs / "v7.mff"), str(docs / "v8.mff")
-    for k in range(3):
-        api.save_document(figure(str(k), boxes=k), path)
-        t = time.time() - 3600 + k * 60
-        os.utime(path, (t, t))
-    api.history("set_settings", {"changes": {"enabled": True}})
+def test_save_as_of_a_figure_saved_before_history_carries_what_was_brought_in(api, tmp_path):
+    # (main_figures_v7 saved as main_figures_v8 the first time with History: v8's history starts
+    # with v7's earlier versions, and v7 still takes up its own when next saved)
+    home, docs = v020_home(tmp_path)
+    path, new = str(docs / "Figure A.mff"), str(docs / "Figure A v8.mff")
+    start(api)
     assert wait(lambda: api._history.importing["done"])
-    brought = api._history.importing["report"]["paths"]
-    [old] = brought
+    [old] = [d for d, p in api._history.importing["report"]["paths"].items() if p == path]
     d = docfile.load(path)
     got = api.save_document(d, new, False, path)
     assert got["document_id"] != old and figurehistory.id_at(new) == got["document_id"]
@@ -334,22 +372,14 @@ def test_a_figure_carrying_an_id_saved_somewhere_new_leaves_the_originals_histor
     assert api.save_document(docfile.load(a), a)["document_id"] == first   # (the original stays itself)
 
 
-def test_the_offer_is_made_once_and_not_without_earlier_copies(api, docs):
-    assert api.history_offer() == {"offer": False, "copies": 0}
-    path = str(docs / "fig.mff")
-    api.save_document(figure("one"), path)
-    api.save_document(figure("two"), path)
-    assert api.history_offer()["offer"] is True
-    api.history_offer(seen=True)
-    assert api.history_offer()["offer"] is False
-
-
 # The panel's calls -------------------------------------------------------------------------------
 
-def test_opening_the_panel_while_history_is_off_writes_nothing(api):
+def test_opening_the_panel_while_history_is_off_writes_nothing(off):
+    api = off
     assert api.history("list", {"doc": None})["enabled"] is False
     assert api.history("room", {})["bytes"] == 0
     assert api.history("settings", {})["rules"]["enabled"] is False
+    assert api.history_adopted(None) is None and api.history_adopted("/nowhere/fig.mff") is None
     assert not os.path.exists(figurehistory.root())
 
 
@@ -405,18 +435,6 @@ def test_mosaic_build_save_keeps_a_checkpoint_with_history_on(on, tmp_path, caps
     assert json.loads(capsys.readouterr().out)["saved"] == path
     assert len(entries(on, ident)) == 2 and figurehistory.id_at(path) == ident
     assert not os.path.isdir(kept.versions_root())   # (no earlier version kept: History has it)
-
-
-def test_an_import_mosaic_stopped_during_goes_on_at_the_next_start(api, docs, monkeypatch):
-    path = str(docs / "fig.mff")
-    api.save_document(figure("one"), path)
-    api.save_document(figure("two"), path)
-    api.prefs_set({"history": {"enabled": True}})   # (switched on, then mosaic quit before the import finished)
-    later = Api()
-    later.app_info()
-    assert wait(lambda: later._history.importing["done"])
-    assert later._history.importing["report"]["checkpoints"] == 1
-    later._history.close()
 
 
 # Round 2 (2026-12-07): pictures held after a restore, no extra checkpoint, renames, History off,
@@ -490,22 +508,20 @@ def test_open_as_copy_holds_its_pictures_too(on, docs, tmp_path):
     assert look(api, docfile.load(copy), copy) == {}
 
 
-def test_a_figure_renamed_before_taking_up_its_imported_history_still_finds_it(api, docs):
-    path = str(docs / "fig.mff")
-    for k in range(3):
-        api.save_document(figure(str(k)), path)
-        t = time.time() - 3600 + k * 60
-        os.utime(path, (t, t))
-    api.history("set_settings", {"changes": {"enabled": True}})
+def test_a_figure_renamed_before_taking_up_its_imported_history_still_finds_it(api, tmp_path):
+    home, docs = v020_home(tmp_path)
+    path = str(docs / "Figure A.mff")
+    start(api)
     assert wait(lambda: api._history.importing["done"])
-    [old] = api._history.importing["report"]["paths"]
+    [old] = [d for d, p in api._history.importing["report"]["paths"].items() if p == path]
     new = api.rename_document(path, "renamed")["path"]
-    assert api.history_status(None, new) == "adopt"
+    assert api.history_status(None, new) == "adopt" and api.history_adopted(new) == old
     assert api.save_document(docfile.load(new), new)["document_id"] == old
     # Off: a renamed figure's history follows too (so turning History on later finds it)
     api.history("set_settings", {"changes": {"enabled": False}})
     newer = api.rename_document(new, "again")["path"]
     assert figurehistory.same(api._history.store.record(old)["path"], newer)
+    assert os.path.isdir(home / "versions" / kept.file_key(path))   # (the old copies stay where they were)
 
 
 def test_with_history_off_a_figure_with_a_history_can_restore_and_undo_it(on, docs):
@@ -605,17 +621,24 @@ def test_quitting_closes_history_once_its_background_work_is_done(api, on, docs)
     assert len(on.history("list", {"doc": ident})["entries"]) == 2
 
 
-# Phase 7 (Matthew, 2026-12-09): while History is on it's the one way; the copies mosaic kept
-# before it are brought in whenever found, read until then, and never removed ---------------------
+# History on by default (Matthew, 2026-12-09: "Lets make history on by default so we can remove
+# old code"): what mosaic kept before History (made by mosaic 0.2.0's own code) brought in for
+# everyone at the start, History on or off, never changed or removed; the one notice ------------
 
 V020 = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "v020_kept")
+# The settings mosaic's main kept from 8 Dec 2026, for someone who switched History off or on
+# (Settings ▸ History's switch: nothing else wrote "enabled"; no "chosen" then)
+MAIN_OFF = {"enabled": False, "on_save": True, "every_minutes": 10, "keep_all_hours": 1, "hourly_days": 1,
+            "daily_days": 30, "weekly_days": 365, "after": "monthly", "warn_gb": 2.0, "thin_imported": False,
+            "compact": True, "duplicates": "own", "backup": False, "backup_when": "named"}
+MAIN_ON = {**MAIN_OFF, "enabled": True}
 
 
-def v020_home(tmp_path):
+def v020_home(tmp_path, prefs=None):
     """What mosaic 0.2.0 kept (tests/data/v020_kept, made by its own code: make_v020_kept.py),
     copied into this test's settings folder, and its figure files copied into v020docs/, the paths
     inside pointing at them (and each file's versions folder named for where it is now, as mosaic
-    names them). Copies, never links."""
+    names them). Copies, never links. prefs: a settings file as an earlier mosaic left it."""
     home, docs = tmp_path / "home", tmp_path / "v020docs"
     shutil.copytree(os.path.join(V020, "home"), home, dirs_exist_ok=True)
     shutil.copytree(os.path.join(V020, "docs"), docs)
@@ -626,6 +649,8 @@ def v020_home(tmp_path):
             info.write_text(json.dumps(got))
             if info.parent.parent.name == "versions":
                 os.rename(info.parent, info.parent.parent / kept.file_key(got["path"]))
+    if prefs is not None:
+        (home / "prefs.json").write_text(json.dumps({"prefs_version": 3, **prefs}))
     return home, docs
 
 
@@ -641,95 +666,381 @@ def kept_tree(home):
     return out
 
 
-def test_mosaic_0_2_0s_kept_copies_come_in_whole_and_stay_where_they_were(api, tmp_path):
-    home, docs = v020_home(tmp_path)
+def started(tmp_path, monkeypatch, **kw):
+    """mosaic started (Api(), then app_info() as the editor's start calls it) on a settings folder
+    as an earlier mosaic left it: v020_home(**kw)."""
+    home, docs = v020_home(tmp_path, **kw)
+    monkeypatch.setenv("MOSAIC_HOME", str(home))
+    api = Api()
+    start(api)
+    return api, home, docs
+
+
+def test_someone_who_never_chose_has_history_on_their_earlier_versions_in_it_and_one_notice(tmp_path, monkeypatch):
+    # (0.2.0's settings: History never set; the one-time offer to turn it on declined)
+    api, home, docs = started(tmp_path, monkeypatch, prefs={"history_offered": True, "units": "mm"})
     a = str(docs / "Figure A.mff")
     before = kept_tree(home)
-    assert api.history_offer() == {"offer": True, "copies": 9} and api.kept_waiting() == 0   # (off: nothing waits)
-    api.history("set_settings", {"changes": {"enabled": True}})
-    assert wait(lambda: api._history.importing["done"])
-    rep = api._history.importing["report"]
-    assert rep["documents"] == 2 and rep["checkpoints"] == 7 and rep["unsaved_left"] == 2 and not rep["skipped"]
-    assert rep["missing_figures"] == 0 and api.kept_waiting() == 0
-    assert kept_tree(home) == before   # (read only: nothing there changed or removed)
-    [ident] = [d for d, p in rep["paths"].items() if p == a]
-    es = entries(api, ident)
-    assert [e["kind"] for e in es] == ["editing", "editing", "save", "save", "save", "save"]
-    pic = next(k for k in before if k.startswith("kept-assets/"))
-    assert api._history.store.read(ident, es[-1]["id"], "assets/" + os.path.basename(pic)) == before[pic]
-    # (still read the old way too: Browse Versions, while anything waits)
-    listed = api.kept_copies(a)
-    assert len(listed["versions"]) == 4 and api.read_kept(listed["versions"][-1]["path"])["doc"]["pages"]
-    assert api.history_status(None, a) == "adopt"
-    assert api.save_document(docfile.load(a), a)["document_id"] == ident and len(entries(api, ident)) == 7
+    try:
+        assert api.prefs_get()["history"]["enabled"] is True
+        assert wait(lambda: api._history.importing["done"])
+        rep = api._history.importing["report"]
+        assert rep["documents"] == 2 and rep["checkpoints"] == 7 and rep["unsaved_left"] == 2 and not rep["skipped"]
+        assert rep["missing_figures"] == 0 and api._history.waiting() == 0
+        assert kept_tree(home) == before   # (read only: nothing there changed or removed)
+        [n] = api.history("notices", {})
+        assert n["kind"] == "history_on" and n["action"] == "settings"
+        assert "History is now on" in n["text"] and "Settings ▸ History turns it off" in n["text"]
+        assert not any(w in n["text"].lower() for w in ("git", "commit", "repositor", "branch"))
+        stored = json.loads((home / "prefs.json").read_text())
+        assert "history_offered" not in stored and stored["units"] == "mm"              # (a retired setting dropped)
+        assert stored["history"]["told_default"] is True and stored["history"]["chosen"] is False   # (still the default's)
+        # The panel shows Figure A's earlier versions before its file carries an id (history_adopted)
+        assert api.history_status(None, a) == "adopt"
+        ident = api.history_adopted(a)
+        es = entries(api, ident)
+        assert [e["kind"] for e in es] == ["editing", "editing", "save", "save", "save", "save"]
+        pic = next(k for k in before if k.startswith("kept-assets/"))
+        assert api._history.store.read(ident, es[-1]["id"], "assets/" + os.path.basename(pic)) == before[pic]
+        # Restored from the panel: the figure takes the id, what it was is kept first (beforeChange)
+        d = docfile.load(a)
+        figurehistory.set_id(d, ident)
+        assert api.history_unsaved(d, a)["kind"] == "editing"
+        got = api.history("restore", {"doc": ident, "id": es[-1]["id"]})
+        back = api.history_load(ident, got["id"], a)["doc"]
+        back["meta"]["document_id"] = ident
+        assert api.save_document(back, a)["document_id"] == ident and figurehistory.id_at(a) == ident
+        assert [e["kind"] for e in entries(api, ident)][:2] == ["restore", "editing"]
+        assert kept_tree(home) == before
+    finally:
+        api.close_history()
+    # Started again: nothing more brought in, nothing said
+    again = Api()
+    start(again)
+    try:
+        assert not again._history.importing["running"] and again.history("notices", {}) == []
+    finally:
+        again.close_history()
+
+
+def test_someone_who_turned_history_off_keeps_it_off_and_can_still_look_back(tmp_path, monkeypatch):
+    api, home, docs = started(tmp_path, monkeypatch, prefs={"history": MAIN_OFF})
+    a = str(docs / "Figure A.mff")
+    before = kept_tree(home)
+    try:
+        assert api.prefs_get()["history"]["enabled"] is False and api.prefs_get()["history"]["chosen"] is True
+        assert wait(lambda: api._history.importing["done"])   # (brought in all the same)
+        assert api._history.importing["report"]["checkpoints"] == 7 and not api._history.enabled()
+        [n] = api.history("notices", {})
+        assert n["kind"] == "history_off" and "stays off" in n["text"] and "open as a copy" in n["text"]
+        ident = api.history_adopted(a)
+        got = api.history("list", {"doc": ident})
+        assert got["enabled"] is False and len(got["entries"]) == 6
+        # Look back: restore (and undo it), open as a copy; nothing else
+        d = docfile.load(a)
+        figurehistory.set_id(d, ident)
+        api.history_unsaved(d, a)
+        restored = api.history("restore", {"doc": ident, "id": got["entries"][-1]["id"]})
+        undone = api.history("undo_restore", {"doc": ident, "id": restored["id"]})
+        assert undone["kind"] == "restore"
+        copy = str(docs / "Figure A (copy).mff")
+        opened = api.history_open_copy(ident, got["entries"][-1]["id"], copy)
+        assert opened["document_id"] and figurehistory.id_at(copy) == opened["document_id"]
+        with pytest.raises(Exception):
+            api.history("name", {"doc": ident, "id": got["entries"][0]["id"], "note": "x"})
+        # Saving Figure B with History off: nothing kept, no id given
+        b = str(docs / "Figure B.mff")
+        n_b = len(entries(api, api.history_adopted(b)))
+        out = api.save_document(docfile.load(b), b)
+        assert "document_id" not in out and figurehistory.id_at(b) is None
+        assert len(entries(api, api.history_adopted(b))) == n_b
+        assert kept_tree(home) == before and not os.path.exists(kept.versions_root() + "/new")
+    finally:
+        api.close_history()
+
+
+def test_someone_with_history_on_already_finds_it_as_it_was(tmp_path, monkeypatch):
+    # (switched on in Settings ▸ History on 8 Dec 2026, as Matthew did: its import done, figures saved since)
+    api, home, docs = started(tmp_path, monkeypatch, prefs={"history": MAIN_ON})
+    a = str(docs / "Figure A.mff")
+    try:
+        assert wait(lambda: api._history.importing["done"])
+        ident = api.save_document(docfile.load(a), a)["document_id"]
+        listed = [e["id"] for e in entries(api, ident)]
+        assert api.history("notices", {}) == []   # (they chose it: nothing to tell)
+    finally:
+        api.close_history()
+    again = Api()
+    start(again)
+    try:
+        assert not again._history.importing["running"] and again._history.waiting() == 0
+        assert [e["id"] for e in entries(again, ident)] == listed and again.history("notices", {}) == []
+        assert again.prefs_get()["history"]["enabled"] is True
+    finally:
+        again.close_history()
+
+
+def slow_import(monkeypatch, gate=None, each=0.05):
+    """The import of mosaic's copies, each copy taking `each` s, waiting at `gate` (an Event) from
+    the second copy on until it's set; how many copies it has been given (`seen`)."""
+    from mosaic._labapp import historyimport as hi
+    real = hi.import_mosaic
+    seen = []
+
+    def import_mosaic(store, home, progress=None):
+        def slowly(what):
+            seen.append(what)
+            if gate is not None and len(seen) > 1:
+                gate.wait(30)
+            time.sleep(each)
+            if progress:
+                progress(what)   # (raises Stopped when mosaic is quitting)
+        return real(store, home, slowly)
+    monkeypatch.setattr(hi, "import_mosaic", import_mosaic)
+    return seen
+
+
+def test_quitting_while_they_come_in_stops_between_copies_and_the_next_start_goes_on(tmp_path, monkeypatch):
+    seen = slow_import(monkeypatch, each=0.2)
+    api, home, docs = started(tmp_path, monkeypatch)
+    before = kept_tree(home)
+    assert wait(lambda: len(seen) >= 2)
+    t0 = time.monotonic()
+    assert api.close_history() is True and time.monotonic() - t0 < 3   # (window.py's leaving: it stops between copies)
+    assert not api._history.importing["done"] and not (home / "history" / "imported.json").exists()
+    assert kept_tree(home) == before
+    monkeypatch.undo()
+    monkeypatch.setenv("MOSAIC_HOME", str(home))
+    later = Api()
+    start(later)
+    try:
+        assert wait(lambda: later._history.importing["done"])
+        a = str(docs / "Figure A.mff")
+        assert len(entries(later, later.history_adopted(a))) == 6   # (each once: none twice, none missing)
+        assert later._history.waiting() == 0 and kept_tree(home) == before
+    finally:
+        later.close_history()
+
+
+def test_quitting_while_the_start_still_counts_the_copies_begins_nothing(tmp_path, monkeypatch):
+    # (counting thousands of copies takes a second or more, away from the start: mosaic quitting
+    # meanwhile starts no import after it has closed History; the next start brings them in)
+    import threading
+    from mosaic._labapp import historyimport as hi
+    real, gate, counting = hi.mosaic_waiting, threading.Event(), threading.Event()
+
+    def mosaic_waiting(root, home):
+        counting.set()
+        gate.wait(30)
+        return real(root, home)
+    monkeypatch.setattr(hi, "mosaic_waiting", mosaic_waiting)
+    home, docs = v020_home(tmp_path, prefs={"history": MAIN_OFF})
+    monkeypatch.setenv("MOSAIC_HOME", str(home))
+    api = Api()
+    t0 = time.monotonic()
+    api.app_info()
+    assert time.monotonic() - t0 < 1 and counting.wait(10)
+    threading.Timer(0.5, gate.set).start()   # (the count ends while mosaic waits to close)
+    assert api.close_history() is True
+    api._history_starting.join(10)
+    assert not api._history_starting.is_alive() and not api._history.importing["running"]
+    assert not (home / "history").exists() and not api._history.notices()   # (nothing begun, no notice)
+    monkeypatch.setattr(hi, "mosaic_waiting", real)
+    later = Api()
+    start(later)
+    try:
+        assert wait(lambda: later._history.importing["done"]) and later._history.importing["report"]["checkpoints"] == 7
+    finally:
+        later.close_history()
+
+
+def test_a_figure_opened_and_saved_while_they_come_in_waits_for_nothing_and_loses_nothing(tmp_path, monkeypatch):
+    import threading
+    gate = threading.Event()
+    seen = slow_import(monkeypatch, gate=gate, each=0)
+    t0 = time.monotonic()
+    api, home, docs = started(tmp_path, monkeypatch)
+    assert time.monotonic() - t0 < 5   # (the start doesn't wait for the import)
+    a = str(docs / "Figure A.mff")
+    try:
+        assert wait(lambda: len(seen) >= 2)   # (the import part way through Figure A's copies)
+        assert api._history.importing["running"]
+        t0 = time.monotonic()
+        opened = api.open_document(a)
+        d = opened["doc"]
+        d["pages"][0]["items"].append(model.text_item("saved during the import", 10, 90))
+        got = api.save_document(d, a)
+        assert time.monotonic() - t0 < 5   # (opening and saving don't wait for it)
+        gate.set()
+        assert wait(lambda: api._history.importing["done"])
+        ident = got["document_id"]
+        [brought] = [k for k, p in api._history.importing["report"]["paths"].items() if p == a]
+        assert ident == brought   # (it took up the history coming in: Store.claim_for_import)
+        kinds = [e["kind"] for e in entries(api, ident)]
+        assert kinds[:2] == ["save", "save"] and kinds[2:] == ["editing", "editing", "save", "save", "save", "save"]
+        saved = json.loads(api._history.files(ident, entries(api, ident)[0]["id"])["document.json"])
+        assert any(it.get("text") == "saved during the import" or "saved during the import" in json.dumps(it)
+                   for it in saved["pages"][0]["items"])
+    finally:
+        gate.set()
+        api.close_history()
+
+
+def test_a_big_old_store_is_brought_in_without_holding_anything_up(tmp_path, monkeypatch):
+    """A synthetic store much bigger than the fixture (300 figures x 6 copies, 1,800 in all, made
+    from 0.2.0's copies): the start returns at once, the import counts its way through (the status
+    bar's notice after 4 s), and a second start has nothing left to bring in."""
+    home, docs = v020_home(tmp_path)
+    src = next(home.glob("versions/*/20261102-090000.mff"))
+    with zipfile.ZipFile(src) as z:
+        members = [(m, z.read(m)) for m in z.infolist()]
+        comment = z.comment
+    for f in range(300):
+        folder = home / "versions" / f"big{f:04d}"
+        folder.mkdir()
+        (folder / "info.json").write_text(json.dumps({"path": str(docs / f"Big {f}.mff")}))
+        for k in range(6):   # (each copy a little different, as each save was)
+            dest = folder / f"20261001-{k:02d}0000.mff"
+            with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as out:
+                out.comment = comment
+                for m, data in members:
+                    if m.filename == docfile.DOC_NAME:
+                        d = json.loads(data)
+                        d["meta"]["title"] = f"Big {f} v{k}"
+                        data = json.dumps(d).encode()
+                    out.writestr(m.filename, data)
+            t = 1790000000 + f * 3600 + k * 60
+            os.utime(dest, (t, t))
+    import mosaic._labapp.historyservice as hs
+    monkeypatch.setattr(hs, "IMPORT_NOTICE_AFTER", 0.5)
+    monkeypatch.setenv("MOSAIC_HOME", str(tmp_path / "warm"))   # (a first start in this process reads the journals: 0.6 s)
+    start(Api())
+    monkeypatch.setenv("MOSAIC_HOME", str(home))
+    t0 = time.monotonic()
+    api = Api()
+    api.app_info()
+    assert time.monotonic() - t0 < 1   # (the start doesn't wait: counting and bringing them in are in the background)
+    api._history_starting.join(20)
+    try:
+        assert wait(lambda: api._history.importing["total"] >= 1800, 30)   # (counted in the background too)
+        assert wait(lambda: api._history.importing["done"], 300)
+        took = time.monotonic() - t0
+        st = api.history("import", {})
+        assert st["count"] == st["total"] and api._history.importing["report"]["checkpoints"] >= 1800
+        assert took < 0.5 or any(n["kind"] == "import" and n["total"] >= 1800 for n in api.history("notices", {}))
+        print(f"1,800 copies brought in in {took:.1f} s")
+    finally:
+        api.close_history()
+    again = Api()
+    start(again)
+    try:
+        assert again._history.waiting() == 0 and not again._history.importing["running"]
+    finally:
+        again.close_history()
 
 
 @pytest.mark.parametrize("when", ["before", "after"])
 def test_a_figure_renamed_in_the_finder_before_its_first_save_with_history_keeps_what_was_brought_in(api, tmp_path, when):
-    """A figure saved before History (no id in its file) renamed outside mosaic, before History was
-    turned on (its file gone from where its earlier versions say) or after the import, then saved:
-    it takes up the history brought in for it rather than starting an empty one."""
+    """A figure saved before History (no id in its file) renamed outside mosaic, before the import
+    (its file gone from where its earlier versions say) or after it, then saved: it takes up the
+    history brought in for it rather than starting an empty one."""
     home, docs = v020_home(tmp_path)
     a, renamed = str(docs / "Figure A.mff"), str(docs / "Figure A final.mff")
     if when == "before":
         os.rename(a, renamed)
-    api.history("set_settings", {"changes": {"enabled": True}})
+    start(api)
     assert wait(lambda: api._history.importing["done"])
     [ident] = [d for d, p in api._history.importing["report"]["paths"].items() if p == a]
     if when == "after":
         os.rename(a, renamed)
     assert api.history_status(None, renamed) == "adopt"
     got = api.save_document(docfile.load(renamed), renamed)["document_id"]
-    assert got == ident and len(entries(api, ident)) == 7
+    assert got == ident and len(entries(api, ident)) == 7   # (the 6 brought in, the file as it was: the save the same)
     assert figurehistory.same(api._history.store.record(ident)["path"], renamed)
     b = str(docs / "Figure B.mff")   # (another figure isn't taken for it)
     assert api.save_document(docfile.load(b), b)["document_id"] != ident
 
 
-def test_copies_kept_while_history_was_off_come_in_at_the_next_start(api, tmp_path):
-    home, docs = v020_home(tmp_path)
+def test_copies_an_older_mosaic_kept_since_come_in_at_the_next_start_on_or_off(tmp_path, monkeypatch):
+    # (mosaic 0.2.0 run again for a while, say on a laptop sharing the settings folder: its copies
+    # are brought in at the next start of this one, History on or off)
+    api, home, docs = started(tmp_path, monkeypatch, prefs={"history": MAIN_OFF})
     b = str(docs / "Figure B.mff")
-    api.history("set_settings", {"changes": {"enabled": True}})
-    assert wait(lambda: api._history.importing["done"])
-    # Off for a while: mosaic keeps earlier versions the old way again
-    api.history("set_settings", {"changes": {"enabled": False}})
-    d = docfile.load(b)
-    d["pages"][0]["items"].append(model.text_item("while off", 10, 40))
-    api.save_document(d, b)
-    assert len(kept.listing(b)["versions"]) == 2
-    # On again, the setting changed with mosaic quit (another window): brought in at the next start
-    api.prefs_set({"history": {**api.prefs_get()["history"], "enabled": True}})
-    assert api.kept_waiting() == 1
+    try:
+        assert wait(lambda: api._history.importing["done"])
+        n = len(entries(api, api.history_adopted(b)))
+    finally:
+        api.close_history()
+    folder = home / "versions" / kept.file_key(b)
+    [old] = folder.glob("*.mff")
+    shutil.copy2(old, folder / "20261205-100000.mff")
+    t = time.time() - 86400
+    os.utime(folder / "20261205-100000.mff", (t, t))
     later = Api()
-    later.app_info()
-    assert wait(lambda: later._history.importing["done"])
-    assert later._history.importing["report"]["checkpoints"] == 1 and later.kept_waiting() == 0
-    later._history.close()
+    assert later._history_service().waiting() == 1
+    start(later)
+    try:
+        assert wait(lambda: later._history.importing["done"])
+        assert later._history.importing["report"]["checkpoints"] == 1 and later._history.waiting() == 0
+        assert len(entries(later, later.history_adopted(b))) == n + 1 and not later._history.enabled()
+    finally:
+        later.close_history()
 
 
-def test_with_history_on_nothing_kept_before_it_is_removed(on, tmp_path, docs):
-    """Deleting a recovery copy keeps the copies kept while editing it before History; a file changed
-    outside mosaic that History can't take is kept as an earlier version without tidying anything
-    away (before: copies older than 14 days, and past the last 10, went)."""
-    api = on
+def test_nothing_kept_before_history_is_ever_removed_and_a_file_changed_outside_is_kept(api, tmp_path, docs):
+    """Deleting a recovery copy leaves the copies kept while editing it before History; nothing
+    there is tidied away, however old. A figure's file changed outside mosaic is kept before
+    mosaic saves over it, History on or off (in History; one that isn't a figure any more,
+    beside it)."""
     home, _ = v020_home(tmp_path)
     for p in (home / "autosave" / "history" / "w2").glob("*.mff"):
         t = time.time() - 30 * 86400
         os.utime(p, (t, t))
-    api.history("set_settings", {"changes": {"enabled": False}})   # (and on again: brought in)
-    api.history("set_settings", {"changes": {"enabled": True}})
+    start(api)
     assert wait(lambda: api._history.importing["done"])
     before = kept_tree(home)
     left = api.delete_autosaves([str(home / "autosave" / "w2.mff")])
     assert "w2" not in [c["key"] for c in left] and not (home / "autosave" / "w2.mff").exists()
-    path = str(docs / "fig.mff")
-    api.save_document(figure(boxes=1), path)
-    with open(path, "wb") as fh:
-        fh.write(b"not a figure any more")   # (another program wrote it)
-    t = time.time() + 5
-    os.utime(path, (t, t))
-    got = api.save_document(figure(boxes=2), path)
-    assert got.get("outside")
+    for on in (True, False):
+        api.history("set_settings", {"changes": {"enabled": on}})
+        path = str(docs / f"fig-{on}.mff")
+        api.save_document(figure(boxes=1), path)
+        theirs = figure("as the other program left it", boxes=3)
+        docfile.save(theirs, path)   # (another program wrote it)
+        t = time.time() + 5
+        os.utime(path, (t, t))
+        got = api.save_document(figure(boxes=2), path)
+        assert got.get("outside") and got["document_id"] and "outside_copy" not in got
+        [e] = [e for e in entries(api, got["document_id"]) if e["named"]]
+        assert e["note"].startswith("Its file as changed outside mosaic")
+        assert len(json.loads(api._history.files(got["document_id"], e["id"])["document.json"])["pages"][0]["items"]) == 3
+        # Not a figure any more: copied beside it, as it is
+        with open(path, "wb") as fh:
+            fh.write(b"not a figure any more")
+        t = time.time() + 10
+        os.utime(path, (t, t))
+        got = api.save_document(figure(boxes=2), path)
+        assert got.get("outside") and os.path.basename(got["outside_copy"]).startswith(f"fig-{on} (changed outside mosaic ")
+        with open(got["outside_copy"], "rb") as fh:
+            assert fh.read() == b"not a figure any more"
     after = kept_tree(home)
-    assert all(after.get(k) == v for k, v in before.items())   # (nothing removed or changed)
-    assert [k for k in after if k not in before and k.startswith("versions/")]   # (the outside version kept)
+    assert after == before   # (nothing removed, changed or added there)
+
+
+def test_hidden_windows_and_someone_new_get_no_notice(tmp_path, monkeypatch):
+    monkeypatch.setenv("MOSAIC_HOME", str(tmp_path / "fresh"))
+    new = Api()
+    start(new)
+    try:
+        assert new.history("notices", {}) == [] and new.prefs_get()["history"]["told_default"] is True
+    finally:
+        new.close_history()
+    home, _ = v020_home(tmp_path / "smoke", prefs={})
+    monkeypatch.setenv("MOSAIC_HOME", str(home))
+    smoke = Api()
+    smoke.hidden_windows = True   # (the smoke test's: windows never shown)
+    start(smoke)
+    try:
+        assert wait(lambda: smoke._history.importing["done"]) and smoke.history("notices", {}) == []
+    finally:
+        smoke.close_history()

@@ -1469,59 +1469,39 @@ export const panels = {
     this.autoSaveBtn?.setAttribute("title", auto ? "AutoSave is on: this figure is saved into its file as you work. Click to turn it off"
       : `AutoSave is off: changes are saved with ${isMac ? "⌘" : "Ctrl+"}S (a recovery copy is kept meanwhile). Click to save as you work`);
   },
-  // File > Browse Versions: the file's earlier versions and the copies kept while editing,
-  // newest first; Put back replaces the figure with one (put(entry, undo label), one undo step)
-  versionsDialog(got, put) {
-    const when = (e) => new Date(e.modified * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" });
-    const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
-    const what = (e) => [e.pages === null ? "" : `${plural(e.pages, "page")}, ${plural(e.objects, "object")}`, sizeText(e.bytes)]
-      .filter(Boolean).join(" · ");
-    let dlg = null;
-    const rows = (list, kind, none) => (list.length ? h("ul", { class: "versions-list" }, ...list.map((e) => {
-      const label = kind === "version" ? `Revert to the version saved ${when(e)}` : `Revert to the copy kept ${when(e)}`;
-      return h("li", {}, h("span", { class: "versions-when" }, when(e)), h("span", { class: "hint" }, what(e)),
-        button(label, async () => { dlg.close(); await put(e, label); }, "Put back", "small"));
-    })) : h("p", { class: "hint" }, none));
-    dlg = this.dialog("Versions", h("div", {},
-      h("h3", {}, store.path ? `Saved versions of ${store.path.split(/[\\/]/).pop()}` : "Saved versions"),
-      rows(got.versions || [], "version", store.path ? "None yet: each time the figure is saved over, the file as it was is kept here (the last 10)."
-        : "None: the figure hasn't been saved yet."),
-      h("h3", {}, "Copies kept while editing"),
-      rows(got.history || [], "copy", "None yet: one is kept every 10 minutes of editing (the last 3 hours' worth)."),
-      h("p", { class: "hint" }, "Putting one back replaces the figure here; Undo brings it back as it was, and the file only changes when it's saved.")));
-  },
-
   // History (labapp's web/history.js, the same panel as prose's) ------------------------------------
 
   // File ▸ History…: the figure's checkpoints, newest first, to restore one, open one as a copy,
   // name one, or keep drafts. While History is off the panel still shows a figure's history (look,
-  // Restore, Undo Restore, Open as Copy) and says how to turn it on
+  // Restore, Undo Restore, Open as Copy) and says how to turn it on. A figure saved before History
+  // (no id yet) shows the earlier versions mosaic kept of it, brought into History, on or off
+  // (history_adopted): the figure takes up that history when the panel changes it, or at its save
   async historyDialog() {
-    const app = this.app, ident = store.doc?.meta?.document_id || null;
+    const app = this.app;
+    let ident = store.doc?.meta?.document_id || null;
     const name = store.path ? store.path.split(/[\\/]/).pop() : "";
     let dlg = null;
     const body = h("div", { class: "history-body" });
     // (a copy made outside mosaic carries the original's id until it's saved: its panel would be
     // the original's, and Restore would put a checkpoint in the original's history)
     const status = await rpc("history_status", ident, store.path || null).catch(() => "same");
+    const adopt = status === "adopt" ? await rpc("history_adopted", store.path || null).catch(() => null) : null;
+    if (adopt) ident = adopt;
     if (status === "copy" || (app.historyOn() && !ident)) {
       body.append(h("p", { class: "hint" }, status === "copy"
         ? "This figure is a copy of another figure, made outside mosaic. Its own history starts when it's saved "
           + "(Settings ▸ History says whether it starts with the original's checkpoints)."
-        : status === "adopt"
-          ? "The earlier versions mosaic kept of this figure were brought into History. They're listed here once it's "
-            + "saved, when its file takes them up; a checkpoint is kept each time you save it."
-          : store.path
-            ? "This figure's history starts the next time it's saved: a checkpoint is kept each time you save it."
-            : "This figure hasn't been saved yet: its history starts when it's saved."));
+        : store.path
+          ? "This figure's history starts the next time it's saved: a checkpoint is kept each time you save it."
+          : "This figure hasn't been saved yet: its history starts when it's saved."));
     } else {
       let panel = null;
       panel = historyPanel(document, {
         appName: "mosaic", docId: ident, docName: name,
         call: (action, payload) => app.historyCall(action, payload),
-        beforeChange: () => app.historyBeforeChange(),
+        beforeChange: () => app.historyBeforeChange(adopt),
         load: (entry) => app.historyLoad(entry),
-        openCopy: (entry) => app.historyOpenCopy(entry),
+        openCopy: (entry) => app.historyOpenCopy(entry, ident),
         // (another draft's changes brought into the one open: the Combine window, then Undo Combine in the panel)
         combine: (entry) => app.historyCombine({ doc: ident, theirs: entry.id, version: entry.version }, panel),
         // (the checkpoint beside the figure as it is now: compare.js)
@@ -1549,8 +1529,10 @@ export const panels = {
     const app = this.app;
     const got = historySettings(document, {
       appName: "mosaic",
+      // (History off: the one thing kept all the same, api._keep_outside)
+      offKeeps: "A figure's file changed by another program is still kept before mosaic saves over it.",
       call: (action, payload) => app.historyCall(action, payload),
-      confirm: (title, text) => this.confirm(title, text),
+      confirm: (title, text, ok) => this.confirm(title, text, ok),
       message: (title, text) => this.tell(title, text),
     });
     // Backups to GitHub: the GitHub sign-in line (labapp's historyAccount, the same in every app of
@@ -1620,22 +1602,6 @@ export const panels = {
         h("p", { class: "hint" }, "Settings ▸ History says what to do without asking.")),
       [choice("empty", "Its Own, Empty"), choice("share", "Share the Original's"), choice("own", "Its Own, from the Original's", "primary")]);
       dlg.addEventListener("close", () => resolve(answer));
-    });
-  },
-  // The one-time offer to turn History on (app.offerHistory): true to turn it on
-  historyOffer(copies) {
-    return new Promise((resolve) => {
-      let yes = false;
-      const ok = h("button", { type: "button", class: "btn primary" }, "Turn On History");
-      const dlg = this.dialog("Keep a history of your figures?", h("div", {},
-        h("p", {}, "mosaic can now keep a history of each figure, on this computer: a checkpoint each time you save, and one "
-          + "every 10 minutes while you edit. You can go back to any checkpoint, name the ones that matter and keep "
-          + "drafts (File ▸ History…)."),
-        h("p", {}, `The ${copies} earlier version${copies === 1 ? "" : "s"} mosaic kept of your figures ${copies === 1 ? "is" : "are"} `
-          + "brought in, with their dates; the copies themselves stay where they are."),
-        h("p", { class: "hint" }, "Settings ▸ History has every option, and turns it off again.")), [ok], "Not Now");
-      ok.addEventListener("click", () => { yes = true; dlg.close(); });
-      dlg.addEventListener("close", () => resolve(yes));
     });
   },
   // A line of text asked for: the text (empty allowed), or null if cancelled
