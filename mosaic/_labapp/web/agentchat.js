@@ -131,10 +131,14 @@ export function skipUnavailable(levels = [], to, from = to) {
   return from;
 }
 
-// The model and effort chosen, in a few words: "Opus · High effort" ("" for the agent's own defaults)
+// The model and effort chosen, in a few words: "Opus · High effort"; for Default what it means now
+// when Python could tell ("Default (Fable) · Default effort (Extra high)"), else nothing
 export function choiceWords(choice) {
   if (!choice) return "";
-  return [choice.modelName || choice.model || "", choice.effortName ? t("{effort} effort", { effort: choice.effortName }) : ""].filter(Boolean).join(" · ");
+  const model = choice.modelName || choice.model || (choice.defaultModel ? t("Default ({name})", { name: choice.defaultModel }) : "");
+  const effort = choice.effortName ? t("{effort} effort", { effort: choice.effortName })
+    : choice.defaultEffort ? t("Default effort ({name})", { name: choice.defaultEffort }) : "";
+  return [model, effort].filter(Boolean).join(" · ");
 }
 
 // The conversation's first line: "Claude Code · Opus · High effort · working in …/Paper"
@@ -213,11 +217,28 @@ const docOf = (opts = {}) => opts.doc || (typeof document !== "undefined" ? docu
 //                           "error" (detail: the words). Returns the unsubscribe function
 //   ctl.setAgent(id)  ctl.setLevel(index or id)  ctl.setChoice({model, effort})  ctl.newConversation({focus})
 //   ctl.stop()  ctl.send(text)
-//   ctl.answer(item, allow)  ctl.refresh()  ctl.reload()  ctl.update()  ctl.destroy()
+//   ctl.answer(item, allow)  ctl.refresh()  ctl.reload()  ctl.shown()  ctl.update()  ctl.destroy()
 //
 // Off (the app's switch): never made. destroy() stops its polling; Python stops the agent itself.
 
 export const LOOK_MS = 400;   // (while Python is still looking for the agent programs: how often to ask again)
+export const SHOWN_MS = 1000; // (a part shown again within this of the last look: no new look)
+
+// ctl.shown() each time el comes into view (an IntersectionObserver; nothing where there's none).
+// Returns the function that stops watching
+export function watchShown(ctl, el, doc) {
+  const win = (doc && doc.defaultView) || (typeof window !== "undefined" ? window : null);
+  const IO = win && win.IntersectionObserver;
+  if (!IO || !el) return () => {};
+  let was = null;
+  const io = new IO((entries) => {
+    const now = entries.some((e) => e.isIntersecting);
+    if (now && was === false) ctl.shown();
+    was = now;
+  });
+  io.observe(el);
+  return () => io.disconnect();
+}
 const RUNNING = ["running", "asking", "stopping"];
 
 export function createAgentChat(opts = {}) {
@@ -287,9 +308,18 @@ export function createAgentChat(opts = {}) {
     }, ms);
   }
 
+  // (the folder the agent would work in, for what "Default" means there: Python reads that folder's
+  // agent settings; only the folder and path, never the selection)
+  function where() {
+    const c = safeContext();
+    return { folder: c.folder || "", path: c.path || "" };
+  }
+
+  let lastLoad = 0;
   async function load(action = "state", payload = {}) {
+    lastLoad = Date.now();
     try {
-      const got = await call(action, payload);
+      const got = await call(action, { ...payload, context: where() });
       if (gone) return;
       if (got && got.on === false) { fail(got.error || t("AI agents are off.")); return; }
       if (got && got.error) { fail(got.error); return; }
@@ -322,6 +352,13 @@ export function createAgentChat(opts = {}) {
     // The settings changed elsewhere (the app's Settings ▸ AI agents: a path, the custom command):
     // read again, without looking for the programs again
     async reload() { await load("state", { wait: false }); },
+
+    // A part drawn from it came into view (the tab or pane shown: watchShown): read again, so what
+    // "Default" means is what the agent's settings say now. Never on a timer; at most once a second
+    shown() {
+      if (!st || gone || Date.now() - lastLoad < SHOWN_MS) return null;
+      return load("state", { wait: false });
+    },
 
     async setAgent(id) {
       if (!st || running() || id === st.agent) return;
@@ -464,15 +501,19 @@ export function agentPicker(ctl, opts = {}) {
 // passed) first, then its known models (labapp/agents/cli/models.py, the one list), names typed
 // before, and "Other…", which opens a box to type any model name in (Return to use it, Esc to go
 // back); effort only where the agent has such a setting (hidden otherwise, never greyed). The
-// closed menu says "Default model" / "Default effort"; open, "Default (the agent's own setting)".
+// closed menu says "Default model" / "Default effort"; open, "Default (the agent's own setting)". When
+// Python can tell what Default means now (defaults.py: the agent's own settings, read when the part
+// comes into view), it says so, open and closed: "Default (Fable)", "Default (Extra high)", with that
+// model's description (Fable's: paid usage credits) on the Default entry too.
 // Off while the agent works or none is found. For the panel's head or an app's ribbon:
 //   const m = modelPicker(ctl, { doc, class });   m.el (a <span>: the menu and the box), m.select, m.input
 //   const e = effortPicker(ctl, { doc, class });  e.el (a <select>, hidden where there's no effort)
 export const OTHER = "\u0000other";
 const LONG_DEFAULT = N_("Default (the agent's own setting)");
 
-function defaultLabels(sel, short) {
-  const show = (long) => { const o = sel.childNodes[0]; if (o && o.getAttribute("value") === "") o.textContent = long ? t(LONG_DEFAULT) : t(short); };
+// (label(): "Default (Fable)" when known, else "")
+function defaultLabels(sel, short, label = () => "") {
+  const show = (long) => { const o = sel.childNodes[0]; if (o && o.getAttribute("value") === "") o.textContent = label() || (long ? t(LONG_DEFAULT) : t(short)); };
   for (const t of ["mousedown", "focus", "keydown"]) sel.addEventListener(t, () => show(true));
   for (const t of ["blur", "change"]) sel.addEventListener(t, () => show(false));
   return show;
@@ -491,27 +532,30 @@ export function modelPicker(ctl, opts = {}) {
     "aria-label": t("Model name"), placeholder: t("Model name"), spellcheck: "false", autocomplete: "off", autocapitalize: "off", autocorrect: "off",
     "data-tip-name": t("Model name"), "data-tip-desc": t("Type the model's name as the agent knows it, then press Return (Esc: back to the menu)") });
   const el = h(doc, "span", { class: "agentchat-model-pick" }, sel, input);
-  const shortLabel = defaultLabels(sel, N_("Default model"));
+  const label = () => { const c = ctl.snapshot().choice; return c && c.defaultModel ? t("Default ({name})", { name: c.defaultModel }) : ""; };
+  const shortLabel = defaultLabels(sel, N_("Default model"), label);
   let key = "", typing = false;
   function draw() {
     const s = ctl.snapshot();
     const c = s.choice;
     const options = !c ? [["", s.detecting ? "…" : t("Default model"), false]]
-      : [["", t("Default model"), false], ...c.models.map((m) => [m.id, m.name, false]), ...c.typed.map((x) => [x, x, false]), [OTHER, t("Other…"), false]];
-    const k = JSON.stringify([s.agent, options]);
+      : [["", label() || t("Default model"), false], ...c.models.map((m) => [m.id, m.name, false]), ...c.typed.map((x) => [x, x, false]), [OTHER, t("Other…"), false]];
+    const k = JSON.stringify([s.agent, options, c ? c.defaultModelDesc || "" : ""]);
     if (k !== key) {
       key = k;
       sel.replaceChildren(...options.map(([v, label]) => h(doc, "option", { value: v }, label)));
       if (c) for (const o of sel.childNodes) {
         const m = c.models.find((x) => x.id === o.getAttribute("value"));
         if (m) o.setAttribute("title", m.desc);
+        else if (o.getAttribute("value") === "" && c.defaultModelDesc) o.setAttribute("title", c.defaultModelDesc);
       }
     }
     sel.value = c ? c.model : "";
     const desc = c ? `${t("Which model {name} uses. Default: its own setting.", { name: s.agentName || t("the agent") })} ${midwayWords(c, s.agentName)}`
       : t("Which model the agent uses");
     const cur = c && c.models.find((m) => m.id === c.model);
-    sel.setAttribute("data-tip-desc", cur ? `${desc} ${cur.name}: ${cur.desc}` : desc);
+    const def = c && !c.model && c.defaultModel && c.defaultModelDesc ? `${label()}: ${c.defaultModelDesc}` : "";
+    sel.setAttribute("data-tip-desc", cur ? `${desc} ${cur.name}: ${cur.desc}` : def ? `${desc} ${def}` : desc);
     sel.setAttribute("title", sel.getAttribute("data-tip-desc"));
     sel.disabled = !c || s.running;
     sel.hidden = typing;
@@ -567,22 +611,24 @@ export function modelPicker(ctl, opts = {}) {
   const off = ctl.subscribe((what) => { if (what === "settings" || what === "state") draw(); });
   draw();
   shortLabel(false);
-  return { el, select: sel, input, draw, destroy() { off(); el.remove(); } };
+  const unwatch = watchShown(ctl, el, doc);
+  return { el, select: sel, input, draw, destroy() { off(); unwatch(); el.remove(); } };
 }
 
 export function effortPicker(ctl, opts = {}) {
   const doc = docOf(opts);
   const sel = h(doc, "select", { class: `agentchat-effort${opts.class ? ` ${opts.class}` : ""}`, "aria-label": t("Effort"), "data-tip-name": t("Effort") });
-  const shortLabel = defaultLabels(sel, N_("Default effort"));
+  const label = () => { const c = ctl.snapshot().choice; return c && c.defaultEffort ? t("Default ({name})", { name: c.defaultEffort }) : ""; };
+  const shortLabel = defaultLabels(sel, N_("Default effort"), label);
   let key = "";
   function draw() {
     const s = ctl.snapshot();
     const c = s.choice;
     const has = !!(c && c.efforts && c.efforts.length);
-    const k = JSON.stringify([s.agent, has ? c.efforts : []]);
+    const k = JSON.stringify([s.agent, has ? c.efforts : [], label()]);
     if (k !== key) {
       key = k;
-      sel.replaceChildren(h(doc, "option", { value: "" }, t("Default effort")),
+      sel.replaceChildren(h(doc, "option", { value: "" }, label() || t("Default effort")),
         ...(has ? c.efforts : []).map((e) => h(doc, "option", { value: e.id, title: e.desc }, e.name)));
     }
     sel.value = has ? c.effort : "";
@@ -597,7 +643,8 @@ export function effortPicker(ctl, opts = {}) {
   const off = ctl.subscribe((what) => { if (what === "settings" || what === "state") draw(); });
   draw();
   shortLabel(false);
-  return { el: sel, select: sel, draw, destroy() { off(); sel.remove(); } };
+  const unwatch = watchShown(ctl, sel, doc);
+  return { el: sel, select: sel, draw, destroy() { off(); unwatch(); sel.remove(); } };
 }
 
 let mounted = 0;   // (each slider's own ids)
@@ -709,6 +756,7 @@ export function mountAgentChat(container, opts = {}) {
 
   // The parts
   const root = h(doc, "div", { class: `labapp-agentchat${summary ? " agentchat-compact" : ""}` });
+  const unwatchRoot = watchShown(ctl, root, doc);   // (the pane shown again: what Default means, read again)
   let head, level = null, picker = null, modelPick = null, effortPick = null, newBtn = null, sumAgent = null, sumChoice = null, sumLevel = null, sumNote = null, sumDropped = null;
   if (summary) {
     sumAgent = h(doc, "span", { class: "agentchat-summary-agent" });
@@ -894,6 +942,7 @@ export function mountAgentChat(container, opts = {}) {
     destroy() {
       gone = true;
       unsub();
+      unwatchRoot();
       if (picker) picker.destroy();
       if (modelPick) modelPick.destroy();
       if (effortPick) effortPick.destroy();

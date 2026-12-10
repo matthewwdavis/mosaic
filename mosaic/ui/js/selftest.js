@@ -6835,23 +6835,32 @@ async function agentsChecks(app, params) {
   const pickAgent = async (id) => { choose(picker, id); return until(() => tab.ctl.snapshot().agent === id && tab.ctl.snapshot().choice, 3000); };
   const groupLabels = [...rpanel().querySelectorAll(".rgroup-label")].map((l) => l.textContent).join("|");
   await pickAgent("claude");
-  const claudeMenus = await until(() => opts(modelSel) === "Default model|Fable|Opus|Sonnet|Haiku|Other…"
-    && opts(effortSel) === "Default effort|Low|Medium|High|Extra high|Max" && !effortSel().hidden && modelSel().value === "", 3000);
+  // (Default says what it means now, read from Claude Code's own settings on this computer: "Default (Fable)", with
+  // that model's description; plain "Default model" where they don't tell it)
+  const saidDefault = (key, plain) => { const c = tab.ctl.snapshot().choice; return c && c[key] ? `Default (${c[key]})` : plain; };
+  const claudeMenus = await until(() => opts(modelSel) === `${saidDefault("defaultModel", "Default model")}|Fable|Opus|Sonnet|Haiku|Other…`
+    && opts(effortSel) === `${saidDefault("defaultEffort", "Default effort")}|Low|Medium|High|Extra high|Max` && !effortSel().hidden && modelSel().value === "", 3000);
+  if (params.get("agentsShow") === "modelDefault") { document.body.dataset.agentsShot = "ready"; return; }   // (left showing, for a screenshot: "Default (…)")
+  const c0 = tab.ctl.snapshot().choice || {};
+  const defaultDesc = !c0.defaultModel || (modelSel().options[0].title === c0.defaultModelDesc && (c0.defaultModel !== "Fable" || /credits/.test(c0.defaultModelDesc)));
   choose(modelSel(), "opus");
   await until(() => tab.ctl.snapshot().choice?.model === "opus", 3000);
+  const opusEffort = await until(() => effortSel().options[0]?.textContent === saidDefault("defaultEffort", "Default effort"), 3000);
+  if (params.get("agentsShow") === "modelOpusDefault") { document.body.dataset.agentsShot = "ready"; return; }   // (left showing: Opus, the effort's "Default (…)")
   choose(effortSel(), "high");
   app.run("toggleAgents");
   const said = await until(() => words() === "Claude Code · Opus · High effort · It may: Ask me first", 3000);
   app.run("toggleAgents");
   const kept = JSON.stringify((await rpc("prefs_get")).agentChatModels?.claude || {});
   const tipped = !!modelSel().dataset.tipName && /next message/.test(modelSel().dataset.tipDesc || "") && !!effortSel().dataset.tipDesc;
-  check(groupLabels === "Agent|Model|What it may do|Conversation|Settings" && claudeMenus && said && tipped
+  check(groupLabels === "Agent|Model|What it may do|Conversation|Settings" && claudeMenus && said && tipped && defaultDesc && opusEffort
     && /"model":"opus"/.test(kept) && /"effort":"high"/.test(kept),
-  "the ribbon's Model group: Claude Code's models and efforts (Default first: its own setting), with callouts; Opus and High kept for "
-    + "Claude Code and said on the panel's line", `${groupLabels} menus ${claudeMenus} (${opts(modelSel)} / ${opts(effortSel)}) said ${said} (${words()}) tipped ${tipped} kept ${kept}`);
+  "the ribbon's Model group: Claude Code's models and efforts (Default first: its own setting, saying what it means now when Claude Code's "
+    + "settings tell it, “Default (Fable)”, with that model's description; the effort's Default follows the model chosen), with callouts; Opus and High kept for "
+    + "Claude Code and said on the panel's line", `${groupLabels} menus ${claudeMenus} (${opts(modelSel)} / ${opts(effortSel)}) desc ${defaultDesc} opusEffort ${opusEffort} said ${said} (${words()}) tipped ${tipped} kept ${kept}`);
   // Gemini CLI has no effort setting: the effort's menu (and its row) hidden, not greyed; Other… takes a typed name
   await pickAgent("gemini");
-  const noEffort = await until(() => /^Default model\|Auto\|Pro\|Flash\|Flash-Lite\|(.*\|)?Other…$/.test(opts(modelSel)) && effortSel().hidden
+  const noEffort = await until(() => /^(Default model|Default \(.+\))\|Auto\|Pro\|Flash\|Flash-Lite\|(.*\|)?Other…$/.test(opts(modelSel)) && effortSel().hidden
     && !effortSel().closest(".text-row")?.offsetParent, 3000);
   choose(modelSel(), "\u0000other");
   const boxOpen = await until(() => otherBox() && !otherBox().hidden && modelSel().hidden && document.activeElement === otherBox(), 2000);
