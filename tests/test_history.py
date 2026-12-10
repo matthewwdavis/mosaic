@@ -637,7 +637,7 @@ def kept_tree(home):
             for n in names:
                 p = os.path.join(folder, n)
                 with open(p, "rb") as fh:
-                    out[os.path.relpath(p, home)] = fh.read()
+                    out[os.path.relpath(p, home).replace(os.sep, "/")] = fh.read()   # ("/" on Windows too)
     return out
 
 
