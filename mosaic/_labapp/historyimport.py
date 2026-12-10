@@ -140,9 +140,9 @@ def mosaic_waiting(store_root: str, config_dir: str) -> int:
                 continue
             known = done.get(f"mosaic:{_kept.same_path(path)}") or {}
             seen = set(known.get("copies", [])) | set(known.get("unreadable", []))
+            rel = os.path.relpath(folder, config_dir)   # (once a folder: thousands of copies are counted at each start)
             for n_ in os.listdir(folder):
-                if n_.lower().endswith((".mff", ".mosaic", ".figasm")) \
-                        and os.path.relpath(os.path.join(folder, n_), config_dir) not in seen:
+                if n_.lower().endswith((".mff", ".mosaic", ".figasm")) and os.path.join(rel, n_) not in seen:
                     n += 1
     return n
 

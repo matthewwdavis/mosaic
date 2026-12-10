@@ -227,6 +227,7 @@ class Store:
         self._repo = None
         self._blobs: dict[tuple, bytes] = {}        # (path, size, mtime_ns, inode) -> blob id
         self._index: dict[str, tuple] = {}          # doc -> (refs it was made from, {cid: commit id})
+        self._listed: dict[str, tuple] = {}         # record file -> (its size, time and inode, the record): documents()
         self._busy = 0                              # checkpoints being added out of line (add_older)
         self.unreadable: set[str] = set()          # documents whose record couldn't be read (documents())
         self.repaired: set[str] = set()            # documents whose record was rebuilt (`repair`), to be logged
@@ -509,13 +510,28 @@ class Store:
         """Every document the store keeps, newest record first: {"id", "name", "path"}."""
         folder = os.path.join(self.root, "documents")
         out = []
-        for n in os.listdir(folder) if os.path.isdir(folder) else []:
+        for entry in os.scandir(folder) if os.path.isdir(folder) else []:
+            n = entry.name
             if n.endswith(".json") and _ID_RE.fullmatch(n[:-5]):
+                # (a record read again only when its file is another: each is written beside
+                # itself and moved into place, so a change is a new inode. Thousands of documents
+                # are listed for each figure an import brings in, by find_by_path)
                 try:
-                    rec = self.record(n[:-5], wait=0.5)
-                except HistoryError:   # (an unreadable record, say empty after the power went: the
-                    self.unreadable.add(n[:-5])   # others are listed still; the app's log says which)
+                    st = entry.stat()
+                    same = (st.st_size, st.st_mtime_ns, st.st_ino)
+                except OSError:
                     continue
+                hit = self._listed.get(n)
+                if hit and hit[0] == same:
+                    rec = hit[1]
+                else:
+                    try:
+                        rec = self.record(n[:-5], wait=0.5)
+                    except HistoryError:   # (an unreadable record, say empty after the power went: the
+                        self.unreadable.add(n[:-5])   # others are listed still; the app's log says which)
+                        continue
+                    if isinstance(rec, dict):
+                        self._listed[n] = (same, {k: rec.get(k) for k in ("id", "name", "path", "created")})
                 self.unreadable.discard(n[:-5])
                 if isinstance(rec, dict) and rec.get("id"):
                     out.append(rec)
@@ -825,10 +841,15 @@ class Store:
         return f"refs/docs/{doc}/v/{version}".encode()
 
     def _refs(self, doc: str) -> dict[bytes, bytes]:
-        """The document's refs (versions and trash; not its record's copy, meta): {name: commit id}."""
-        prefix = f"refs/docs/{doc}/".encode()
+        """The document's refs (versions and trash; not its record's copy, meta): {name: commit id}.
+        Only the document's own are read (all of them, for a store of thousands of documents, took
+        a third of a second each time)."""
+        if not self.record(doc):
+            return {}
+        base = f"refs/docs/{doc}".encode()
         meta = self._mref(doc)
-        return {k: v for k, v in self.repo.refs.as_dict().items() if k.startswith(prefix) and k != meta} if self.record(doc) else {}
+        got = {base + b"/" + k: v for k, v in self.repo.refs.as_dict(base).items()}
+        return {k: v for k, v in got.items() if k != meta}
 
     def _head(self, doc: str, version: str) -> bytes | None:
         try:

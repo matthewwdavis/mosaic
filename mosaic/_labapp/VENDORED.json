@@ -1,7 +1,7 @@
 {
  "note": "A copy of labapp. Don't edit it here: change labapp and run its tools/vendor.py.",
  "version": "0.1.0",
- "commit": "1f61ffa",
+ "commit": "822e497",
  "branch": "lo-history-default",
  "files": {
   "__init__.py": "31a5f079dced0670595cd1e2d977994f631cca696ddcd2e3eca56fa2aaf8b09a",
@@ -20,10 +20,10 @@
   "githubapp.json": "8003dbb6c8c849c5b94f168ceee80d9c92e1115489e42bb5ed2517bdf550a678",
   "glass.py": "647f23f35108866f15c481581dc9b0a0f9af826643be7448d2050864af36b43f",
   "guidelines.py": "e95e4702aa7dab7853910c0328c502676aa12942a42bd93eaf7004706e22ea1d",
-  "history.py": "ae05f3a2b7866e1ba5fd5d6a9924b6df8eab0ba86579a1efb8949ec1df7e7e98",
+  "history.py": "b18ec3e6e5d865e6c967018710868f1dc576b1a357378f00535870fbfb2f87c4",
   "historybackup.py": "f5dc91b7b8927816e31d53f6043d9b101fc70f6dde184259e75822c7fd62276a",
-  "historyimport.py": "0f61e6a7c9a7bc93d917d10f4b4233abc21b3ca8e15c20f6c52ecfc123e54339",
-  "historyservice.py": "380edcdd5b00bb20cfcce35e46cab72387ece8740e1ef32dece554e676402ee3",
+  "historyimport.py": "d622d40a72ffe79c50052fe58f415ee0046c011b704168395da9119e018ba1b3",
+  "historyservice.py": "7ec3b583b40d6b480b59ae36e5ed73d9b6b7e821dabc91e465fcf4469c956b8b",
   "historysync.py": "3f10160a36f6ecadf67540201a58767d245617718fe9abe435932abf2cea019d",
   "i18n.py": "e0a016909de5d2e8948036139e1c7e1a3a5e3452a4fc94c7cdc339f90ce278fc",
   "installcheck.py": "c4f719d53eba847217a3a567ec457452b2f647a7f394bdb7155b7f68b740e4e2",

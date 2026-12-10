@@ -723,19 +723,20 @@ class HistoryService:
 
     # The import ----------------------------------------------------------------------------------
 
-    def start_import(self) -> bool:
+    def start_import(self, total: int | None = None) -> bool:
         """Bring in the app's earlier kept copies, in the background (again only adds what's new),
         History on or off: they're only read, never changed or removed. How far it is:
         `importing` ("count" of "total" copies; handle("import")); once it has run
         IMPORT_NOTICE_AFTER seconds, one notice ("import") says it's going on (the app's notice
         follows it to the end). Closing stops it between copies; it goes on at the next start.
-        False if there's nothing to do it with, or it's running."""
+        total: how many copies wait, when the caller has counted them (else counted in the
+        background: on a big store that takes a second or so). False if there's nothing to do it
+        with, or it's running."""
         if self._importer is None or self.importing["running"]:
             return False
         before = self.importing
-        total = self.waiting()
         self.importing = {"running": True, "done": False, "report": None, "error": None, "step": "Starting…",
-                          "count": 0, "total": total}
+                          "count": 0, "total": total or 0}
         began, told = time.monotonic(), []
 
         def progress(step):   # (between copies: closing stops it there, nothing half brought in)
@@ -748,6 +749,8 @@ class HistoryService:
 
         def run():
             try:
+                if total is None:
+                    self.importing["total"] = self.waiting()
                 rep = self._importer(self.store, progress)
                 os.makedirs(self.root, exist_ok=True)
                 _kept.write_json(os.path.join(self.root, "imported.json"), {"t": time.time(), "report": _plain(rep)}, indent=1)
@@ -781,7 +784,7 @@ class HistoryService:
         if not n:
             return False
         self.note(f"bringing in earlier copies: {n} not in History yet" + ("" if self.enabled() else " (History is off)"))
-        return self.start_import()
+        return self.start_import(n)
 
     def waiting(self) -> int:
         """How many earlier kept copies an import would still bring in (0 when the app can't tell)."""
