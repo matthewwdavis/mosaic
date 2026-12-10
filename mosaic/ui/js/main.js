@@ -97,6 +97,7 @@ const app = {
     store.emit("doc", {});
     this.syncMenus();
     if (changed.includes("history") && this.macMenus) rpc("set_menus", this.menuSpec()).catch(() => {});   // (Browse Versions comes and goes)
+    if (changed.includes("history")) this.checkKeptWaiting();
   },
 
   // The Mac menu bar (macmenu.py makes it from this): File, Edit, View, Window and Help, with the
@@ -110,11 +111,12 @@ const app = {
       { title: "File", items: [c("New", "new"), c("Open…", "open"), { title: "Open Recent", recent: true }, "-",
         { title: "Close", selector: "performClose:", keys: `${M}W` }, c("Save", "save"), c("Save As…", "saveAs"),
         c("Save Checkpoint…", "saveCheckpoint"), c("Rename…", "rename"), tick("AutoSave", "toggleAutoSave"),
-        // (History replaces Browse Versions while it's on: labapp's history.js, Settings ▸ History)
+        // (History replaces Browse Versions while it's on, once its import has brought in the
+        // copies kept before it: labapp's history.js, Settings ▸ History)
         // (Combine with a Copy greyed while History is off: run from command search, it says why)
         c("History…", "history"), c("Compare with a Checkpoint…", "compareCheckpoint"),
         c("Combine with a Copy…", "combineCopy", { enabled: this.historyOn() }),
-        ...(this.historyOn() ? [] : [c("Browse Versions…", "browseVersions")]),
+        ...(this.browseVersionsShown() ? [c("Browse Versions…", "browseVersions")] : []),
         c("Restore from Backup…", "restoreFromBackup"), "-",
         c("Refresh All Pictures", "refreshAll"), "-",
         c("Export…", "export"), c("Export with History…", "exportWithHistory"), c("Check Before Export…", "preflight"),
@@ -462,6 +464,19 @@ const app = {
   // History (labapp's history.js: File ▸ History…, File ▸ Save Checkpoint…, Settings ▸ History).
   // The editor's side: its calls, a checkpoint put in the editor, a copy of one, Save Checkpoint
   historyOn() { return !!this.prefs.history?.enabled; },
+  // File ▸ Browse Versions: while History is off (the earlier versions and copies mosaic keeps
+  // then), and while it's on until its import has brought in every copy kept before it, so they
+  // can always be read (kept_waiting; looked at again every 20 s until none waits)
+  browseVersionsShown() { return !this.historyOn() || this.keptWaiting > 0; },
+  async checkKeptWaiting() {
+    clearTimeout(this.keptTimer);
+    const n = this.historyOn() ? await rpc("kept_waiting").catch(() => 0) : 0;
+    const was = this.browseVersionsShown();
+    this.keptWaiting = n;
+    if (was !== this.browseVersionsShown() && this.macMenus) rpc("set_menus", this.menuSpec()).catch(() => {});
+    if (n) this.keptTimer = setTimeout(() => this.checkKeptWaiting(), 20000);
+    return n;
+  },
   // A History-only command run while History is off: why it can't, and the way to Settings ▸ History
   async historyNeeded(title, why) {
     if (await panels.confirm(title, `${why} Turn it on in Settings ▸ History.`, "Open Settings ▸ History")) {
@@ -777,7 +792,7 @@ const app = {
   // Earlier versions of the file, and copies kept while editing (File > Browse Versions): one
   // put back replaces the figure as one undo step, the file changing only when it's saved
   async browseVersions() {
-    if (this.historyOn()) return panels.historyDialog();   // (History has replaced it)
+    if (!this.browseVersionsShown()) return panels.historyDialog();   // (History has replaced it, and has all they kept)
     const got = await rpc("kept_copies", store.path || null, store.autosaveKey).catch(() => ({ versions: [], history: [] }));
     panels.versionsDialog(got, async (entry, label) => {
       const res = await rpc("read_kept", entry.path);
@@ -3127,7 +3142,7 @@ app.commands = {
   saveAs: cmd("Save as", () => app.save(true), `${M}${S}S`, key("s", { shift: true })),
   toggleAutoSave: cmd("AutoSave: save this figure into its file as you work", () => app.toggleAutoSave(), null, null, "AutoSave"),
   browseVersions: { ...cmd("Browse versions: earlier saved versions of this figure, and copies kept while editing",
-    () => app.browseVersions(), null, null, "Versions"), hidden: () => app.historyOn() },   // (History replaces it while it's on)
+    () => app.browseVersions(), null, null, "Versions"), hidden: () => !app.browseVersionsShown() },   // (History replaces it while it's on: browseVersionsShown)
   history: cmd("History: this figure's checkpoints, to go back to one, name one or keep drafts",
     () => panels.historyDialog(), `${M}${S}H`, key("h", { shift: true }), "History"),
   saveCheckpoint: cmd("Save checkpoint: keep the figure as it is now in its History, with a note", () => app.saveCheckpoint(),
@@ -3796,6 +3811,7 @@ async function start() {
   window.addEventListener("blur", () => app.keepNow());   // (to another app or window)
   window.addEventListener("beforeunload", (e) => { if (store.dirty && !app.info.native) { e.preventDefault(); e.returnValue = ""; } });
   window.addEventListener("focus", () => app.refreshPrefs());   // Settings changed in another window
+  app.checkKeptWaiting();   // (History on, copies kept before it not brought in yet: Browse Versions stays meanwhile)
   Object.assign(window.FA, { app, store, canvas, panels, inspector, updates, agentsTab: () => agentsTab });   // for the smoke test's checks
   app.offerRecovery = offerRecovery;
   if (app.info.native && app.info.platform === "darwin") {

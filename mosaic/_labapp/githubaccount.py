@@ -53,9 +53,11 @@ EARLY = 120                 # s before a token runs out that it's renewed
 CHECK_AGAIN = 600           # s a check of the App's installation is trusted for
 LOCK_WAIT = 60              # s to wait for another window or app renewing the same sign-in
 
-# What a backup needs of the App, the person's words for it, and GitHub's names (any one will do)
+# What a backup needs of the App, the person's words for it, GitHub's name for what to give it, and
+# GitHub's permissions that will do (the suite's App has no Administration, Matthew's decision of
+# 2026-12-09, so it's never what a person is told to give; an App that has it can make backups too)
 NEEDS = (
-    ("create", "make new private backups", "“Repository creation” or “Administration”: read and write",
+    ("create", "make new private backups", "“Repository creation”: read and write",
      ("repository_creation", "administration")),
     ("contents", "save into its private backups and read them back", "“Contents”: read and write", ("contents",)),
 )
@@ -499,12 +501,15 @@ class Account:
 
     def status(self) -> dict:
         """What Settings shows, without asking GitHub: {"set_up", "state", "text", "login",
-        "signin" (the code under way), "install_url", "missing" (GitHub's names), "signed_in"}."""
+        "signin" (the code under way), "install_url", "missing" (GitHub's names), "signed_in"}.
+        install_url: the App's install page on GitHub whenever this copy can sign in and the App's
+        slug is known (it may be installed on any account: Matthew, 2026-12-09), else None."""
         s = self.signin
         out = {"set_up": self.set_up(), "signed_in": False, "login": None, "signin": self._public(s),
                "install_url": None, "missing": [], "app": self.app, "github_app": self.app_name()}
         if not out["set_up"]:
             return {**out, "state": "not_set_up", "text": self.not_set_up_text()}
+        out["install_url"] = self.install_url()
         if s and s["state"] == "waiting":
             return {**out, "state": "waiting",
                     "text": f"On GitHub, type the code {s['user_code']}, then come back here."}
@@ -520,13 +525,13 @@ class Account:
             return {**out, "state": "offline", "text": f"Signed in to GitHub as {login}. GitHub couldn't be reached just now, "
                                                        "so whether backing up works there couldn't be checked."}
         if c and not c.get("error") and not c.get("installed"):
-            return {**out, "state": "not_installed", "install_url": self.install_url(),
+            return {**out, "state": "not_installed",
                     "text": f"Signed in to GitHub as {login}, but {self.app_name()} isn't installed on your GitHub account, "
                             "so nothing can be backed up there yet. Install it on GitHub, then Check Again."}
         if c.get("missing"):
             words = [w for key, w, gh, _ in NEEDS if key in c["missing"]]
             names = [gh for key, w, gh, _ in NEEDS if key in c["missing"]]
-            return {**out, "state": "missing_permission", "missing": names, "install_url": self.install_url(),
+            return {**out, "state": "missing_permission", "missing": names,
                     "text": f"Signed in to GitHub as {login}, but {self.app_name()} isn't allowed to {' or '.join(words)} on your "
                             f"account (GitHub's names for it: {'; '.join(names)}). Until it is, nothing is backed up."}
         return {**out, "state": "signed_in",

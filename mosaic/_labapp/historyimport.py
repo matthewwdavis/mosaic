@@ -21,6 +21,11 @@ Imported, from each app's settings folder (read only: nothing there is changed o
 Running an import again brings in only what it hasn't yet (imports.json in the store's folder).
 A document that already has checkpoints of its own (saved while the import was on its way, say)
 gets the earlier copies put in among them by their times (Store.add_older), never skipped.
+`prose_waiting` / `mosaic_waiting` count what an import would still bring in (cheaply: folder
+listings and imports.json, nothing opened), so an app can take it up whenever some is found — at
+its start, for someone who turned History on before those copies were kept (HistoryService's
+`waiting`) — and go on reading the old copies until they're in. Copies an import couldn't read are
+noted (tried again each time, never counted as waiting).
 """
 from __future__ import annotations
 
@@ -95,6 +100,49 @@ def _done(store: Store) -> dict:
 def _mark(store: Store, done: dict) -> None:
     os.makedirs(store.root, exist_ok=True)
     _kept.write_json(os.path.join(store.root, "imports.json"), done, indent=1)
+
+
+def _done_at(root: str) -> dict:
+    """imports.json of the store at `root`, without opening the store (none: nothing done)."""
+    got = _kept.read_json(os.path.join(root, "imports.json"), {})
+    return got if isinstance(got, dict) else {}
+
+
+def prose_waiting(store_root: str, versions_root: str) -> int:
+    """How many of prose's earlier versions an import would still bring in (0: none, or all in)."""
+    if not os.path.isdir(versions_root):
+        return 0
+    done, n = _done_at(store_root), 0
+    for doc in os.listdir(versions_root):
+        index = _kept.read_json(os.path.join(versions_root, doc, "index.json"), [])
+        if not isinstance(index, list):
+            continue
+        mine = set(done.get(f"prose:{doc}", []))
+        n += sum(1 for e in index if isinstance(e, dict) and e.get("id") and e["id"] not in mine)
+    return n
+
+
+def mosaic_waiting(store_root: str, config_dir: str) -> int:
+    """How many of mosaic's earlier copies an import would still bring in: copies of saved figures
+    not in History yet, less those it couldn't read (copies of figures never saved stay out)."""
+    done, n = _done_at(store_root), 0
+    for top in (os.path.join(config_dir, "versions"), os.path.join(config_dir, "autosave", "history")):
+        if not os.path.isdir(top):
+            continue
+        for key in os.listdir(top):
+            folder = os.path.join(top, key)
+            if not os.path.isdir(folder):
+                continue
+            path = (_kept.read_json(os.path.join(folder, "info.json"), {}) or {}).get("path")
+            if not path:
+                continue
+            known = done.get(f"mosaic:{_kept.same_path(path)}") or {}
+            seen = set(known.get("copies", [])) | set(known.get("unreadable", []))
+            for n_ in os.listdir(folder):
+                if n_.lower().endswith((".mff", ".mosaic", ".figasm")) \
+                        and os.path.relpath(os.path.join(folder, n_), config_dir) not in seen:
+                    n += 1
+    return n
 
 
 # prose ---------------------------------------------------------------------------------------------
@@ -205,8 +253,9 @@ def import_mosaic(store: Store, config_dir: str, progress=None) -> dict:
         mine = set((known or {}).get("copies", []))
         imported_cids = set((known or {}).get("cids", []))
         tried: list[str] = []
+        unreadable: set[str] = set()
 
-        def items(got=got, mine=mine, tried=tried):
+        def items(got=got, mine=mine, tried=tried, unreadable=unreadable):
             for p, t, kind in sorted(got["copies"], key=lambda c: c[1]):
                 rel = os.path.relpath(p, config_dir)
                 if rel in mine:
@@ -215,6 +264,7 @@ def import_mosaic(store: Store, config_dir: str, progress=None) -> dict:
                     files, missing = mosaic_files(p, assets)
                 except (OSError, ValueError, KeyError, AttributeError, TypeError, zipfile.BadZipFile):   # (one odd copy never stops the rest)
                     report["skipped"].append((rel, "unreadable"))
+                    unreadable.add(rel)   # (tried again next time; not waiting meanwhile: mosaic_waiting)
                     continue
                 report["missing_figures"] += len(missing)
                 tried.append(rel)
@@ -231,6 +281,8 @@ def import_mosaic(store: Store, config_dir: str, progress=None) -> dict:
             report["checkpoints"] += len(added)
             report["paths"][doc] = got["path"]
         done[f"mosaic:{same}"] = {"doc": doc, "copies": sorted(mine), "cids": sorted(imported_cids)}
+        if unreadable:
+            done[f"mosaic:{same}"]["unreadable"] = sorted(unreadable)
         _mark(store, done)
     return report
 

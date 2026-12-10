@@ -16,7 +16,8 @@ and the app's File ▸ Restore from Backup…. The sending is historysync.py's; 
   (one made public is left alone: said plainly). The engine then refuses one holding anything but
   this document's history (historysync's lease).
 - GitHub shows the Main draft first: once a backup has been made, its default branch is set to
-  main when the App may (Administration); if not, nothing breaks.
+  main when the App may (Administration: the suite's own App doesn't have it, Matthew's decision
+  of 2026-12-09, so there GitHub's own choice stands); if not, nothing breaks.
 - Not signed in, or this copy has no GitHub App: `target` is None and nothing is sent.
 
 Errors come back as BackupError (a HistoryError, so the History service keeps the words for the
@@ -254,7 +255,8 @@ class Backups:
 
     def _main_first(self, doc: str, entry: dict, repo: dict) -> None:
         """Once a backup has been made, GitHub shows the Main draft first (it makes the first branch it's
-        sent its default). Needs Administration; without it, nothing breaks and it isn't asked again."""
+        sent its default). Needs Administration, which the suite's App doesn't have (2026-12-09): GitHub
+        refuses, nothing breaks, and it isn't asked again."""
         if entry.get("main") or not self._last_ok(doc):
             return
         branch = repo.get("default_branch")

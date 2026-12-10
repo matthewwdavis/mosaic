@@ -1079,8 +1079,8 @@ class Api(SpellingApi, agentchat.AgentChatApi):
             return
         except Exception as exc:   # noqa: BLE001 (the save goes ahead, the file kept the other way)
             self._history_note("keeping a file changed outside mosaic", exc)
-        try:
-            kept.keep_version(path, False, os.path.basename(path))
+        try:   # (History on: nothing kept before it is tidied away to make room)
+            kept.keep_version(path, False, os.path.basename(path), tidy=False)
         except OSError as exc:
             print(f"Couldn't keep the version of {path} changed outside mosaic: {exc}", file=sys.stderr, flush=True)
 
@@ -1239,7 +1239,9 @@ class Api(SpellingApi, agentchat.AgentChatApi):
 
     def delete_autosaves(self, paths: list[str], exclude_key: str | None = None) -> list[dict]:
         """Delete recovery copies (only ever files in mosaic's own autosave folder), with their
-        histories; returns the ones left."""
+        histories while History is off (on: the copies kept while editing before History stay,
+        for its import and Browse Versions); returns the ones left."""
+        history = self._history_on()
         d = os.path.realpath(os.path.join(config_dir(), "autosave"))
         for p in paths or []:
             real = os.path.realpath(p)
@@ -1248,7 +1250,8 @@ class Api(SpellingApi, agentchat.AgentChatApi):
                     and not self._kept_elsewhere(key):
                 os.remove(real)   # mosaic's own autosave file
                 self._forget_doc_path(key)
-                kept.forget_history(key)
+                if not history:
+                    kept.forget_history(key)
         return self.autosaved(exclude_key)
 
     def discard_autosave(self, key: str) -> bool:
@@ -1276,8 +1279,16 @@ class Api(SpellingApi, agentchat.AgentChatApi):
 
     def kept_copies(self, doc_path: str | None = None, key: str | None = None) -> dict:
         """What's kept of a document (File > Browse Versions): its file's earlier versions and
-        the recovery copies kept while editing it (kept.listing)."""
+        the recovery copies kept while editing it (kept.listing). With History off, and with it on
+        while its import hasn't brought them all in (kept_waiting)."""
         return kept.listing(doc_path, key)
+
+    def kept_waiting(self) -> int:
+        """History on: how many of the copies mosaic kept before History its import hasn't brought
+        in yet (File ▸ Browse Versions stays while there are some); History off: 0."""
+        if not self._history_on():
+            return 0
+        return self._history_service().waiting()
 
     def recovery_history(self, key: str) -> list[dict]:
         """Earlier recovery copies of one session's unsaved work (the Recover dialog)."""
@@ -2420,9 +2431,10 @@ class Api(SpellingApi, agentchat.AgentChatApi):
     def selftest_github(self, spec: dict | None) -> dict:
         """Point backups' GitHub sign-in at a stand-in GitHub on this computer (labapp's
         fakegithub) for the editor self-test (only while testing, with MOSAIC_FAKE_CLIPBOARD):
-        spec {"set_up": bool} says whether this copy has a GitHub app to sign in with; the
-        sign-in is kept in a file in the settings folder, never the Keychain. None stops the
-        stand-in and puts everything back."""
+        spec {"set_up": bool} says whether this copy has a GitHub app to sign in with, and
+        {"slug": name} (optional) the App's name on GitHub, as githubapp.json gives it (its install
+        link); the sign-in is kept in a file in the settings folder, never the Keychain. None stops
+        the stand-in and puts everything back."""
         if not os.environ.get("MOSAIC_FAKE_CLIPBOARD"):
             raise PermissionError("only for the editor self-test")
         names = ("MOSAIC_GITHUB_API", "MOSAIC_GITHUB_WEB", "MOSAIC_BACKUP_CLIENT_ID", "MOSAIC_KEYSTORE")
@@ -2434,7 +2446,11 @@ class Api(SpellingApi, agentchat.AgentChatApi):
             while time.time() < end and self.backups.handle("status", {}).get("state") == "waiting":
                 time.sleep(0.05)
             return self.backups.handle("status", {})
+        from .._labapp import githubaccount
         if spec is None:
+            if getattr(self, "_selftest_github_config", None):
+                githubaccount.CONFIG = self._selftest_github_config
+                self._selftest_github_config = None
             if stand_in is not None:
                 gh, saved = stand_in
                 gh.stop()
@@ -2461,6 +2477,13 @@ class Api(SpellingApi, agentchat.AgentChatApi):
             os.environ["MOSAIC_BACKUP_CLIENT_ID"] = gh.client_id
         else:
             os.environ.pop("MOSAIC_BACKUP_CLIENT_ID", None)
+        if "slug" in spec:
+            if not getattr(self, "_selftest_github_config", None):
+                self._selftest_github_config = githubaccount.CONFIG
+            config = os.path.join(config_dir(), "selftest-github", "githubapp.json")
+            with open(config, "w", encoding="utf-8") as fh:
+                json.dump({"client_id": "", "slug": spec["slug"] or "", "name": "Lab Apps Backup"}, fh)
+            githubaccount.CONFIG = config
         self._backups = None   # (a new sign-in, made with the above)
         return self.backups.handle("status", {})
 

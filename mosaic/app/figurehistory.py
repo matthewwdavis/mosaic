@@ -24,7 +24,14 @@ needs from mosaic. The person turns it on in Settings ▸ History (off until the
   page 1 is the same share one (a big figure's page 1 takes a second or two to draw).
 - **The service**: one HistoryService for the app, its store in <settings folder>/history
   (MOSAIC_HOME's in the tests), its settings in the preferences' "history", its notes in mosaic's
-  log, and the import of what mosaic kept before History (versions/, autosave/history/).
+  log, and the import of what mosaic kept before History (versions/, autosave/history/, with
+  kept-assets/: kept.py). The import runs when History is switched on and at each start while some
+  of those copies wait (`waiting`), so someone who turns History on later, or keeps copies with it
+  off for a while, has them brought in too. It only reads them: they stay where they are (phase 7,
+  labapp's docs/versioning_plan.md), and File ▸ Browse Versions reads them until they're in.
+- **A figure renamed before its first save with History** (`kin`): the history brought in for its
+  file still finds it under its new name: the very same file (Store.adoptable), or else a figure
+  whose creation time and pages say it's the one whose file has gone.
 """
 from __future__ import annotations
 
@@ -62,8 +69,24 @@ def make_service(prefs_get, prefs_set, notify=None, backup_target=None, backup_r
     home = config_dir()
     return HistoryService(root(), "mosaic", prefs_get, prefs_set, author=None, log=diagnostics.note,
                           importer=lambda store, progress: historyimport.import_mosaic(store, home, progress),
+                          waiting=lambda store_root: historyimport.mosaic_waiting(store_root, home),
                           notify=notify, backup_target=backup_target, backup_ready=backup_ready,
-                          normalise=normalise)
+                          normalise=normalise, kin=kin)
+
+
+def kin(here, there) -> bool:
+    """Whether the figure being saved (`here`) is the one an imported history is waiting for
+    (`there`: its newest checkpoint), its file having gone from where it was: each a
+    read(name) -> bytes of checkpoint files. The same figure: the same creation time (meta.created,
+    set when it was made and kept by every save), or, without one, most of its pages the same
+    pages (each page's id is made with it and kept)."""
+    a, b = json.loads(here("document.json")), json.loads(there("document.json"))
+    made_a, made_b = (a.get("meta") or {}).get("created"), (b.get("meta") or {}).get("created")
+    if made_a is not None and made_b is not None:
+        return made_a == made_b
+    pa = {p.get("id") for p in a.get("pages") or [] if isinstance(p, dict) and p.get("id")}
+    pb = {p.get("id") for p in b.get("pages") or [] if isinstance(p, dict) and p.get("id")}
+    return bool(pa and pb) and len(pa & pb) * 2 > min(len(pa), len(pb))
 
 
 def doc_id(doc: dict | None) -> str | None:
@@ -91,13 +114,12 @@ def id_at(path: str) -> str | None:
 
 def adopted_at(store, path: str | None) -> str | None:
     """The id of the history brought in for the file at `path` (historyimport: a figure saved
-    before History, whose file doesn't carry an id yet), or None. As Store.place adopts one."""
+    before History, whose file doesn't carry an id yet), or None. As Store.place adopts one: at
+    its path, the very same file renamed or moved since, or (its file gone) the figure `kin`
+    says it is."""
     if not path:
         return None
-    ident = store.find_by_path(path)
-    rec = store.record(ident) if ident else None
-    adopt = (rec or {}).get("adopt_path")
-    return ident if adopt and same(adopt, path) else None
+    return store.adoptable(path, here=lambda: file_files(path), kin=kin)
 
 
 def _document_bytes(doc: dict) -> bytes:

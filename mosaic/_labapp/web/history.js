@@ -493,10 +493,13 @@ export function historySettings(doc = document, o) {
 //   noBrowser              optional: never open the browser (the self-test, which stands in for GitHub)
 // Returns {el, refresh(check)}. The words come from Python (githubaccount.status: "text"); none are git's.
 
-// The line for an account's state: {text, acts: [[act, label, title]], code} (acts in the order shown)
+// The line for an account's state: {text, acts: [[act, label, title]], code} (acts in the order shown).
+// The GitHub app's install page (st.install_url: there whenever this copy can sign in and knows the
+// app's name on GitHub) is offered in every state but while a code waits; with none, nothing is.
 export function accountRow(st, o = {}) {
   if (!st) return { text: "", acts: [] };
   const s = st.state, acts = [];
+  const app = st.github_app || "the GitHub app";
   if (s === "not_set_up") return { text: o.showNotSetUp ? st.text : "", acts };
   if (s === "waiting") {
     acts.push(["open", "Open GitHub", "Open GitHub's page to type the code"], ["cancel", "Cancel", "Stop signing in"]);
@@ -504,10 +507,13 @@ export function accountRow(st, o = {}) {
   }
   if (s === "signed_out") {
     acts.push(["signin", "Sign In to GitHub…", "Sign in with a code typed on GitHub, once on this computer"]);
+    if (st.install_url) acts.push(["install", "Install on GitHub…", `Open GitHub's page to install ${app} on your GitHub account (once for each account, before backing up)`]);
     return { text: st.text, acts };
   }
   if ((s === "not_installed" || s === "missing_permission") && st.install_url) {
     acts.push(["install", s === "not_installed" ? "Install on GitHub…" : "Review on GitHub…", "Open GitHub's page for the app on your account"]);
+  } else if (st.install_url) {
+    acts.push(["install", "Manage on GitHub…", `Open GitHub's page for ${app}: install it on another account, or change what it may reach`]);
   }
   if (s !== "signed_in") acts.push(["check", "Check Again", "Ask GitHub again whether backing up can go ahead"]);
   acts.push(["signout", "Sign Out of GitHub", "Forget the GitHub sign-in on this computer (the backups there stay)"]);
