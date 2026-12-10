@@ -574,6 +574,25 @@ class Store:
             self._save_record(rec)
             return True
 
+    def claim_for_import(self, path: str, doc: str | None = None) -> str:
+        """The document an import brings the copies of the file at `path` into (mosaic's, whose
+        files carry no id until they're saved with History), claimed before they come in: `doc` (an import
+        taken up again), else the one last saved there, else a new one, its record made now
+        and waiting to be taken up (`adopt`). So a save of that file while its copies come in (its
+        first with History: since 9 Dec 2026 the import runs for everyone at the app's start, while
+        the person works) takes up this history rather than starting one of its own, which would
+        leave what was brought in waiting for a file that carries another id. Under the store's lock."""
+        with self._locked():
+            doc = doc or self.find_by_path(path) or new_document_id()
+            if self.record(doc) is None:
+                rec = self._new_record(doc, os.path.basename(path), os.path.abspath(path), time.time())
+                rec["adopt_path"] = os.path.abspath(path)
+                who = _file_identity(path)
+                if who:
+                    rec["adopt_file"] = who
+                self._save_record(rec)
+            return doc
+
     def adoptable(self, path: str, here=None, kin=None) -> str | None:
         """The imported history (`adopt`) the file at `path`, which carries no id yet, is to take
         up, changing nothing: the one waiting at that path; else one waiting for a file since

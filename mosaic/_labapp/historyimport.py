@@ -251,8 +251,12 @@ def import_mosaic(store: Store, config_dir: str, progress=None) -> dict:
             got["copies"] += [(p, t, kind) for p, t in copies]
     for same, got in sorted(by_file.items()):
         known = done.get(f"mosaic:{same}")
-        doc = known["doc"] if known else (store.find_by_path(got["path"]) or new_document_id())
         mine = set((known or {}).get("copies", []))
+        if any(os.path.relpath(p, config_dir) not in mine for p, _, _ in got["copies"]):
+            # (claimed first: a save of the figure while its copies come in takes them up)
+            doc = store.claim_for_import(got["path"], known["doc"] if known else None)
+        else:
+            doc = known["doc"] if known else (store.find_by_path(got["path"]) or new_document_id())
         imported_cids = set((known or {}).get("cids", []))
         tried: list[str] = []
         unreadable: set[str] = set()
