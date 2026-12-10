@@ -768,20 +768,22 @@ class HistoryService:
             return False
         return True
 
-    def resume_import(self) -> bool:
+    def resume_import(self, go_on=None) -> bool:
         """At the app's start, History on or off: the earlier copies the app kept before History
         that aren't in it yet (given `waiting`) are brought in, in the background, so they can be
         looked at, restored or opened as a copy from the History panel: never brought in, kept by
         an older copy of the app since, or left by an import the app stopped during. With History
         on, an import that never finished (no imported.json) goes on too. Nothing to bring in and
-        History off: nothing is written, no store made."""
+        History off: nothing is written, no store made. go_on: asked after counting what waits (a
+        second or more on a big store, so the app counts away from its start): False, the app is
+        quitting meanwhile, and nothing starts."""
         if self._importer is None:
             return False
         if self.enabled() and not os.path.isfile(os.path.join(self.root, "imported.json")):
             self.note("bringing in earlier copies: the first time, or the last time didn't finish")
             return self.start_import()
         n = self.waiting()
-        if not n:
+        if not n or (go_on is not None and not go_on()):
             return False
         self.note(f"bringing in earlier copies: {n} not in History yet" + ("" if self.enabled() else " (History is off)"))
         return self.start_import(n)
