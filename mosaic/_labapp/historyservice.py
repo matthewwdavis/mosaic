@@ -319,6 +319,30 @@ class HistoryService:
         return e
 
     @_call
+    def keep_first(self, doc: str, path: str, files_fn, name: str | None = None) -> dict | None:
+        """History on: the file at `path` as it is, kept before the document's first save there
+        with History (prepare_save gave it an id or it took one up: "changed"; or History doesn't
+        know its id: "new"), at the file's own time, unless History's newest checkpoint of it is
+        the same. So that save never goes over something History hasn't got: a document saved
+        before History (whose earlier versions were brought in, but not the file as it is), or one
+        another program wrote. (The apps' old keeping kept the file saved over each time; History
+        keeps each save instead, which covers every save after the first.) files_fn(): the
+        file's checkpoint files (None, or it fails: nothing kept). Its entry, or None."""
+        if not self.enabled() or not os.path.isfile(path):
+            return None
+        try:
+            files = files_fn()
+        except Exception as exc:   # noqa: BLE001 (not a document the app can read: nothing to keep it as)
+            self.note(f"the file before its first save couldn't be read: {type(exc).__name__}: {exc}")
+            return None
+        if not files:
+            return None
+        e = self.store.checkpoint(doc, files, kind="save", t=os.path.getmtime(path), path=path, name=name,
+                                  info={"first": "the file as it was before its first save with History"})
+        self._made(doc, e)
+        return e
+
+    @_call
     def keep_outside(self, doc: str, files: dict, note: str, path: str | None = None, words: int | None = None,
                      name: str | None = None) -> dict:
         """A version of the document about to be lost, kept as a named checkpoint whatever the

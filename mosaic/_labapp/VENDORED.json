@@ -1,7 +1,7 @@
 {
  "note": "A copy of labapp. Don't edit it here: change labapp and run its tools/vendor.py.",
  "version": "0.1.0",
- "commit": "7f49ff1",
+ "commit": "bf8177d",
  "branch": "lo-history-default",
  "files": {
   "__init__.py": "31a5f079dced0670595cd1e2d977994f631cca696ddcd2e3eca56fa2aaf8b09a",
@@ -23,7 +23,7 @@
   "history.py": "92c3ec48fe1d277f046b9faa865610606996fda0bff9dfcc7be7c20c5e6397ef",
   "historybackup.py": "f5dc91b7b8927816e31d53f6043d9b101fc70f6dde184259e75822c7fd62276a",
   "historyimport.py": "7e56f7acde379d3f793eeb67322519704c8ceb19eac0f30c3e7c60542b65e00b",
-  "historyservice.py": "fdab8ddb0641cb0b614d423b95de810716b1d1a16573b3b88c7ac3d913d6e90e",
+  "historyservice.py": "380edcdd5b00bb20cfcce35e46cab72387ece8740e1ef32dece554e676402ee3",
   "historysync.py": "3f10160a36f6ecadf67540201a58767d245617718fe9abe435932abf2cea019d",
   "i18n.py": "e0a016909de5d2e8948036139e1c7e1a3a5e3452a4fc94c7cdc339f90ce278fc",
   "installcheck.py": "c4f719d53eba847217a3a567ec457452b2f647a7f394bdb7155b7f68b740e4e2",
