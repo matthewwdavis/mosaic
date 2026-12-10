@@ -22,10 +22,12 @@ Running an import again brings in only what it hasn't yet (imports.json in the s
 A document that already has checkpoints of its own (saved while the import was on its way, say)
 gets the earlier copies put in among them by their times (Store.add_older), never skipped.
 `prose_waiting` / `mosaic_waiting` count what an import would still bring in (cheaply: folder
-listings and imports.json, nothing opened), so an app can take it up whenever some is found — at
-its start, for someone who turned History on before those copies were kept (HistoryService's
-`waiting`) — and go on reading the old copies until they're in. Copies an import couldn't read are
-noted (tried again each time, never counted as waiting).
+listings and imports.json, nothing opened), so an app takes it up whenever some is found: at each
+start, History on or off (since 9 Dec 2026 the import is for everyone: the History panel is where
+those copies are looked at, restored or opened as a copy, the apps' own Browse Versions having gone;
+HistoryService's `waiting`). Copies an import couldn't read are noted (tried again each time, never
+counted as waiting). The copies themselves are never changed, moved or removed: the apps keep only
+the code that reads them.
 """
 from __future__ import annotations
 

@@ -34,7 +34,7 @@ what a document remembers of them (the version sent to Google Docs) still finds 
 The engine knows nothing about figures or manuscripts: an app hands it the files a checkpoint holds
 ({"document.json": bytes, "assets/<name>": a file's path or bytes}) and reads them back the same way.
 It never writes a checkpoint unless the app asks; whether History is on, and every rule it follows,
-is the person's (`settings`), off until they turn it on.
+is the person's (`settings`): on unless they turn it off (since 9 Dec 2026).
 """
 from __future__ import annotations
 
@@ -71,9 +71,14 @@ _VERSION_RE = re.compile(r"v\d{1,6}")
 
 # The person's settings -------------------------------------------------------------------------
 
-# Every knob, with what it is once History is on. History itself is off until they turn it on.
+# Every knob, with what it is once History is on. History itself is on unless the person turned it
+# off (since 9 Dec 2026, Matthew's decision; it was off until turned on before): "chosen" says
+# whether "enabled" is theirs, so a History never switched follows this default.
 DEFAULTS: dict = {
-    "enabled": False,            # keep a history of my documents
+    "enabled": True,             # keep a history of my documents
+    "chosen": False,             # the person switched it on or off themselves (else: the default)
+    "told_default": False,       # the one notice about History being on (or kept off) was given
+    "told_off": False,           # what turning it off means was said (the first time it was)
     "on_save": True,             # a checkpoint each time the document is saved
     "every_minutes": 10,         # a checkpoint every N minutes of unsaved editing (0: never)
     "keep_all_hours": 1,         # every checkpoint from the last N hours
@@ -94,9 +99,15 @@ _CHOICES = {"every_minutes": (0, 5, 10, 30), "after": ("monthly", "delete"),
 
 
 def settings(given: dict | None) -> dict:
-    """The person's history settings, whole: what they set, where it's sensible, else the default."""
+    """The person's history settings, whole: what they set, where it's sensible, else the default.
+    Whether History is on is the person's only once they chose ("chosen"); otherwise it's the
+    default (on). Settings written before choices were recorded (no "chosen") were only ever
+    written by the person's own switch (Settings ▸ History's other knobs are greyed out while
+    it's off, and declining the old one-time offer wrote nothing here), so their "enabled", on or
+    off, counts as chosen; with no settings at all, nothing was chosen."""
+    given = given if isinstance(given, dict) else {}
     out = dict(DEFAULTS)
-    for k, v in (given or {}).items():
+    for k, v in given.items():
         if k not in DEFAULTS:
             continue
         d = DEFAULTS[k]
@@ -108,6 +119,12 @@ def settings(given: dict | None) -> dict:
                 out[k] = v
         elif isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0:
             out[k] = int(v) if isinstance(d, int) and float(v).is_integer() else float(v)   # (half an hour stays half)
+    chosen = given.get("chosen")
+    if not isinstance(chosen, bool):   # (from before 9 Dec 2026: only the person's switch wrote "enabled")
+        chosen = isinstance(given.get("enabled"), bool)
+    out["chosen"] = chosen
+    if not chosen:
+        out["enabled"] = DEFAULTS["enabled"]
     return out
 
 

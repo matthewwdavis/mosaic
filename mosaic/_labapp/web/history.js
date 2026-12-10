@@ -37,7 +37,7 @@
 // Restore and Open as Copy; naming, deleting and changing drafts wait for History to be on (the
 // service refuses them too).
 
-import { formatDate, intlLanguage, t } from "./i18n.js";
+import { formatDate, formatNumber, intlLanguage, t } from "./i18n.js";
 
 const DAY = 86400;
 
@@ -164,7 +164,7 @@ export function historyPanel(doc = document, o) {
     if (!entries.length) rows = `<p class="labapp-history-note">${state.namedOnly ? "No named checkpoints yet: Save Checkpoint keeps the document as it is now under a name." : "No checkpoints yet: one is kept each time you save."}</p>`;
     const viewingOther = state.version && state.version !== d.current;
     const r = state.restored;
-    el.innerHTML = (d.importing?.running ? `<p class="labapp-history-busy">Bringing in earlier versions… ${esc(d.importing.step || "")}</p>` : "")
+    el.innerHTML = (d.importing?.running ? `<p class="labapp-history-busy" role="status">${esc(importText(d.importing))}</p>` : "")
       + (!on ? `<p class="labapp-history-note labapp-history-off">History is off: you can look back, restore and open a copy, but nothing new is kept. `
         + `<button type="button" data-act="${o.openSettings ? "settings" : "on"}">${o.openSettings ? "Settings ▸ History…" : "Turn On…"}</button></p>` : "")
       + (r ? `<p class="labapp-history-notice" role="status">${esc(restoredText(r))} <button type="button" data-act="undorestore">${r.kind === "combine" ? "Undo Combine" : "Undo Restore"}</button></p>` : "")
@@ -242,7 +242,7 @@ export function historyPanel(doc = document, o) {
   }
 
   async function turnOn() {
-    const ok = await o.confirm("Turn On History", `${o.appName || "The app"} will keep checkpoints of your documents on this computer (Settings ▸ History has every option). Earlier versions it kept are brought in too.`);
+    const ok = await o.confirm(t("Turn On History"), t("{app} will keep checkpoints of your documents on this computer again (Settings ▸ History has every option).", { app: o.appName || t("The app") }));
     if (!ok) return;
     await run(() => o.call("set_settings", { changes: { enabled: true } }));
     await refresh();
@@ -373,26 +373,42 @@ export function restoredText(entry) {
   return entry?.note ? `${entry.note}.` : entry?.kind === "combine" ? "Combined." : "Restored.";
 }
 
+// How far bringing in the earlier copies is (HistoryService.importing: handle("import")), in a line
+export function importText(st) {
+  if (!st) return "";
+  if (st.running) {
+    return st.total
+      ? t("Bringing earlier versions into History: {count} of {total}…", { count: formatNumber(Math.min(st.count || 0, st.total)), total: formatNumber(st.total) })
+      : t("Bringing earlier versions into History…");
+  }
+  if (st.error) return t("Some earlier versions couldn't be brought into History; they're still where they were.");
+  return t("The earlier versions are in History (File ▸ History…).");
+}
+
 // A restore or a combine as a notice for historyNotice (an app that closes the panel after one shows it)
 export function restoreNotice(entry, docId) {
   const combine = entry?.kind === "combine";
   return { kind: combine ? "combined" : "restored", text: restoredText(entry), doc: docId, id: entry.id, action: "undo_restore" };
 }
 
-// A quiet notice in the app's status bar or along its window's foot: the size notice
-// (HistoryService's notify / handle("notices"): action "settings") or a restore's (restoreNotice:
-// action "undo_restore"). Returns the element (the app puts it where it shows such messages);
-// it goes when closed, when its button has done its work, or after o.timeout ms (0: stays).
+// A quiet notice in the app's status bar or along its window's foot: the size notice and the one
+// about History being on by default or kept off (HistoryService's notify / handle("notices"):
+// action "settings"), an import of earlier copies going on a while ("import": the notice follows
+// it, asking o.call("import") every second, says when it's done and goes a little later), or a
+// restore's (restoreNotice: action "undo_restore"). Returns the element (the app puts it where it
+// shows such messages); it goes when closed, when its button has done its work, or after
+// o.timeout ms (0: stays).
 //   o.openSettings()  Settings ▸ History      o.call / o.load / o.beforeChange  as the panel's
 export function historyNotice(doc = document, notice, o = {}) {
   const el = doc.createElement("div");
   el.className = "labapp-history-notice labapp-history-toast";
   el.setAttribute("role", "status");
-  const label = notice.action === "settings" ? "Settings ▸ History…" : notice.action === "undo_restore" ? (notice.kind === "combined" ? "Undo Combine" : "Undo Restore") : "";
-  el.innerHTML = `<span>${esc(notice.text)}</span>`
+  const label = notice.action === "settings" ? t("Settings ▸ History…") : notice.action === "undo_restore" ? (notice.kind === "combined" ? t("Undo Combine") : t("Undo Restore")) : "";
+  el.innerHTML = `<span class="labapp-history-notice-text">${esc(notice.text)}</span>`
     + (label ? ` <button type="button" data-act="go">${esc(label)}</button>` : "")
-    + ` <button type="button" data-act="close" aria-label="Close" title="Close">×</button>`;
-  const close = () => el.remove();
+    + ` <button type="button" data-act="close" aria-label="${esc(t("Close"))}" title="${esc(t("Close"))}">×</button>`;
+  let timer = null, closed = false;
+  const close = () => { closed = true; clearTimeout(timer); el.remove(); };
   el.querySelector("[data-act=close]").onclick = close;
   const go = el.querySelector("[data-act=go]");
   if (go) go.onclick = async () => {
@@ -404,7 +420,18 @@ export function historyNotice(doc = document, notice, o = {}) {
       if (got && o.load) await o.load(got);
     } catch (e) { if (o.message) await o.message("History", e?.message || String(e)); }
   };
-  if (o.timeout) setTimeout(close, o.timeout);
+  if (notice.action === "import" && o.call) {
+    const text = el.querySelector(".labapp-history-notice-text");
+    const follow = async () => {
+      let st = null;
+      try { st = await o.call("import", {}); } catch { st = null; }
+      if (closed) return;
+      if (st) text.textContent = importText(st);
+      if (st && st.running) timer = setTimeout(follow, o.every || 1000);
+      else timer = setTimeout(close, o.doneFor || 8000);
+    };
+    timer = setTimeout(follow, 0);
+  } else if (o.timeout) timer = setTimeout(close, o.timeout);
   return el;
 }
 
@@ -416,19 +443,37 @@ export function numberSetting(text) {
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
+// What History being off means, said beside Settings ▸ History's switch: nothing new is kept, what's
+// there stays. o.offKeeps: what the app keeps all the same (mosaic: a file changed by another
+// program, before it saves over it), in the app's words
+export function offText(o = {}) {
+  return t("While it's off, nothing new is kept: no checkpoint when you save or edit. What History already has stays, to look at, restore or open as a copy.")
+    + (o.offKeeps ? ` ${o.offKeeps}` : "");
+}
+
+// The question the first time History is turned off (Settings ▸ History's switch)
+export function offWarning(o = {}) {
+  return t("{app} will stop keeping checkpoints: with History off, nothing new is kept when you save or edit, so you won't be able to go back to how a document is now. What History already has stays, to look at, restore or open as a copy.", { app: o.appName || t("The app") })
+    + (o.offKeeps ? ` ${o.offKeeps}` : "");
+}
+
 // History's settings (every knob), for the app's Settings. Returns {el, refresh()}.
+//   o.offKeeps  optional: what the app keeps with History off all the same, in a sentence (offText)
 export function historySettings(doc = document, o) {
   const el = doc.createElement("div");
   el.className = "labapp-history-settings";
+  let last = null;   // (what "settings" said last: whether turning off was explained yet)
   const num = (k, v, w = 4) => `<input type="number" min="0" step="any" data-key="${k}" value="${esc(v)}" style="width:${w}em">`;
   const pick = (k, v, opts) => `<select data-key="${k}">${opts.map(([val, label]) => `<option value="${esc(val)}"${String(val) === String(v) ? " selected" : ""}>${esc(label)}</option>`).join("")}</select>`;
 
   async function refresh() {
     let got;
     try { got = await o.call("settings", {}); } catch (e) { el.textContent = e.message; return; }
+    last = got;
     const r = got.rules, off = !r.enabled;
-    el.innerHTML = `<label class="labapp-history-master"><input type="checkbox" data-key="enabled"${r.enabled ? " checked" : ""}> Keep a history of my documents</label>`
-      + `<p class="labapp-history-note">Checkpoints are kept on this computer, outside the documents, so a file you send stays as it is.</p>`
+    el.innerHTML = `<label class="labapp-history-master"><input type="checkbox" data-key="enabled"${r.enabled ? " checked" : ""}> ${esc(t("Keep a history of my documents"))}</label>`
+      + `<p class="labapp-history-note">${esc(t("Checkpoints are kept on this computer, outside the documents, so a file you send stays as it is."))}</p>`
+      + `<p class="labapp-history-note labapp-history-offnote">${esc(offText(o))}</p>`
       + `<fieldset${off ? " disabled" : ""}>`
       + `<label><input type="checkbox" data-key="on_save"${r.on_save ? " checked" : ""}> A checkpoint each time I save</label>`
       + `<label>A checkpoint while I edit: ${pick("every_minutes", r.every_minutes, [[0, "Never"], [5, "Every 5 minutes"], [10, "Every 10 minutes"], [30, "Every 30 minutes"]])}</label>`
@@ -463,8 +508,12 @@ export function historySettings(doc = document, o) {
     let v = c.type === "checkbox" ? c.checked : c.type === "number" ? numberSetting(c.value) : c.value;
     if (k === "every_minutes") v = Number(v);
     if (v === null) return refresh();   // (a box emptied or not a number: nothing changes, never 0 = thin it all)
-    if (k === "enabled" && v && o.confirm && !await o.confirm("Turn On History", `${o.appName || "The app"} will keep checkpoints of your documents on this computer. Earlier versions it kept are brought in too.`)) { c.checked = false; return; }
-    try { await o.call("set_settings", { changes: { [k]: v } }); } catch (e) { if (o.message) await o.message("History", e.message); }
+    const app = o.appName || t("The app");
+    if (k === "enabled" && v && o.confirm && !await o.confirm(t("Turn On History"), t("{app} will keep checkpoints of your documents on this computer.", { app }))) { c.checked = false; return; }
+    // (turned off the first time: what that means, said once, plainly; told_off remembers it)
+    const told = k === "enabled" && !v && !last?.rules?.told_off;
+    if (told && o.confirm && !await o.confirm(t("Turn Off History?"), offWarning(o), t("Turn Off"))) { c.checked = true; return; }
+    try { await o.call("set_settings", { changes: told ? { [k]: v, told_off: true } : { [k]: v } }); } catch (e) { if (o.message) await o.message("History", e.message); }
     refresh();
   }
 
