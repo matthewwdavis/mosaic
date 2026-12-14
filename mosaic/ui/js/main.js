@@ -19,10 +19,10 @@ import { contextMenu } from "./contextmenu.js";
 import { gridFor } from "./gridlayout.js";
 import { canHold, copiesOf, editGroup, finishEdits, makeSymbol, placedItems, symbolOf } from "./symbols.js";
 import { middle, panelAt } from "./labels.js";
-import { button, inspector, journalOf, journalPreset, refreshGaps } from "./inspector.js";
+import { button, fileOf, inspector, journalOf, journalPreset, refreshGaps } from "./inspector.js";
 import { spacedStarts } from "./gaps.js";
 import { panels } from "./panels.js";
-import { citeDialog } from "./cite.js";
+import { citeDialog, copyText } from "./cite.js";
 import { textRibbon } from "./textribbon.js";
 import { colourTools } from "./colourtools.js";
 import { historyNotice, restoreNotice } from "../../labapp/history.js";   // (History's notices in the status bar)
@@ -182,7 +182,7 @@ const app = {
     if ((action === "undo" || action === "redo") && canvas.editing) {
       if (performance.now() - (canvas.editing.keyUndoAt ?? -1e9) < 400 || canvas.undoTyping(action === "redo")) return false;
     }
-    if (isField(document.activeElement)) return true;
+    if (isField(document.activeElement) || (action === "copy" && pickedText())) return true;
     this.menu(action);
     return false;
   },
@@ -1202,6 +1202,31 @@ const app = {
     list.append(h("div", { class: "slide-drop-line", style: { top: `${y}px` }, "aria-hidden": "true" }));
   },
 
+  // Copy file name and Copy file path (the Picture section's Copy button, Option-click for the
+  // path, and the right-click menu): the selected pictures' files, one per line, a file once. The
+  // name is the one the Picture section shows; the path is its main copy's on disk (the file the
+  // name is from: the PDF, SVG or PNG first placed), found as the link status finds it, so a
+  // picture stored in the document only, or whose file isn't there, gives none
+  async copyPictureFiles(path = false) {
+    const pics = picturesIn(store.selected());
+    if (!pics.length) return announce("Select a picture first");
+    const assets = Object.fromEntries(pics.map((it) => [it.asset, store.doc.assets[it.asset]]).filter(([, a]) => a));
+    const ids = Object.keys(assets);
+    let lines = ids.map((id) => assets[id].name), left = [];
+    if (path) {
+      const found = await rpc("linked_paths", assets, store.path).catch(() => ({}));
+      left = ids.filter((id) => !found[id]).map((id) => assets[id].name);
+      lines = ids.filter((id) => found[id]).map((id) => found[id]);
+      if (!lines.length) {
+        const why = ids.some((id) => fileOf(assets[id])) ? "its linked file wasn't found" : "it's stored in this document only";
+        return announce(ids.length === 1 ? `No path to copy for ${assets[ids[0]].name}: ${why}` : "No path to copy: none of them has a file on disk");
+      }
+    }
+    if (!(await copyText(lines.join("\n")))) return announce(`Couldn't copy the file ${path ? "path" : "name"}`);
+    const what = path ? (lines.length === 1 ? "the file path" : `${lines.length} file paths`) : (lines.length === 1 ? "the file name" : `${lines.length} file names`);
+    announce(`Copied ${what} ${lines.length === 1 ? lines[0] : ""}`.trim()
+      + (left.length ? `; no file on disk for ${left.join(", ")}` : ""));
+  },
   async replacePicture(paths) {
     const it = store.selected()[0];
     if (!it || it.type !== "picture") return;
@@ -2474,6 +2499,7 @@ const app = {
       drawnPair().pic && c("cropToDrawnShape", { label: "Crop to shape drawn over it" }),
       one?.type === "picture" && c("replacePicture", { label: "Replace picture…" }),
       asset?.variants[asset.primary]?.src && c("revealPicture"),
+      ...this.fileEntries(sel),
       one?.type === "picture" && hiddenOf(one).length > 0 && c("restorePlotText"),
       one && liftedFrom(one) && c("putBackText"),
       one?.geom === "custom" && { label: "Edit points", keys: "Enter", run: () => canvas.startPointEdit(one.id) },
@@ -2489,6 +2515,17 @@ const app = {
       one?.textbox && !one.attach && this.labelPanel(one) && c("attachLabel", { label: "Attach to the panel it's on" }),
       one?.type === "group" && { label: "Edit inside the group", keys: "Enter", run: () => canvas.enterGroup(one.id) },
     ];
+  },
+  // Copy file name and Copy file path for the pictures selected (in groups too): "names" for
+  // several files; the path greyed out, saying why, when none has a file on disk
+  fileEntries(sel) {
+    const pics = picturesIn(sel);
+    if (!pics.length) return [];
+    const assets = [...new Set(pics.map((it) => it.asset))].map((id) => store.doc.assets[id]).filter(Boolean);
+    const many = assets.length > 1, onDisk = assets.some(fileOf);
+    return [this.menuEntry("copyFileName", { label: many ? "Copy file names" : "Copy file name" }),
+      this.menuEntry("copyFilePath", { label: many ? "Copy file paths" : "Copy file path", disabled: !onDisk,
+        note: onDisk ? null : "stored in the document only" })];
   },
   // For the page itself, where nothing was under the pointer
   pageMenu(clip = {}, at = null) {
@@ -3117,6 +3154,23 @@ const REPO = "https://github.com/matthewwdavis/mosaic";
 const VISION = [["normal", "Normal Vision"], ["deuteranopia", "Red-Green: Deuteranopia"], ["protanopia", "Red-Green: Protanopia"],
   ["tritanopia", "Blue-Yellow: Tritanopia"], ["greyscale", "Greyscale"]];
 function cmd(label, run, keys = null, match = null, short = null) { return { label, run, keys, match, short }; }
+// The pictures among objects, those in groups too (not equations: they have no file of their own)
+function picturesIn(items, out = []) {
+  for (const it of items) {
+    if (it.type === "group") picturesIn(it.items, out);
+    else if (it.type === "picture" && !it.equation) out.push(it);
+  }
+  return out;
+}
+// Words picked out with the pointer outside the page (a picture's file name in the Picture
+// section, say): ⌘C copies them, as anywhere else, not the selected objects. Not once the page
+// has been clicked since (it takes the focus)
+function pickedText() {
+  const sel = window.getSelection?.();
+  if (!sel || sel.isCollapsed || !String(sel).trim() || document.activeElement === canvas.stage) return false;
+  const at = sel.anchorNode?.nodeType === 1 ? sel.anchorNode : sel.anchorNode?.parentElement;
+  return !!at && !canvas.stage.contains(at);
+}
 // Whether objects are the same to a millionth of a point (a frame mirrored about its own middle)
 const sameShape = (a, b) => {
   const round = (k, v) => (typeof v === "number" ? Math.round(v * 1e6) / 1e6 : v);
@@ -3376,6 +3430,8 @@ app.commands = {
     const src = a?.variants[a.primary]?.src;
     if (src) await rpc("reveal", src); else announce("This picture is stored in the document only");
   }),
+  copyFileName: cmd("Copy file name: the selected picture's file name, to paste elsewhere", () => app.copyPictureFiles()),
+  copyFilePath: cmd("Copy file path: the full path of the selected picture's file on disk", () => app.copyPictureFiles(true)),
   unlinkPicture: cmd("Unlink picture", () => {
     const it = store.selected()[0];
     if (!it || it.type !== "picture") return;
@@ -3427,6 +3483,7 @@ document.addEventListener("keydown", (e) => {
   for (const [name, c] of Object.entries(app.commands)) {
     if (!c.match || !c.match(e)) continue;
     if (inField && !always.includes(name)) return;
+    if (name === "copy" && pickedText()) return;   // (the web view copies the words)
     e.preventDefault();
     if (inField) {
       // What's being typed goes into the document first, so a save includes it
@@ -3637,7 +3694,7 @@ document.addEventListener("paste", (e) => {
 });
 for (const [type, cut] of [["copy", false], ["cut", true]]) {
   document.addEventListener(type, (e) => {
-    if (isField(e.target) || !store.selection.length) return;
+    if (isField(e.target) || !store.selection.length || (type === "copy" && pickedText())) return;
     e.preventDefault();
     app.copy(cut);
   });

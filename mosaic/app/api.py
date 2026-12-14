@@ -2029,6 +2029,17 @@ class Api(SpellingApi, agentchat.AgentChatApi):
                 out[aid] = "linked" if resolve_link(prim, doc_dir) else "missing"
         return out
 
+    def linked_paths(self, assets: dict, doc_path: str | None = None) -> dict:
+        """Where each picture's file is on disk (Copy file path): its main copy's, the one its name
+        is from, found as link_status finds it; None when stored in the document only or not found."""
+        from ..assets import resolve_link
+        doc_dir = os.path.dirname(doc_path) if doc_path else None
+        out = {}
+        for aid, asset in assets.items():
+            prim = asset["variants"].get(asset.get("primary")) or next(iter(asset["variants"].values()))
+            out[aid] = resolve_link(prim, doc_dir) if prim.get("src") or prim.get("src_rel") else None
+        return out
+
     # Editor ----------------------------------------------------------------------------
 
     def resolve(self, assets: dict, items: list[dict], context: list[dict] | None = None,

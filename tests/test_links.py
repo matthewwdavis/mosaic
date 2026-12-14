@@ -141,3 +141,26 @@ def test_a_document_moved_with_its_figures_finds_them_beside_it(tmp_path):
     resave(str(moved / "Figures" / "plot.svg"), svg(140, "#993333", "second"))
     changed = api.refresh_assets(doc["assets"], str(moved / "figure.mosaic"))["changed"]
     assert changed[aid]["size_pt"] == [140.0, 50.0]
+
+
+def test_copy_file_path_gives_the_file_the_name_is_from(tmp_path):
+    # Copy file path (the Picture section's Copy button, Option-click, and the right-click menu):
+    # the main copy's file, the one the picture's name is from (the SVG here, not its PDF copy),
+    # found beside a moved document as the link status finds it; none when stored in the document
+    # only or not found
+    first = tmp_path / "project"
+    path = plot(first / "Figures")
+    aid, asset, _ = new_asset(path)
+    api = Api()
+    assert asset["name"] == "plot.svg" and api.linked_paths({aid: asset}) == {aid: path}
+    doc = model.new_document()
+    doc["assets"][aid] = asset
+    doc["pages"][0]["items"].append(model.picture_item(aid, asset, 20, 20))
+    docfile.save(doc, str(first / "figure.mosaic"))
+    moved = tmp_path / "moved"
+    shutil.move(str(first), str(moved))
+    doc = docfile.load(str(moved / "figure.mosaic"))
+    assert api.linked_paths(doc["assets"], str(moved / "figure.mosaic")) == {aid: str(moved / "Figures" / "plot.svg")}
+    assert api.linked_paths(doc["assets"]) == {aid: None}   # (not found without the document's place)
+    sid, stored, _ = new_asset(str(moved / "Figures" / "plot.svg"), link=False)
+    assert api.linked_paths({sid: stored}) == {sid: None}

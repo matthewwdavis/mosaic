@@ -110,7 +110,9 @@ and back), and
 menu, Learn shared through the learned-words file, the switch, Check Spelling through every text,
 Settings ▸ Spelling, exports the same with underlines showing; `tests/test_spelling.py` has the
 engine side's glue), `--only journallabels` panel labels following a page's journal, `--only journalchecks` the
-journal's line widths, resolution by picture kind and Export window flags, and `--only groupnudge` a group holding every kind of object (an area fill with its lines, a zoom
+journal's line widths, resolution by picture kind and Export window flags, and `--only copyname` a picture's file name copied (the Picture section's Copy button, Option-click
+for the path, the name picked out and ⌘C, the right-click menu, several pictures, one stored in the
+document only), `--only groupnudge` a group holding every kind of object (an area fill with its lines, a zoom
 inset, a lifted text, a grid...) moved by arrow keys, dragging, typed X, Transform Again, copies, a
 turn and a resize, each part going the same way, `--only zoombox`
 the zoom percentage to type into and its ▾ list (labapp's zoombox.js), `--only resizefit` the page

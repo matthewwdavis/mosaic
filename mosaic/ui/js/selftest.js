@@ -2221,6 +2221,145 @@ async function groupNudgeChecks(app) {
   await app.savePrefs(was);
 }
 
+// The Picture section's file name: picked out and copied with ⌘C (not the picture), or by its Copy
+// button (Option-click, Option+Enter: the full path of its file on disk); the right-click menu's
+// Copy file name and Copy file path, one per line for several pictures, the path greyed out for a
+// picture stored in the document only
+async function copyNameChecks(app) {
+  store.setDoc(await rpc("new_document"));
+  canvas.fit();
+  await settle();
+  const plot = (fill) => btoa(`<svg xmlns='http://www.w3.org/2000/svg' width='120pt' height='80pt' viewBox='0 0 120 80'><rect x='10' y='10' width='100' height='60' fill='${fill}'/></svg>`);
+  const one = await rpc("selftest_scratch", "copy_name_plot.svg", plot("#336699"));
+  const two = await rpc("selftest_scratch", "copy_name_other.svg", plot("#993333"));
+  await app.placeFiles([one], [60, 60], false);
+  await app.placeFiles([two], [260, 60], false);
+  await app.placeFiles([two], [60, 260], true);   // (stored in the document only)
+  const pics = store.items().filter((it) => it.type === "picture");
+  if (pics.length !== 3) return check(false, "three pictures are placed for copying their names", `${pics.length}`);
+  const [p1, p2, p3] = pics, nameOf = (p) => store.doc.assets[p.asset].name, srcOf = (p) => store.doc.assets[p.asset].variants.svg?.src;
+  const pasted = async () => {
+    const got = await rpc("clipboard_paste", "auto");
+    return (got.paragraphs || []).map((p) => p.map((r) => r.t).join("")).join("\n");
+  };
+  const said = () => document.getElementById("live").textContent;
+  // (the clipboard and the spoken line cleared before each copy, so each is waited for on its own)
+  const fresh = async () => {
+    await wait(100);
+    document.getElementById("live").textContent = "";
+    await rpc("clipboard_fake", { text: "before" });
+  };
+  store.select([p1.id]);
+  inspector.render();
+  await settle();
+  const nameEl = document.querySelector("#inspector .file-name"), copyBtn = document.querySelector("#inspector .copy-name");
+  const tip = copyBtn && tipOf(copyBtn);
+  check(nameEl?.textContent === "copy_name_plot.svg" && getComputedStyle(nameEl).webkitUserSelect !== "none" && getComputedStyle(nameEl).userSelect !== "none"
+    && copyBtn && tip?.name === "Copy file name" && /copy_name_plot\.svg/.test(tip.desc) && new RegExp(`${isMac ? "Option" : "Alt"}-click copies the full path`).test(tip.desc),
+  "the Picture section shows the file name, selectable, with a Copy button whose callout says Option-click copies the path",
+  q(JSON.stringify([nameEl?.textContent, nameEl && getComputedStyle(nameEl).userSelect, tip])));
+  // A click copies the name; Option-click the path; Enter and Option+Enter from the keyboard, without starting a crop
+  await fresh();
+  copyBtn.click();
+  await until(() => /Copied the file name/.test(said()), 2000);
+  const byClick = await pasted();
+  check(byClick === "copy_name_plot.svg" && said() === "Copied the file name copy_name_plot.svg", "Copy copies the file name, as shown, and says so",
+    `${byClick} | ${said()}`);
+  await fresh();
+  copyBtn.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, altKey: true }));
+  await until(() => /Copied the file path/.test(said()), 2000);
+  const byAlt = await pasted();
+  check(srcOf(p1) && byAlt === srcOf(p1) && said() === `Copied the file path ${srcOf(p1)}`, "Option-click copies the full path of its file",
+    `${byAlt} | ${srcOf(p1)} | ${said()}`);
+  await fresh();
+  copyBtn.focus();
+  copyBtn.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, altKey: true }));
+  await until(() => /Copied the file path/.test(said()), 2000);
+  const byAltEnter = await pasted();
+  await fresh();
+  copyBtn.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  await until(() => /Copied the file name/.test(said()), 2000);
+  const byEnter = await pasted();
+  check(byAltEnter === srcOf(p1) && byEnter === "copy_name_plot.svg" && !canvas.cropping,
+    "from the keyboard: Enter on the button copies the name, Option+Enter the path, and no crop starts", `${byAltEnter} | ${byEnter} | ${canvas.cropping}`);
+  // The name picked out with the pointer: ⌘C (keys, the copy event and the Edit menu) is the web view's copy of the words
+  const copyWas = app.copy;
+  let objectsCopied = 0;
+  app.copy = () => { objectsCopied++; };
+  const live = document.querySelector("#inspector .file-name");
+  copyBtn.blur();
+  document.activeElement?.blur?.();
+  const range = document.createRange();
+  range.selectNodeContents(live);
+  window.getSelection().removeAllRanges();
+  window.getSelection().addRange(range);
+  const press = new KeyboardEvent("keydown", { key: "c", bubbles: true, cancelable: true, metaKey: isMac, ctrlKey: !isMac });
+  live.dispatchEvent(press);
+  const copyEvent = new Event("copy", { bubbles: true, cancelable: true });
+  live.dispatchEvent(copyEvent);
+  const menuSays = app.menuEdit("copy");
+  check(!press.defaultPrevented && !copyEvent.defaultPrevented && menuSays === true && objectsCopied === 0 && String(window.getSelection()) === "copy_name_plot.svg",
+    "with the file name picked out, ⌘C and Edit ▸ Copy copy the words, not the picture",
+    `${press.defaultPrevented} ${copyEvent.defaultPrevented} ${menuSays} ${objectsCopied}`);
+  // Once the page is clicked, ⌘C copies the picture again
+  pointer("pointerdown", screenOf(p1.frame[0] + 20, p1.frame[1] + 20));
+  pointer("pointerup", screenOf(p1.frame[0] + 20, p1.frame[1] + 20), { buttons: 0 });
+  await settle();
+  const after = app.menuEdit("copy");
+  check(after === false && objectsCopied === 1, "after a click on the page, Edit ▸ Copy copies the selected picture again", `${after} ${objectsCopied}`);
+  app.copy = copyWas;
+  window.getSelection().removeAllRanges();
+  // The right-click menu: Copy file name and Copy file path
+  const entry = (label) => app.objectMenu({}).find((e) => e?.label === label);
+  store.select([p1.id]);
+  await settle();
+  check(entry("Copy file name") && entry("Copy file path") && !entry("Copy file path").disabled,
+    "a picture's right-click menu has Copy file name and Copy file path", app.objectMenu({}).filter(Boolean).map((e) => e.label || e).join(", "));
+  await fresh();
+  entry("Copy file path").run();
+  await until(() => /Copied the file path/.test(said()), 2000);
+  check((await pasted()) === srcOf(p1), "Copy file path from the menu copies the path", said());
+  // Several pictures: names one per line, each file once (the copy stored in the document has the same name)
+  store.select([p1.id, p2.id, p3.id]);
+  await settle();
+  check(entry("Copy file names") && entry("Copy file paths"), "with several pictures selected the menu says Copy file names and Copy file paths",
+    app.objectMenu({}).filter(Boolean).map((e) => e.label || e).join(", "));
+  await fresh();
+  entry("Copy file names").run();
+  await until(() => /Copied 3 file names/.test(said()), 2000);
+  const names = await pasted();
+  check(names === "copy_name_plot.svg\ncopy_name_other.svg\ncopy_name_other.svg" && said() === "Copied 3 file names",
+    "Copy file names copies each picture's name, one per line", `${q(JSON.stringify(names))} | ${said()}`);
+  await fresh();
+  entry("Copy file paths").run();
+  await until(() => /Copied 2 file paths/.test(said()), 2000);
+  const paths = await pasted();
+  check(paths === `${srcOf(p1)}\n${srcOf(p2)}` && /no file on disk for copy_name_other\.svg/.test(said()),
+    "Copy file paths copies the paths there are, one per line, and names the picture with none", `${q(JSON.stringify(paths))} | ${said()}`);
+  // In a group: the menu has them too
+  store.select([p1.id, p2.id]);
+  app.group();
+  await settle();
+  check(entry("Copy file names"), "a group with pictures in it has Copy file names in its menu");
+  store.undo();
+  await settle();
+  // Stored in the document only: no path, greyed out in the menu, the callout and Option-click saying why
+  store.select([p3.id]);
+  inspector.render();
+  await settle();
+  const storedBtn = document.querySelector("#inspector .copy-name");
+  await until(() => /stored in this document only/.test(storedBtn?.dataset.tipDesc || ""), 2000);
+  check(nameOf(p3) === "copy_name_other.svg" && entry("Copy file path")?.disabled && entry("Copy file path").note === "stored in the document only"
+    && /No path to copy: it's stored in this document only/.test(tipOf(storedBtn)?.desc || ""),
+  "a picture stored in the document only: Copy file path greyed out, saying why, and the button's callout too",
+  q(JSON.stringify([entry("Copy file path"), tipOf(storedBtn)])));
+  await fresh();
+  storedBtn.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, altKey: true }));
+  await until(() => /No path to copy/.test(said()), 2000);
+  check((await pasted()) === "before" && said() === "No path to copy for copy_name_other.svg: it's stored in this document only",
+    "Option-click on it copies nothing and says there's no path", said());
+}
+
 // An area fill whose lines are nudged or have an end dragged a little off a corner keeps its fill
 // (small gaps bridged); dragged well away, it has no area: selected, its last outline shows
 // dashed and the panel says why; Undo brings it back
@@ -8203,6 +8342,7 @@ export async function run(app, params) {
     if (params.get("only") === "areagap") { await areaGapChecks(app); throw ONLY; }
     if (params.get("only") === "objectstyles") { await objectStyleChecks(app, out); throw ONLY; }
     if (params.get("only") === "groupnudge") { await groupNudgeChecks(app); throw ONLY; }
+    if (params.get("only") === "copyname") { await copyNameChecks(app); throw ONLY; }
     // In a 1440 px window (the app's own size) each ribbon tab is one row, the drawing tools fit
     // down the side without scrolling, and nothing spills off the window
     const ribbonTabs = [...document.querySelectorAll(".rtab")];
@@ -9524,6 +9664,7 @@ export async function run(app, params) {
     await freeformChecks(app);
     await areaGapChecks(app);
     await groupNudgeChecks(app);
+    await copyNameChecks(app);
     await objectStyleChecks(app, out);
     store.setDoc(keepDoc);
     store.autosaveKey = keepKey;

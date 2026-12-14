@@ -387,7 +387,12 @@ body.list-dragging, body.list-dragging * { cursor: grabbing !important; user-sel
    grey, or the text colour of the menu's highlighted row */
 .pic-ink { color: var(--muted); }
 .context-menu .menu-item:focus .pic-ink { color: inherit; }
-.file-name { font-weight: 600; word-break: break-all; margin: 0.2rem 0; }
+/* A picture's file name, with its Copy button; the name can be picked out and copied (the app's
+   window turns text selection off everywhere else: pywebview's text_select) */
+.file-name-row { display: flex; align-items: flex-start; gap: 0.3rem; }
+.file-name { font-weight: 600; word-break: break-all; margin: 0.2rem 0; flex: 1 1 auto; min-width: 0;
+  user-select: text; -webkit-user-select: text; cursor: text; }
+.file-name-row .copy-name { flex: 0 0 auto; }
 .link-status { margin: 0.2rem 0; }
 .link-status.missing { color: var(--warn); }
 .hint.warn { color: var(--warn); }
