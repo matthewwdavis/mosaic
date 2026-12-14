@@ -1,8 +1,10 @@
-// Zoom insets: a box on a picture (a shape with zoom {picture, seen, circle, own_shapes}), an
+// Zoom insets: a box on a picture (a shape with zoom {picture, seen, own, circle, own_shapes}), an
 // inset showing that area enlarged (a copy of the picture with inset {box}) and two lines joining
 // them (zoomline {box, inset, which}). followZooms keeps them in step after every change:
 // - the box stays over the same part of its picture when the picture moves, resizes or is
 //   cropped (seen: the picture's frame and crop when last looked at), and stays put otherwise;
+//   a box moved or resized along with its picture (own: its frame when last looked at) isn't
+//   moved again;
 // - the inset shows whatever is in the box: its crop follows the box, its height the box's shape;
 // - the inset is cropped to the box's shape (rectangle, rounded rectangle, ellipse or circle)
 //   unless own_shapes says each has its own; a circle's box stays square;
@@ -124,12 +126,16 @@ export function followZooms(items, assets) {
   for (const box of all.filter((it) => it.zoom && it.frame)) {
     const pic = byId.get(box.zoom.picture), asset = pic?.type === "picture" && assets[pic.asset];
     if (!asset) continue;
-    const geom = geomOf(pic), seen = box.zoom.seen;
-    if (seen && geom.some((v, i) => Math.abs(v - seen[i]) > 1e-9)) {
+    // (a box that changed in the same step as its picture was moved or resized with it, selected
+    // with it or in one group: following as well took it twice as far, 2026-12-14)
+    const geom = geomOf(pic), seen = box.zoom.seen, own = box.zoom.own;
+    const carried = own && box.frame.some((v, i) => Math.abs(v - own[i]) > 1e-9);
+    if (seen && !carried && geom.some((v, i) => Math.abs(v - seen[i]) > 1e-9)) {
       box.frame = fromSource(toSource(box.frame, seen, sourceSize(pic, asset)), geom, sourceSize(pic, asset));
     }
     box.zoom.seen = geom;
     if (box.zoom.circle && Math.abs(box.frame[2] - box.frame[3]) > 1e-9) box.frame[3] = box.frame[2];   // (resized another way)
+    box.zoom.own = box.frame.slice();
   }
   for (const inset of all.filter((it) => it.inset && it.type === "picture")) {
     const box = byId.get(inset.inset.box), pic = box?.zoom && byId.get(box.zoom.picture), asset = pic && assets[pic.asset];

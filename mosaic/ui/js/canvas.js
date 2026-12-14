@@ -3529,9 +3529,16 @@ export function detachRegion(it, path) {
   delete it.region;
   return true;
 }
-// The items a move takes along: an area fill's lines and shapes go with it, as it follows them
+// The ids of objects and everything inside the groups among them
+export function idsWithin(items, out = new Set()) {
+  for (const it of items) { out.add(it.id); if (it.type === "group") idsWithin(it.items, out); }
+  return out;
+}
+// The items a move takes along: an area fill's lines and shapes go with it, as it follows them.
+// Those already moving inside a group aren't added again (moved once with the group and once on
+// their own, an area fill grouped with its lines went twice as far as the rest: 2026-12-14)
 export function withRegionLines(items) {
-  const out = [...items], ids = new Set(items.map((it) => it.id));
+  const out = [...items], ids = idsWithin(items);
   for (const it of allRegions(items)) {
     for (const id of it.region.items || []) {
       const b = !ids.has(id) && findDeep(store.items(), id);
@@ -3542,9 +3549,7 @@ export function withRegionLines(items) {
 }
 // Lines being moved on their own let go of objects that aren't moving with them
 export function detachMoved(items) {
-  const moving = new Set();
-  const collect = (list) => list.forEach((it) => { moving.add(it.id); if (it.type === "group") collect(it.items); });
-  collect(items);
+  const moving = idsWithin(items);
   for (const line of allLines(items)) {
     for (const key of ["start_link", "end_link"]) if (line[key] && !moving.has(line[key].item)) delete line[key];
   }

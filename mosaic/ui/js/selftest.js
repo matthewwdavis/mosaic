@@ -23,6 +23,7 @@ import { keyLabel, tipOf } from "../../labapp/tips.js";
 import { compareViews } from "./compare.js";
 import { RECENT, SETTLE_MS, colourTools } from "./colourtools.js";
 import { spellingChecks } from "./selftest_spelling.js";
+import { lift, textAt } from "./liftedtext.js";
 
 const MMPT = 72 / 25.4;
 const gRectFor = (id, x, y, w, hh) => ({ id, type: "shape", geom: "rect", frame: [x, y, w, hh], rot: 0, flip_h: false, flip_v: false,
@@ -2049,6 +2050,177 @@ async function pictureMenuChecks(app) {
 // Clicks pick shapes by what's drawn of them: an empty one (no fill, or a clear one) only by its
 // line or its text, a click inside it reaching what's under it; an ellipse inside its curve, not at
 // its frame's corners. A selected empty shape drags from inside, and a click there picks what's under
+// A group holding every kind of object moves as one: arrow keys (1 pt, Shift 10, Option a tenth,
+// and the step that follows the zoom), dragging, typed X, Transform Again, Option-drag, Duplicate,
+// a quarter turn and a typed width each take every part the same way. Before 2026-12-14 an area
+// fill's lines in the group went twice as far (once with the group, once as the fill's lines), and
+// so did a zoom inset's box and a lifted text's box (moved with the group, then again after their
+// picture), so the parts drifted apart a step at a time
+async function groupNudgeChecks(app) {
+  store.setDoc(await rpc("new_document"));
+  canvas.fit();
+  await settle();
+  const was = { snap: app.prefs.snap, nudge_zoom: !!app.prefs.nudge_zoom, units: app.prefs.units };
+  await app.savePrefs({ snap: false, nudge_zoom: false, units: "pt" });
+  // A plot with a text lifted out of it and a zoom inset, a panel label, shapes, a bracket, a
+  // connector, an area fill with its lines, a group and a grid layout, all grouped
+  const plot = btoa("<svg xmlns='http://www.w3.org/2000/svg' width='200pt' height='120pt' viewBox='0 0 200 120'>"
+    + "<rect x='20' y='10' width='170' height='80' style='fill: none; stroke: #000000;'/>"
+    + "<text x='105' y='110' text-anchor='middle' style='font-size: 8px; font-family: \"Helvetica\";'>Days after sowing</text></svg>");
+  const path = await rpc("selftest_scratch", "nudge_plot.svg", plot);
+  await app.placeFiles([path], [60, 60], false);
+  const pic = store.items().find((it) => it.type === "picture");
+  if (!pic) return check(false, "a plot is placed for moving a group", path);
+  const [fx, fy, fw] = pic.frame, k = fw / 200;
+  const t = await textAt(pic, [fx + 105 * k, fy + 107.5 * k]);
+  if (t) await lift(store.item(pic.id), t, null);
+  app.addZoomInset(pic.id, [fx + 30 * k, fy + 20 * k, 40, 30]);
+  await settle();
+  const lineAt = (id, pts) => ({ id, type: "line", points: pts, arrow_start: null, arrow_end: null,
+    stroke: { color: "#000000", width: 1, dash: "solid", cap: "round", join: "round", opacity: 1 } });
+  const textBox = (id, x, y) => ({ id, type: "shape", geom: "rect", textbox: true, frame: [x, y, 20, 10], rot: 0, stroke: null, fill: null,
+    text: { paragraphs: [{ align: "l", runs: [{ t: "a", font: "Helvetica", size: 8, bold: false, italic: false, color: "#000000" }] }],
+      insets: [0, 0, 0, 0], wrap: false, anchor: "t", autofit: "none" } });
+  store.update("Parts", (doc) => doc.pages[store.pageIndex].items.push(
+    { ...textBox("gnLab", fx - 15, fy - 12), panel_label: true, attach: { to: pic.id, corner: "tl", dx: -15, dy: -12 } },
+    { ...gRectFor("gnA", 60, 420, 40, 30), fill: { color: "#cccccc", opacity: 1 } }, gRectFor("gnB", 160, 420, 40, 30), textBox("gnT", 60, 470),
+    { id: "gnK", type: "bracket", label: "*", size: 6, rot: 0, dir: "up", tick: 4, frame: [60, 500, 60, 13],
+      stroke: { color: "#000000", width: 0.75, dash: "solid", cap: "round", join: "miter", opacity: 1 } },
+    lineAt("gnP1", [[300, 500], [400, 500]]), lineAt("gnP2", [[400, 500], [350, 420]]), lineAt("gnP3", [[350, 420], [300, 500]]),
+    { id: "gnN", type: "group", items: [gRectFor("gnN1", 60, 540, 20, 20), gRectFor("gnN2", 90, 540, 20, 20)] },
+    { id: "gnG", type: "group", grid: { cols: 2, gap: [10, 10], origin: [160, 540], order: ["gnG1", "gnG2"] },
+      items: [gRectFor("gnG1", 160, 540, 20, 20), gRectFor("gnG2", 190, 540, 20, 20)] }), { select: [] });
+  await settle();
+  const siteKey = (id, at) => canvas.sitesOf(store.item(id)).find((x) => near(x.at[0], at[0], 0.01) && near(x.at[1], at[1], 0.01))?.key;
+  store.update("Connector", (doc) => doc.pages[store.pageIndex].items.push({ ...lineAt("gnC", [[100, 435], [160, 435]]),
+    start_link: { item: "gnA", site: siteKey("gnA", [100, 435]) }, end_link: { item: "gnB", site: siteKey("gnB", [160, 435]) } }));
+  await settle();
+  key("f");
+  pointer("pointerdown", screenOf(350, 480));
+  pointer("pointerup", screenOf(350, 480), { buttons: 0 });
+  await until(() => store.items().some((i) => i.geom === "region"), 4000);
+  await settle();
+  canvas.setTool("select");
+  store.select(store.items().map((it) => it.id));
+  app.group();
+  await settle();
+  const gid = store.items().length === 1 && store.items()[0].type === "group" ? store.items()[0].id : null;
+  const flat = (list, out = []) => { for (const it of list) { if (it.type === "group") flat(it.items, out); out.push(it); } return out; };
+  const what = (it) => (it.geom === "region" ? "area fill" : it.zoom ? "zoom box" : it.inset ? "inset" : it.zoomline ? "zoom line"
+    : it.lifted ? "lifted text" : it.attach ? "panel label" : it.id);
+  const kindsIn = gid ? new Set(flat(store.item(gid).items).map(what)) : new Set();
+  check(gid && ["area fill", "zoom box", "inset", "zoom line", "lifted text", "panel label", "gnK", "gnC", "gnN", "gnG"].every((n) => kindsIn.has(n)),
+    "a group is made of a plot with a lifted text and a zoom inset, a label, shapes, a bracket, a connector, an area fill, a group and a grid",
+    q(JSON.stringify([...kindsIn])));
+  if (!gid) return;
+  // Each part's box now, and the parts that didn't move by (ex, ey) since (an area fill's box is
+  // its area as the engine finds it, on a 0.0001 pt grid)
+  const boxes = () => new Map(flat(store.item(gid).items).map((it) => [it.id, itemBBox(it)]));
+  const offStep = (before, ex, ey) => [...before].flatMap(([id, b]) => {
+    const it = findDeep(store.items(), id), a = it && itemBBox(it), tol = it?.geom === "region" ? 1e-3 : 1e-6;
+    return a && near(a[0] - b[0], ex, tol) && near(a[1] - b[1], ey, tol) ? []
+      : [`${it ? what(it) : id} ${a ? `${+(a[0] - b[0]).toFixed(4)},${+(a[1] - b[1]).toFixed(4)}` : "gone"}`];
+  });
+  const pick = async () => { store.select([gid]); await settle(); };
+  const presses = async (name, k2, opts, n, ex, ey) => {
+    await pick();
+    const before = boxes();
+    for (let i = 0; i < n; i++) { key(k2, opts); await settle(); }
+    const off = offStep(before, ex, ey);
+    check(!off.length, `${name}: every part of the group moves the same, ${n} steps`, off.join("; "));
+  };
+  await presses("↓ pressed three times", "ArrowDown", {}, 3, 0, 3);
+  await presses("⇧→ pressed twice", "ArrowRight", { shiftKey: true }, 2, 20, 0);
+  await presses("⌥↑ pressed three times", "ArrowUp", { altKey: true }, 3, 0, -0.3);
+  await app.savePrefs({ nudge_zoom: true });
+  const step = app.nudgeStep().pt;
+  await presses(`← following the zoom (${+step.toFixed(4)} pt) pressed three times`, "ArrowLeft", {}, 3, -3 * step, 0);
+  await app.savePrefs({ nudge_zoom: false });
+  // Dragged; moved and moved again with Transform Again; X typed for it and another object together
+  await pick();
+  let before = boxes();
+  const fa = () => findDeep(store.items(), "gnA").frame;
+  await drag([fa()[0] + 20, fa()[1] + 15], [fa()[0] + 50, fa()[1] + 15]);
+  check(!offStep(before, 30, 0).length, "dragged, every part of the group moves the same", offStep(before, 30, 0).join("; "));
+  await pick();
+  before = boxes();
+  app.nudge(4, 0);
+  await settle();
+  app.transformAgain();
+  await settle();
+  check(!offStep(before, 8, 0).length, "moved and moved again with Transform Again, every part of the group moves the same",
+    offStep(before, 8, 0).join("; "));
+  store.update("Another", (doc) => doc.pages[store.pageIndex].items.push(gRectFor("gnLone", 600, 60, 20, 20)), { select: [gid, "gnLone"] });
+  await settle();
+  before = boxes();
+  const xField = fieldByLabel("X");
+  if (xField) {
+    xField.value = String(itemsBBox(store.selected())[0] + 10);
+    xField.dispatchEvent(new Event("change", { bubbles: true }));
+    await settle();
+  }
+  check(xField && !offStep(before, 10, 0).length, "X typed for the group and another object: every part of the group moves the same",
+    offStep(before, 10, 0).join("; "));
+  // Copies: Option-drag copies each part once; Duplicate puts every part of the copy 10, 10 from its own
+  await pick();
+  const count = () => flat(store.items()).length, n0 = count(), inGroup = flat(store.item(gid).items).length + 1;
+  await drag([fa()[0] + 20, fa()[1] + 15], [fa()[0] + 20, fa()[1] + 215], { altKey: true });
+  check(count() - n0 === inGroup, "Option-dragging the group copies each part once (an area fill's lines not twice)", `${n0} -> ${count()}, ${inGroup} in the group`);
+  app.run("undo");
+  await settle();
+  await pick();
+  const originals = flat(store.item(gid).items).map((it) => itemBBox(it));
+  app.duplicate();
+  await settle();
+  const copyParts = store.selected()[0]?.type === "group" ? flat(store.selected()[0].items) : [];
+  const dupOff = copyParts.flatMap((it, i) => {
+    const b = itemBBox(it), dx = b[0] - originals[i][0], dy = b[1] - originals[i][1];
+    return near(dx, 10, 1e-3) && near(dy, 10, 1e-3) ? [] : [`${what(it)} ${+dx.toFixed(4)},${+dy.toFixed(4)}`];
+  });
+  check(copyParts.length === originals.length && !dupOff.length, "Duplicate: every part of the copy is 10, 10 from its own", dupOff.join("; "));
+  app.run("undo");
+  await settle();
+  // Turned a quarter turn, and a width typed: the lifted text's and zoom box's middles go round
+  // once and scale once, as a shape's do
+  const mid = (f) => [f[0] + f[2] / 2, f[1] + f[3] / 2];
+  const watched = () => flat(store.item(gid).items).filter((it) => it.id === "gnA" || it.lifted || it.zoom).map((it) => [what(it), mid(it.frame)]);
+  const misplaced = (now, want) => now.flatMap(([n, c], i) => (near(c[0], want[i][0], 0.01) && near(c[1], want[i][1], 0.01) ? []
+    : [`${n} at ${c.map((v) => +v.toFixed(2))} not ${want[i].map((v) => +v.toFixed(2))}`]));
+  await pick();
+  let gb = itemBBox(store.item(gid));
+  const gc = [(gb[0] + gb[2]) / 2, (gb[1] + gb[3]) / 2], w0 = watched();
+  app.turnSelection(90);
+  await settle();
+  const turned = misplaced(watched(), w0.map(([, [x, y]]) => [gc[0] - (y - gc[1]), gc[1] + (x - gc[0])]));
+  check(!turned.length, "turned a quarter turn, a lifted text and a zoom box go round once with the group", turned.join("; "));
+  app.run("undo");
+  await settle();
+  // (scaled as the rectangle is: its width says by how much, line widths kept; from its middle)
+  await pick();
+  gb = itemBBox(store.item(gid));
+  const w1 = watched(), aw = fa()[2];
+  inspector.resizeTogether([gid], 0, (gb[2] - gb[0]) * 1.5);
+  await settle();
+  const sk = fa()[2] / aw, [ax, ay] = mid(fa()), [bx, by] = w1.find(([n]) => n === "gnA")[1];
+  const scaled = misplaced(watched(), w1.map(([, [x, y]]) => [ax + (x - bx) * sk, ay + (y - by) * sk]));
+  check(!scaled.length, "resized to 150%, a lifted text and a zoom box scale once with the group", scaled.join("; "));
+  app.run("undo");
+  await settle();
+  // On its own, the picture still takes its lifted text and zoom box along
+  store.setScope([gid]);
+  store.select([pic.id]);
+  await settle();
+  const followers = () => flat(store.item(gid).items).filter((it) => it.lifted || it.zoom).map((it) => it.frame.slice(0, 2));
+  const f0 = followers();
+  key("ArrowRight", { shiftKey: true });
+  await settle();
+  const f1 = followers();
+  check(f0.length === 2 && f1.every((p, i) => near(p[0] - f0[i][0], 10, 1e-6) && near(p[1], f0[i][1], 1e-6)),
+    "the picture moved on its own still takes its lifted text and zoom box along", q(JSON.stringify([f0, f1])));
+  store.setScope([]);
+  await app.savePrefs(was);
+}
+
 // An area fill whose lines are nudged or have an end dragged a little off a corner keeps its fill
 // (small gaps bridged); dragged well away, it has no area: selected, its last outline shows
 // dashed and the panel says why; Undo brings it back
@@ -8030,6 +8202,7 @@ export async function run(app, params) {
     if (params.get("only") === "freeform") { await freeformChecks(app); throw ONLY; }
     if (params.get("only") === "areagap") { await areaGapChecks(app); throw ONLY; }
     if (params.get("only") === "objectstyles") { await objectStyleChecks(app, out); throw ONLY; }
+    if (params.get("only") === "groupnudge") { await groupNudgeChecks(app); throw ONLY; }
     // In a 1440 px window (the app's own size) each ribbon tab is one row, the drawing tools fit
     // down the side without scrolling, and nothing spills off the window
     const ribbonTabs = [...document.querySelectorAll(".rtab")];
@@ -9350,6 +9523,7 @@ export async function run(app, params) {
     await multiLookChecks(app);
     await freeformChecks(app);
     await areaGapChecks(app);
+    await groupNudgeChecks(app);
     await objectStyleChecks(app, out);
     store.setDoc(keepDoc);
     store.autosaveKey = keepKey;

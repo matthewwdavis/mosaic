@@ -13,7 +13,7 @@ window.addEventListener("unhandledrejection", (e) => noteError(String(e.reason?.
 import { rpc } from "./api.js";
 import {
   canvas, copyItems, detachMoved, detachRegion, findDeep, flipItem, resizedText, rotateItem, scaleItem, scaleTogether, shiftGuides,
-  shiftItem, withRegionLines,
+  idsWithin, shiftItem, withRegionLines,
 } from "./canvas.js";
 import { contextMenu } from "./contextmenu.js";
 import { gridFor } from "./gridlayout.js";
@@ -3117,11 +3117,6 @@ const REPO = "https://github.com/matthewwdavis/mosaic";
 const VISION = [["normal", "Normal Vision"], ["deuteranopia", "Red-Green: Deuteranopia"], ["protanopia", "Red-Green: Protanopia"],
   ["tritanopia", "Blue-Yellow: Tritanopia"], ["greyscale", "Greyscale"]];
 function cmd(label, run, keys = null, match = null, short = null) { return { label, run, keys, match, short }; }
-// The ids of objects and of everything in them
-function idsWithin(items, out = new Set()) {
-  for (const it of items) { out.add(it.id); if (it.type === "group") idsWithin(it.items, out); }
-  return out;
-}
 // Whether objects are the same to a millionth of a point (a frame mirrored about its own middle)
 const sameShape = (a, b) => {
   const round = (k, v) => (typeof v === "number" ? Math.round(v * 1e6) / 1e6 : v);
