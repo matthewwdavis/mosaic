@@ -216,3 +216,30 @@ def embed_missing_fonts(pdf: pikepdf.Pdf, roots: list) -> tuple[list[str], dict[
         font.FontDescriptor = pdf.make_indirect(desc)
         done[base] = done.get(base, 0) + 1
     return warnings, done
+
+
+def with_fonts(cache, key: str, path: str) -> str:
+    """A placed PDF as the PDF export draws it, for the editor's preview: the fonts it leaves out
+    (R's pdf() leaves out Helvetica) embedded by embed_missing_fonts, as the export embeds them, so
+    its letters are the shapes the export shows rather than the renderer's stand-ins (an italic
+    label's end came out 0.12 pt apart). `path` itself when it lacks none; made once and kept in
+    the cache under `key` (the file's SHA-256 and anything telling copies apart)."""
+    import os
+    out, none = cache.derived(f"{key}.fonts1", ".pdf"), cache.derived(f"{key}.fonts1", ".none")
+    if os.path.exists(out):
+        return out
+    if os.path.exists(none):
+        return path
+    try:
+        with pikepdf.open(path) as pdf:
+            _, done = embed_missing_fonts(pdf, [page.obj for page in pdf.pages])
+            if done:
+                pdf.save(out + ".tmp")
+    except Exception:   # (a file this can't read is previewed as it is)
+        done = None
+    if done:
+        os.replace(out + ".tmp", out)
+        return out
+    with open(none, "wb"):
+        pass
+    return path

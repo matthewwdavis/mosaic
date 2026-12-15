@@ -48,6 +48,26 @@ function pagesChosen(value, selected) {
   return value === "all" ? null : value === "selected" ? selected : [store.pageIndex];
 }
 
+// The Export window's note where a format draws plots from a different copy than the page shows
+// (canvas.previewVariant): R lays out a plot's PDF and SVG copies a little differently
+export function shownCopyNotes(opts) {
+  const pages = (opts.pages ?? store.doc.pages.map((_, i) => i)).map((i) => store.doc.pages[i]).filter(Boolean);
+  const pics = [];
+  const walk = (items) => items.forEach((it) => (it.type === "group" ? walk(it.items) : pics.push(it)));
+  pages.forEach((p) => walk(p.items));
+  const NAMES = { pdf: "PDF", svg: "SVG", png: "PNG", tiff: "TIFF", jpeg: "JPEG", eps: "EPS", pptx: "PowerPoint" };
+  const notes = [];
+  for (const fmt of opts.formats || []) {
+    const names = [...new Set(pics.map((it) => canvas.previewDiffers(it, fmt)).filter(Boolean).map(([a]) => a.name))];
+    if (!names.length) continue;
+    const [shown, used] = fmt === "svg" || fmt === "pptx" ? ["PDF", "SVG"] : ["SVG", "PDF"];
+    notes.push({ level: "info", message: `${NAMES[fmt] || fmt} export draws ${names.length === 1 ? names[0] : `${names.length} plots`} `
+      + `from ${names.length === 1 ? "its" : "their"} ${used} cop${names.length === 1 ? "y" : "ies"}; the page shows the ${shown}, `
+      + `which R lays out slightly differently (text can be a fraction of a point wider or narrower).` });
+  }
+  return notes;
+}
+
 // 24 x 24 stroke icons, drawn for mosaic; a few follow Feather's and Lucide's designs (their
 // notices are in THIRD_PARTY_NOTICES.md)
 const ICONS = {
@@ -120,6 +140,7 @@ const ICONS = {
   // The page with a picture running past its edge; that part hatched; a page trimmed to its crop marks
   pageEdge: "M3 3h11v18H3zM8 8h13v8H8z", dimOff: "M3 3h11v18H3zM14 8H8v8h6M14 8h7v8h-7M14 12l4-4M14 16l7-7M18 16l3-3",
   preview: "M7 7h10v10H7zM7 2v3M2 7h3M17 2v3M22 7h-3M7 22v-3M2 17h3M17 22v-3M22 17h-3",
+  plotCopy: "M5 3h10l4 4v14H5zM15 3v4h4M8 17c2-7 5-7 8-2",
   magnet: "M5 4h4.5v7.5a2.5 2.5 0 005 0V4H19v7.5a7 7 0 01-14 0zM5 8h4.5M14.5 8H19",
   scaleText: "M3 4h9M7.5 4v10M14 14l6 6M20 15.5V20h-4.5M3 19.5h7",
   closed: "M9 6l6 6-6 6", open: "M6 9l6 6 6-6",
@@ -750,6 +771,8 @@ export const panels = {
           this.previewButton = this.toolButton("togglePreview", "preview")),
         group("Check colours", colourVisionField(), t("compareVision", "compare")),
         group("Spelling", t("checkSpelling", "spelling"), this.toggleButton("toggleSpelling", "spellingLive", "spelling", ". Never exported")),
+        group("Plots", this.toggleButton("togglePlotPreviewSvg", "plotCopy", "plot_preview_svg",
+          ". Off: from their PDF copies, as the PDF, PNG, TIFF and JPEG exports draw them")),
         group("Plot text", this.dangerButton = this.toolButton("toggleDangerous", "danger")),
         group("Window", this.glassField()),
       ]],
@@ -1756,6 +1779,7 @@ export const panels = {
       let found = [];
       try { found = await rpc("export_check", store.doc, settings()); } catch { found = []; }
       if (mine !== asked) return;   // (a newer change's answer is on its way)
+      found = [...found, ...shownCopyNotes(settings())];
       journal.replaceChildren(...(found.length ? [h("ul", { class: "preflight" }, ...found.map((f) => h("li", { class: f.level },
         h("span", { class: "level" }, f.level === "warning" ? "⚠ Check" : "ℹ Note"), " ", f.message)))] : []));
     };
@@ -2047,6 +2071,9 @@ export const panels = {
           + "(Scale text and lines, in the Arrange tab)"),
         chk("show_page_edge", "Draw the page's edge over objects, to see where the export cuts them off"),
         chk("dim_off_page", `Dim what's off the page, which the export leaves out (Preview, ${keys("togglePreview")}, hides it)`),
+        chk("plot_preview_svg", "Show plots from their SVG copies: a plot saved as PDF and SVG is drawn from its SVG, as the "
+          + "SVG and PowerPoint exports use it. Off: from its PDF, as the PDF, PNG, TIFF and JPEG exports use it (R lays the "
+          + "two out slightly differently)"),
         chk("fit_on_resize", "Fit on window resize: at Fit, the page fits the window again when the window is resized, "
           + "zoomed or made full screen (a zoom of your own is kept, the page staying in the middle)"),
         numField("Grid spacing", grid.spacing || 72 / 2.54, p.units || "cm",

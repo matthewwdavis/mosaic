@@ -16,12 +16,20 @@ UI_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 _preview_lock = threading.Lock()
 
 
-def render_pdf_preview(path: str, page: int, scale: float, out: str) -> None:
+def render_pdf_preview(path: str, page: int, scale: float, out: str, clip: tuple | None = None) -> None:
+    """A PDF page drawn as a PNG at `scale` x 72 dpi; with `clip` (x0, y0, x1, y1: points from the
+    page's top left), only that part of it."""
     import pypdfium2 as pdfium
     with PDFIUM_LOCK:
         doc = pdfium.PdfDocument(path)
         try:
-            im = doc[page].render(scale=scale, fill_color=(0, 0, 0, 0), may_draw_forms=False).to_pil()
+            pg = doc[page]
+            crop = (0, 0, 0, 0)
+            if clip:
+                w, h = pg.get_size()
+                x0, y0, x1, y1 = (min(max(v, 0.0), lim) for v, lim in zip(clip, (w, h, w, h)))
+                crop = (x0, h - max(y1, y0 + 1), w - max(x1, x0 + 1), y0)   # (pdfium's: off the left, bottom, right, top)
+            im = pg.render(scale=scale, crop=crop, fill_color=(0, 0, 0, 0), may_draw_forms=False).to_pil()
             im.save(out + ".tmp.png", "PNG", compress_level=1)
         finally:
             doc.close()
@@ -83,13 +91,26 @@ class Handler(_shared.Handler):
                 return self._send(400, b"bad page or scale", "text/plain")
             if not 0 <= page < 100000 or scale != scale:   # (scale != scale: not a number)
                 return self._send(400, b"bad page or scale", "text/plain")
-            # (drawn from the copy with the colour under see-through pixels cleaned, as exported;
-            # "b1" keeps previews drawn before that from being used)
-            out = cache.derived(f"{sha}.p{page}.s{scale:g}.b1", ".png")
+            # (the part of the page in view, zoomed past what the whole page is drawn at: canvas.previewDetail)
+            clip = None
+            if "clip" in query:
+                try:
+                    clip = tuple(float(v) for v in query["clip"][0].split(","))
+                except ValueError:
+                    clip = ()
+                if len(clip) != 4 or not all(-1e6 < v < 1e6 for v in clip) or clip[2] <= clip[0] or clip[3] <= clip[1]:
+                    return self._send(400, b"bad clip", "text/plain")
+            # (drawn as exported: from the copy with the colour under see-through pixels cleaned,
+            # and with the fonts it leaves out embedded, as the PDF export embeds them; "b1" and
+            # "f1" keep previews drawn before each from being used)
+            part = f".c{'_'.join(f'{v:g}' for v in clip)}" if clip else ""
+            out = cache.derived(f"{sha}.p{page}.s{scale:g}{part}.b1.f1", ".png")
             with _preview_lock:
                 if not os.path.exists(out):
-                    from ..alphableed import cleaned
-                    render_pdf_preview(cleaned(cache, sha, "pdf", src)[1], page, scale, out)
+                    from ..alphableed import VERSION, cleaned
+                    from ..export.pdffix import with_fonts
+                    clean = cleaned(cache, sha, "pdf", src)[1]
+                    render_pdf_preview(with_fonts(cache, f"{sha}.{VERSION}", clean), page, scale, out, clip)
             with open(out, "rb") as fh:
                 return self._send(200, fh.read(), "image/png", cache=True)
         if kind == "tiff":
