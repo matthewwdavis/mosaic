@@ -92,6 +92,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .tool-label { font-size: 0.72rem; line-height: 1; white-space: nowrap; }
 /* (a group that gave way in a narrow window: its buttons' icons alone, their names in the callouts: panels.js fitRibbon) */
 .no-tool-labels .tool-label, .rgroup.gave-way .tool-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+/* (and narrower: as wide as the icon, so a row of them (Align, Distribute: six each) takes less room; as tall as before) */
+.rgroup.gave-way .tool:not(.mini):not(.primary) { min-width: 2rem; padding-left: 0.12rem; padding-right: 0.12rem; }
+.rgroup.gave-way { padding: 0 0.12rem; }
 .zoom-box { align-self: center; color: var(--muted); }
 .tool.active { background: var(--pressed); border-color: var(--sel); }
 /* The Home tab's Text section: two rows of small controls, as in PowerPoint's Font group, no
