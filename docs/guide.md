@@ -53,7 +53,7 @@ Shortcuts are written for a Mac; on Windows use **Ctrl** for **⌘**, **Shift** 
      size and Centre page; show or hide the Rulers, Grid and Guides; grid Settings; the
      [page's edge](#the-pages-edge-and-whats-off-it) over objects, dimming off the page, and
      Preview; a colour vision preview, and the page with each one side by side (Check colours);
-     [Spelling](#spelling) (Check spelling, As you type); [SVG copies](#pictures) (Plots);
+     [Spelling](#spelling) (Check spelling, As you type);
      [Dangerous mode](#dangerous-mode-editing-a-plots-own-text) (Plot text); and
      [Glass](#settings) (Window).
    - **AI Agents**: a chat with an agent program on your computer, which can work on the figure's
