@@ -1,7 +1,7 @@
 {
  "note": "A copy of labapp. Don't edit it here: change labapp and run its tools/vendor.py.",
  "version": "0.1.0",
- "commit": "253d14e",
+ "commit": "79efe76",
  "branch": "sr-integrate",
  "files": {
   "__init__.py": "31a5f079dced0670595cd1e2d977994f631cca696ddcd2e3eca56fa2aaf8b09a",
@@ -23,7 +23,7 @@
   "history.py": "18df4b1407a3228e075459badb07d464fda2d05385f17666fde20137d6220faf",
   "historybackup.py": "f5dc91b7b8927816e31d53f6043d9b101fc70f6dde184259e75822c7fd62276a",
   "historyimport.py": "d622d40a72ffe79c50052fe58f415ee0046c011b704168395da9119e018ba1b3",
-  "historyservice.py": "11cc5fd6d84b8843211d5bac4c811031d1f6776d689e16b18f9c13c3a25b56c1",
+  "historyservice.py": "1768190722ac430c391fe96a1a470377f4a51b58380bc79c603495eb9f530b95",
   "historysync.py": "3f10160a36f6ecadf67540201a58767d245617718fe9abe435932abf2cea019d",
   "i18n.py": "e0a016909de5d2e8948036139e1c7e1a3a5e3452a4fc94c7cdc339f90ce278fc",
   "installcheck.py": "c4f719d53eba847217a3a567ec457452b2f647a7f394bdb7155b7f68b740e4e2",

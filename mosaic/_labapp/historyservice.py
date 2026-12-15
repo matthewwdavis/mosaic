@@ -790,6 +790,20 @@ class HistoryService:
         self.note(f"bringing in earlier copies: {n} not in History yet" + ("" if self.enabled() else " (History is off)"))
         return self.start_import(n)
 
+    def had_earlier(self) -> bool:
+        """Whether the app kept copies before History that are in it now or on their way: some still
+        waiting to be brought in, the import bringing some in now, or an import that brought some."""
+        if self.waiting():
+            return True
+        st = self.importing
+        if st.get("count") or st.get("total") or (st.get("report") or {}).get("checkpoints"):
+            return True
+        try:
+            done = _kept.read_json(os.path.join(self.root, "imported.json")) or {}
+            return bool((done.get("report") or {}).get("checkpoints"))
+        except Exception:   # noqa: BLE001 (no readable record of an import: none brought anything in)
+            return False
+
     def waiting(self) -> int:
         """How many earlier kept copies an import would still bring in (0 when the app can't tell)."""
         if self._waiting is None:
@@ -800,21 +814,22 @@ class HistoryService:
             self.note(f"couldn't count the earlier copies waiting: {type(e).__name__}")
             return 0
 
-    def welcome(self, existing: bool) -> dict | None:
+    def welcome(self, existing: bool, earlier: bool | None = None) -> dict | None:
         """At the app's start: the one quiet notice for someone who used the app before History came
         on by default (`existing`: the app's own say, its settings or earlier copies found), given
         once (settings' told_default): History is on now, what it does, where it is and how to turn
         it off ("on"); or, for someone who had turned it off, that it stays off and nothing new is
-        kept when they save, the copies kept before being in History now ("off"). Nothing for
-        someone new, or who turned History on themselves. The notice, or None."""
+        kept when they save ("off"). Either names the copies the app kept before History only when
+        there were some (`earlier`; None: `had_earlier` tells). Nothing for someone new, or who
+        turned History on themselves. The notice, or None."""
         r = self.rules()
         if r["told_default"]:
             return None
         notice = None
         if existing and not r["chosen"]:
-            notice = default_notice(self.app, r)
+            notice = default_notice(self.app, r, earlier=self.had_earlier() if earlier is None else earlier)
         elif existing and not r["enabled"]:
-            notice = off_notice(self.app)
+            notice = off_notice(self.app, earlier=self.had_earlier() if earlier is None else earlier)
         self._prefs_set(_h.settings({**r, "told_default": True}))
         if notice:
             self.note("told History is " + ("on now (the default)" if notice["kind"] == "history_on" else "off, as set"))
@@ -924,26 +939,39 @@ class HistoryService:
 
 # The quiet notices about History itself (each app shows them with web/history.js historyNotice) ----
 
-def default_notice(app: str, rules: dict | None = None) -> dict:
-    """History came on by default for someone who used the app before (`welcome`)."""
+def default_notice(app: str, rules: dict | None = None, earlier: bool = True) -> dict:
+    """History came on by default for someone who used the app before (`welcome`); earlier: the
+    app kept versions before History (they're in it now, or on their way), said only then."""
     n = (rules or {}).get("every_minutes") or 0
-    if n:
+    if n and earlier:
         text = _("History is now on: {app} keeps a checkpoint of each document on this computer each time you "
                  "save it and every {n, plural, one {minute} other {# minutes}} while you edit, with the earlier "
                  "versions it kept before. File ▸ History… shows them; Settings ▸ History turns it off.", app=app, n=n)
-    else:
+    elif n:
+        text = _("History is now on: {app} keeps a checkpoint of each document on this computer each time you "
+                 "save it and every {n, plural, one {minute} other {# minutes}} while you edit. File ▸ History… "
+                 "shows them; Settings ▸ History turns it off.", app=app, n=n)
+    elif earlier:
         text = _("History is now on: {app} keeps a checkpoint of each document on this computer each time you "
                  "save it, with the earlier versions it kept before. File ▸ History… shows them; Settings ▸ "
                  "History turns it off.", app=app)
+    else:
+        text = _("History is now on: {app} keeps a checkpoint of each document on this computer each time you "
+                 "save it. File ▸ History… shows them; Settings ▸ History turns it off.", app=app)
     return {"kind": "history_on", "text": text, "action": "settings"}
 
 
-def off_notice(app: str) -> dict:
-    """History stays off for someone who turned it off (`welcome`): nothing new is kept now."""
-    return {"kind": "history_off", "action": "settings",
-            "text": _("History stays off, as you set it, so {app} no longer keeps an earlier version when you "
-                      "save. The ones it kept before are in File ▸ History…, to look at, restore or open as a copy; "
-                      "Settings ▸ History turns History on.", app=app)}
+def off_notice(app: str, earlier: bool = True) -> dict:
+    """History stays off for someone who turned it off (`welcome`): nothing new is kept now; earlier:
+    the versions the app kept before are in History (named only then)."""
+    if earlier:
+        text = _("History stays off, as you set it, so {app} no longer keeps an earlier version when you "
+                 "save. The ones it kept before are in File ▸ History…, to look at, restore or open as a copy; "
+                 "Settings ▸ History turns History on.", app=app)
+    else:
+        text = _("History stays off, as you set it, so {app} no longer keeps an earlier version when you "
+                 "save. Settings ▸ History turns History on.", app=app)
+    return {"kind": "history_off", "action": "settings", "text": text}
 
 
 def import_notice(state: dict) -> dict:
