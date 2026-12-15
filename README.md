@@ -61,11 +61,17 @@
   attached, shapes, equations, crop to shape, colour-blind-safe palettes and a colour vision
   preview.
 - **Works with PowerPoint.** Open a `.pptx` or paste slides: pictures, text and shapes come in as
-  objects you can edit, relinked to the PDFs and SVGs your code saved. Export an editable
-  PowerPoint file for collaborators.
-- **History.** Go back to any point in a figure's past, name the versions that matter, keep
-  drafts side by side, and compare two versions with what changed marked. It's on unless you
-  turn it off in Settings.
+  objects you can edit, relinked to the PDFs and SVGs your code saved. The other way, copy
+  objects in mosaic and paste them into PowerPoint as its own editable shapes, or into any other
+  app as a sharp picture (on a Mac and on Windows); or export an editable PowerPoint file for
+  collaborators.
+- **History.** mosaic keeps each figure's past as you work: go back to any point, name the
+  versions that matter, keep drafts side by side, compare two versions with what changed marked,
+  and bring the changes made in a copy back into the figure. It's on unless you turn it off in
+  Settings.
+- **Easy to find your way.** Rest the pointer on any button for its name, its shortcut and what
+  it does, or press ⌘⇧P (Ctrl+Shift+P) and type a few letters to find any command. 22 themes,
+  light and dark, and see-through glass panes if you like them.
 - **AI agents, if you want them.** Ask an agent program you already have (Claude Code, Codex or
   Gemini CLI) to work on the figure's files, with a slider for what it may do on its own. It's
   optional: one switch in Settings turns it off.
@@ -145,10 +151,10 @@ desktop (a cluster login node, say), `mosaic gui --browser` runs it in your web 
 
 </details>
 
-**Updates:** on a Mac and on Windows, mosaic updates itself when you quit it, then says what's
-new (**Settings ▸ Updates** switches this to asking first, or off). On Linux, run the one line
-again. See also [Troubleshooting](docs/guide.md#troubleshooting) and
-[Removing mosaic](docs/guide.md#removing-mosaic).
+**Updates:** mosaic updates itself when you quit it, then says what's new (**Settings ▸ Updates**
+switches this to asking first, or off). On Linux, a copy installed before version 0.3.0 needs the
+one line run once more; from then on it updates itself too. See also
+[Troubleshooting](docs/guide.md#troubleshooting) and [Removing mosaic](docs/guide.md#removing-mosaic).
 
 ## Get started
 

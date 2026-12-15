@@ -38,7 +38,7 @@ Shortcuts are written for a Mac; on Windows use **Ctrl** for **⌘**, **Shift** 
 ![The mosaic window, numbered](images/window-tour.png)
 
 1. **Tabs** across the top:
-   - **Home**: New, Open, Save; Undo, Redo; **Text** (font, size, colour, alignment and more: see
+   - **Home**: New, Open, Save, Refresh (every picture from its file); Undo, Redo; **Text** (font, size, colour, alignment and more: see
      [Text and panel labels](#text-and-panel-labels)); Cut, Copy, Paste, Painter; Duplicate,
      Again, Delete; Add page, Size, Fit page; Swatches, Text styles, Object styles, Fonts.
    - **Arrange**: Align, Distribute, Spacing, Align to, Rotate, Match size (with the **Scale
@@ -49,12 +49,16 @@ Shortcuts are written for a Mac; on Windows use **Ctrl** for **⌘**, **Shift** 
      symbol, Symbols…), [equations](#equations) and the [figure report](#checking-and-exporting).
    - **Combine**: Pathfinder (Unite, Minus front, Intersect, Exclude) and clipping masks (Make mask,
      Release).
-   - **View**: Zoom (from 5% to 4000%), Fit and Centre page; show or hide the Rulers, Grid and Guides; grid Settings;
-     the [page's edge](#the-pages-edge-and-whats-off-it) over objects, dimming off the page, and
-     Preview; a colour vision preview, and the page with each one side by side (Check colours).
+   - **View**: Zoom (from 5% to 4000%: type one, or choose from ▾), Fit, Fit on resize, True
+     size and Centre page; show or hide the Rulers, Grid and Guides; grid Settings; the
+     [page's edge](#the-pages-edge-and-whats-off-it) over objects, dimming off the page, and
+     Preview; a colour vision preview, and the page with each one side by side (Check colours);
+     [Spelling](#spelling) (Check spelling, As you type);
+     [Dangerous mode](#dangerous-mode-editing-a-plots-own-text) (Plot text); and
+     [Glass](#settings) (Window).
    - **AI Agents**: a chat with an agent program on your computer, which can work on the figure's
-     files for you (see [AI agents](#ai-agents)). It's optional: turned off in Settings, the tab
-     isn't there.
+     files for you, with its model and what it may do (see [AI agents](#ai-agents)). It's
+     optional: turned off in Settings, the tab isn't there.
 2. Each tab's commands, in labelled groups.
 
 **The tab follows what you select.** Selecting something shows the tab with its commands, and
@@ -121,9 +125,11 @@ object, so you can see the object's own edges while you move and resize it.
   [Saving](#saving-linked-files-and-recovery)), and the menus work in the window in front.
 - **Edit:** Undo, Redo, Cut, Copy, Paste, Paste as Picture, Duplicate, Transform Again, Delete,
   Select All, Select Same, Copy Style, Paste Style, Pick Colour from Page (the
-  [eyedropper](#colours-used-and-the-eyedropper)). While you type in a box, they work on its
-  text.
-- **View:** zoom, Fit Page and Centre Page; Rulers, Grid, Guides and Snap, ticked when on; the
+  [eyedropper](#colours-used-and-the-eyedropper)); Check Spelling… and Check Spelling While
+  Typing. While you type in a box, they work on its text.
+- **View:** zoom, True Size, Fit Page in Window, Fit on Window Resize and Centre Page; Rulers,
+  Grid, Guides and Snap, Arrow Keys Follow the Zoom, Scale Text and Lines with Groups and
+  Dangerous Mode, ticked when on; Page Edge, Dim Off the Page and Preview; Glass; the
   colour-vision preview, and Side by Side…; **AI Agents** (Chat, New Agent Conversation, Stop the
   Agent, AI Agents Settings…, while [AI agents](#ai-agents) are on); full screen.
 - **Window** and **Help:** Minimize and Zoom; keyboard shortcuts and help, Search Commands…, the
@@ -141,7 +147,7 @@ Each one shows its shortcut and the menu it's in, so it's also a way to learn th
 don't have to be side by side: "brfr" finds Bring to front. The commands you used last are at the
 top, under **Recently used**, so a command you run often is one keystroke away. "Colour blind"
 (or "color blind") finds the colour vision previews; British and American spellings find each
-other. prose has the same command search, on the same ⌘⇧P.
+other.
 
 ![Command search with "align" typed](images/search.png)
 
@@ -169,10 +175,10 @@ With nothing selected (click the grey area or press Escape), the right panel sho
   house**, beside prose's in-house template; your own under **My journals**). Typing a journal's
   first letter still jumps to it. The note below says where each size comes from. Some journals don't publish sizes; for those the sizes
   were measured from a recent published article, and the note says so.
-  - **bioRxiv** (for the Monroe lab's preprints, 16 Nov 2026) takes a figure of **any size** that
+  - **bioRxiv** (for preprints) takes a figure of **any size** that
     fits a US Letter page's text area: up to 7 in (177.8 mm) wide and 9.5 in (241.3 mm) tall, and
     up to 180 mm wide (a Nature double-column figure), which prose prints scaled to the 7 in text
-    width. **One column** (3.375 in, the lab's two-column template) and **Full width** (7 in) are
+    width. **One column** (3.375 in, a column of a two-column preprint) and **Full width** (7 in) are
     only handy presets. Choosing bioRxiv keeps the page's own size when it fits (Figure type then
     says **Any size**); a width typed in keeps the page bioRxiv's; and Check only warns about a
     page wider than 180 mm or taller than 9.5 in. Its panel labels are bold lower-case letters
@@ -705,8 +711,8 @@ real text in PDF and SVG exports, with the fonts embedded.
 
 ### Spelling
 
-mosaic checks spelling the way prose does, with a plain dictionary on your computer: nothing is
-sent anywhere, and no AI is involved.
+mosaic checks spelling with a plain dictionary on your computer: nothing is sent anywhere, and no
+AI is involved.
 
 - **While you type** in a text box, a shape's text or a bracket's label, misspelled words get a
   wavy red underline. The word you're typing waits until you move on from it. The underline only
@@ -1810,6 +1816,11 @@ The tab, after View:
   **Properties** (click Chat again, or the Properties tab, to go back). Beside it, choose which
   agent program to use, from those mosaic found on this computer. With none found, the chat says
   so, with a link to each one's install page.
+- **Model:** which model the agent program uses, and below it, for a program that has one, its
+  **effort** (how much it thinks before it answers: more is slower and uses more of your plan).
+  **Default** is the program's own setting, and says what that is where mosaic can read it, such
+  as "Default (High)". **Other…** takes a model's name typed in. Rest the pointer on a choice for
+  what it means. Both apply from your next message.
 - **What it may do:** a slider with four steps, from the most careful to the least. Rest the
   pointer on a step for what it means.
   - **Look only:** it reads files and answers. It changes nothing and runs no commands.
@@ -1890,8 +1901,7 @@ The gear button (⌘,):
   you turn it off), button callouts, reduced motion. With button callouts on (the default), resting
   the pointer on a button for ¾ second shows its name, its keyboard shortcut and what it does;
   move straight on to the next button and its callout shows at once, and a
-  click, a key or scrolling takes it away. Off, the buttons' plain tooltips come back. (prose has
-  the same callouts.)
+  click, a key or scrolling takes it away. Off, the buttons' plain tooltips come back.
 - **Rulers, grid, guides and the page edge:** what's shown, snapping, the page's edge over objects
   and dimming off the page, the grid's spacing and how many finer lines each square has.
 - **AI agents:** the switch for the AI Agents tab (on unless you turn it off), the agent programs
@@ -1916,8 +1926,8 @@ rendered previews.
 
 ## Updates
 
-mosaic updates itself. Shortly after it starts, and every few hours while it's open, it
-looks on GitHub for a newer version. **Settings → Updates** chooses what happens then, and shows
+mosaic updates itself, on a Mac, on Windows and on Linux. Shortly after it starts, and every few
+hours while it's open, it looks on GitHub for a newer version. **Settings → Updates** chooses what happens then, and shows
 the version you have, whether a newer one is ready and when it last looked:
 
 - **Install it automatically** (the default): the new version downloads in the background, and
@@ -1952,8 +1962,9 @@ More:
   them. Update first, or save your changes as a copy (**Save as**).
 - **Several mosaic windows open** (Windows): the update installs when the last one closes.
 
-Copies of mosaic installed before it updated itself (version 0.1.0) need one last update by
-hand: download the newest release and run its installer.
+Copies of mosaic installed before it updated itself need one last update by hand: version 0.1.0
+anywhere, and on Linux any version before 0.3.0. Run the one-line installer from the README again,
+or download the newest release and run its installer; your settings and figures are kept.
 
 ## Keyboard shortcuts
 
