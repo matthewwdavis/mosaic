@@ -1150,7 +1150,10 @@ pre-export check says so.
   went along with it and then followed it as well; Duplicate put such a copy twice the offset
   away. Each now keeps its own frame as last seen (`zoom.own`, `lifted.own`, with its turn) and
   follows only when it hasn't changed itself in the same step. A figure saved before has no
-  `own` yet, so its first change after opening follows as before. Panel labels and scale bars
+  `own` (and a very old one no `seen`): they're noted as the boxes are, moving nothing, not an
+  edit or an undo step (canvas `noteFollowers`), when a figure is opened (`store.afterLoad`), put
+  back (the file's version, a checkpoint, a kept version), combined, its pages added, and when
+  objects are copied, before the copies are moved. Panel labels and scale bars
   were already placed from their picture, not moved by it, so were never moved twice. Checked by
   the self-test's `groupnudge` part (every kind of object in one group, each way of moving it).
 - **Repository:** `~/Projects/mosaic`, private GitHub repo `matthewwdavis/mosaic`;

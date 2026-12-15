@@ -13,7 +13,7 @@ window.addEventListener("unhandledrejection", (e) => noteError(String(e.reason?.
 import { rpc } from "./api.js";
 import {
   canvas, copyItems, detachMoved, detachRegion, findDeep, flipItem, resizedText, rotateItem, scaleItem, scaleTogether, shiftGuides,
-  idsWithin, shiftItem, withRegionLines,
+  idsWithin, noteFollowers, shiftItem, withRegionLines,
 } from "./canvas.js";
 import { contextMenu } from "./contextmenu.js";
 import { gridFor } from "./gridlayout.js";
@@ -451,6 +451,7 @@ const app = {
     if (!store.path) return false;
     const res = await rpc("open_document", store.path);
     upgradeDoc(res.doc);   // (as a document opened is)
+    noteFollowers(res.doc);
     store.update(label, (doc) => {
       for (const k of Object.keys(doc)) delete doc[k];
       Object.assign(doc, finishEdits(res.doc));
@@ -510,6 +511,7 @@ const app = {
     const ident = store.doc.meta?.document_id, autosave = store.doc.meta?.autosave;
     const res = await rpc("history_load", ident, entry.id, store.path || null);
     upgradeDoc(res.doc);   // (as a document opened is: a checkpoint can be from before a change of form)
+    noteFollowers(res.doc);
     const when = new Date(entry.t * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
     const label = `Put back the checkpoint from ${when}`;
     store.update(label, (doc) => {
@@ -560,6 +562,7 @@ const app = {
       throw new Error(plainError(err));
     }
     upgradeDoc(res.doc);
+    noteFollowers(res.doc);
     const autosave = store.doc.meta?.autosave, page = store.pageIndex;
     const label = got.theirs.copy ? `Combine with “${got.theirs.name}”` : `Combine with the draft “${got.theirs.name}”`;
     store.update(label, (doc) => {
@@ -796,6 +799,8 @@ const app = {
     const got = await rpc("kept_copies", store.path || null, store.autosaveKey).catch(() => ({ versions: [], history: [] }));
     panels.versionsDialog(got, async (entry, label) => {
       const res = await rpc("read_kept", entry.path);
+      upgradeDoc(res.doc);   // (as a document opened is)
+      noteFollowers(res.doc);
       const meta = { ...(res.doc.meta || {}), autosave: store.doc.meta?.autosave };   // (AutoSave stays as it is)
       store.update(label, (doc) => {
         for (const k of Object.keys(doc)) delete doc[k];
@@ -1125,6 +1130,7 @@ const app = {
     const at = t.list ? t.pageAt : blank ? store.pageIndex : store.pageIndex + 1;
     store.update(`Add ${n} page${s} from ${got.name}`, (doc) => {
       const pages = figurePages(doc, got);
+      noteFollowers({ pages });   // (as a document opened is)
       if (blank) {
         const page = doc.pages[at], first = pages.shift();
         const guides = (page.guides?.x?.length || page.guides?.y?.length) ? page.guides : first.guides;

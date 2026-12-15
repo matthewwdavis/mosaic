@@ -2,7 +2,7 @@
 // Drives the real UI through pointer and keyboard events and reports through console.log.
 
 import { rpc } from "./api.js";
-import { canvas, findDeep, resizeStep, visionMatrix } from "./canvas.js";
+import { canvas, copyItems, findDeep, resizeStep, visionMatrix } from "./canvas.js";
 import { inspector } from "./inspector.js";
 import { panels } from "./panels.js";
 import { rulers } from "./rulers.js";
@@ -2218,6 +2218,34 @@ async function groupNudgeChecks(app) {
   check(f0.length === 2 && f1.every((p, i) => near(p[0] - f0[i][0], 10, 1e-6) && near(p[1], f0[i][1], 1e-6)),
     "the picture moved on its own still takes its lifted text and zoom box along", q(JSON.stringify([f0, f1])));
   store.setScope([]);
+  // A figure saved before the boxes kept their own frames (no own; a zoom box without seen too, as
+  // older still): opened, the boxes' frames are noted without a change (nothing moved, not edited,
+  // no undo step), so the group nudged as the very first change moves every part one step
+  const strip = (list) => list.forEach((it) => {
+    if (it.type === "group") strip(it.items);
+    if (it.zoom) { delete it.zoom.own; delete it.zoom.seen; }
+    if (it.lifted) delete it.lifted.own;
+  });
+  const legacy = clone(store.doc);
+  legacy.pages.forEach((pg) => strip(pg.items));
+  const framesThen = JSON.stringify(flat(legacy.pages[0].items).map((it) => it.frame || it.points));
+  store.setDoc(legacy);
+  const boxFollowers = () => flat(store.items()).filter((it) => it.zoom || it.lifted).map((it) => it.zoom || it.lifted);
+  const noted = boxFollowers().length === 2 && boxFollowers().every((f) => f.own && f.seen);
+  const untouched = JSON.stringify(flat(store.items()).map((it) => it.frame || it.points)) === framesThen && !store.dirty && !store.history.length;
+  check(noted && untouched, "a figure from before boxes kept their own frames: opening it notes them, moving nothing, not edited, no undo step",
+    q(JSON.stringify([boxFollowers(), store.dirty, store.history.length])));
+  before = boxes();
+  store.select([gid]);
+  app.nudge(0, 1);   // (at once, before anything is drawn: the very first change)
+  await settle();
+  check(!offStep(before, 0, 1).length, "and its group nudged as the very first change moves every part one step", offStep(before, 0, 1).join("; "));
+  // Copies of such boxes (pasted from an older figure) get theirs too, before they're moved
+  const old = clone(store.item(gid));
+  strip([old]);
+  const copied = flat(copyItems([old])).filter((it) => it.zoom || it.lifted).map((it) => it.zoom || it.lifted);
+  check(copied.length === 2 && copied.every((f) => f.own && f.seen), "copies of boxes without their own frames get them before they're moved",
+    q(JSON.stringify(copied)));
   await app.savePrefs(was);
 }
 

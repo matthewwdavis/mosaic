@@ -8,8 +8,8 @@ import { asLabel, followLabels, labelLetter, pageLabels, panelAt } from "./label
 import { finishEdits } from "./symbols.js";
 import { fitFreehand, moveHandle, moveNode, nearestOn, ringsOf, segments, splitAt, toLocal, toPageOf, toggleSmooth, writeRings } from "./pen.js";
 import { barPreview, beside, followScaleBars, gapEdge, gapHandleAt, keepBar, measuredText, sourceToPage } from "./scalebar.js";
-import { ZOOM_ROUNDING, followZooms } from "./zoom.js";
-import { followLifted, isLifted, isPlot, lift, plotTexts, plotTextsNow, quadOnPage, remapCopies, shownVariants, textAt } from "./liftedtext.js";
+import { ZOOM_ROUNDING, followZooms, noteZooms } from "./zoom.js";
+import { followLifted, isLifted, isPlot, lift, noteLifted, plotTexts, plotTextsNow, quadOnPage, remapCopies, shownVariants, textAt } from "./liftedtext.js";
 import { across, bracketGapEdge, bracketStroke, keepBar as keepBracketBar, labelLook, labelRoom, plainOf, setPlainLabel, syncLabels, trimRuns,
   upgradeItems } from "./brackets.js";
 import { applyTextStyle } from "./textstyles.js";
@@ -134,6 +134,7 @@ export const canvas = {
     stage.append(this.notes, this.scopeNote);
     this.setRulers(this.defaults?.show_rulers !== false);
     store.afterChange = (doc) => this.followLinks(doc);
+    store.afterLoad = (doc) => noteFollowers(doc);
     // (the Mac's own writing help off as you type in a box: no predictions, no corrections; the
     // window's underlines under words and smart quotes are off too, window.py writinghelp)
     this.editor = h("div", { class: "text-editor", contenteditable: "true", spellcheck: "false", autocorrect: "off", writingsuggestions: "false", hidden: true,
@@ -3504,6 +3505,7 @@ export function copyItems(items) {
   });
   walk(copies);
   remapCopies(copies, ids, store.doc);   // text lifted out of plots (liftedtext.js)
+  noteFollowers(copies);   // (copies of boxes from a figure saved before their own frames were kept)
   const oldId = new Map([...ids].map(([o, n]) => [n, o]));
   for (const it of allRegions(copies)) {
     const lines = (it.region.items || []).map((id) => ids.get(id));
@@ -3511,6 +3513,19 @@ export function copyItems(items) {
     else detachRegion(it, paths.get(oldId.get(it.id)));
   }
   return copies;
+}
+// A figure (or a list of objects) coming in: what zoom boxes and lifted texts follow their
+// pictures by, noted where it's missing (figures saved before 2026-12-14 have no own frame), moving
+// nothing, so the first change after opening one doesn't take a box moved with its picture twice
+// as far. On opening (store.afterLoad), a figure put back or combined, pages added, and copies
+export function noteFollowers(what) {
+  const lists = Array.isArray(what) ? [what] : [...(what?.pages || []).map((p) => p.items), ...(what?.symbols || []).map((s) => s.items)];
+  for (const items of lists) {
+    if (!items) continue;
+    noteZooms(items);
+    noteLifted(items);
+  }
+  return what;
 }
 export function allRegions(items, out = []) {
   for (const it of items) {

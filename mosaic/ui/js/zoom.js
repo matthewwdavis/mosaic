@@ -121,6 +121,18 @@ export function calloutLines(box, inset) {
   return [0, 2].map((k) => [corners(box.frame)[k], corners(inset.frame)[k]]);   // (one inside the other)
 }
 
+// Objects coming in (a figure opened or put back, pages added, copies): each zoom box's own frame
+// and its picture's place, noted where they're missing (figures saved before they were kept),
+// moving nothing: else the first change after, the box moved with its picture, followed it as well
+export function noteZooms(items) {
+  const all = flat(items), byId = new Map(all.map((it) => [it.id, it]));
+  for (const box of all.filter((it) => it.zoom && it.frame)) {
+    const pic = byId.get(box.zoom.picture);
+    if (!box.zoom.seen && pic?.type === "picture" && pic.frame) box.zoom.seen = geomOf(pic);
+    if (!box.zoom.own) box.zoom.own = box.frame.slice();
+  }
+}
+
 export function followZooms(items, assets) {
   const all = flat(items), byId = new Map(all.map((it) => [it.id, it]));
   for (const box of all.filter((it) => it.zoom && it.frame)) {

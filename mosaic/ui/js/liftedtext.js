@@ -164,6 +164,18 @@ export function followLifted(items, assets) {
   }
 }
 const ownGeom = (box) => [...box.frame, box.rot || 0];
+// Objects coming in (a figure opened or put back, pages added, copies): each lifted box's own frame
+// and turn, and its picture's place, noted where they're missing (figures saved before they were
+// kept), moving nothing: else the first change after, the box moved with its picture, followed it
+// as well
+export function noteLifted(items) {
+  const all = flat(items), byId = new Map(all.map((it) => [it.id, it]));
+  for (const box of all.filter((it) => it.lifted && it.frame)) {
+    const pic = byId.get(box.lifted.picture);
+    if (!box.lifted.seen && pic?.type === "picture" && pic.frame) box.lifted.seen = geomOf(pic);
+    if (!box.lifted.own) box.lifted.own = ownGeom(box);
+  }
+}
 
 // Copied objects: a box copied with its picture belongs to the copy; a picture copied without
 // the boxes of texts it lifted shows those texts again (its copy has no boxes for them), but
