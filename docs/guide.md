@@ -348,6 +348,15 @@ or grown. One stretched unevenly, its frame a different shape from the file (Pow
 pictures like that), gives its scale across and down, such as "98.8% across, 90% down", with a
 warning that its text and curves are distorted. Its buttons:
 
+- **Copy** (the button beside the file's name) copies the name as shown, such as `plot_v3.svg`, to
+  paste anywhere. **Option-click** (Alt-click) it, or press Option+Enter (Alt+Enter) on it, to copy
+  the full path of the file on disk instead: the file the name is from (the PDF, SVG or PNG you
+  placed), wherever the link status found it. A picture stored in the document only, or whose file
+  isn't there, has no path to copy, and its callout says so. You can also drag over the name to
+  pick out part of it and copy that with ⌘C (Ctrl+C). Right-click a picture on the page for
+  **Copy file name** and **Copy file path** too; with several pictures selected (or a group with
+  pictures in it) they copy every file's name or path, one per line, leaving out any picture with
+  no file on disk (the status bar names them).
 - **Crop**, or double-click the picture, or press Enter: drag the edges to crop, or drag the
   picture to move it inside its frame. Press Enter or Escape when done. **Reset crop** undoes it.
 - **100%** puts it back to true size, both ways, so a stretched picture gets its proportions back

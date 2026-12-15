@@ -6,8 +6,9 @@
 // - The picture keeps lifted_text: {hidden: [{id, box, text, size, angle, mid, font, bold,
 //   italic}], dropped: [{text, box_text}]}: each lifted text, as found in the file (to find it
 //   again when R saves the file again), and edits dropped because the text wasn't there.
-// - Its box keeps lifted: {picture, of, seen}: the picture and lifted text it came from, and the
-//   picture's frame, crop and turn when last looked at, so it moves, scales and turns with it.
+// - Its box keeps lifted: {picture, of, seen, own}: the picture and lifted text it came from, the
+//   picture's frame, crop and turn when last looked at, so it moves, scales and turns with it, and
+//   its own frame and turn then (own), so a box carried along with its picture isn't moved again.
 // - Deleting a box leaves its text out of the plot; Put Back in Plot puts it back, and Restore
 //   Plot Text puts back every text lifted from a picture.
 
@@ -136,14 +137,17 @@ export async function lift(pic, t, startEdit) {
 }
 
 // After every change: lifted boxes go with their pictures (moved, resized, cropped or turned),
-// and a box whose picture is gone is an ordinary text box
+// and a box whose picture is gone is an ordinary text box. A box that changed in the same step as
+// its picture was moved, resized or turned with it (selected with it, or in one group) and stays
+// as it is: following as well took it twice as far as the rest (2026-12-14)
 export function followLifted(items, assets) {
   const all = flat(items), byId = new Map(all.map((it) => [it.id, it]));
   for (const box of all.filter((it) => it.lifted)) {
     const pic = byId.get(box.lifted.picture), asset = pic?.type === "picture" && assets[pic.asset];
     if (!asset || !hiddenOf(pic).some((d) => d.id === box.lifted.of)) { delete box.lifted; continue; }
-    const geom = geomOf(pic), seen = box.lifted.seen;
-    if (seen && geom.some((v, i) => Math.abs(v - seen[i]) > 1e-9)) {
+    const geom = geomOf(pic), seen = box.lifted.seen, own = box.lifted.own;
+    const carried = own && ownGeom(box).some((v, i) => Math.abs(v - own[i]) > 1e-9);
+    if (seen && !carried && geom.some((v, i) => Math.abs(v - seen[i]) > 1e-9)) {
       const was = pictureMatrix({ ...pic, frame: seen.slice(0, 4), crop: seen.slice(4, 8), rot: seen[8] }, asset);
       const now = pictureMatrix(pic, asset);
       const [x, y, w, h] = box.frame;
@@ -156,6 +160,20 @@ export function followLifted(items, assets) {
       }
     }
     box.lifted.seen = geom;
+    box.lifted.own = ownGeom(box);
+  }
+}
+const ownGeom = (box) => [...box.frame, box.rot || 0];
+// Objects coming in (a figure opened or put back, pages added, copies): each lifted box's own frame
+// and turn, and its picture's place, noted where they're missing (figures saved before they were
+// kept), moving nothing: else the first change after, the box moved with its picture, followed it
+// as well
+export function noteLifted(items) {
+  const all = flat(items), byId = new Map(all.map((it) => [it.id, it]));
+  for (const box of all.filter((it) => it.lifted && it.frame)) {
+    const pic = byId.get(box.lifted.picture);
+    if (!box.lifted.seen && pic?.type === "picture" && pic.frame) box.lifted.seen = geomOf(pic);
+    if (!box.lifted.own) box.lifted.own = ownGeom(box);
   }
 }
 

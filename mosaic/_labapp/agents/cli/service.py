@@ -44,7 +44,7 @@ import threading
 
 from ...i18n import N_, _
 from ..activity import Activity
-from . import find, levels, models, providers
+from . import defaults, find, levels, models, providers
 from .session import Busy, Conversation
 
 PREFS = {"agentChatAgent": "", "agentChatLevel": levels.DEFAULT, "agentChatConfirmed": False,
@@ -69,6 +69,7 @@ class ChatService:
         self.activity = activity or (Activity(os.path.join(folder, "agents", "activity.jsonl")) if folder else None)
         self.conversations: dict[str, Conversation] = {}
         self._found: dict[str, dict] | None = None
+        self._where: str | None = None     # (the folder the panel last named)
         self._lock = threading.Lock()
         self._detect_lock = threading.Lock()   # (one look for the programs at a time: another waits for its answer)
 
@@ -124,7 +125,14 @@ class ChatService:
         return providers.make(agent, self._custom() if agent == "custom" else None, model=c["model"], effort=c["effort"])
 
     def _choices(self) -> dict:
-        return {pid: models.describe(pid, self.choice(pid)) for pid in providers.ORDER}
+        return {pid: self._describe(pid) for pid in providers.ORDER}
+
+    def _describe(self, agent: str) -> dict:
+        """The menus for an agent, with what its Default means now (read from its own settings, for
+        the folder the panel last named: defaults.py; nothing run, nothing written)."""
+        c = self.choice(agent)
+        return models.describe(agent, c, defaults.resolve(agent, c["model"], folder=self._where, home=self.home,
+                                                          env=find.program_env(None, shell=False)))
 
     def _choice_words(self, agent: str, model: str, effort: str) -> str:
         """"Opus, High effort", or "its own model" for Default."""
@@ -250,7 +258,7 @@ class ChatService:
                 "levels": levels.describe(agent), "confirmed": bool(p["agentChatConfirmed"]), "confirmWords": levels.confirm_words(),
                 "note": plan["note"], "effective": plan["effective"], "asks": plan["asks"], **({"dropped": dropped} if dropped else {}),
                 "custom": self._custom(), "customContract": _(providers.CUSTOM_CONTRACT),
-                "paths": p["agentChatPaths"], "choice": models.describe(agent, self.choice(agent)) if agent else None,
+                "paths": p["agentChatPaths"], "choice": self._describe(agent) if agent else None,
                 "choices": self._choices()}
 
     def settings(self, changes: dict) -> dict:
@@ -392,7 +400,8 @@ class ChatService:
             plan = levels.plan(agent, self.prefs()["agentChatLevel"])
             conv.add({"kind": "start", "agent": agent, "agentName": prov.name, "cwd": folder, "level": plan["level"],
                       "model": prov.model, "effort": prov.effort, "modelName": models.model_name(agent, prov.model),
-                      "effortName": models.effort_name(agent, prov.effort)})
+                      "effortName": models.effort_name(agent, prov.effort),
+                      **models.default_names(agent, defaults.resolve(agent, prov.model, folder=folder, env=conv.env, home=self.home))})
             if os.path.normcase(os.path.normpath(folder)) == os.path.normcase(os.path.normpath(self.home)):
                 conv.add({"kind": "note", "words": _(HOME_NOTE)})   # (the document's own folder, but said)
         # (never at a level the agent can't honour: the nearest safer one it can, as the panel shows)
@@ -454,6 +463,12 @@ class ChatService:
 
     def handle(self, action: str, payload: dict | None = None) -> dict:
         payload = payload if isinstance(payload, dict) else {}
+        if action in ("state", "detect", "settings") and isinstance(payload.get("context"), dict):
+            # (the folder the agent would work in: its project settings, for what "Default" means)
+            try:
+                self._where = self._folder(payload["context"])
+            except (ValueError, KeyError, TypeError):
+                self._where = None
         try:
             if action == "state":
                 if payload.get("wait") is False and self.detecting():

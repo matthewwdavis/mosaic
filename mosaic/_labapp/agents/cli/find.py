@@ -36,9 +36,11 @@ _shell_cache: dict[str, list[str]] = {}
 _lock = threading.Lock()
 
 # Claude Code's variables for the session it runs in: never passed on to a program the app starts
+# (and CLAUDE_CODE_EFFORT_LEVEL, which outranks --effort: the AI agents tab's Effort menu always wins)
 NESTED = ("CLAUDECODE", "CLAUDE_PID", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_CHILD_SESSION",
           "CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN",
-          "CLAUDE_CODE_BRIDGE_SESSION_ID", "CLAUDE_CODE_CHILD_NOTES_DIR", "CLAUDE_CODE_EXECPATH", "CLAUDE_EFFORT")
+          "CLAUDE_CODE_BRIDGE_SESSION_ID", "CLAUDE_CODE_CHILD_NOTES_DIR", "CLAUDE_CODE_EXECPATH", "CLAUDE_EFFORT",
+          "CLAUDE_CODE_EFFORT_LEVEL")
 
 
 def runnable(path: str) -> bool:

@@ -1166,6 +1166,23 @@ pre-export check says so.
   - *Fixed with it:* the old match check took a missing `even_dashes` as false; absent is even
     dashes (true), as model.py and the Style tab say. The list's style pictures were empty (the
     shapes were passed to `s()`, which takes no children).
+- **A group's parts move together (2026-12-14, Matthew's report: some parts of a group took
+  bigger steps with the arrow keys than others, and stayed apart):** two causes, both moving a
+  part twice. `withRegionLines` (canvas.js) added an area fill's lines to a move even when they
+  were already inside a group being moved, so they (and the fill) went twice as far with each
+  press, typed X, Transform Again, and Option-drag or Transform Again copies copied them twice;
+  it now leaves out everything inside the groups moving (`idsWithin`). And a zoom inset's box and
+  a lifted text's box follow their picture after every change (`followZooms`, `followLifted`),
+  so one moved, resized or turned together with its picture (in one group, or selected with it)
+  went along with it and then followed it as well; Duplicate put such a copy twice the offset
+  away. Each now keeps its own frame as last seen (`zoom.own`, `lifted.own`, with its turn) and
+  follows only when it hasn't changed itself in the same step. A figure saved before has no
+  `own` (and a very old one no `seen`): they're noted as the boxes are, moving nothing, not an
+  edit or an undo step (canvas `noteFollowers`), when a figure is opened (`store.afterLoad`), put
+  back (the file's version, a checkpoint, a kept version), combined, its pages added, and when
+  objects are copied, before the copies are moved. Panel labels and scale bars
+  were already placed from their picture, not moved by it, so were never moved twice. Checked by
+  the self-test's `groupnudge` part (every kind of object in one group, each way of moving it).
 - **Repository:** `~/Projects/mosaic`, private GitHub repo `matthewwdavis/mosaic`;
   tests run on Windows and Linux via GitHub Actions (macOS is tested locally).
   Called FigAssemble, a working name, until 2026-11-03, when Matthew named it mosaic.

@@ -7,6 +7,8 @@ check_model(); the program itself says whether it knows it, and its words are sh
 
     MODELS[provider]   the program's known models, in menu order: {"id", "name", "desc"}
     EFFORTS[provider]  its effort levels ([] where it has no such setting: the menu is hidden)
+    (Claude Code's entries also have "full", the model's full name, and "effort", its own default
+    effort level: what defaults.py needs to tell what "Default" means)
     MIDWAY[provider]   what a change does to a conversation under way: "next" (the same conversation
                        carries on with the new choice from the next message) or "new" (the next
                        message starts a new conversation)
@@ -19,14 +21,14 @@ is passed for it.
 
 Where each came from (9 Dec 2026):
 
-- Claude Code: `claude --help` of Claude Code 2.1.340 on this computer ("--model <model>  Model for
+- Claude Code: `claude --help` of Claude Code 2.1.341 on this computer ("--model <model>  Model for
   the current session. Use an alias for the latest model (e.g. 'fable', 'opus', or 'sonnet') or a
   model's full name."; "--effort <level>  Effort level for the current session (low, medium, high,
   xhigh, max)"), and https://code.claude.com/docs/en/model-config (the aliases fable, opus, sonnet,
   haiku; a resumed session "keeps the model it was saved on … To resume on a model you choose, pass
-  --model", so a change carries on in the same conversation; a level a model lacks falls back to the
-  highest it has; with -p a Fable request may bill usage credits without asking). Claude Code
-  2.1.340's own list (its answer to the chat's initialize request, "models") has the same four
+  --model", so a change carries on in the same conversation; a level a model lacks "falls back to the
+  highest supported level at or below the one you set"; each of the four defaults to medium; with -p
+  a Fable request may bill usage credits without asking). Claude Code 2.1.341's own list (its answer to the chat's initialize request, "models") has the same four
   aliases (fable → claude-fable-5-2, opus → claude-opus-5-5, sonnet → claude-sonnet-5-5,
   haiku → claude-haiku-5-5), each with low, medium, high, xhigh, max. Tried here, 9 Dec 2026: a turn
   with --model haiku --effort low ran on claude-haiku-5-5; --model claude-nonexistent-9 ended with
@@ -56,10 +58,11 @@ from ...i18n import N_, _
 # Names are the makers' own (not translated); descriptions are, through _() in describe()
 MODELS: dict[str, list[dict]] = {
     "claude": [
-        {"id": "fable", "name": "Fable", "desc": N_("Claude's most capable model, for the hardest and longest work. On some plans it uses paid usage credits.")},
-        {"id": "opus", "name": "Opus", "desc": N_("For complex reasoning.")},
-        {"id": "sonnet", "name": "Sonnet", "desc": N_("For everyday work.")},
-        {"id": "haiku", "name": "Haiku", "desc": N_("Fast, for simple tasks.")},
+        {"id": "fable", "name": "Fable", "full": "claude-fable-5-2", "effort": "medium",
+         "desc": N_("Claude's most capable model, for the hardest and longest work. On some plans it uses paid usage credits.")},
+        {"id": "opus", "name": "Opus", "full": "claude-opus-5-5", "effort": "medium", "desc": N_("For complex reasoning.")},
+        {"id": "sonnet", "name": "Sonnet", "full": "claude-sonnet-5-5", "effort": "medium", "desc": N_("For everyday work.")},
+        {"id": "haiku", "name": "Haiku", "full": "claude-haiku-5-5", "effort": "medium", "desc": N_("Fast, for simple tasks.")},
     ],
     "codex": [
         {"id": "gpt-6.2-astra", "name": "GPT-6.2 Astra", "desc": N_("For demanding work.")},
@@ -177,8 +180,31 @@ def env(model: str = "", effort: str = "") -> dict[str, str]:
     return {"LABAPP_AGENT_MODEL": model or "", "LABAPP_AGENT_EFFORT": effort or ""}
 
 
-def describe(provider: str, choice: dict | None) -> dict:
-    """The menus for one program: its models (and names typed before), its effort levels, the choice."""
+DEFAULT_NAME_MAX = 28   # (a model name from the program's own settings, shown in "Default (…)")
+
+
+def default_names(provider: str, resolved: dict | None) -> dict:
+    """What "Default" means now, for the menus and the chat's lines: defaultModel (a display name, ""
+    when it can't be told), defaultModelDesc (a known model's description: Fable's says it may use
+    paid usage credits), defaultEffort (a display name, or ""). resolved: defaults.resolve()'s."""
+    r = resolved if isinstance(resolved, dict) else {}
+    value = str(r.get("model") or "")
+    try:
+        value = check_model(value)
+    except ValueError:
+        value = ""   # (never shown unless it's a name the app could pass)
+    m = next((x for x in MODELS.get(provider, []) if value and value in (x["id"], x.get("full"))), None)
+    if m:
+        name, desc = model_name(provider, m["id"]), _(m["desc"])
+    else:
+        name = value if len(value) <= DEFAULT_NAME_MAX else value[:DEFAULT_NAME_MAX - 1] + "…"
+        desc = ""
+    return {"defaultModel": name, "defaultModelDesc": desc, "defaultEffort": effort_name(provider, str(r.get("effort") or ""))}
+
+
+def describe(provider: str, choice: dict | None, resolved: dict | None = None) -> dict:
+    """The menus for one program: its models (and names typed before), its effort levels, the choice,
+    and what Default means now (resolved: defaults.resolve()'s; none: plain Default)."""
     c = choice if isinstance(choice, dict) else {}
     typed = [t for t in c.get("typed") or [] if isinstance(t, str) and t and t not in known(provider)]
     model = c.get("model") or ""
@@ -187,4 +213,4 @@ def describe(provider: str, choice: dict | None) -> dict:
             "typed": typed[:TYPED_KEEP],
             "efforts": [{**e, "name": _level_name(e["id"]), "desc": _(e["desc"])} for e in EFFORTS.get(provider, [])], "model": model, "effort": effort,
             "modelName": model_name(provider, model), "effortName": effort_name(provider, effort),
-            "midway": MIDWAY.get(provider, "new")}
+            "midway": MIDWAY.get(provider, "new"), **default_names(provider, resolved)}
