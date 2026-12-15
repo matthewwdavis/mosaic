@@ -21,7 +21,6 @@ import base64
 import hashlib
 import json
 import os
-import shutil
 import subprocess
 import sys
 import threading
@@ -32,6 +31,7 @@ import urllib.request
 import zipfile
 
 from .i18n import _
+from . import kept as _kept
 
 # What the app says of itself (configure), once, before anything here is used:
 #   app           its name, as releases and the installer's notes (etc/<app>) have it
@@ -184,14 +184,14 @@ class Keystore:
                 return None
         if op == "delete":
             try:
-                os.remove(path)
+                _kept.remove(path)
             except OSError:
                 pass
             return None
         fd = os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(value)
-        os.replace(path + ".tmp", path)
+        _kept.replace(path + ".tmp", path)
         return None
 
     def _keychain(self, op: str, value: str | None = None):
@@ -485,7 +485,7 @@ def _waiting_notice(version: str):
 def extract(zip_path: str, dest: str) -> str:
     """Unpack the release ZIP into `dest` (emptied first); returns the folder with the installers."""
     if os.path.isdir(dest):
-        shutil.rmtree(dest)
+        _kept.rmtree(dest)   # (Windows: the last update's files a virus scanner is still reading are waited for)
     os.makedirs(dest)
     root = os.path.realpath(dest)
     with zipfile.ZipFile(zip_path) as z:
@@ -512,9 +512,9 @@ def _read(path: str) -> str:
 def _remove(path: str) -> None:
     try:
         if os.path.isdir(path):
-            shutil.rmtree(path)
+            _kept.rmtree(path)
         elif os.path.exists(path):
-            os.remove(path)
+            _kept.remove(path)
     except OSError:
         pass
 
@@ -561,13 +561,7 @@ class Updater:
         tmp = f"{path}.{os.getpid()}.tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(self.state, fh, indent=1)
-        for _attempt in range(25):
-            try:
-                os.replace(tmp, path)
-                return
-            except PermissionError:   # Windows: another copy of the app reading it at that moment
-                time.sleep(0.02)
-        os.replace(tmp, path)
+        _kept.replace(tmp, path)   # (Windows: tried again while another copy of the app reads it)
 
     def kind(self) -> str:
         if self._kind is None:
@@ -805,7 +799,7 @@ class Updater:
         if (size is not None and got != size) or (sha256 and digest.hexdigest() != sha256):
             _remove(dest + ".part")
             raise UpdateError(f"{name} doesn't match the signed release (it may be damaged)")
-        os.replace(dest + ".part", dest)
+        _kept.replace(dest + ".part", dest)   # (Windows: a virus scanner reads a new download first)
         return dest
 
     def _get(self, path: str):

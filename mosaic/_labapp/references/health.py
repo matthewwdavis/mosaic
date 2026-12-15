@@ -26,6 +26,7 @@ from . import format as fmt
 from . import ids as idmod
 from . import lookup
 from . import preprintrule as rule
+from .. import kept as _kept
 from .lookup import Http, LookupFailed, Refused, Unreachable
 from .match import arxiv_id, first_family
 
@@ -79,7 +80,7 @@ class Retractions:
         tmp = f"{self.path}.{os.getpid()}.tmp"
         with gzip.open(tmp, "wt", encoding="utf-8") as fh:
             json.dump({"fetched": time.time(), "dois": dois}, fh)
-        os.replace(tmp, self.path)
+        _kept.replace(tmp, self.path)   # (Windows: tried again while the other process reads it)
         self._dois, self.fetched = dois, time.time()
         return dois
 

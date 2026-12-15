@@ -31,6 +31,7 @@ import time
 import zipfile
 
 from . import format as fmt
+from .. import kept as _kept
 
 APP = "archive"            # who upgrades, as "upgraded.by" says it ("archive <version>": archive sets it at start)
 BY = "archive"             # the upgrade checkpoint's author (the same on every device)
@@ -236,7 +237,7 @@ def make_backup(lib, folder: str | None = None) -> str | None:
                 z.writestr(rel, repo[sha].data)
             z.writestr(".archive-backup.json", fmt.dumps({"library": lib.id, "name": lib.name, "checkpoint": head.decode(),
                                                             "format": fmt.format_of(lib.meta), "made": fmt.now()}))
-        os.replace(tmp, path)
+        _kept.replace(tmp, path)
         repo.refs[BACKUP_REF] = head
         return path
     finally:

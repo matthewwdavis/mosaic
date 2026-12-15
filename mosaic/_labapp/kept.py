@@ -9,7 +9,11 @@ prose: the saved parts by the document's id), so those stay in the apps. What th
 - **sweeping** the ones nothing uses any more, and the room a folder takes (sweep, tree_bytes);
 - which copies to **keep as they age** (thin: all from the last hour, then one an hour, a day, a
   week, a month);
-- small JSON files written whole or not at all (write_json, read_json);
+- small JSON files written whole or not at all (write_json, read_json), and any file so
+  (write_bytes, write_text);
+- on Windows, a file someone else has open just then (a virus scanner, the search indexer, the
+  app's other process reading it) waited for a moment instead of failing: moved into place
+  (replace), removed (remove, discard, rmtree) or read (read_bytes);
 - one name for a file however it's spelled (same_path, path_key);
 - **who has a folder open** (OwnerLocks): a lock the system frees however the app stops, so a
   folder whose lock is free was left by a crash.
@@ -32,6 +36,7 @@ HOUR, DAY = 3600, 86400
 # Small files ------------------------------------------------------------------------------------
 
 REPLACE_WAIT = 2.0   # s a move into place is tried again on Windows while the file is open elsewhere
+ON_WINDOWS = os.name == "nt"   # (tests set it: Windows' refusals made on any system)
 
 
 def replace(src: str, dest: str, wait: float = REPLACE_WAIT) -> None:
@@ -42,8 +47,23 @@ def replace(src: str, dest: str, wait: float = REPLACE_WAIT) -> None:
         try:
             os.replace(src, dest)
             return
-        except PermissionError:
-            if os.name != "nt" or time.monotonic() > deadline:
+        except PermissionError as exc:
+            if not _held(exc) or time.monotonic() > deadline:
+                raise
+            time.sleep(0.02)
+
+
+def again_while_held(fn, *args, wait: float = REPLACE_WAIT):
+    """fn(*args), called again for up to `wait` seconds while Windows refuses a file it moves into
+    place because someone has that file open just then. Only for a step that changed nothing when
+    it was refused, so trying it again is the same step: git's compare-and-set of a ref (dulwich
+    moves the ref's lock file over the ref, and takes the lock away when that's refused)."""
+    deadline = time.monotonic() + wait
+    while True:
+        try:
+            return fn(*args)
+        except PermissionError as exc:
+            if not _held(exc) or time.monotonic() > deadline:
                 raise
             time.sleep(0.02)
 
@@ -58,8 +78,98 @@ def remove(path: str, wait: float = REPLACE_WAIT) -> None:
             return
         except FileNotFoundError:
             return
-        except PermissionError:
-            if os.name != "nt" or time.monotonic() > deadline:
+        except PermissionError as exc:
+            if not _held(exc) or time.monotonic() > deadline:
+                raise
+            time.sleep(0.02)
+
+
+def _held(exc: OSError) -> bool:
+    """Whether an error is Windows saying someone has the file open just then (WinError 5, Access
+    is denied, or 32, a sharing violation; 5 is also what a file being deleted answers)."""
+    return (ON_WINDOWS or os.name == "nt") and isinstance(exc, PermissionError)
+
+
+def discard(path: str, wait: float = REPLACE_WAIT) -> bool:
+    """A file of the app's own that should go (a part-written copy, a scratch file) removed as
+    remove() does, but never an error: one still held after the wait is left for later. Whether it
+    is gone."""
+    try:
+        remove(path, wait)
+        return True
+    except OSError:
+        return not os.path.lexists(path)
+
+
+def rmtree(path: str, wait: float = REPLACE_WAIT) -> None:
+    """A folder removed with what's in it, each file tried again for up to `wait` seconds while
+    Windows says someone has it open (as remove), read-only ones too (git's objects are; Windows
+    won't delete them otherwise). A folder already gone is no trouble; what still can't go raises."""
+    deadline = time.monotonic() + wait
+
+    def again(func, p, exc):
+        exc = exc if isinstance(exc, BaseException) else exc[1]   # (onerror's exc_info, before 3.12)
+        if isinstance(exc, FileNotFoundError):
+            return
+        while True:
+            try:
+                for q in (os.path.dirname(p), p):   # (Windows: the file read-only; POSIX: its folder)
+                    if os.path.exists(q) and not os.access(q, os.W_OK):
+                        os.chmod(q, 0o700)
+                func(p)
+                return
+            except FileNotFoundError:
+                return
+            except PermissionError as err:
+                if not _held(err) or time.monotonic() > deadline:
+                    raise
+                time.sleep(0.02)
+    if not os.path.lexists(path):
+        return
+    import sys
+    shutil.rmtree(path, **({"onexc": again} if sys.version_info >= (3, 12) else {"onerror": again}))
+
+
+def write_bytes(path: str, data: bytes, fsync: bool = False, wait: float = REPLACE_WAIT) -> None:
+    """A file written beside itself first, then moved into place (never half a file; replace, so
+    tried again on Windows while someone has it open). The part-written file never stays behind."""
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+    try:
+        with open(tmp, "wb") as fh:
+            fh.write(data)
+            if fsync:
+                fh.flush()
+                os.fsync(fh.fileno())
+        replace(tmp, path, wait)
+    except BaseException:
+        try:
+            remove(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def write_text(path: str, text: str, encoding: str = "utf-8", newline: str | None = "\n", fsync: bool = False,
+               wait: float = REPLACE_WAIT) -> None:
+    """Text written as write_bytes writes (newline as open() takes it: "\n" by default, the same file
+    on every system, as "" is; None: the system's own)."""
+    if newline not in ("\n", ""):
+        text = text.replace("\n", os.linesep if newline is None else newline)
+    write_bytes(path, text.encode(encoding), fsync=fsync, wait=wait)
+
+
+def read_bytes(path: str, wait: float = REPLACE_WAIT) -> bytes:
+    """A file's bytes, tried again for up to `wait` seconds while Windows refuses to open it (it is
+    being replaced or deleted that moment: a file another program is moving into place answers
+    Access is denied). Other errors (not there) raise at once."""
+    deadline = time.monotonic() + wait
+    while True:
+        try:
+            with open(path, "rb") as fh:
+                return fh.read()
+        except PermissionError as exc:
+            if not _held(exc) or time.monotonic() > deadline:
                 raise
             time.sleep(0.02)
 
@@ -77,7 +187,7 @@ def write_json(path: str, data, indent: int | None = None, fsync: bool = False) 
         replace(tmp, path)
     except BaseException:
         try:
-            os.remove(tmp)
+            remove(tmp)
         except OSError:
             pass
         raise
@@ -86,8 +196,7 @@ def write_json(path: str, data, indent: int | None = None, fsync: bool = False) 
 def read_json(path: str, default=None):
     """A JSON file's contents; `default` when it isn't there or can't be read."""
     try:
-        with open(path, encoding="utf-8") as fh:
-            return json.load(fh)
+        return json.loads(read_bytes(path).decode("utf-8"))
     except (OSError, ValueError):
         return default
 
@@ -132,7 +241,7 @@ def link(src: str, dest: str, size: int | None = None) -> bool:
     tmp = f"{dest}.{os.getpid()}.tmp"
     try:
         shutil.copyfile(src, tmp)
-        os.replace(tmp, dest)
+        replace(tmp, dest)
     except BaseException:
         try:
             os.remove(tmp)
@@ -149,7 +258,7 @@ def copy_stream(src, dest: str) -> None:
     try:
         with open(tmp, "wb") as out:
             shutil.copyfileobj(src, out)
-        os.replace(tmp, dest)
+        replace(tmp, dest)
     except BaseException:
         try:
             os.remove(tmp)

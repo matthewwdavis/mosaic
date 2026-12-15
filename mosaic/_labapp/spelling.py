@@ -28,6 +28,7 @@ import os
 import re
 import sys
 import threading
+from . import kept as _kept
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WORDS_FILE = os.path.join(HERE, "dictionaries", "en.txt.gz")
@@ -305,7 +306,7 @@ class LearnedWords:
             tmp = f"{self.path}.{os.getpid()}.tmp"
             with open(tmp, "w", encoding="utf-8", newline="\n") as fh:   # (the same file on every system: no \r\n on Windows)
                 fh.write("".join(f"{w}\n" for w in sorted(dict.fromkeys(now), key=lambda w: (w.lower(), w))))
-            os.replace(tmp, self.path)
+            _kept.replace(tmp, self.path)   # (Windows: tried again while another app reads the list)
             self._seen = None
             return self.words()
         finally:

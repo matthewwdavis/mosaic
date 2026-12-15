@@ -17,6 +17,8 @@ import datetime as dt
 import json
 import os
 
+from .. import kept as _kept
+
 KINDS = ("read", "sent", "proposed", "changed", "refused", "connected")
 KEEP = 2000
 
@@ -63,7 +65,7 @@ class Activity:
             tmp = f"{self.path}.{os.getpid()}.tmp"
             with open(tmp, "w", encoding="utf-8") as fh:
                 fh.writelines(lines[-self.keep:])
-            os.replace(tmp, self.path)
+            _kept.replace(tmp, self.path)   # (Windows: tried again while the other process reads it)
 
     def list(self, limit: int = 200) -> list[dict]:
         out = []
@@ -80,6 +82,6 @@ class Activity:
 
     def clear(self) -> None:
         try:
-            os.remove(self.path)
+            _kept.remove(self.path)
         except OSError:
             pass

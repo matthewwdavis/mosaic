@@ -117,7 +117,7 @@ class Library:
         try:
             lib.__init__(path, objects_dir)
         finally:
-            os.remove(placeholder)
+            kept.remove(placeholder)
         return lib
 
     # The lock -------------------------------------------------------------------------------------
@@ -1209,9 +1209,16 @@ class Library:
         dest = os.path.join(self.objects_dir, sha)
         if not os.path.exists(dest):
             os.makedirs(self.objects_dir, exist_ok=True)
-            tmp = f"{dest}.{os.getpid()}.tmp"
+            tmp = f"{dest}.{os.getpid()}.{threading.get_ident()}.tmp"
             shutil.copyfile(file_path, tmp)
-            os.replace(tmp, dest)
+            try:
+                kept.replace(tmp, dest)
+            except PermissionError:
+                # (Windows: the same file kept a moment ago by another thread or program and open in
+                # a reader: the bytes are the same, so the one there stays)
+                kept.remove(tmp)
+                if not os.path.exists(dest):
+                    raise
         ext = (ext or os.path.splitext(file_path)[1] or ".bin").lstrip(".").lower()
         rel = fmt.file_path(sha, ext)
         if pointer and fmt.files_kind(self.meta) == "lfs" and not os.path.exists(self._abs(rel)):
@@ -1677,10 +1684,10 @@ class Library:
                             _write_bytes(self._abs(rel), data)
                             blobs[rel] = (_blob_id(data), 0o100644)
                     if head is None:
-                        repo.refs.set_symbolic_ref(b"HEAD", MAIN)
-                        ok = repo.refs.add_if_new(MAIN, theirs_b)
+                        _ref(repo.refs.set_symbolic_ref, b"HEAD", MAIN)
+                        ok = _ref(repo.refs.add_if_new, MAIN, theirs_b)
                     else:
-                        ok = repo.refs.set_if_equals(MAIN, head, theirs_b)
+                        ok = _ref(repo.refs.set_if_equals, MAIN, head, theirs_b)
                     if not ok:
                         raise LibraryError(_("The library's checkpoints changed under it; try again"))
                     _update_index(repo, self.path, blobs)
@@ -1815,6 +1822,13 @@ def _changed_paths(repo, old_tree, new_tree) -> list[str]:
     return sorted(out)
 
 
+def _ref(op, *args):
+    """A ref changed (op: one of dulwich's repo.refs methods), again a moment later when Windows
+    refused it because another thread was reading the ref just then: the change is a
+    compare-and-set that changed nothing when refused, so it's the same change tried again."""
+    return kept.again_while_held(op, *args)
+
+
 def _commit(repo, head, root: str, paths: list[str], message: str, by: str, known: dict | None = None,
             extra_parents: tuple = (), when: int | None = None) -> bytes | None:
     """A commit of these paths as they are in the working folder (missing: removed), on top of head;
@@ -1897,9 +1911,9 @@ def _commit(repo, head, root: str, paths: list[str], message: str, by: str, know
         for o in new_objects:
             store.add_object(o)
     if head is None:
-        repo.refs.set_symbolic_ref(b"HEAD", MAIN)
-        repo.refs.add_if_new(MAIN, c.id)
-    elif not repo.refs.set_if_equals(MAIN, head, c.id):
+        _ref(repo.refs.set_symbolic_ref, b"HEAD", MAIN)
+        _ref(repo.refs.add_if_new, MAIN, c.id)
+    elif not _ref(repo.refs.set_if_equals, MAIN, head, c.id):
         raise LibraryError(_("The library's checkpoints changed under it; try again"))
     # (git's index, for the paths changed, so the folder reads as a clean git working copy)
     try:

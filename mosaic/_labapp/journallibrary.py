@@ -59,6 +59,11 @@ import urllib.request
 from . import journalfile
 
 try:
+    from . import kept as _kept
+except ImportError:   # (a copy limited to the journal modules, tools/vendor.py --only journal: files moved as they are)
+    _kept = None
+
+try:
     from .i18n import N_, _
 except ImportError:   # (a copy limited to the journal modules, tools/vendor.py --only journal: English)
     def N_(english: str) -> str:
@@ -383,9 +388,16 @@ def _root(cache: str | None) -> str:
 def _write_atomic(path: str, data: bytes) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=os.path.dirname(path))
-    with os.fdopen(fd, "wb") as fh:
-        fh.write(data)
-    os.replace(tmp, path)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        (_kept.replace if _kept else os.replace)(tmp, path)   # (Windows: tried again while another app reads the file)
+    except BaseException:
+        try:
+            (_kept.remove if _kept else os.remove)(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def _now() -> datetime.datetime:

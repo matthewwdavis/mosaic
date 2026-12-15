@@ -727,11 +727,13 @@ class Store:
     def _ref(self, op: str, ref: bytes, *args) -> bool:
         """A ref changed (op: dulwich's "set_if_equals", "add_if_new" or "remove_if_equals"). Only
         ever done holding the store's lock, so a ref's lock file found then was left by a change
-        stopped half way (the app killed): it's removed and the change made, never refused."""
+        stopped half way (the app killed): it's removed and the change made, never refused. Windows
+        refusing it because another thread was reading the ref just then: tried again a moment later
+        (a compare-and-set that changed nothing when refused)."""
         from dulwich.file import FileLocked
         for attempt in range(3):
             try:
-                return getattr(self.repo.refs, op)(ref, *args)
+                return _kept.again_while_held(getattr(self.repo.refs, op), ref, *args)
             except FileLocked as exc:
                 if attempt == 2 or self._depth == 0:
                     raise

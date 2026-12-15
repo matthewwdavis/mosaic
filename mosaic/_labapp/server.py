@@ -44,6 +44,12 @@ RETRY_FOR = 5.0                # seconds, before giving up on one answer
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "app"
+    # One connection for many requests (HTTP/1.1, as the editor's browser asks): a connection opened
+    # for every request (HTTP/1.0) left thousands closed behind a window within minutes, and Windows
+    # then refused new ones for a moment ("No buffer space available" before the request went out:
+    # the editor's "Failed to fetch"). Every answer says its length, so the next request follows it.
+    protocol_version = "HTTP/1.1"
+    timeout = 330   # s a connection waits idle for its next request (the browser lets go of one at 300 s)
     ui_dir = ""                    # the folder of the editor's files, served under ui/
     hidden: tuple = ()             # public methods of the api the editor may not call
     csp: str | None = None         # a Content-Security-Policy for the editor's page, if any
@@ -63,7 +69,7 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.write_all(body)
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):   # (its window closed meanwhile)
-            pass
+            self.close_connection = True
         return True
 
     _send = send   # (the name the apps' handlers used before)
@@ -164,6 +170,17 @@ class Handler(BaseHTTPRequestHandler):
     # POST: the editor's calls -------------------------------------------------------------------
 
     def do_POST(self):
+        # The request read whole first, whatever the answer: an answer sent with the request still
+        # unread is lost (closing the connection then resets it, and Windows throws away what was
+        # sent), and on a kept connection the rest would be read as the next request
+        try:
+            length = int(self.headers.get("Content-Length", "0"))   # i18n-ignore (HTTP headers)
+        except ValueError:
+            length = -1
+        too_large = not 0 <= length <= MAX_BODY
+        raw = b"" if too_large else self.rfile.read(length)
+        if too_large:
+            self.close_connection = True   # (what's left of it isn't read)
         rest = self.rest()
         if rest is None:
             return
@@ -174,10 +191,9 @@ class Handler(BaseHTTPRequestHandler):
         caller = getattr(api, "_caller", None)   # the window asking (each request has its own thread)
         method = None
         try:
-            length = int(self.headers.get("Content-Length", "0"))   # i18n-ignore (HTTP headers)
-            if not 0 <= length <= MAX_BODY:
+            if too_large:
                 raise ValueError("the request is too large")
-            req = json.loads(self.rfile.read(length) or b"{}")
+            req = json.loads(raw or b"{}")
             method = req.get("method", "")
             fn = getattr(api, method, None) if isinstance(method, str) else None
             if not isinstance(method, str) or method.startswith("_") or method in self.hidden or not callable(fn) \

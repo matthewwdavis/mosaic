@@ -34,6 +34,7 @@ import sys
 import threading
 import traceback
 import zipfile
+from . import kept as _kept
 
 LOG_BYTES = 1_000_000      # the log file's size before it starts again
 LOG_TAIL = 400_000         # bytes of the log that go in a report
@@ -122,7 +123,7 @@ class Log:
             try:
                 if os.path.exists(self.path) and os.path.getsize(self.path) > limit:
                     os.replace(self.path, self.path + ".1")
-            except OSError:
+            except OSError:   # (never waited for: the log is written on; it is set aside next time)
                 pass
             stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S ")
             out = []
@@ -316,10 +317,10 @@ class Diagnostics:
                 z.writestr("report.json", json.dumps(info, indent=1, ensure_ascii=False))
                 z.writestr("log.txt", self.private(tidy(log)) or "(nothing logged)\n")
                 z.writestr("README.txt", readme)
-            os.replace(path + ".tmp", path)
+            _kept.replace(path + ".tmp", path)
         except BaseException:
             try:
-                os.remove(path + ".tmp")
+                _kept.remove(path + ".tmp")
             except OSError:
                 pass
             raise

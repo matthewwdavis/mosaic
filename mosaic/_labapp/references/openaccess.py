@@ -38,6 +38,7 @@ import uuid
 from . import ids as idmod
 from . import lookup
 from . import pmc
+from .. import kept as _kept
 from .lookup import Http, LookupFailed
 
 UNPAYWALL = "https://api.unpaywall.org/v2"
@@ -286,8 +287,10 @@ def fetch(http: Http, loc: Location, folder: str) -> str:
             raise NotPdf(f"{urllib.parse.urlparse(ans.url or loc.url).netloc} {exc}") from exc   # i18n-ignore (LookupFailed stays English: archive matches its words)
         return path
     except Exception:
-        if os.path.exists(path):
-            os.remove(path)
+        try:
+            _kept.remove(path)   # (Windows: a virus scanner reading the new download is waited for)
+        except OSError:
+            pass
         raise
 
 

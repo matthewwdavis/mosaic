@@ -26,6 +26,7 @@ from email.utils import formatdate
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from xml.sax.saxutils import escape
 
+from . import kept as _kept
 from .fakegithub import FakeGitHubSync, _GitHubSync
 
 
@@ -206,7 +207,7 @@ class _DAV(_Handler):
         tmp = f"{file}.{threading.get_ident()}.partial"
         with open(tmp, "wb") as fh:
             fh.write(data)
-        os.replace(tmp, file)
+        _kept.replace(tmp, file)
         fake.bytes["up"] += len(data)
         self._send(204 if existed else 201)
 

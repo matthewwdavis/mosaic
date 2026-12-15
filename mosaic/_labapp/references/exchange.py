@@ -30,6 +30,8 @@ import json
 import os
 import re
 
+from .. import kept as _kept
+
 FORMATS = {"bib": ("BibTeX", "bib"), "ris": ("RIS", "ris"), "json": ("CSL JSON", "json")}
 MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
 
@@ -277,9 +279,16 @@ def write(refs: list, fmt: str, path: str) -> int:
     """The references written to path (in place, never half written); how many."""
     text = render(refs, fmt)
     tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8", newline="") as fh:
-        fh.write(text)
-    os.replace(tmp, path)
+    try:
+        with open(tmp, "w", encoding="utf-8", newline="") as fh:
+            fh.write(text)
+        _kept.replace(tmp, path)   # (Windows: tried again while an editor or a reference tool reads the file)
+    except BaseException:
+        try:
+            _kept.remove(tmp)
+        except OSError:
+            pass
+        raise
     return len(items_of(refs))
 
 

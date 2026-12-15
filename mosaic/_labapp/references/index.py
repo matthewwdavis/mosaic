@@ -142,6 +142,21 @@ def _fts_term(word: str) -> str:
     return " ".join(f'"{t}"*' for t in toks)
 
 
+class _Closed:
+    """A closed index's connection: what a call still holding it is told. It happens when the library
+    is opened again (another library chosen, or the same one again) while a call to the old one runs."""
+
+    def _say(self, *args, **kwargs):
+        from ..i18n import _
+        from .store import LibraryError
+        raise LibraryError(_("The library was opened again meanwhile; try again"))
+
+    execute = executemany = _say
+
+    def close(self) -> None:
+        pass
+
+
 class Index:
     def __init__(self, library, path: str | None = None):
         self.library = library
@@ -159,6 +174,7 @@ class Index:
     def close(self) -> None:
         with self._lock:
             self.db.close()
+            self.db = _Closed()   # (a call still holding this index: words for the person, not sqlite's)
 
     # The tables --------------------------------------------------------------------------------
 

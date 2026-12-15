@@ -33,6 +33,7 @@ import sys
 import threading
 
 from . import platform as _platform
+from . import kept as _kept
 
 FILE = "applink.json"
 SCHEME = "archive"
@@ -143,7 +144,7 @@ def listen(app: str, handler) -> socketserver.ThreadingTCPServer | None:
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump({"port": srv.server_address[1], "key": srv.key, "pid": os.getpid()}, fh)
-        os.replace(tmp, path)
+        _kept.replace(tmp, path)   # (Windows: tried again while the other app reads it)
     except OSError:
         srv.server_close()
         return None
@@ -160,7 +161,7 @@ def release(srv) -> None:
         with open(srv.path, encoding="utf-8") as fh:
             mine = json.load(fh).get("pid") == os.getpid()
         if mine:
-            os.remove(srv.path)
+            _kept.remove(srv.path)
     except (OSError, ValueError, AttributeError):
         pass
     try:

@@ -67,6 +67,7 @@ MM = 72.0 / 25.4
 
 
 from . import journalfile as _files   # noqa: E402
+from . import kept as _kept   # noqa: E402
 from .i18n import _   # noqa: E402
 
 # The table, made from the built-in journal files (builtin_journals/: each journal's "figures"), sorted
@@ -249,10 +250,10 @@ def write_user(path: str, journals: list[dict]) -> list[dict]:
     try:
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump({"format": FORMAT, "journals": kept}, fh, indent=1, ensure_ascii=False)
-        os.replace(tmp, path)
+        _kept.replace(tmp, path)   # (Windows: tried again while another app reads the list)
     except BaseException:
         try:
-            os.remove(tmp)
+            _kept.remove(tmp)
         except OSError:
             pass
         raise
