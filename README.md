@@ -64,8 +64,8 @@
   objects you can edit, relinked to the PDFs and SVGs your code saved. Export an editable
   PowerPoint file for collaborators.
 - **History.** Go back to any point in a figure's past, name the versions that matter, keep
-  drafts side by side, and compare two versions with what changed marked. Turn it on in
-  Settings when you want it.
+  drafts side by side, and compare two versions with what changed marked. It's on unless you
+  turn it off in Settings.
 - **AI agents, if you want them.** Ask an agent program you already have (Claude Code, Codex or
   Gemini CLI) to work on the figure's files, with a slider for what it may do on its own. It's
   optional: one switch in Settings turns it off.

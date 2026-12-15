@@ -27,7 +27,9 @@ Format 2 (since 2026-12-07; format 1 before: notes inside each reference, "files
                                         "derived"?: {"ocr": {"sha256", "size", "engine", "languages", "made"}}}],
                        "related": {"preprint_of", "published_as", "see_also": [ref ids] (both ways),
                                    "preprints"?: [...]},
-                       "flags", "health", "origin": {"via": "extension" | "identifier" | "pdf" | "manual" |
+                       "flags", "health" (…, "kind"?: {"is": "preprint" | "paper", "by": "hand", "when"}: what
+                                   the person said it is, over what its details say: preprintrule),
+                       "origin": {"via": "extension" | "identifier" | "pdf" | "manual" |
                                    "import:<source>" | "shared" | "document" | "web" | "phone" |
                                    "feed:<feed id>" | ...}, "added", "added_by", "modified", "deleted"}
                       No "notes" (format 1 kept them here; a format-2 reader that finds some folds them

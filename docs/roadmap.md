@@ -320,7 +320,7 @@ Matthew's choices are in brackets.
       other apps as a picture cropped to the objects (PDF on a Mac, SVG, a 600 dpi PNG)
 - [x] History: checkpoints of each figure, File ▸ History… (⌘⇧H) with a small picture of each,
       Save Checkpoint… (⌥⌘S), Restore and Undo Restore, Open as Copy, Drafts, thinning as they
-      age, Settings ▸ History; earlier versions and recovery copies brought in when it's turned on
+      age, Settings ▸ History; earlier versions and recovery copies brought in
 - [x] History's Compare (⌥⌘C): a checkpoint beside the figure as it is, or two checkpoints, what
       changed marked on the pages and listed in words
 - [x] History's Combine: a draft's or a copy's changes brought in, anything changed in both chosen
@@ -343,7 +343,7 @@ Matthew's choices are in brackets.
 - [x] Text formatting through one model of the text, from the Home tab, the keys and the panel to
       the saved document and every export
 - [x] A figure's own file changed outside mosaic is kept before mosaic saves over it (in History,
-      or File ▸ Browse Versions)
+      on or off; one that isn't a figure any more, beside it)
 - [x] AI agents: a ribbon tab (AI Agents) with a chat beside Properties, using an agent program
       already on the computer (Claude Code, Codex, Gemini CLI or a custom command), with a slider
       for what it may do; on by default, and off in Settings ▸ AI agents leaves no trace
@@ -352,9 +352,14 @@ Matthew's choices are in brackets.
       while some wait (someone turning it on later, or copies kept with it off for a while), stay
       where they are, and Browse Versions reads them until they're all in. A figure renamed in the
       Finder before its first save with History still takes up what was brought in for it
-- [ ] Retire the older Browse Versions copies altogether: while History is off they're the only
-      earlier versions a figure has (History is off until turned on), so they stay until what
-      replaces them then is decided
+- [x] History on by default (Matthew, 2026-12-09: "Lets make history on by default so we can
+      remove old code"): on unless the person turns it off (someone who had turned it off keeps it
+      off); one notice in the status bar for someone who used mosaic before; the older keeping
+      retired (kept.py's earlier versions and copies kept while editing, their thinning, File ▸
+      Browse Versions, the one-time offer to turn History on); what it kept brought in for
+      everyone at each start while some aren't in yet, History on or off, and never removed; with
+      History off nothing new is kept but a file changed outside mosaic; the first save with
+      History keeps the file as it was first
 - [ ] Release the above as the next version
 
 ## Acceptance test (test slide)

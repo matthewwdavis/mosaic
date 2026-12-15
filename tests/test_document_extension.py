@@ -17,7 +17,9 @@ LEGACY = [".mosaic", ".figasm"]
 @pytest.fixture
 def api(tmp_path, monkeypatch):
     monkeypatch.setenv("MOSAIC_HOME", str(tmp_path / "home"))
-    return Api()
+    a = Api()
+    yield a
+    a.close_history()   # (History, on by default, finishes its work after a save)
 
 
 def test_one_new_extension_and_the_older_ones():
@@ -102,27 +104,29 @@ def test_a_recovery_copy_left_as_mosaic_is_offered_and_kept_writing(api):
     assert [c["key"] for c in api.delete_autosaves([got["doc-new1"]["path"]])] == []
 
 
-def test_versions_kept_as_mosaic_count_and_keep_their_files(api, tmp_path):
-    from PIL import Image
-    png = tmp_path / "plot.png"
-    Image.new("RGB", (40, 30), (200, 30, 30)).save(png)
-    d = model.new_document("With a picture")
-    [asset] = api.add_files([str(png)])
-    d["assets"][asset["asset_id"]] = asset["asset"]
-    d["pages"][0]["items"].append(model.picture_item(asset["asset_id"], asset["asset"], 10, 10))
-    path = str(tmp_path / "fig.mosaic")
-    api.save_document(d, path)
-    api.save_document(d, path)   # (the first kept as an earlier version)
-    [version] = kept.listing(path)["versions"]
-    # As an earlier mosaic named its kept copies: still listed, read back, and its files stay
-    older = version["path"][:-len(docfile.EXTENSION)] + ".mosaic"
-    os.rename(version["path"], older)
-    kept.prune()
-    [listed] = kept.listing(path)["versions"]
-    assert listed["path"] == older and kept.is_kept(older)
-    assert api.read_kept(older)["doc"]["pages"][0]["items"][0]["type"] == "picture"
-
-
+def test_copies_an_earlier_mosaic_kept_as_mosaic_read_back_and_come_into_history(api, tmp_path):
+    """Copies kept by an earlier mosaic under .mosaic names (mosaic 0.2.0's own, renamed as before
+    .mff): read back with their pictures, and brought into History as the .mff ones are."""
+    import shutil
+    home = os.environ["MOSAIC_HOME"]
+    v020 = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "v020_kept", "home")
+    shutil.copytree(v020, home, dirs_exist_ok=True)   # (copies, never links)
+    older = []
+    for folder, _, names in os.walk(kept.versions_root()):
+        for n in names:
+            if n.endswith(".mff"):
+                p = os.path.join(folder, n)
+                os.rename(p, p[:-4] + ".mosaic")
+                older.append(p[:-4] + ".mosaic")
+    assert len(older) == 5 and all(kept.is_kept(p) for p in older)
+    assert any(api.read_kept(p)["doc"]["pages"][0]["items"] for p in older)
+    api.app_info()
+    import time
+    end = time.time() + 20
+    while time.time() < end and not api._history.importing["done"]:
+        time.sleep(0.02)
+    assert api._history.importing["report"]["checkpoints"] == 7 and not api._history.importing["report"]["skipped"]
+    assert all(os.path.isfile(p) for p in older)
 def test_the_command_line_reads_every_extension_and_names_new_files_mff(tmp_path, capsys):
     for ext in (".mff", *LEGACY):
         src = tmp_path / f"cli{ext}"

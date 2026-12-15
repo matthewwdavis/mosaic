@@ -15,17 +15,25 @@ An app makes one `HistoryService` and:
 - forwards the panel's calls, `history(action, payload)` in its API, to `handle(action, payload)`.
 
 Thinning (the person's rules) runs after each checkpoint and the store's upkeep at most once a day,
-both off the caller's thread; so does a backup when one is due (`backup_target`, historysync.py). Nothing is written while History is off: not even the store's folder.
-The app calls `resume_import()` at its start, so an import the app stopped during goes on (and,
-given `waiting`, one starts whenever earlier copies not yet in History are found), and
-`close()` as it quits: background work stops where it safely can (compacting's git is stopped, a
-backup between its steps, the import between copies; a transfer waiting on the network is left to
-its process), is waited for a few seconds at most, then the store is closed, or left open (and the
-log says so) while anything still reads it: never closed under a reader.
+both off the caller's thread; so does a backup when one is due (`backup_target`, historysync.py).
+
+**History is on unless the person turned it off** (since 9 Dec 2026; history.settings tells a
+History never switched, which follows the default, from one switched off). While it's off nothing
+new is kept, with two exceptions that only ever keep what would otherwise be lost: the earlier
+copies the app kept before History are brought in (below), and `keep_outside` keeps a file
+something else changed before the app saves over it. A store is never made for anything else.
+
+The app calls `resume_import()` at its start: the app's earlier kept copies (historyimport.py) are
+brought in for everyone, History on or off, in the background, whenever some aren't in yet (given
+`waiting`), and an import the app stopped during goes on (counted in `importing`; the panel and,
+once it has run a few seconds, a notice say how far it is). Then `welcome(existing)` gives the one
+quiet notice for someone who used the app before History came on by default. `close()` as it
+quits: background work stops where it safely can (compacting's git is stopped, a backup between
+its steps, the import between copies; a transfer waiting on the network is left to its process),
+is waited for a few seconds at most, then the store is closed, or left open (and the log says so)
+while anything still reads it: never closed under a reader.
 
 The person's settings live in the app's own preferences, under "history" (`prefs_get`/`prefs_set`).
-Importing the app's earlier kept copies (historyimport.py) starts when History is first switched on
-(`start_import`), in the background; the panel shows how it's going ("import" in `handle`).
 """
 from __future__ import annotations
 
@@ -38,10 +46,12 @@ from . import history as _h
 from . import historysync as _sync
 from .history import HistoryError, Stopped, Store
 from . import kept as _kept
+from .i18n import _
 from .kept import same_path as _same
 
 UPKEEP_EVERY = 24 * 3600     # s between the store's upkeep (prune, pack)
 CLOSE_WAIT = 5.0             # s close() waits for background work at the most (an app quitting)
+IMPORT_NOTICE_AFTER = 4.0    # s an import runs before a notice says how far it is (a short one says nothing)
 # What the panel can't do while History is off (it can look, Restore, Undo Restore, Open as Copy)
 OFF_REFUSED = ("name", "delete", "new_version", "switch_version", "rename_version", "delete_version",
                "undelete_version", "backup_now")
@@ -101,7 +111,9 @@ class HistoryService:
         self._guard = threading.Lock()
         self._last: dict[str, float] = {}       # doc -> when its last checkpoint was made (this run)
         self._upkept: float | None = None        # when the store's upkeep last ran (upkeep.json, any run)
-        self.importing: dict = {"running": False, "done": False, "report": None, "error": None, "step": ""}
+        # The import of earlier copies: how far it is (count of total copies; total 0: not known)
+        self.importing: dict = {"running": False, "done": False, "report": None, "error": None, "step": "",
+                                "count": 0, "total": 0}
         self._idle = threading.Condition()       # guards the three below; told when work ends
         self._threads: set[threading.Thread] = set()   # background work running (upkeep, backups, the import)
         self._calls = 0                          # calls using the store just now (`_call`)
@@ -119,10 +131,14 @@ class HistoryService:
         return self.rules()["enabled"]
 
     def set_rules(self, changes: dict) -> dict:
-        """The person changed settings (only the keys given); the whole of them back. Switching
-        History on the first time starts the import of earlier copies."""
+        """The person changed settings (only the keys given); the whole of them back. The switch
+        given ("enabled") is theirs from now on ("chosen"), whatever the default. Switching History
+        on brings in whatever earlier copies aren't in yet."""
+        changes = dict(changes or {})
+        if "enabled" in changes and "chosen" not in changes:
+            changes["chosen"] = True
         before = self.rules()
-        after = _h.settings({**before, **(changes or {})})
+        after = _h.settings({**before, **changes})
         self._prefs_set(after)
         if after["enabled"] and not before["enabled"]:
             self.note("switched on")
@@ -302,6 +318,47 @@ class HistoryService:
         self._last[doc] = e["t"]
         return e
 
+    @_call
+    def keep_first(self, doc: str, path: str, files_fn, name: str | None = None) -> dict | None:
+        """History on: the file at `path` as it is, kept before the document's first save there
+        with History (prepare_save gave it an id or it took one up: "changed"; or History doesn't
+        know its id: "new"), at the file's own time, unless History's newest checkpoint of it is
+        the same. So that save never goes over something History hasn't got: a document saved
+        before History (whose earlier versions were brought in, but not the file as it is), or one
+        another program wrote. (The apps' old keeping kept the file saved over each time; History
+        keeps each save instead, which covers every save after the first.) files_fn(): the
+        file's checkpoint files (None, or it fails: nothing kept). Its entry, or None."""
+        if not self.enabled() or not os.path.isfile(path):
+            return None
+        try:
+            files = files_fn()
+        except Exception as exc:   # noqa: BLE001 (not a document the app can read: nothing to keep it as)
+            self.note(f"the file before its first save couldn't be read: {type(exc).__name__}: {exc}")
+            return None
+        if not files:
+            return None
+        e = self.store.checkpoint(doc, files, kind="save", t=os.path.getmtime(path), path=path, name=name,
+                                  info={"first": "the file as it was before its first save with History"})
+        self._made(doc, e)
+        return e
+
+    @_call
+    def keep_outside(self, doc: str, files: dict, note: str, path: str | None = None, words: int | None = None,
+                     name: str | None = None, why: str = "a file changed outside the app kept before saving over it") -> dict:
+        """A version of the document about to be lost, kept as a named checkpoint whatever the
+        setting: its file as something else changed it (another program, an AI agent), just before
+        the app saves over it. With History off this is the one thing kept (so nothing ever
+        replaces a file's contents without a copy): History's store is made for it if need be, the
+        panel can look at it, restore it or open it as a copy. The app gives the id the document's
+        file carries, or one it gives the document now. Its entry. (prose keeps the copy it sends
+        to Google Docs or as Word the same way, so Bring Back finds what was sent: `why` says so in
+        the log.)"""
+        e = self.store.checkpoint(doc, files, kind="named", note=note, named=True, path=path, words=words, name=name)
+        if not self.enabled():
+            self.note(f"{why} (History is off)")
+        self._made(doc, e)
+        return e
+
     def _made(self, doc: str, e: dict) -> None:
         self._last[doc] = e["t"]
         if not self.enabled():   # (History off: a restore keeps its checkpoint, but no upkeep runs)
@@ -323,8 +380,10 @@ class HistoryService:
                 pass
 
     def notices(self) -> list[dict]:
-        """Notices not yet fetched (handle("notices")), oldest first, each once: {"kind": "size",
-        "text", "bytes", "warn_gb", "action": "settings"}."""
+        """Notices not yet fetched (handle("notices")), oldest first, each once: {"kind", "text",
+        "action"}: "size" (all history past the limit set; "bytes", "warn_gb"; action "settings"),
+        "history_on" / "history_off" (`welcome`; action "settings"), "import" (earlier copies being
+        brought in a while: "count", "total"; action "import": the notice follows handle("import"))."""
         out, self._notices = self._notices, []
         return out
 
@@ -666,25 +725,40 @@ class HistoryService:
 
     # The import ----------------------------------------------------------------------------------
 
-    def start_import(self) -> bool:
-        """Bring in the app's earlier kept copies, in the background (once; again only adds what's
-        new). False if there's nothing to do it with, or it's running."""
+    def start_import(self, total: int | None = None) -> bool:
+        """Bring in the app's earlier kept copies, in the background (again only adds what's new),
+        History on or off: they're only read, never changed or removed. How far it is:
+        `importing` ("count" of "total" copies; handle("import")); once it has run
+        IMPORT_NOTICE_AFTER seconds, one notice ("import") says it's going on (the app's notice
+        follows it to the end). Closing stops it between copies; it goes on at the next start.
+        total: how many copies wait, when the caller has counted them (else counted in the
+        background: on a big store that takes a second or so). False if there's nothing to do it
+        with, or it's running."""
         if self._importer is None or self.importing["running"]:
             return False
         before = self.importing
-        self.importing = {"running": True, "done": False, "report": None, "error": None, "step": "Starting…"}
+        self.importing = {"running": True, "done": False, "report": None, "error": None, "step": "Starting…",
+                          "count": 0, "total": total or 0}
+        began, told = time.monotonic(), []
 
         def progress(step):   # (between copies: closing stops it there, nothing half brought in)
             self._go_on()
             self.importing["step"] = step
+            self.importing["count"] += 1
+            if not told and time.monotonic() - began >= IMPORT_NOTICE_AFTER:
+                told.append(True)
+                self._tell(import_notice(self.importing))
 
         def run():
             try:
+                if total is None:
+                    self.importing["total"] = self.waiting()
                 rep = self._importer(self.store, progress)
                 os.makedirs(self.root, exist_ok=True)
                 _kept.write_json(os.path.join(self.root, "imported.json"), {"t": time.time(), "report": _plain(rep)}, indent=1)
                 self.importing.update(running=False, done=True, report=_plain(rep), step="")
-                self.note("earlier copies brought in: " + _summary(rep))
+                self.note("earlier copies brought in: " + _summary(rep)
+                          + f" in {time.monotonic() - began:.0f} s" + ("" if self.enabled() else " (History is off)"))
             except Stopped:   # (imported.json not written: it goes on at the next start, resume_import)
                 self.importing.update(running=False, done=False, step="")
                 self.note("bringing in earlier copies stopped: the app is closing (it goes on at the next start)")
@@ -696,21 +770,25 @@ class HistoryService:
             return False
         return True
 
-    def resume_import(self) -> bool:
-        """At the app's start: an import that didn't finish (the app stopped meanwhile) goes on, and
-        (given `waiting`) one starts whenever earlier copies not in History yet are found: kept
-        since the last import (by the app while History was off, or an older copy of the app), or
-        never brought in. Nothing while History is off."""
-        if not self.enabled() or self._importer is None:
+    def resume_import(self, go_on=None) -> bool:
+        """At the app's start, History on or off: the earlier copies the app kept before History
+        that aren't in it yet (given `waiting`) are brought in, in the background, so they can be
+        looked at, restored or opened as a copy from the History panel: never brought in, kept by
+        an older copy of the app since, or left by an import the app stopped during. With History
+        on, an import that never finished (no imported.json) goes on too. Nothing to bring in and
+        History off: nothing is written, no store made. go_on: asked after counting what waits (a
+        second or more on a big store, so the app counts away from its start): False, the app is
+        quitting meanwhile, and nothing starts."""
+        if self._importer is None:
             return False
-        if not os.path.isfile(os.path.join(self.root, "imported.json")):
-            self.note("bringing in earlier copies again: the last time didn't finish")
+        if self.enabled() and not os.path.isfile(os.path.join(self.root, "imported.json")):
+            self.note("bringing in earlier copies: the first time, or the last time didn't finish")
             return self.start_import()
         n = self.waiting()
-        if not n:
+        if not n or (go_on is not None and not go_on()):
             return False
-        self.note(f"bringing in earlier copies: {n} not in History yet")
-        return self.start_import()
+        self.note(f"bringing in earlier copies: {n} not in History yet" + ("" if self.enabled() else " (History is off)"))
+        return self.start_import(n)
 
     def waiting(self) -> int:
         """How many earlier kept copies an import would still bring in (0 when the app can't tell)."""
@@ -721,6 +799,27 @@ class HistoryService:
         except Exception as e:   # noqa: BLE001 (a count that can't be made: nothing waits)
             self.note(f"couldn't count the earlier copies waiting: {type(e).__name__}")
             return 0
+
+    def welcome(self, existing: bool) -> dict | None:
+        """At the app's start: the one quiet notice for someone who used the app before History came
+        on by default (`existing`: the app's own say, its settings or earlier copies found), given
+        once (settings' told_default): History is on now, what it does, where it is and how to turn
+        it off ("on"); or, for someone who had turned it off, that it stays off and nothing new is
+        kept when they save, the copies kept before being in History now ("off"). Nothing for
+        someone new, or who turned History on themselves. The notice, or None."""
+        r = self.rules()
+        if r["told_default"]:
+            return None
+        notice = None
+        if existing and not r["chosen"]:
+            notice = default_notice(self.app, r)
+        elif existing and not r["enabled"]:
+            notice = off_notice(self.app)
+        self._prefs_set(_h.settings({**r, "told_default": True}))
+        if notice:
+            self.note("told History is " + ("on now (the default)" if notice["kind"] == "history_on" else "off, as set"))
+            self._tell(notice)
+        return notice
 
     # The panel's calls ---------------------------------------------------------------------------
 
@@ -821,6 +920,41 @@ class HistoryService:
             self._report(got, "clean up")
             return {"thinned": thinned, "freed": max(0, before - after), "bytes": after}
         raise HistoryError(f"History can't do “{action}”.")
+
+
+# The quiet notices about History itself (each app shows them with web/history.js historyNotice) ----
+
+def default_notice(app: str, rules: dict | None = None) -> dict:
+    """History came on by default for someone who used the app before (`welcome`)."""
+    n = (rules or {}).get("every_minutes") or 0
+    if n:
+        text = _("History is now on: {app} keeps a checkpoint of each document on this computer each time you "
+                 "save it and every {n, plural, one {minute} other {# minutes}} while you edit, with the earlier "
+                 "versions it kept before. File ▸ History… shows them; Settings ▸ History turns it off.", app=app, n=n)
+    else:
+        text = _("History is now on: {app} keeps a checkpoint of each document on this computer each time you "
+                 "save it, with the earlier versions it kept before. File ▸ History… shows them; Settings ▸ "
+                 "History turns it off.", app=app)
+    return {"kind": "history_on", "text": text, "action": "settings"}
+
+
+def off_notice(app: str) -> dict:
+    """History stays off for someone who turned it off (`welcome`): nothing new is kept now."""
+    return {"kind": "history_off", "action": "settings",
+            "text": _("History stays off, as you set it, so {app} no longer keeps an earlier version when you "
+                      "save. The ones it kept before are in File ▸ History…, to look at, restore or open as a copy; "
+                      "Settings ▸ History turns History on.", app=app)}
+
+
+def import_notice(state: dict) -> dict:
+    """An import of earlier copies going on a while (`start_import`); the app's notice asks
+    handle("import") how far it is until it's done."""
+    count, total = int(state.get("count") or 0), int(state.get("total") or 0)
+    if total:
+        text = _("Bringing earlier versions into History: {count} of {total}…", count=count, total=total)
+    else:
+        text = _("Bringing earlier versions into History…")
+    return {"kind": "import", "action": "import", "text": text, "count": count, "total": total}
 
 
 def _plain(rep):

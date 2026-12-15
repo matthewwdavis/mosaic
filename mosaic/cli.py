@@ -54,13 +54,14 @@ def cmd_export(args) -> int:
             print(f"--save writes a mosaic document ({docfile.EXTENSION}), not a .json one", file=sys.stderr)
             return 2
         if args.save and got["changed"] and not args.dry_run:
-            # Saved as the app saves it: the file as it was kept under File > Browse Versions, or with
-            # History on (Settings ▸ History) a checkpoint of the figure saved
+            # Saved as the app saves it: with History on (Settings ▸ History; on unless turned off)
+            # a checkpoint of the figure saved
             from .app.api import Api
             api = Api()
             saved = api.save_document(doc, src, remember=False)
             if saved.get("ask"):   # (a copy made outside mosaic, its history asked about: its own, from the original's)
                 saved = api.save_document(doc, src, choice="own", remember=False)
+            api.close_history()   # (History's work after the checkpoint finished before this ends, as the app's is)
             report["warnings"] += saved["warnings"]
             report["saved"] = src
     if args.journal:

@@ -34,7 +34,7 @@ what a document remembers of them (the version sent to Google Docs) still finds 
 The engine knows nothing about figures or manuscripts: an app hands it the files a checkpoint holds
 ({"document.json": bytes, "assets/<name>": a file's path or bytes}) and reads them back the same way.
 It never writes a checkpoint unless the app asks; whether History is on, and every rule it follows,
-is the person's (`settings`), off until they turn it on.
+is the person's (`settings`): on unless they turn it off (since 9 Dec 2026).
 """
 from __future__ import annotations
 
@@ -71,9 +71,14 @@ _VERSION_RE = re.compile(r"v\d{1,6}")
 
 # The person's settings -------------------------------------------------------------------------
 
-# Every knob, with what it is once History is on. History itself is off until they turn it on.
+# Every knob, with what it is once History is on. History itself is on unless the person turned it
+# off (since 9 Dec 2026, Matthew's decision; it was off until turned on before): "chosen" says
+# whether "enabled" is theirs, so a History never switched follows this default.
 DEFAULTS: dict = {
-    "enabled": False,            # keep a history of my documents
+    "enabled": True,             # keep a history of my documents
+    "chosen": False,             # the person switched it on or off themselves (else: the default)
+    "told_default": False,       # the one notice about History being on (or kept off) was given
+    "told_off": False,           # what turning it off means was said (the first time it was)
     "on_save": True,             # a checkpoint each time the document is saved
     "every_minutes": 10,         # a checkpoint every N minutes of unsaved editing (0: never)
     "keep_all_hours": 1,         # every checkpoint from the last N hours
@@ -94,9 +99,15 @@ _CHOICES = {"every_minutes": (0, 5, 10, 30), "after": ("monthly", "delete"),
 
 
 def settings(given: dict | None) -> dict:
-    """The person's history settings, whole: what they set, where it's sensible, else the default."""
+    """The person's history settings, whole: what they set, where it's sensible, else the default.
+    Whether History is on is the person's only once they chose ("chosen"); otherwise it's the
+    default (on). Settings written before choices were recorded (no "chosen") were only ever
+    written by the person's own switch (Settings ▸ History's other knobs are greyed out while
+    it's off, and declining the old one-time offer wrote nothing here), so their "enabled", on or
+    off, counts as chosen; with no settings at all, nothing was chosen."""
+    given = given if isinstance(given, dict) else {}
     out = dict(DEFAULTS)
-    for k, v in (given or {}).items():
+    for k, v in given.items():
         if k not in DEFAULTS:
             continue
         d = DEFAULTS[k]
@@ -108,6 +119,12 @@ def settings(given: dict | None) -> dict:
                 out[k] = v
         elif isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0:
             out[k] = int(v) if isinstance(d, int) and float(v).is_integer() else float(v)   # (half an hour stays half)
+    chosen = given.get("chosen")
+    if not isinstance(chosen, bool):   # (from before 9 Dec 2026: only the person's switch wrote "enabled")
+        chosen = isinstance(given.get("enabled"), bool)
+    out["chosen"] = chosen
+    if not chosen:
+        out["enabled"] = DEFAULTS["enabled"]
     return out
 
 
@@ -210,6 +227,7 @@ class Store:
         self._repo = None
         self._blobs: dict[tuple, bytes] = {}        # (path, size, mtime_ns, inode) -> blob id
         self._index: dict[str, tuple] = {}          # doc -> (refs it was made from, {cid: commit id})
+        self._listed: dict[str, tuple] = {}         # record file -> (its size, time and inode, the record): documents()
         self._busy = 0                              # checkpoints being added out of line (add_older)
         self.unreadable: set[str] = set()          # documents whose record couldn't be read (documents())
         self.repaired: set[str] = set()            # documents whose record was rebuilt (`repair`), to be logged
@@ -492,13 +510,28 @@ class Store:
         """Every document the store keeps, newest record first: {"id", "name", "path"}."""
         folder = os.path.join(self.root, "documents")
         out = []
-        for n in os.listdir(folder) if os.path.isdir(folder) else []:
+        for entry in os.scandir(folder) if os.path.isdir(folder) else []:
+            n = entry.name
             if n.endswith(".json") and _ID_RE.fullmatch(n[:-5]):
+                # (a record read again only when its file is another: each is written beside
+                # itself and moved into place, so a change is a new inode. Thousands of documents
+                # are listed for each figure an import brings in, by find_by_path)
                 try:
-                    rec = self.record(n[:-5], wait=0.5)
-                except HistoryError:   # (an unreadable record, say empty after the power went: the
-                    self.unreadable.add(n[:-5])   # others are listed still; the app's log says which)
+                    st = entry.stat()
+                    same = (st.st_size, st.st_mtime_ns, st.st_ino)
+                except OSError:
                     continue
+                hit = self._listed.get(n)
+                if hit and hit[0] == same:
+                    rec = hit[1]
+                else:
+                    try:
+                        rec = self.record(n[:-5], wait=0.5)
+                    except HistoryError:   # (an unreadable record, say empty after the power went: the
+                        self.unreadable.add(n[:-5])   # others are listed still; the app's log says which)
+                        continue
+                    if isinstance(rec, dict):
+                        self._listed[n] = (same, {k: rec.get(k) for k in ("id", "name", "path", "created")})
                 self.unreadable.discard(n[:-5])
                 if isinstance(rec, dict) and rec.get("id"):
                     out.append(rec)
@@ -556,6 +589,25 @@ class Store:
                 rec.pop("adopt_file", None)
             self._save_record(rec)
             return True
+
+    def claim_for_import(self, path: str, doc: str | None = None) -> str:
+        """The document an import brings the copies of the file at `path` into (mosaic's, whose
+        files carry no id until they're saved with History), claimed before they come in: `doc` (an import
+        taken up again), else the one last saved there, else a new one, its record made now
+        and waiting to be taken up (`adopt`). So a save of that file while its copies come in (its
+        first with History: since 9 Dec 2026 the import runs for everyone at the app's start, while
+        the person works) takes up this history rather than starting one of its own, which would
+        leave what was brought in waiting for a file that carries another id. Under the store's lock."""
+        with self._locked():
+            doc = doc or self.find_by_path(path) or new_document_id()
+            if self.record(doc) is None:
+                rec = self._new_record(doc, os.path.basename(path), os.path.abspath(path), time.time())
+                rec["adopt_path"] = os.path.abspath(path)
+                who = _file_identity(path)
+                if who:
+                    rec["adopt_file"] = who
+                self._save_record(rec)
+            return doc
 
     def adoptable(self, path: str, here=None, kin=None) -> str | None:
         """The imported history (`adopt`) the file at `path`, which carries no id yet, is to take
@@ -789,10 +841,15 @@ class Store:
         return f"refs/docs/{doc}/v/{version}".encode()
 
     def _refs(self, doc: str) -> dict[bytes, bytes]:
-        """The document's refs (versions and trash; not its record's copy, meta): {name: commit id}."""
-        prefix = f"refs/docs/{doc}/".encode()
+        """The document's refs (versions and trash; not its record's copy, meta): {name: commit id}.
+        Only the document's own are read (all of them, for a store of thousands of documents, took
+        a third of a second each time)."""
+        if not self.record(doc):
+            return {}
+        base = f"refs/docs/{doc}".encode()
         meta = self._mref(doc)
-        return {k: v for k, v in self.repo.refs.as_dict().items() if k.startswith(prefix) and k != meta} if self.record(doc) else {}
+        got = {base + b"/" + k: v for k, v in self.repo.refs.as_dict(base).items()}
+        return {k: v for k, v in got.items() if k != meta}
 
     def _head(self, doc: str, version: str) -> bytes | None:
         try:

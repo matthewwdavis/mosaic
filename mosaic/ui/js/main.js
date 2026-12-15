@@ -96,8 +96,7 @@ const app = {
     applyPrefs(this.prefs);
     store.emit("doc", {});
     this.syncMenus();
-    if (changed.includes("history") && this.macMenus) rpc("set_menus", this.menuSpec()).catch(() => {});   // (Browse Versions comes and goes)
-    if (changed.includes("history")) this.checkKeptWaiting();
+    if (changed.includes("history") && this.macMenus) rpc("set_menus", this.menuSpec()).catch(() => {});   // (Combine with a Copy greys)
   },
 
   // The Mac menu bar (macmenu.py makes it from this): File, Edit, View, Window and Help, with the
@@ -111,12 +110,11 @@ const app = {
       { title: "File", items: [c("New", "new"), c("Open…", "open"), { title: "Open Recent", recent: true }, "-",
         { title: "Close", selector: "performClose:", keys: `${M}W` }, c("Save", "save"), c("Save As…", "saveAs"),
         c("Save Checkpoint…", "saveCheckpoint"), c("Rename…", "rename"), tick("AutoSave", "toggleAutoSave"),
-        // (History replaces Browse Versions while it's on, once its import has brought in the
-        // copies kept before it: labapp's history.js, Settings ▸ History)
-        // (Combine with a Copy greyed while History is off: run from command search, it says why)
+        // (History: labapp's history.js, Settings ▸ History; it has the earlier versions mosaic
+        // kept before it too. Combine with a Copy greyed while History is off: run from command
+        // search, it says why)
         c("History…", "history"), c("Compare with a Checkpoint…", "compareCheckpoint"),
         c("Combine with a Copy…", "combineCopy", { enabled: this.historyOn() }),
-        ...(this.browseVersionsShown() ? [c("Browse Versions…", "browseVersions")] : []),
         c("Restore from Backup…", "restoreFromBackup"), "-",
         c("Refresh All Pictures", "refreshAll"), "-",
         c("Export…", "export"), c("Export with History…", "exportWithHistory"), c("Check Before Export…", "preflight"),
@@ -391,8 +389,9 @@ const app = {
     this.syncMenus();
     if (on) {
       await this.keepNow();
-      announce(`AutoSave on: ${docName()} is saved as you work, and earlier versions are kept `
-        + `(${this.historyOn() ? "a checkpoint every 10 minutes: File ▸ History…" : "File ▸ Browse Versions…"})`);
+      const every = this.historyOn() ? this.prefs.history?.every_minutes ?? 10 : 0;
+      announce(`AutoSave on: ${docName()} is saved as you work`
+        + (every ? `, and History keeps a checkpoint every ${every === 1 ? "minute" : `${every} minutes`} (File ▸ History…)` : ""));
     } else {
       await this.save();
       announce("AutoSave off: save with ⌘S as before");
@@ -440,10 +439,12 @@ const app = {
   },
 
   // A save that went over a file changed on disk since mosaic last read or wrote it (another
-  // program, an AI agent): where that version was kept first (save_document)
+  // program, an AI agent): where that version was kept first, History on or off (save_document:
+  // in History; a file that wasn't a figure any more, beside it)
   outsideNote(res) {
     if (!res?.outside) return "";
-    return `; its file had been changed outside mosaic, and that version was kept first (${this.historyOn() ? "File ▸ History…" : "File ▸ Browse Versions…"})`;
+    if (res.outside_copy) return `; its file had been changed outside mosaic, and that version was kept beside it as ${res.outside_copy.split(/[\\/]/).pop()}`;
+    return "; its file had been changed outside mosaic, and that version was kept first (File ▸ History…)";
   },
   // The figure as its file now is on disk (changed there by another program, an AI agent), in place
   // of what the editor has, as one undo step: Undo puts that back. Saved, then, as the file is
@@ -464,20 +465,8 @@ const app = {
 
   // History (labapp's history.js: File ▸ History…, File ▸ Save Checkpoint…, Settings ▸ History).
   // The editor's side: its calls, a checkpoint put in the editor, a copy of one, Save Checkpoint
-  historyOn() { return !!this.prefs.history?.enabled; },
-  // File ▸ Browse Versions: while History is off (the earlier versions and copies mosaic keeps
-  // then), and while it's on until its import has brought in every copy kept before it, so they
-  // can always be read (kept_waiting; looked at again every 20 s until none waits)
-  browseVersionsShown() { return !this.historyOn() || this.keptWaiting > 0; },
-  async checkKeptWaiting() {
-    clearTimeout(this.keptTimer);
-    const n = this.historyOn() ? await rpc("kept_waiting").catch(() => 0) : 0;
-    const was = this.browseVersionsShown();
-    this.keptWaiting = n;
-    if (was !== this.browseVersionsShown() && this.macMenus) rpc("set_menus", this.menuSpec()).catch(() => {});
-    if (n) this.keptTimer = setTimeout(() => this.checkKeptWaiting(), 20000);
-    return n;
-  },
+  // (on unless the person turned it off: the settings come whole, api._prefs)
+  historyOn() { return this.prefs.history?.enabled !== false; },
   // A History-only command run while History is off: why it can't, and the way to Settings ▸ History
   async historyNeeded(title, why) {
     if (await panels.confirm(title, `${why} Turn it on in Settings ▸ History.`, "Open Settings ▸ History")) {
@@ -498,8 +487,12 @@ const app = {
     return got;
   },
   // Before the History panel changes what's open: the figure as it is kept first (unsaved work
-  // too, and History on or off, so a restore can always be undone: HistoryService.keep_current)
-  async historyBeforeChange() {
+  // too, and History on or off, so a restore can always be undone: HistoryService.keep_current).
+  // adopt: the id of the history brought in for a figure saved before History, which carries
+  // none yet (history_adopted): the figure takes it now, so what it is now is kept in that
+  // history first, and its next save goes on with it
+  async historyBeforeChange(adopt = null) {
+    if (adopt && !store.doc.meta?.document_id) store.doc.meta = { ...(store.doc.meta || {}), document_id: adopt };
     await rpc("history_unsaved", store.doc, store.path || null).catch(() => null);
     return true;
   },
@@ -606,17 +599,39 @@ const app = {
       return null;
     }
   },
-  // A History notice in the status bar (one at a time; null: none): a restore's, with Undo
-  // Restore, or the one-time notice that all history passed the size set in Settings ▸ History
+  // A History notice in the status bar (one at a time; null: none): a restore's or a combine's,
+  // with Undo Restore, or History's own news: History now on by default (or kept off), once; how
+  // far bringing in the earlier versions is; all history past the size set in Settings ▸ History.
+  // News waits its turn behind what's showing and comes back after a restore's notice or the
+  // import's, so none is lost; the import's progress shows at once
   historyStatusNotice(notice, timeout = 0) {
     const slot = panels.historySlot;
     if (!slot) return;
+    const news = (n) => n && !["restored", "combined"].includes(n.kind);
+    const shown = this.historyShown?.el.isConnected ? this.historyShown.notice : null;
+    this.historyWaiting ||= [];
+    if (news(notice) && notice.kind !== "import" && shown) {
+      if (shown.kind !== notice.kind && !this.historyWaiting.some((n) => n.kind === notice.kind)) this.historyWaiting.push(notice);
+      return;
+    }
+    if (news(shown) && shown.kind !== "import" && shown.kind !== notice?.kind) this.historyWaiting.unshift(shown);
+    this.historyShown = null;
     slot.replaceChildren();
-    if (!notice) return;
-    slot.append(historyNotice(document, notice, {
+    if (!notice) return this.historyNext();
+    const el = historyNotice(document, notice, {
       call: (action, payload) => this.historyCall(action, payload), load: (entry) => this.historyLoad(entry),
       beforeChange: () => this.historyBeforeChange(), message: (title, text) => panels.tell(title, text),
-      openSettings: () => panels.preferencesDialog("history"), timeout }));
+      openSettings: () => panels.preferencesDialog("history"), timeout });
+    this.historyShown = { notice, el };
+    slot.append(el);
+    if (!this.historyWatch && typeof MutationObserver === "function") {   // (closed: the next one waiting)
+      this.historyWatch = new MutationObserver(() => { if (!slot.childElementCount) this.historyNext(); });
+      this.historyWatch.observe(slot, { childList: true });
+    }
+  },
+  historyNext() {
+    const next = this.historyWaiting?.shift();
+    if (next && !panels.historySlot?.childElementCount) this.historyStatusNotice(next);
   },
   // History's notices not shown yet (the size notice): the service tells each window to ask
   async historyNotices() {
@@ -632,7 +647,7 @@ const app = {
   },
   // History's Open as Copy: asks where, writes the checkpoint there as a figure of its own (its
   // history starting with this one's, up to that checkpoint) and opens it. True when it did
-  async historyOpenCopy(entry) {
+  async historyOpenCopy(entry, ident = store.doc.meta?.document_id) {
     const d = new Date(entry.t * 1000), two = (n) => String(n).padStart(2, "0");
     const stamp = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}.${two(d.getMinutes())}`;
     const suggested = `${stripDocExt(docName())} (${stamp})${docExtOf(store.path) || docExt()}`;
@@ -642,7 +657,7 @@ const app = {
     if (!path) return false;
     let res;
     try {
-      res = await rpc("history_open_copy", store.doc.meta?.document_id, entry.id, path);
+      res = await rpc("history_open_copy", ident, entry.id, path);
     } catch (err) {
       throw new Error(plainError(err));
     }
@@ -779,37 +794,6 @@ const app = {
     }
     this.renderDraft();
     return got;
-  },
-  // Once, for someone with earlier versions mosaic kept and History never set: an offer to turn
-  // it on (which brings them in). Not now keeps it off; Settings ▸ History switches it any time
-  async offerHistory() {
-    const got = await rpc("history_offer").catch(() => null);
-    if (!got?.offer) return;
-    rpc("history_offer", true).catch(() => {});   // (asked once, whatever the answer)
-    const ok = await panels.historyOffer(got.copies);
-    if (!ok) return;
-    await this.historyCall("set_settings", { changes: { enabled: true } }).catch(() => {});
-    announce("History is on: a checkpoint each time you save and every 10 minutes while you edit (File ▸ History…)");
-  },
-
-  // Earlier versions of the file, and copies kept while editing (File > Browse Versions): one
-  // put back replaces the figure as one undo step, the file changing only when it's saved
-  async browseVersions() {
-    if (!this.browseVersionsShown()) return panels.historyDialog();   // (History has replaced it, and has all they kept)
-    const got = await rpc("kept_copies", store.path || null, store.autosaveKey).catch(() => ({ versions: [], history: [] }));
-    panels.versionsDialog(got, async (entry, label) => {
-      const res = await rpc("read_kept", entry.path);
-      upgradeDoc(res.doc);   // (as a document opened is)
-      noteFollowers(res.doc);
-      const meta = { ...(res.doc.meta || {}), autosave: store.doc.meta?.autosave };   // (AutoSave stays as it is)
-      store.update(label, (doc) => {
-        for (const k of Object.keys(doc)) delete doc[k];
-        Object.assign(doc, finishEdits(res.doc), { meta });
-      });
-      store.setPage(0);
-      canvas.fit();
-      announce(`${label}. Undo puts the figure back as it was`);
-    });
   },
   // Rename the document's file where it is: from the title bar on a Mac (double-click the name,
   // or Rename… in its right-click menu, mactitle.py), File > Rename… and command search. The
@@ -3196,9 +3180,8 @@ app.commands = {
   save: cmd("Save", () => app.save(), `${M}S`, key("s"), "Save"),
   saveAs: cmd("Save as", () => app.save(true), `${M}${S}S`, key("s", { shift: true })),
   toggleAutoSave: cmd("AutoSave: save this figure into its file as you work", () => app.toggleAutoSave(), null, null, "AutoSave"),
-  browseVersions: { ...cmd("Browse versions: earlier saved versions of this figure, and copies kept while editing",
-    () => app.browseVersions(), null, null, "Versions"), hidden: () => !app.browseVersionsShown() },   // (History replaces it while it's on: browseVersionsShown)
-  history: cmd("History: this figure's checkpoints, to go back to one, name one or keep drafts",
+  // (its earlier versions too: what mosaic kept before History is in it, and "versions" finds it)
+  history: cmd("History: this figure's checkpoints and earlier versions, to go back to one, name one or keep drafts",
     () => panels.historyDialog(), `${M}${S}H`, key("h", { shift: true }), "History"),
   saveCheckpoint: cmd("Save checkpoint: keep the figure as it is now in its History, with a note", () => app.saveCheckpoint(),
     `${M}${A}S`, (e) => mod(e) && e.altKey && !e.shiftKey && (e.code === "KeyS" || e.key.toLowerCase() === "s"), "Checkpoint"),
@@ -3859,8 +3842,6 @@ async function start() {
     if (saved.length) offerRecovery(saved);
     // The very first time mosaic runs: the sample figure, to try things on (Help has it afterwards)
     else if (app.info.first_run && !params.get("selftest")) await app.openSample(true).catch(() => {});
-    // Once: History, for someone with earlier versions mosaic kept (never in the tests)
-    else if (!params.get("selftest") && !params.get("docshot")) app.offerHistory().catch(() => {});
   }
   canvas.fit();
   if (params.get("select")) store.select(params.get("select").split(","));   // e.g. for screenshots
@@ -3869,7 +3850,13 @@ async function start() {
   window.addEventListener("blur", () => app.keepNow());   // (to another app or window)
   window.addEventListener("beforeunload", (e) => { if (store.dirty && !app.info.native) { e.preventDefault(); e.returnValue = ""; } });
   window.addEventListener("focus", () => app.refreshPrefs());   // Settings changed in another window
-  app.checkKeptWaiting();   // (History on, copies kept before it not brought in yet: Browse Versions stays meanwhile)
+  // History's news kept for this page (its one notice that History is now on, from app_info's
+  // start in the background; the import's progress): asked now and once more a little later (the
+  // windows are told when there's more, api._history_notify, but a page with no window isn't)
+  if (!params.get("docshot")) {
+    app.historyNotices().catch(() => {});
+    setTimeout(() => app.historyNotices().catch(() => {}), 6000);
+  }
   Object.assign(window.FA, { app, store, canvas, panels, inspector, updates, agentsTab: () => agentsTab });   // for the smoke test's checks
   app.offerRecovery = offerRecovery;
   if (app.info.native && app.info.platform === "darwin") {
@@ -3921,7 +3908,7 @@ function offerRecovery(saved) {
             row.append(h("ul", { class: "recovery-earlier" }, ...(earlier.length ? earlier.map((c) => {
               const at = new Date(c.modified * 1000).toLocaleString();
               return h("li", {}, button(`Recover ${s.title} as it was at ${at}`, () => { dlg.close(); recover(s, c.path, at); }, at, "link"));
-            }) : [h("li", { class: "hint" }, "No earlier copies: they're kept every 10 minutes of editing")])));
+            }) : [h("li", { class: "hint" }, "No earlier copies (a saved figure's are in File ▸ History…)")])));
           }, "Earlier copies…"),
           button(`Delete ${s.title}, ${when}`, async () => {
             if (!(await panels.confirmDeleteRecovery(1))) return;

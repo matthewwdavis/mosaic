@@ -95,7 +95,7 @@ def _name(n: dict, bibtex: bool) -> str:
 BIB_TYPES = {
     "article-journal": "article", "article": "article", "article-magazine": "article", "article-newspaper": "article",
     "review": "article", "book": "book", "chapter": "incollection", "paper-conference": "inproceedings",
-    "report": "techreport", "manuscript": "unpublished",
+    "report": "techreport", "manuscript": "unpublished", "software": "software",
 }
 
 _TEX = {"\\": r"\textbackslash{}", "{": r"\{", "}": r"\}", "&": r"\&", "%": r"\%", "$": r"\$", "#": r"\#",
@@ -179,6 +179,8 @@ def bibtex_entry(r: dict, n: int = 1) -> str:
         add("publisher", publisher)
     add("address", r.get("publisher-place"))
     add("edition", r.get("edition"))
+    if kind == "software":
+        add("version", r.get("version"))   # (a release's version: @software is BibLaTeX's and biblatex-software's)
     add("isbn", r.get("ISBN"))
     add("issn", r.get("ISSN"))
     add("doi", r.get("DOI"), raw=True)

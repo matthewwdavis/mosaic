@@ -84,7 +84,7 @@ renaming the document's file (the editor side of the title bar's rename) and the
 extension (.mff new; a .mosaic or .figasm opening, saving and renaming under its own name, Save As
 offering .mff, each dropped), `--only pageselect`
 several pages selected in the Pages list (and copied, dragged, dropped, exported), `--only
-keeping` recovery copies, AutoSave, Browse Versions and recovering as the document (about 25 s
+keeping` recovery copies, AutoSave, History keeping the saves (on by default) and recovering as the document (about 25 s
 of waiting for autosave's 10 s pauses), `--only history` History (Settings ▸ History, Save
 Checkpoint, and in File ▸ History…: thumbnails, restore and Undo Restore from the status bar, a
 new draft (named in the status bar), switching back, Open as Copy; a copy made outside mosaic

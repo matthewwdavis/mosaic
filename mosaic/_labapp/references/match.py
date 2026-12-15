@@ -14,7 +14,9 @@ In this order:
   close  nearly the same title (difflib ratio >= 0.93, the same numbers in it), the year within
          one, the same first author's family name: shown to the person for confirmation, never taken on its own
 Two different DOIs are never the same paper by title (a preprint and its article: reference health
-links those). References in the Trash aren't matched. A preprint folded into its published paper
+links those), and neither are a preprint and a journal's paper (preprintrule: one with a server's DOI
+or name, the other with a journal, volume or pages), so an import never fills a preprint with its
+paper's journal or the other way round. References in the Trash aren't matched. A preprint folded into its published paper
 (preprints.py) is found as that paper, by its old id, DOI or arXiv id.
 """
 from __future__ import annotations
@@ -25,6 +27,7 @@ import time
 import unicodedata
 
 from . import format as fmt
+from . import preprintrule as rule
 from .keys import normal_title
 
 CLOSE = 0.93
@@ -57,7 +60,10 @@ class Matcher:
     def __init__(self, refs=(), library_id: str = ""):
         self.library_id = library_id
         self.by: dict[str, dict] = {k: {} for k in ("id", "doi", "pmid", "pmcid", "arxiv", "title")}
+        self.titles: dict[tuple, list] = {}       # (title, year, first author) -> every reference with it
         self.by_author_year: dict[tuple, list] = {}
+        self.kinds: dict[str, str] = {}           # ref id -> preprintrule.kind of its details
+        self.hand: dict[str, str] = {}            # ref id -> "preprint" | "paper": marked so by hand
         for r in refs:
             self.add(r)
 
@@ -66,6 +72,9 @@ class Matcher:
             return
         csl = ref.get("csl") or {}
         self.by["id"][ref["id"]] = ref
+        hand = rule.hand_kind(ref)
+        if hand:
+            self.hand[ref["id"]] = hand
         for k, v in (("doi", norm_doi(csl.get("DOI"))), ("pmid", str(csl.get("PMID") or "").strip()),
                      ("pmcid", str(csl.get("PMCID") or "").strip().upper()), ("arxiv", arxiv_id(csl))):
             if v:
@@ -74,6 +83,7 @@ class Matcher:
         if t:
             fam, year = first_family(csl), fmt.year_of(csl)
             self.by["title"].setdefault((t, year, fam), ref)
+            self.titles.setdefault((t, year, fam), []).append(ref)
             self.by_author_year.setdefault((fam, year), []).append((t, re.findall(r"\d+", t), ref))
         # (a preprint folded into this paper (preprints.py): its old id and identifiers find the paper,
         # so a document citing it, or the preprint added again, finds what it became)
@@ -105,10 +115,13 @@ class Matcher:
         if len(t) < 12:
             return None, None
         fam, year, doi = first_family(csl), fmt.year_of(csl), norm_doi(csl.get("DOI"))
-        differ = lambda r: bool(doi and norm_doi((r.get("csl") or {}).get("DOI")) and norm_doi(r["csl"]["DOI"]) != doi)   # noqa: E731
-        r = self.by["title"].get((t, year, fam))
-        if ok(r) and not differ(r):
-            return r, "title"
+        mine = rule.kind(csl)
+        apart = {rule.PREPRINT: rule.PAPER, rule.PAPER: rule.PREPRINT}.get(mine)   # (the kind never the same paper as this one)
+        differ = lambda r: bool(doi and norm_doi((r.get("csl") or {}).get("DOI")) and norm_doi(r["csl"]["DOI"]) != doi) \
+            or (apart is not None and self.kind_of(r) == apart)   # noqa: E731
+        for r in self.titles.get((t, year, fam)) or []:
+            if ok(r) and not differ(r):
+                return r, "title"
         best, score = None, CLOSE
         near = [(fam, year)] if year is None else [(fam, year - 1), (fam, year), (fam, year + 1)]
         nums = re.findall(r"\d+", t)
@@ -124,6 +137,15 @@ class Matcher:
             if s >= score:
                 best, score = r2, s
         return (best, "close") if best is not None else (None, None)
+
+    def kind_of(self, ref: dict) -> str:
+        """preprintrule.kind of a reference here (worked out once)."""
+        k = self.kinds.get(ref.get("id"))
+        if k is None:
+            k = rule.ref_kind(ref) if ref.get("id") else rule.kind(ref.get("csl") or {})
+            if ref.get("id"):
+                self.kinds[ref["id"]] = k
+        return k
 
 
 def matcher_for(library) -> Matcher:

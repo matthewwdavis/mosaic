@@ -22,10 +22,12 @@ Running an import again brings in only what it hasn't yet (imports.json in the s
 A document that already has checkpoints of its own (saved while the import was on its way, say)
 gets the earlier copies put in among them by their times (Store.add_older), never skipped.
 `prose_waiting` / `mosaic_waiting` count what an import would still bring in (cheaply: folder
-listings and imports.json, nothing opened), so an app can take it up whenever some is found — at
-its start, for someone who turned History on before those copies were kept (HistoryService's
-`waiting`) — and go on reading the old copies until they're in. Copies an import couldn't read are
-noted (tried again each time, never counted as waiting).
+listings and imports.json, nothing opened), so an app takes it up whenever some is found: at each
+start, History on or off (since 9 Dec 2026 the import is for everyone: the History panel is where
+those copies are looked at, restored or opened as a copy, the apps' own Browse Versions having gone;
+HistoryService's `waiting`). Copies an import couldn't read are noted (tried again each time, never
+counted as waiting). The copies themselves are never changed, moved or removed: the apps keep only
+the code that reads them.
 """
 from __future__ import annotations
 
@@ -138,9 +140,9 @@ def mosaic_waiting(store_root: str, config_dir: str) -> int:
                 continue
             known = done.get(f"mosaic:{_kept.same_path(path)}") or {}
             seen = set(known.get("copies", [])) | set(known.get("unreadable", []))
+            rel = os.path.relpath(folder, config_dir)   # (once a folder: thousands of copies are counted at each start)
             for n_ in os.listdir(folder):
-                if n_.lower().endswith((".mff", ".mosaic", ".figasm")) \
-                        and os.path.relpath(os.path.join(folder, n_), config_dir) not in seen:
+                if n_.lower().endswith((".mff", ".mosaic", ".figasm")) and os.path.join(rel, n_) not in seen:
                     n += 1
     return n
 
@@ -249,8 +251,12 @@ def import_mosaic(store: Store, config_dir: str, progress=None) -> dict:
             got["copies"] += [(p, t, kind) for p, t in copies]
     for same, got in sorted(by_file.items()):
         known = done.get(f"mosaic:{same}")
-        doc = known["doc"] if known else (store.find_by_path(got["path"]) or new_document_id())
         mine = set((known or {}).get("copies", []))
+        if any(os.path.relpath(p, config_dir) not in mine for p, _, _ in got["copies"]):
+            # (claimed first: a save of the figure while its copies come in takes them up)
+            doc = store.claim_for_import(got["path"], known["doc"] if known else None)
+        else:
+            doc = known["doc"] if known else (store.find_by_path(got["path"]) or new_document_id())
         imported_cids = set((known or {}).get("cids", []))
         tried: list[str] = []
         unreadable: set[str] = set()

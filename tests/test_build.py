@@ -7,7 +7,8 @@ import os
 import time
 
 from mosaic import cli, docfile, model
-from mosaic.app import kept
+from mosaic.app import figurehistory, kept
+from mosaic.app.api import Api
 from mosaic.assets import get_cache, new_asset
 
 
@@ -50,7 +51,7 @@ def test_build_reads_the_plots_again_and_exports_without_touching_the_document(t
     assert open(path, "rb").read() == before   # the document: as it was
 
 
-def test_build_save_resets_a_resized_plot_and_keeps_an_earlier_version(tmp_path, monkeypatch, capsys):
+def test_build_save_resets_a_resized_plot_and_keeps_the_file_as_it_was(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("MOSAIC_HOME", str(tmp_path / "home"))
     path, plots = figure(tmp_path)
     plot(plots / "linked.svg", 140, "#993333")
@@ -62,11 +63,16 @@ def test_build_save_resets_a_resized_plot_and_keeps_an_earlier_version(tmp_path,
     # At 100% of the wider plot, where it was, its 150% kept to restore (refresh.take_new_file)
     assert [round(v, 3) for v in linked["frame"]] == [20, 30, 140, 50]
     assert linked["before_reload"] == {"size": [100, 50], "frame": [150, 75], "crop": [0.0, 0.0, 0.0, 0.0], "shown": [140, 50]}
-    assert len(kept.listing(path)["versions"]) == 1                     # the file as it was: under Browse Versions
+    # History (on by default): the file as it was, then this save (HistoryService.keep_first)
+    ident = figurehistory.id_at(path)
+    api = Api()
+    kinds = lambda: [e["kind"] for e in api.history("list", {"doc": ident})["entries"]]
+    assert ident and kinds() == ["save", "save"] and not os.path.exists(kept.versions_root())
     # Nothing changed since: nothing saved, nothing more kept
     assert cli.main(["build", path, "-f", "svg", "--save", "--json"]) == 0
     again = json.loads(capsys.readouterr().out)
-    assert again["refreshed"]["changed"] == [] and "saved" not in again and len(kept.listing(path)["versions"]) == 1
+    assert again["refreshed"]["changed"] == [] and "saved" not in again and kinds() == ["save", "save"]
+    api.close_history()
 
 
 def test_a_plot_whose_file_is_gone_uses_the_copy_in_the_document(tmp_path, monkeypatch, capsys):

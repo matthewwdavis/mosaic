@@ -670,11 +670,26 @@ class Index:
     # "published" give a set of ref ids. Without one, those words match nothing.
     facts: dict = {}
 
+    def preprint_ids(self) -> set:
+        """The references that are preprints (is:preprint): preprintrule, the person's own word first;
+        only the rows that may be one are read whole (preprintrule.row_maybe)."""
+        from . import preprintrule
+        out = set()
+        hand = preprintrule.hand_marks(self.library)
+        rows = self.db.execute("SELECT id, type, doi, journal FROM refs WHERE deleted IS NULL OR deleted = ''").fetchall()
+        for r in rows:
+            if not preprintrule.row_maybe(r["type"], r["doi"], r["journal"]) and r["id"] not in hand:
+                continue
+            ref = self.library.get(r["id"])
+            if ref is not None and preprintrule.ref_is_preprint(ref):
+                out.add(r["id"])
+        return out
+
     def _fill_facts(self, names: set) -> None:
         for name in sorted(names):
             self.db.execute(f"CREATE TEMP TABLE IF NOT EXISTS fact_{name} (id TEXT PRIMARY KEY, n INTEGER)")
             self.db.execute(f"DELETE FROM fact_{name}")
-            fn = self.facts.get(name)
+            fn = self.facts.get(name) or (Index.preprint_ids if name == "preprint" else None)
             try:
                 got = fn(self) if fn else None
             except Exception:   # noqa: BLE001 (a fact that can't be had matches nothing)

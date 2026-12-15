@@ -189,6 +189,22 @@
     ""
    ]
   },
+  "extended_tbl": {
+   "one": [
+    "Extended Data Table ",
+    ""
+   ],
+   "many": [
+    "Extended Data Tables ",
+    ""
+   ],
+   "s": false,
+   "legend": [
+    "Extended Data Table ",
+    ""
+   ]
+  },
+  "si_extended": true,
   "evidence": [
    "(it holds no figures: Extended Data)"
   ]

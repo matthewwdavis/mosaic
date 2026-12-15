@@ -230,10 +230,8 @@ body.resizing-panel { cursor: col-resize; user-select: none; }
 .statusbar .message { color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cursor-pos, .save-state { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .autosave-toggle { white-space: nowrap; }
-/* File > Browse Versions, and a recovery copy's earlier copies */
-.versions-list, .recovery-earlier { list-style: none; margin: 0.2rem 0 0.6rem; padding: 0; }
-.versions-list li { display: flex; align-items: center; gap: 0.6rem; padding: 0.2rem 0; }
-.versions-when { flex: 1; font-variant-numeric: tabular-nums; }
+/* A recovery copy's earlier copies (the Recover dialog) */
+.recovery-earlier { list-style: none; margin: 0.2rem 0 0.6rem; padding: 0; }
 .recovery-earlier li { padding: 0.1rem 0; }
 
 /* Lists ------------------------------------------------------------------ */

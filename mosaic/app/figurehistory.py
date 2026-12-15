@@ -1,12 +1,18 @@
 """History for mosaic's figures: what the shared History (_labapp/history.py, historyservice.py)
-needs from mosaic. The person turns it on in Settings ▸ History (off until then).
+needs from mosaic. History is on unless the person turns it off in Settings ▸ History (since 9 Dec
+2026, Matthew: "Lets make history on by default so we can remove old code"; it was off until turned
+on before). With History off nothing new is kept, but for a file changed outside mosaic, kept before
+mosaic saves over it (api._keep_outside); what History has stays, to look at, restore or open as a
+copy. What mosaic kept before History (kept.py's earlier versions and copies kept while editing) is
+no longer kept: History brings those in, for everyone, and kept.py now only reads them.
 
 - **The figure's id** is meta.document_id in its document.json (model.py), given when the figure is
   first saved with History on (HistoryService.prepare_save) and kept from then on. With History off
-  a figure saves exactly as before: nothing is added, and an id it has stays as it is. That way a
-  figure saved before History, whose earlier versions History brought in by its file's path
-  (historyimport.import_mosaic), carries no id of its own yet and takes up that history's id the
-  next time it's saved.
+  a figure saves as it is: nothing is added (but for a file changed outside mosaic), and an id it
+  has stays as it is. That way a figure saved before History, whose earlier versions History
+  brought in by its file's path (historyimport.import_mosaic), carries no id of its own yet and
+  takes up that history's id the next time it's saved (or when its History panel changes it:
+  api.history_adopted).
 - **A checkpoint** holds document.json and assets/<sha256><ext>, as the shared layout has it (so a
   checkpoint made now and one brought in from mosaic's earlier versions keep a picture once). The
   document is the one the file holds (docfile.prepared: unused pictures left out, linked files'
@@ -25,10 +31,10 @@ needs from mosaic. The person turns it on in Settings ▸ History (off until the
 - **The service**: one HistoryService for the app, its store in <settings folder>/history
   (MOSAIC_HOME's in the tests), its settings in the preferences' "history", its notes in mosaic's
   log, and the import of what mosaic kept before History (versions/, autosave/history/, with
-  kept-assets/: kept.py). The import runs when History is switched on and at each start while some
-  of those copies wait (`waiting`), so someone who turns History on later, or keeps copies with it
-  off for a while, has them brought in too. It only reads them: they stay where they are (phase 7,
-  labapp's docs/versioning_plan.md), and File ▸ Browse Versions reads them until they're in.
+  kept-assets/: kept.py). The import runs at each start while some of those copies wait
+  (`waiting`), History on or off, and when History is switched on, so everyone has them in the
+  History panel, and copies an older mosaic kept since are brought in too. It only reads them:
+  they stay where they are, never changed, moved or removed (labapp's docs/versioning_plan.md).
 - **A figure renamed before its first save with History** (`kin`): the history brought in for its
   file still finds it under its new name: the very same file (Store.adoptable), or else a figure
   whose creation time and pages say it's the one whose file has gone.
@@ -43,7 +49,7 @@ import zipfile
 
 from .. import diagnostics, docfile
 from .._labapp import historyimport
-from .._labapp.history import json_bytes
+from .._labapp.history import json_bytes, settings as _settings
 from .._labapp.historyservice import HistoryService
 from .._labapp.kept import same_path
 from ..assets import KIND_EXT, get_cache
@@ -62,7 +68,7 @@ def root() -> str:
 
 
 def make_service(prefs_get, prefs_set, notify=None, backup_target=None, backup_ready=None) -> HistoryService:
-    """The app's History. prefs_get(): the preferences' "history" (or None: never set);
+    """The app's History. prefs_get(): the preferences' "history" (rules(): its settings whole);
     prefs_set(d): keep it. notify(notice): a quiet notice for the person (the size notice).
     backup_target(doc): where a figure is backed up (labapp's historybackup.py), or None;
     backup_ready(): whether backing up is set up and signed in (else not offered)."""
@@ -72,6 +78,12 @@ def make_service(prefs_get, prefs_set, notify=None, backup_target=None, backup_r
                           waiting=lambda store_root: historyimport.mosaic_waiting(store_root, home),
                           notify=notify, backup_target=backup_target, backup_ready=backup_ready,
                           normalise=normalise, kin=kin)
+
+
+def rules(given) -> dict:
+    """History's settings whole, as the preferences' "history" holds them (None: never set): on
+    unless the person turned it off (labapp's history.settings)."""
+    return _settings(given)
 
 
 def kin(here, there) -> bool:
@@ -318,7 +330,7 @@ def thumbnail(store, ident: str, cid: str, fonts=None) -> str | None:
 
 def kept_before() -> int:
     """How many copies mosaic kept before History (earlier versions, copies kept while editing):
-    what turning History on brings in."""
+    what History brings in (whether someone used mosaic before, for History's one notice)."""
     n = 0
     for top in (os.path.join(config_dir(), "versions"), os.path.join(config_dir(), "autosave", "history")):
         if not os.path.isdir(top):

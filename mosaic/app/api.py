@@ -9,6 +9,7 @@ import json
 import os
 import platform
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -82,8 +83,8 @@ PREFS_DEFAULTS = {
     # github:owner/repository, a folder, or an https address)
     "journal_library": "",
     # History (figurehistory.py, Settings ▸ History): its settings, as the shared History has them
-    # (None: never set, so History is off), and whether the one-time offer to turn it on was made
-    "history": None, "history_offered": False,
+    # (None: never set; read as the whole of them, on unless the person turned it off: _prefs)
+    "history": None,
     # AI agents (Preferences ▸ AI agents; labapp's agentchat.py): "agents" is its one switch, on by
     # default since 8 Dec 2026, "agentsChosen" whether the person set it, and the agentChat* keys its
     # own settings. Nothing else reads them
@@ -95,8 +96,9 @@ PREFS_DEFAULTS = {
 PREFS_VERSION = 3   # (3, 8 Dec 2026: AI agents on by default; a file from before is read once, _prefs)
 # Settings no version uses any more, dropped from the settings file when it's next read: spacing_gap
 # was Arrange ▸ Spacing's one remembered gap (19 Nov 2026), unused since Gap across and Gap down
-# (25 Nov) show the gaps themselves
-RETIRED_PREFS = ("spacing_gap",)
+# (25 Nov) show the gaps themselves; history_offered, whether the one-time offer to turn History on
+# was made (History is on by default since 9 Dec 2026, so nothing is offered)
+RETIRED_PREFS = ("spacing_gap", "history_offered")
 
 
 RECENT_COLOURS = 10
@@ -242,6 +244,7 @@ class Api(SpellingApi, agentchat.AgentChatApi):
         self.restart_asked = False            # Restart now chosen (the self-test's window stays open)
         self._history = None                  # figurehistory's HistoryService, made when first needed
         self._history_resumed = False         # (an import mosaic stopped during, taken up at the first editor's start)
+        self._history_quitting = False        # (close_history: the start begins nothing more)
         self._history_auto: dict[str, float] = {}   # figure -> when AutoSave's saves last kept a checkpoint
         # Each document file as mosaic last read or wrote it ({"stamp": _stamp, "sha": _digest}): one
         # changed since by something else (another program, an AI agent) is kept before mosaic saves
@@ -549,8 +552,6 @@ class Api(SpellingApi, agentchat.AgentChatApi):
         _journals.load_user()   # (your own journals, with the built-in ones)
         if not getattr(self, "_library_started", False) and not self._library_offline():
             self._library_started = True   # (the journal library's list, read at most once a day, in the background)
-            import threading
-
             from .._labapp import journallibrary
 
             def read(source=self._library()):
@@ -559,12 +560,26 @@ class Api(SpellingApi, agentchat.AgentChatApi):
                 except Exception as exc:   # noqa: BLE001 (a background read never stops mosaic)
                     print(f"The journal library couldn't be read: {exc!r}")
             threading.Thread(target=read, name="journal-library", daemon=True).start()
-        if not self._history_resumed:   # (History's import of earlier copies, if mosaic quit while it ran)
+        if not self._history_resumed:
+            # History's import of the earlier copies mosaic kept before it (versions/,
+            # autosave/history/), for everyone, History on or off, whenever some aren't in yet
+            # (never brought in, an import mosaic quit during, or copies an older mosaic kept
+            # since): in the background, never in the way of opening the app or a figure (counting
+            # thousands of copies takes a second or so). Then, once, the notice for someone who
+            # used mosaic before 9 Dec 2026 that History is now on (or stays off, as they set it):
+            # the windows are told, and the page asks too (historyNotices)
             self._history_resumed = True
-            try:
-                self._history_service().resume_import()
-            except Exception as exc:   # noqa: BLE001
-                self._history_note("taking up the import again", exc)
+            svc = self._history_service()
+
+            def start():
+                try:
+                    svc.resume_import(go_on=lambda: not self._history_quitting)
+                    if not self.hidden_windows and not self._history_quitting:
+                        svc.welcome(existing=not self._first_run or figurehistory.kept_before() > 0)
+                except Exception as exc:   # noqa: BLE001
+                    self._history_note("taking up the import again", exc)
+            self._history_starting = threading.Thread(target=start, name="history-start", daemon=True)
+            self._history_starting.start()
         win = self._caller_win()
         return {"version": __version__, "platform": sys.platform, "native": self.window is not None,
                 # Opening documents in windows of their own (else the editor replaces its figure),
@@ -658,6 +673,8 @@ class Api(SpellingApi, agentchat.AgentChatApi):
             _write_prefs_file(stored)
         prefs = dict(PREFS_DEFAULTS)
         prefs.update({k: v for k, v in stored.items() if k != "prefs_version"})
+        # (History's settings whole, on unless the person turned it off: figurehistory.rules)
+        prefs["history"] = figurehistory.rules(stored.get("history"))
         # (on unless the person turned it off: labapp's agentchat.settle)
         return agentchat.settle(prefs, stored, config_dir())
 
@@ -1028,10 +1045,11 @@ class Api(SpellingApi, agentchat.AgentChatApi):
 
     def save_document(self, doc: dict, path: str, auto: bool = False, save_as_from: str | None = None,
                       choice: str | None = None, remember: bool = True) -> dict:
-        """Save a document (auto: AutoSave's own save). With History off, a file saved over is kept
-        first as an earlier version (kept.py; AutoSave's saves keep one less often). With History on
-        (figurehistory.py) the figure carries its id, given now if it has none, and the save keeps
-        a checkpoint instead (AutoSave's saves as often as the while-editing one). save_as_from: the file
+        """Save a document (auto: AutoSave's own save). With History on (figurehistory.py; on unless
+        the person turned it off) the figure carries its id, given now if it has none, and the save
+        keeps a checkpoint (AutoSave's saves as often as the while-editing one). With History off,
+        nothing is kept (since 9 Dec 2026: before, the file saved over was kept as an earlier
+        version), except a file changed outside mosaic (_keep_outside). save_as_from: the file
         the figure was before Save As (the new file's history starts with that one's past).
         choice: the person's answer for a copy of a figure made outside mosaic, when History's
         settings say to ask ({"ask": True} comes back first, with nothing written). remember False:
@@ -1040,19 +1058,15 @@ class Api(SpellingApi, agentchat.AgentChatApi):
         path = docfile.with_extension(path)   # (an older .mosaic or .figasm document saves as itself)
         history = self._history_on()
         # The file changed on disk since mosaic last read or wrote it (another program, an AI agent):
-        # that version is kept before this save goes over it, whatever AutoSave's pace (History on:
-        # a named checkpoint; off: an earlier version in File > Browse Versions)
+        # that version is kept before this save goes over it, whatever AutoSave's pace, History on
+        # or off (a named checkpoint in History; a file that isn't a figure any more, a copy beside it)
         outside = self.document_changed(path)["changed"]
-        if history:
-            if self._history_place(doc, path, save_as_from, choice).get("ask"):
-                return {"ask": True, "path": path}
-            if outside:
-                self._keep_outside(doc, path)
-        else:
-            try:
-                kept.keep_version(path, auto and not outside, os.path.basename(path))
-            except OSError as exc:   # (saving goes ahead: the file itself matters more)
-                print(f"Couldn't keep the earlier version of {path}: {exc}", file=sys.stderr, flush=True)
+        placed = self._history_place(doc, path, save_as_from, choice) if history else {}
+        if placed.get("ask"):
+            return {"ask": True, "path": path}
+        kept_as = self._keep_outside(doc, path, history) if outside else None
+        if placed.get("first") and not outside:
+            self._keep_first(doc, path)
         warnings = docfile.save(doc, path)
         self._note_disk(path)
         if remember:
@@ -1060,29 +1074,61 @@ class Api(SpellingApi, agentchat.AgentChatApi):
         out = {"path": path, "warnings": warnings}
         if outside:
             out["outside"] = True
-        if history:
+            if kept_as:
+                out["outside_copy"] = kept_as
+        if history or figurehistory.doc_id(doc):
             out["document_id"] = figurehistory.doc_id(doc)
+        if history:
             self._history_saved(doc, path, auto)
         return out
 
-    def _keep_outside(self, doc: dict, path: str) -> None:
-        """History on: the file as something else left it kept as a named checkpoint of the figure;
-        where History can't take it (not a figure file any more, say, or no id), an earlier version in
-        File > Browse Versions instead, so it is never simply saved over."""
+    OUTSIDE_NOTE = "Its file as changed outside mosaic, before mosaic saved over it"
+
+    def _keep_outside(self, doc: dict, path: str, history: bool) -> str | None:
+        """The file as something else left it (another program, an AI agent), kept before mosaic
+        saves over it, History on or off, so a file's contents are never replaced without a copy:
+        a named checkpoint in the figure's History (labapp's HistoryService.keep_outside). With
+        History off that's the one thing kept, and the figure takes an id for it (the one History
+        would give it: the history brought in for its file, else a new one; never another figure's,
+        as a copy made outside mosaic carries), so its panel finds it. A file that isn't a figure
+        any more (History can't take it) is copied beside itself, "<name> (changed outside mosaic
+        <date time>)<ext>", which is returned (else None). Never in the way of the save."""
+        svc = self._history_service()
         ident = figurehistory.doc_id(doc)
         try:
+            files = figurehistory.file_files(path)
+        except Exception as exc:   # noqa: BLE001 (not a figure any more: kept as it is, beside it)
+            self._history_note("reading a file changed outside mosaic", exc)
+            return self._keep_outside_beside(path)
+        try:
+            if not history:
+                status = self.history_status(ident, path)
+                if not ident or status == "copy":
+                    adopted = figurehistory.adopted_at(svc.store, path) if (svc.exists() and not ident) else None
+                    ident = adopted or new_document_id()
+                    figurehistory.set_id(doc, ident)
             if not ident:
                 raise ValueError("the figure has no History id")
-            self._history_service().checkpoint(ident, figurehistory.file_files(path),
-                                               "Its file as changed outside mosaic, before mosaic saved over it",
-                                               path=path, name=os.path.basename(path))
-            return
+            svc.keep_outside(ident, files, self.OUTSIDE_NOTE, path=path, name=os.path.basename(path))
+            return None
         except Exception as exc:   # noqa: BLE001 (the save goes ahead, the file kept the other way)
             self._history_note("keeping a file changed outside mosaic", exc)
-        try:   # (History on: nothing kept before it is tidied away to make room)
-            kept.keep_version(path, False, os.path.basename(path), tidy=False)
+        return self._keep_outside_beside(path)
+
+    def _keep_outside_beside(self, path: str) -> str | None:
+        """A file changed outside mosaic that History can't take, copied beside itself as it is."""
+        stem, ext = os.path.splitext(path)
+        stamp = time.strftime("%Y-%m-%d %H.%M", time.localtime())
+        dest, n = f"{stem} (changed outside mosaic {stamp}){ext}", 1
+        while os.path.exists(dest):
+            n += 1
+            dest = f"{stem} (changed outside mosaic {stamp}, {n}){ext}"
+        try:
+            shutil.copy2(path, dest)
+            return dest
         except OSError as exc:
             print(f"Couldn't keep the version of {path} changed outside mosaic: {exc}", file=sys.stderr, flush=True)
+            return None
 
     def rename_document(self, path: str, name: str) -> dict:
         """Rename a saved document's file where it is (the title bar's name, File > Rename): the
@@ -1113,11 +1159,9 @@ class Api(SpellingApi, agentchat.AgentChatApi):
             os.rename(path, new)
         except OSError as err:
             return {"error": f"Couldn't rename it: {err.strerror or err}."}
-        try:
-            kept.moved(path, new)   # (its earlier versions go with it)
-        except OSError:
-            pass
-        self._history_moved(path, new)   # (and its history, History on or off)
+        # (its history follows, History on or off, and so does one brought in from what mosaic kept
+        # before History, which the figure hasn't taken up yet; those old copies stay as they are)
+        self._history_moved(path, new)
         if old_key in self._disk:
             self._disk[_same_file(new)] = self._disk.pop(old_key)
         # Open Recent and this window's record of its file follow
@@ -1131,7 +1175,10 @@ class Api(SpellingApi, agentchat.AgentChatApi):
 
     def autosave(self, doc: dict, key: str, doc_path: str | None = None) -> dict:
         """A window's recovery copy of its unsaved work (doc_path: the document's file, so
-        recovering it opens as that document), kept in its history too every so often (kept.py)."""
+        recovering it opens as that document): crash recovery, the same with History on or off.
+        With History on, a figure it knows also gets a checkpoint every few minutes of unsaved
+        editing (the copies kept while editing, autosave/history/, stopped 9 Dec 2026: History
+        has them; the recovery copy always has the newest of the work)."""
         d = os.path.join(config_dir(), "autosave")
         os.makedirs(d, exist_ok=True)
         self.claim_autosave(key)
@@ -1139,14 +1186,8 @@ class Api(SpellingApi, agentchat.AgentChatApi):
         docfile.save(doc, path, prune=False)
         with open(os.path.join(d, f"{key}.json"), "w", encoding="utf-8") as fh:
             json.dump({"path": doc_path}, fh)
-        title = os.path.basename(doc_path) if doc_path else (doc.get("meta") or {}).get("title")
         if self._history_on():
             self._history_editing(doc, doc_path)   # (a checkpoint every few minutes of unsaved editing)
-        else:
-            try:
-                kept.keep_history(path, key, doc_path, title)
-            except OSError as exc:
-                print(f"Couldn't keep the recovery copy's history: {exc}", file=sys.stderr, flush=True)
         win = self._caller_win()
         if win is not None:
             self._autosaved_at[win] = time.time()
@@ -1238,10 +1279,9 @@ class Api(SpellingApi, agentchat.AgentChatApi):
         return sorted(out, key=lambda e: -e["modified"])
 
     def delete_autosaves(self, paths: list[str], exclude_key: str | None = None) -> list[dict]:
-        """Delete recovery copies (only ever files in mosaic's own autosave folder), with their
-        histories while History is off (on: the copies kept while editing before History stay,
-        for its import and Browse Versions); returns the ones left."""
-        history = self._history_on()
+        """Delete recovery copies (only ever files in mosaic's own autosave folder); returns the
+        ones left. The copies kept while editing them before 9 Dec 2026 (autosave/history/) stay
+        where they are: History brings in those of saved figures, and nothing of them is removed."""
         d = os.path.realpath(os.path.join(config_dir(), "autosave"))
         for p in paths or []:
             real = os.path.realpath(p)
@@ -1250,12 +1290,10 @@ class Api(SpellingApi, agentchat.AgentChatApi):
                     and not self._kept_elsewhere(key):
                 os.remove(real)   # mosaic's own autosave file
                 self._forget_doc_path(key)
-                if not history:
-                    kept.forget_history(key)
         return self.autosaved(exclude_key)
 
     def discard_autosave(self, key: str) -> bool:
-        """The work saved: the window's recovery copy goes (its history stays, kept.py)."""
+        """The work saved: the window's recovery copy goes."""
         p = self.autosave_path(key)   # (.mff, or a .mosaic one recovered from an earlier mosaic)
         if key.replace("-", "").isalnum() and os.path.exists(p):
             os.remove(p)   # mosaic's own autosave file
@@ -1277,26 +1315,16 @@ class Api(SpellingApi, agentchat.AgentChatApi):
             if os.path.exists(p):
                 os.remove(p)   # mosaic's own note beside a recovery copy
 
-    def kept_copies(self, doc_path: str | None = None, key: str | None = None) -> dict:
-        """What's kept of a document (File > Browse Versions): its file's earlier versions and
-        the recovery copies kept while editing it (kept.listing). With History off, and with it on
-        while its import hasn't brought them all in (kept_waiting)."""
-        return kept.listing(doc_path, key)
-
-    def kept_waiting(self) -> int:
-        """History on: how many of the copies mosaic kept before History its import hasn't brought
-        in yet (File ▸ Browse Versions stays while there are some); History off: 0."""
-        if not self._history_on():
-            return 0
-        return self._history_service().waiting()
-
     def recovery_history(self, key: str) -> list[dict]:
-        """Earlier recovery copies of one session's unsaved work (the Recover dialog)."""
+        """Earlier recovery copies of one session's unsaved work (the Recover dialog's Earlier
+        copies…): those mosaic kept while editing before 9 Dec 2026, read where they are (none are
+        kept since: History keeps a saved figure's, and the recovery copy has the newest work)."""
         return kept.history_of(key) if key.replace("-", "").isalnum() else []
 
     def read_kept(self, path: str) -> dict:
-        """One of mosaic's own copies (a recovery copy, one from a history, an earlier version)
-        as a figure, without it becoming the document's file or going in Open Recent."""
+        """One of mosaic's own copies (a recovery copy, or one kept before 9 Dec 2026 while editing
+        or as an earlier version) as a figure, without it becoming the document's file or going in
+        Open Recent."""
         if not kept.is_kept(path):
             raise ValueError("That isn't one of mosaic's kept copies.")
         return {"doc": kept.load(path)}
@@ -1310,6 +1338,10 @@ class Api(SpellingApi, agentchat.AgentChatApi):
         the app). Nothing to do if History was never used this time."""
         if self._history is None:
             return True
+        self._history_quitting = True   # (the start, still counting the copies waiting, begins nothing)
+        starting = getattr(self, "_history_starting", None)
+        if starting is not None:   # (an import it began is stopped by close)
+            starting.join(5)
         return self._history.close()
 
     def _history_service(self):
@@ -1345,9 +1377,10 @@ class Api(SpellingApi, agentchat.AgentChatApi):
         return self._backups
 
     def _history_notify(self, notice: dict) -> None:
-        """History's quiet notice (all history past the size set): the windows are told to fetch
-        it (history("notices"), the first to ask shows it); a page with no window of its own (the
-        browser's) fetches them after each save."""
+        """History's quiet notices (all history past the size set; History now on by default, or
+        kept off; a long import's progress): the windows are told to fetch them (history("notices"),
+        the first to ask shows them); a page with no window of its own (the browser's) asks at its
+        start and after each save."""
         for w in list(self._windows.values()):   # (off this thread: evaluate_js waits for the main one)
             threading.Thread(target=lambda w=w: w.evaluate_js("window.FA && window.FA.app.historyNotices()"),
                              daemon=True).start()
@@ -1384,10 +1417,30 @@ class Api(SpellingApi, agentchat.AgentChatApi):
                 if got.get("ask"):
                     return {"ask": True}
                 ident = got["doc"]
+                # (its first save there with History: the file as it is kept first, _keep_first)
+                first = bool(got.get("changed") or got.get("status") == "new")
+                figurehistory.set_id(doc, ident)
+                return {"first": first}
         except Exception as exc:   # noqa: BLE001 (the figure is saved anyway, with the id it had)
             self._history_note("placing a figure being saved", exc)
         figurehistory.set_id(doc, ident)
         return {}
+
+    def _keep_first(self, doc: dict, path: str) -> None:
+        """History on, the figure's first save at `path` with History (an id given or taken up
+        now): the file as it is kept first, at its own time, unless History's newest checkpoint is
+        the same (labapp's HistoryService.keep_first). A figure saved before History had its
+        earlier versions brought in, but not its file as it is; mosaic kept the file saved over
+        each time before 9 Dec 2026, and History keeps each save instead, so this is what the
+        first save would otherwise go over unkept. Never in the way of the save."""
+        ident = figurehistory.doc_id(doc)
+        if not ident:
+            return
+        try:
+            self._history_service().keep_first(ident, path, lambda: figurehistory.file_files(path),
+                                               name=os.path.basename(path))
+        except Exception as exc:   # noqa: BLE001 (the save goes ahead)
+            self._history_note("keeping the file before its first save with History", exc)
 
     def _history_saved(self, doc: dict, path: str, auto: bool) -> None:
         """A checkpoint of the figure just saved (AutoSave's: as often as Settings ▸ History's while-editing one)."""
@@ -1463,7 +1516,8 @@ class Api(SpellingApi, agentchat.AgentChatApi):
         """Where the figure open from `path` (its id `ident`) stands in History, changing nothing:
         "off" (History off, and nothing kept of this figure); "none" (no id: its history starts when
         it's saved); "adopt" (no id yet, but the earlier versions mosaic kept of its file were
-        brought in, and its next save takes them up); "new" (an id History doesn't know); "same"
+        brought in, History on or off: the panel shows them, history_adopted, and its next save
+        takes them up); "new" (an id History doesn't know); "same"
         (its own file, or one the person chose to have share its history); "moved" (its file
         renamed or moved outside mosaic: its history follows at its next save); "copy" (a copy of
         another figure's file, made outside mosaic, or a figure carrying another file's id: its own
@@ -1475,9 +1529,9 @@ class Api(SpellingApi, agentchat.AgentChatApi):
             return "none" if on else "off"
         path = os.path.abspath(os.path.expanduser(path)) if path else None
         if not ident:
-            if not on:
-                return "off"
-            return "adopt" if path and figurehistory.adopted_at(svc.store, path) else "none"
+            if path and figurehistory.adopted_at(svc.store, path):
+                return "adopt"
+            return "none" if on else "off"
         rec = svc.store.record(ident)
         if rec is None:
             return "new" if on else "off"
@@ -1487,6 +1541,16 @@ class Api(SpellingApi, agentchat.AgentChatApi):
         if not path or (os.path.exists(old) and figurehistory.id_at(old) == ident):
             return "copy"
         return "moved"
+
+    def history_adopted(self, path: str | None) -> str | None:
+        """The id of the history brought in for the figure at `path`, saved before History and
+        carrying no id yet (history_status "adopt"): what its History panel shows (on or off), and
+        the id the editor gives the figure before the panel changes it, so what it had is kept first
+        and its next save takes the history up. None: there's none."""
+        svc = self._history_service()
+        if not path or not svc.exists():
+            return None
+        return figurehistory.adopted_at(svc.store, os.path.abspath(os.path.expanduser(path)))
 
     def history_unsaved(self, doc: dict, doc_path: str | None) -> dict | None:
         """The figure as it is in the editor (unsaved work too) kept before the History panel puts
@@ -1870,18 +1934,6 @@ class Api(SpellingApi, agentchat.AgentChatApi):
         """Enough of a held state's objects to name them in Compare's list (figurediff.looks)."""
         from . import figurediff
         return figurediff.looks(self.sides.side(token, name), ids)
-
-    def history_offer(self, seen: bool = False) -> dict:
-        """The one-time offer to turn History on, for someone with copies mosaic kept before it
-        and History never set: {"offer", "copies"}. seen: it was made, so it isn't again."""
-        if seen:
-            self.prefs_set({"history_offered": True})
-            return {"offer": False, "copies": 0}
-        prefs = self.prefs_get()
-        if prefs.get("history") is not None or prefs.get("history_offered") or self.hidden_windows:
-            return {"offer": False, "copies": 0}
-        n = figurehistory.kept_before()
-        return {"offer": n > 0, "copies": n}
 
     # Assets ----------------------------------------------------------------------------
 
