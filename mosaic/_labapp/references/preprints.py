@@ -42,10 +42,10 @@ import os
 from ..i18n import _
 from . import duplicates
 from . import format as fmt
-from . import health as rules
 from . import keys as keymod
+from . import preprintrule as rule
 from .index import default_path
-from .match import arxiv_id, matcher_for, norm_doi
+from .match import matcher_for, norm_doi
 from .store import LibraryError
 
 HEALTH_FILE = "health.json"
@@ -57,29 +57,23 @@ _NOT_KEPT = ("id", "key", "csl", "format", "modified", "deleted")
 # Reading ----------------------------------------------------------------------------------------------
 
 def is_preprint(csl: dict) -> bool:
-    """A preprint (bioRxiv, medRxiv, arXiv, Research Square, SSRN, Preprints.org, or typed
-    posted-content): health.is_preprint."""
-    return rules.is_preprint(csl or {})
+    """A preprint by its own details (preprintrule: a server's DOI or name, and nothing that says
+    journal). For a reference, ref_is_preprint: the person's own word first."""
+    return rule.is_preprint(csl or {})
+
+
+def ref_is_preprint(ref: dict | None) -> bool:
+    """A reference that is a preprint: what the person said by hand (health.kind), else its details."""
+    return rule.ref_is_preprint(ref)
 
 
 def server(csl: dict) -> str:
     """The preprint server, in words: "bioRxiv", "medRxiv", "arXiv", "Research Square", "SSRN",
-    "Preprints.org", else the item's container or publisher, else "preprint"."""
+    "Preprints.org"… (preprintrule), else the item's container or publisher, else "preprint"."""
     csl = csl or {}
-    doi = norm_doi(csl.get("DOI"))
-    where = f"{csl.get('container-title', '')} {csl.get('publisher', '')}".lower()
-    if "medrxiv" in where:
-        return "medRxiv"
-    if doi.startswith("10.1101/") or "biorxiv" in where:
-        return "bioRxiv"
-    if arxiv_id(csl) or "arxiv" in where:
-        return "arXiv"
-    if doi.startswith("10.21203/rs.") or "research square" in where:
-        return "Research Square"   # i18n-ignore (a server's name)
-    if doi.startswith("10.2139/ssrn") or "ssrn" in where:
-        return "SSRN"
-    if doi.startswith("10.20944/preprints") or "preprints.org" in where:
-        return "Preprints.org"
+    got = rule.explain(csl)
+    if got["server"]:
+        return got["server"]
     return fmt.plain(csl.get("container-title") or csl.get("publisher")) or "preprint"
 
 
@@ -103,18 +97,37 @@ def folded_entry(ref: dict | None, key_or_id: str) -> dict | None:
 
 def published_paper(lib, ref: dict) -> dict | None:
     """The paper a preprint is linked to (related.published_as), when it's in the library and not in
-    the Trash."""
+    the Trash. None too for a link an earlier version made wrongly (archive puts those right:
+    preprintfix): from a reference that is a journal paper (preprintrule.ref_kind, the person's word
+    first), or to the same work (another version's DOI)."""
     pid = ((ref or {}).get("related") or {}).get("published_as")
     paper = lib.get(pid) if pid else None
-    return paper if paper is not None and not paper.get("deleted") else None
+    if paper is None or paper.get("deleted") or rule.ref_kind(ref) == rule.PAPER:
+        return None
+    if rule.same_work((ref.get("csl") or {}).get("DOI"), (paper.get("csl") or {}).get("DOI")):
+        return None
+    return paper
 
 
 def find_paper(lib, doi: str) -> dict | None:
-    """The reference in the library with this DOI (not in the Trash), or None."""
+    """The reference in the library with this DOI (not in the Trash), or with another version's DOI
+    of the same work (eLife's 10.7554/eLife.88456 and .88456.2 are one paper: preprintrule.same_work),
+    or None."""
     if not norm_doi(doi):
         return None
-    ref, how = matcher_for(lib).find({"DOI": doi})
-    return ref if how == "doi" else None
+    m = matcher_for(lib)
+    ref, how = m.find({"DOI": doi})
+    if how == "doi":
+        return ref
+    work = rule.work_doi(doi)
+    if work == norm_doi(doi) and not any(norm_doi(doi).startswith(p) for p in ("10.7554/", "10.12688/")):
+        return None
+    for d in sorted(m.by["doi"]):
+        if d.startswith(work) and rule.same_work(d, doi):
+            got = m.by["doi"][d]
+            if not got.get("deleted"):
+                return got
+    return None
 
 
 def health_path(lib) -> str:
@@ -134,10 +147,11 @@ def kept_finding(lib, ref: dict, data: dict | None = None) -> dict | None:
     if "published" in ((d.get("dismissed") or {}).get(ref["id"]) or []):
         return None
     kept = (d.get("refs") or {}).get(ref["id"]) or {}
-    if kept.get("modified") != ref.get("modified"):
-        return None
+    if kept.get("modified") != ref.get("modified") or not rule.ref_is_preprint(ref):
+        return None   # (a finding kept from before the rule read it as no preprint: not one now)
     for i in kept.get("issues") or []:
-        if isinstance(i, dict) and i.get("kind") == "published" and i.get("doi"):
+        if isinstance(i, dict) and i.get("kind") == "published" and i.get("doi") \
+                and not rule.not_published_version(ref.get("csl") or {}, i["doi"]):
             return {"doi": norm_doi(i["doi"]), "journal": i.get("journal") or "", "date": i.get("date") or ""}
     return None
 
@@ -175,7 +189,7 @@ def resolve(lib, key: str, findings: bool = True) -> dict | None:
         return {"key": key, "ref": ref, "csl": copy.deepcopy(entry.get("csl") or {}), "folded": entry, "preprint": True,
                 "published": _brief(ref), "finding": None}
     paper = published_paper(lib, ref)
-    pre = paper is not None or is_preprint(ref.get("csl") or {})
+    pre = paper is not None or rule.ref_is_preprint(ref)
     finding = kept_finding(lib, ref) if (pre and paper is None and findings) else None
     return {"key": key, "ref": ref, "csl": copy.deepcopy(ref.get("csl") or {}), "folded": None, "preprint": pre,
             "published": _brief(paper) if paper is not None else None, "finding": finding}
@@ -199,7 +213,7 @@ def to_cite(lib, ref: dict, prefer: bool = True, findings: bool = True) -> dict:
     paper = published_paper(lib, ref)
     if paper is not None and paper["id"] != ref["id"]:
         return {**out, "ref": paper, "swapped": True}
-    if findings and is_preprint(ref.get("csl") or {}):
+    if findings and rule.ref_is_preprint(ref):
         out["finding"] = kept_finding(lib, ref)
     return out
 

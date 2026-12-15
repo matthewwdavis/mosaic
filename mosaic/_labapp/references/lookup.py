@@ -37,6 +37,7 @@ import xml.etree.ElementTree as ET
 
 from . import ids as idmod
 from . import format as fmt
+from . import preprintrule
 from .keys import normal_title
 
 CROSSREF = "https://api.crossref.org"
@@ -254,6 +255,13 @@ def crossref_csl(msg: dict) -> dict:
                 break
     if item.get("issued", {}).get("date-parts") == [[None]]:
         item.pop("issued")
+    if item.get("type") == "posted-content" and preprintrule.journal_doi(msg.get("DOI")):
+        # (a journal's reviewed preprint, eLife's: Crossref types it posted-content, but it is the
+        # journal's, reviewed there: a journal article in that journal, never a preprint)
+        item["type"] = "journal-article"
+        if not item.get("container-title"):
+            inst = (msg.get("institution") or [{}])[0].get("name") or ""
+            item["container-title"] = inst or re.sub(r"\s+(?:Sciences\s+)?Publications.*$", "", str(msg.get("publisher") or ""))
     if not item.get("container-title") and item.get("type") == "posted-content":
         inst = (msg.get("institution") or [{}])[0].get("name") or msg.get("publisher") or ""
         if "bioRxiv" in inst or "medRxiv" in inst:

@@ -45,10 +45,10 @@ HAS = ("pdf", "notes", "doi", "labels", "folders")
 IS = ("unread", "read", "starred", "preprint", "retracted", "published")
 TYPE_WORDS = {"paper": "article-journal", "journal": "article-journal", "conference": "paper-conference",
               "preprint": "posted-content", "web": "webpage", "website": "webpage", "software": "software"}
-# The facts the app gives (index.Index.facts): is:retracted, is:published, cited:
-FACTS = ("retracted", "published", "cited")
-PREPRINT_DOIS = ("10.1101/", "10.48550/", "10.21203/rs.", "10.2139/ssrn", "10.20944/preprints")
-PREPRINT_WORDS = ("biorxiv", "medrxiv", "arxiv", "research square", "preprints", "ssrn")
+# The facts the app gives (index.Index.facts): is:retracted, is:published, cited:; and is:preprint,
+# which the index works out itself with preprintrule (the one rule: a server's DOI or name, and
+# nothing that says journal: Genome Research's 10.1101/gr. DOIs are no preprints)
+FACTS = ("retracted", "published", "cited", "preprint")
 
 
 def fold(s) -> str:
@@ -368,7 +368,7 @@ def needs(node: dict | None) -> set:
     if op == "not":
         return needs(node["item"])
     f, v = node.get("field"), str(node.get("value") or "").lower()
-    if f == "is" and v in ("retracted", "published"):
+    if f == "is" and v in ("retracted", "published", "preprint"):
         return {v}
     if f == "cited":
         return {"cited"}
@@ -522,12 +522,8 @@ class Compiler:
                    "folders": "folders != '[]'"}.get(low)
             return (sql, []) if sql else None
         if f == "is":
-            if low in ("retracted", "published"):
+            if low in ("retracted", "published", "preprint"):
                 return (f"id IN (SELECT id FROM fact_{low})", [])
-            if low == "preprint":
-                dois = " OR ".join("lower(doi) LIKE ?" for _p in PREPRINT_DOIS)
-                words = " OR ".join("lower(journal) LIKE ?" for _w in PREPRINT_WORDS)
-                return (f"(type = 'posted-content' OR {dois} OR {words})", [p + "%" for p in PREPRINT_DOIS] + [f"%{w}%" for w in PREPRINT_WORDS])
             sql = {"unread": "read = 0", "read": "read = 1", "starred": "starred = 1"}.get(low)
             return (sql, []) if sql else None
         if f == "in":

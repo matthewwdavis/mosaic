@@ -344,16 +344,18 @@ class HistoryService:
 
     @_call
     def keep_outside(self, doc: str, files: dict, note: str, path: str | None = None, words: int | None = None,
-                     name: str | None = None) -> dict:
+                     name: str | None = None, why: str = "a file changed outside the app kept before saving over it") -> dict:
         """A version of the document about to be lost, kept as a named checkpoint whatever the
         setting: its file as something else changed it (another program, an AI agent), just before
         the app saves over it. With History off this is the one thing kept (so nothing ever
         replaces a file's contents without a copy): History's store is made for it if need be, the
         panel can look at it, restore it or open it as a copy. The app gives the id the document's
-        file carries, or one it gives the document now. Its entry."""
+        file carries, or one it gives the document now. Its entry. (prose keeps the copy it sends
+        to Google Docs or as Word the same way, so Bring Back finds what was sent: `why` says so in
+        the log.)"""
         e = self.store.checkpoint(doc, files, kind="named", note=note, named=True, path=path, words=words, name=name)
         if not self.enabled():
-            self.note("a file changed outside the app kept before saving over it (History is off)")
+            self.note(f"{why} (History is off)")
         self._made(doc, e)
         return e
 

@@ -25,6 +25,7 @@ import urllib.parse
 from . import format as fmt
 from . import ids as idmod
 from . import lookup
+from . import preprintrule as rule
 from .lookup import Http, LookupFailed, Refused, Unreachable
 from .match import arxiv_id, first_family
 
@@ -126,21 +127,39 @@ def crossref_retraction(work: dict) -> dict | None:
 
 
 def is_preprint(csl: dict) -> bool:
-    """A preprint (bioRxiv, medRxiv, arXiv, Research Square, SSRN, Preprints.org…)."""
-    doi = idmod.norm_doi(csl.get("DOI"))
-    where = f"{csl.get('container-title', '')} {csl.get('publisher', '')}".lower()
-    return (csl.get("type") in ("posted-content",) or doi.startswith(("10.1101/", "10.48550/", "10.21203/rs.", "10.2139/ssrn", "10.20944/preprints"))
-            or bool(arxiv_id(csl)) or any(w in where for w in ("biorxiv", "medrxiv", "arxiv", "research square", "preprints", "ssrn")))
+    """A preprint by its own details: preprintrule.is_preprint (the one rule: a server's DOI or name,
+    and nothing that says journal)."""
+    return rule.is_preprint(csl or {})
 
 
-def published_version(http: Http, csl: dict) -> dict | None:
-    """A preprint's published paper: {"doi", "journal", "date"}, or None. bioRxiv's API for bioRxiv
-    and medRxiv; arXiv's own record for arXiv; Crossref's "is-preprint-of" for the rest. A service
-    that can't be reached (lookup.Unreachable) or asked to be left alone (lookup.Refused) raises, so
-    the caller doesn't take "not asked" for "not published"."""
+def _crossref_relations(http: Http, doi: str) -> list[str]:
+    """The published papers Crossref's record of a preprint names: "is-preprint-of", then a
+    "has-version" that is a journal's (eLife's reviewed preprints are deposited so), never
+    "has-preprint" (a paper's record names its preprint with it: the other way round)."""
+    try:
+        msg = lookup.crossref_work(http, doi)
+    except (Unreachable, Refused):
+        raise
+    except LookupFailed:
+        return []
+    rel = msg.get("relation") or {}
+    out = [idmod.norm_doi(r["id"]) for r in rel.get("is-preprint-of") or [] if r.get("id-type") == "doi" and r.get("id")]
+    out += [idmod.norm_doi(r["id"]) for r in rel.get("has-version") or []
+            if r.get("id-type") == "doi" and r.get("id") and rule.journal_doi(r["id"]) and not rule.same_work(r["id"], doi)]
+    # (the work's own DOI before its versions: eLife's 10.7554/eLife.88456 before .88456.3)
+    out.sort(key=lambda d: rule.work_doi(d) != d)
+    return list(dict.fromkeys(out))
+
+
+def _candidates(http: Http, csl: dict):
+    """The published versions the services name for a preprint, best first: [{"doi", "journal",
+    "date", "via"}]. bioRxiv's API for bioRxiv and medRxiv (and Crossref after it when it knows
+    none: its answers lag, and a DOI under openRxiv's newer prefix it doesn't read); arXiv's own
+    record for arXiv; Crossref's relations for the rest."""
     doi = idmod.norm_doi(csl.get("DOI"))
     aid = arxiv_id(csl)
-    if doi.startswith("10.1101/"):
+    out = []
+    if rule.server_of_doi(doi) == "bioRxiv" and doi.startswith("10.1101/"):
         for server in ("biorxiv", "medrxiv"):
             try:
                 got = http.get("biorxiv", f"{lookup.BIORXIV}/pubs/{server}/{doi}").json()
@@ -148,30 +167,69 @@ def published_version(http: Http, csl: dict) -> dict | None:
                 raise
             except (LookupFailed, ValueError):
                 continue
-            for rec in got.get("collection") or []:
+            for rec in (got.get("collection") or []) if isinstance(got, dict) else []:
                 if rec.get("published_doi"):
-                    return {"doi": idmod.norm_doi(rec["published_doi"]), "journal": rec.get("published_journal") or "",
-                            "date": rec.get("published_date") or ""}
-        return None
-    if aid:
+                    out.append({"doi": idmod.norm_doi(rec["published_doi"]), "journal": rec.get("published_journal") or "",
+                                "date": rec.get("published_date") or "", "via": "bioRxiv"})
+            if out:
+                return out
+    elif aid and (not doi or doi.startswith("10.48550/")):
         try:
             pub = lookup.arxiv_published_doi(lookup.arxiv_entry(http, aid))
         except (Unreachable, Refused):
             raise
         except LookupFailed:
-            return None
-        return {"doi": pub, "journal": "", "date": ""} if pub and not pub.startswith("10.48550/") else None
+            pub = None
+        return [{"doi": idmod.norm_doi(pub), "journal": "", "date": "", "via": "arXiv"}] if pub else []
     if not doi:
+        return out
+    return out + [{"doi": d, "journal": "", "date": "", "via": "Crossref"} for d in _crossref_relations(http, doi)]   # i18n-ignore (a service's name)
+
+
+def check_published(http: Http, pre: dict, found: dict) -> dict | None:
+    """A published version found for the preprint `pre` checked against the paper's own record
+    (Crossref's: one request): None when it isn't one (preprintrule.not_published_version: the same
+    work, a preprint, a correction or erratum, another paper), else `found` with its journal and date
+    filled from the record where the service didn't say. A record that can't be had (not found)
+    leaves `found` as it is; Unreachable or Refused raise."""
+    why = rule.not_published_version(pre, found.get("doi"))
+    if why:
         return None
     try:
-        msg = lookup.crossref_work(http, doi)
+        msg = lookup.crossref_work(http, found["doi"])
     except (Unreachable, Refused):
         raise
     except LookupFailed:
+        return found
+    if rule.not_published_version(pre, found["doi"], {**msg, "title": msg.get("title"), "author": msg.get("author")}):
         return None
-    for rel in (msg.get("relation") or {}).get("is-preprint-of") or []:
-        if rel.get("id-type") == "doi" and rel.get("id"):
-            return {"doi": idmod.norm_doi(rel["id"]), "journal": "", "date": ""}
+    out = dict(found)
+    if not out.get("journal"):
+        out["journal"] = fmt.plain((msg.get("container-title") or [""])[0] if isinstance(msg.get("container-title"), list) else msg.get("container-title"))
+    if not out.get("date"):
+        for k in ("published", "published-print", "published-online", "issued"):
+            parts = ((msg.get(k) or {}).get("date-parts") or [[None]])[0]
+            if parts and parts[0]:
+                out["date"] = "-".join(f"{p:02d}" if i else str(p) for i, p in enumerate(parts) if p)
+                break
+    return out
+
+
+def published_version(http: Http, csl: dict, preprint: bool | None = None) -> dict | None:
+    """A preprint's published paper: {"doi", "journal", "date"}, or None. Only a preprint (by
+    preprintrule: a paper, a mixed record or anything else is never asked about), and only a paper
+    that passes check_published: never the preprint's own work (the same DOI or a version of it),
+    another preprint, a correction or erratum, or another paper. bioRxiv's API, arXiv's record or
+    Crossref's relations name it (_candidates). A service that can't be reached
+    (lookup.Unreachable) or asked to be left alone (lookup.Refused) raises, so the caller doesn't
+    take "not asked" for "not published". preprint: what the caller knows (a reference the person
+    marked by hand: preprintrule.ref_is_preprint), over what the details say."""
+    if not (rule.is_preprint(csl or {}) if preprint is None else preprint):
+        return None
+    for cand in _candidates(http, csl):
+        ok = check_published(http, csl, cand)
+        if ok is not None:
+            return {k: ok[k] for k in ("doi", "journal", "date")}
     return None
 
 
@@ -198,12 +256,14 @@ def find_doi(http: Http, csl: dict, skip=(), record: bool = False) -> dict | Non
         return None
     year, fam = fmt.year_of(csl), first_family(csl)
     skip = {idmod.norm_doi(d) for d in skip or ()}
-    pre = is_preprint(csl)
-    published = not pre and (csl.get("type") or "article-journal") != "article"   # ("article": either, unsaid)
+    mine = rule.kind(csl)
+    pre = mine == rule.PREPRINT
+    published = mine == rule.PAPER or (mine == rule.OTHER and (csl.get("type") or "article-journal") not in ("article", "posted-content"))   # ("article" with nothing else: either, unsaid)
     for score, rec in hits:
         if score < 0.93 or not rec.get("DOI") or idmod.norm_doi(rec["DOI"]) in skip:
             continue
-        if (pre and not is_preprint(rec)) or (published and is_preprint(rec)):
+        theirs = rule.kind(rec)
+        if (pre and theirs not in (rule.PREPRINT, rule.MIXED)) or (published and theirs in (rule.PREPRINT, rule.MIXED)):
             continue
         ry, rfam = fmt.year_of(rec), first_family(rec)
         if year and ry and abs(year - ry) > 1:
@@ -234,11 +294,12 @@ def incomplete(csl: dict) -> list[str]:
 
 
 def check(http: Http | None, csl: dict, retractions: Retractions | None = None, online: bool = True,
-          work: dict | None = None) -> list[dict]:
+          work: dict | None = None, preprint: bool | None = None) -> list[dict]:
     """A reference's issues, in order: retracted / concern, published (a preprint's published paper),
     doi (one found for a reference without), incomplete. http None (or online False): only what
     needs no network (the kept retraction list, missing details). lookup.Unreachable or Refused
-    raise: nothing was learned."""
+    raise: nothing was learned. preprint: whether the reference is one, when the caller knows
+    (preprintrule.ref_is_preprint: the person's word first); else its details say."""
     issues: list[dict] = []
     doi = idmod.norm_doi(csl.get("DOI"))
     rec = retractions.get(doi) if (retractions is not None and doi) else None
@@ -247,9 +308,9 @@ def check(http: Http | None, csl: dict, retractions: Retractions | None = None, 
     if rec:
         issues.append({"kind": "retracted" if rec["nature"] == "Retraction" else "concern", **rec})
     if online and http is not None:
-        if is_preprint(csl):
-            pub = published_version(http, csl)
-            if pub and pub["doi"] and pub["doi"] != doi:
+        if is_preprint(csl) if preprint is None else preprint:
+            pub = published_version(http, csl, preprint=True)
+            if pub and pub["doi"] and not rule.same_work(pub["doi"], doi):
                 issues.append({"kind": "published", **pub})
         elif not doi and (csl.get("type") or "article-journal") in CHECKS_DOI:
             found = find_doi(http, csl)
