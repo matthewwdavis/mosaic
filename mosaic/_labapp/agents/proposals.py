@@ -29,7 +29,7 @@ import os
 import secrets
 import time
 
-from .. import oslock
+from .. import kept, oslock
 from ..i18n import _
 
 STATES = ("waiting", "applied", "dismissed")
@@ -71,7 +71,8 @@ def _write(path: str, data: dict) -> None:
     tmp = f"{path}.{os.getpid()}.tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(data, fh, indent=1, ensure_ascii=False, sort_keys=True)
-    os.replace(tmp, path)
+    # (tried again while Windows says the file is open elsewhere: the app reading it, a virus scanner)
+    kept.replace(tmp, path)
 
 
 def counts(p: dict) -> dict:
@@ -191,6 +192,6 @@ class Proposals:
         done = [p for p in self.list() if p.get("state") != "waiting"]
         for p in done[KEEP_DONE:]:
             try:
-                os.remove(self._path(p["id"]))
+                kept.remove(self._path(p["id"]))
             except OSError:
                 pass

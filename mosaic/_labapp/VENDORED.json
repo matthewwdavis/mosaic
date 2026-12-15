@@ -1,7 +1,7 @@
 {
  "note": "A copy of labapp. Don't edit it here: change labapp and run its tools/vendor.py.",
  "version": "0.1.0",
- "commit": "79efe76",
+ "commit": "ebc6715",
  "branch": "sr-integrate",
  "files": {
   "__init__.py": "31a5f079dced0670595cd1e2d977994f631cca696ddcd2e3eca56fa2aaf8b09a",
@@ -49,7 +49,7 @@
   "agents/keys.py": "95e9193377d7e6d127f7fc0017795bdf3b8fa8d6ae8515d7cb1d4f7fcced381a",
   "agents/mcpserver.py": "34e89afe553e2f7a6735879556b633b24deaef33045e73dc68e0134021c09838",
   "agents/permissions.py": "8009bf73c41a7e10f95cbfc5f8e3a7a0930215ddb2b7d7fb2cfa1b7b2869254f",
-  "agents/proposals.py": "451416d4e2f2c0438937efcb4b170096df9c77f5ea73a3b65f8513d67bd86255",
+  "agents/proposals.py": "e730190c028b20d4998d240a2e8c5624e4d43062d258f6fda1b72aea8e217c08",
   "agents/standin.py": "84e0fe73852789d9029f296466d38eb73cc634a79c9e1d5ef7174ccbfad64c09",
   "agents/cli/__init__.py": "de89a9459c7e2792864288be03a2ff8e171998b2a7dc3b7f5d43340c4d399a78",
   "agents/cli/defaults.py": "2961c6d43da4da795db66bf3780be713a1d175f7bd42e01f9dcc3a59b0e14573",
