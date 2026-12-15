@@ -42,7 +42,9 @@ Open mosaic. Here's the window with a finished figure in it:
    whole page fits in the view, it stays centred; after zooming in, the **Centre** button (⌘⇧0)
    brings it back to the middle.
 
-Every button has a tooltip with its keyboard shortcut. Press **?** for the full list. Right-click
+Rest the pointer on any button for a moment to see its name, its keyboard shortcut and what it
+does. Press **?** for the full list of shortcuts, or ⌘⇧P (Ctrl+Shift+P) to find any command by
+typing a few letters of its name. Right-click
 an object or the page (Control-click on a Mac) for a menu of what you can do with it.
 
 ## 2. Choose the page size
