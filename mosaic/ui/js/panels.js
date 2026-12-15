@@ -784,6 +784,31 @@ export const panels = {
     root.append(h("div", { class: "ribbon-bar" }, tabRow, h("div", { class: "spacer" }), quick),
       this.ribbonPanelsEl = h("div", { class: "ribbon-panels" }, ...panelEls));
     this.showTab(this.ribbonTabs[this.app.prefs.ribbon_tab] ? this.app.prefs.ribbon_tab : "home", false);
+    // (each tab kept to one row in a narrower window: fitRibbon, whenever the ribbon's size changes,
+    // a tab added or its buttons changed included, since a tab that wraps makes the ribbon taller)
+    // (just after, not in the observer's own call: a fit there that changes the size would be
+    // reported as a ResizeObserver loop; a timer, not a frame, as a hidden window draws none. The
+    // window's resize too, where the observer waits for a frame)
+    let timer = 0;
+    const refit = () => { clearTimeout(timer); timer = setTimeout(() => this.fitRibbon(), 0); };
+    if (typeof ResizeObserver === "function") new ResizeObserver(refit).observe(this.ribbonPanelsEl);
+    window.addEventListener("resize", refit);
+    this.fitRibbon();
+  },
+  // A tab wider than the window (a laptop's, 14 Dec 2026: Home, Arrange and View took two rows below
+  // about 1400 px): its groups give way from the last, showing their buttons' icons alone, their names
+  // still in the callouts and for screen readers, until the tab is one row again (or every group has
+  // given way). Wider again, the names come back. Every tab's panel, the hidden ones too, as they
+  // share one place as tall as the tallest
+  fitRibbon() {
+    if (!this.ribbonPanelsEl) return;
+    for (const panel of this.ribbonPanelsEl.children) {
+      const groups = [...panel.children].filter((g) => g.classList.contains("rgroup"));
+      for (const g of groups) g.classList.remove("gave-way");
+      const rows = () => new Set([...panel.children].filter((g) => g.offsetParent !== null || g.getClientRects().length)
+        .map((g) => Math.round(g.getBoundingClientRect().top))).size;
+      for (let i = groups.length - 1; i >= 0 && rows() > 1; i--) groups[i].classList.add("gave-way");
+    }
   },
   // One of the ribbon's labelled groups
   ribbonGroup(label, ...items) {

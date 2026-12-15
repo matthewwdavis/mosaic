@@ -90,7 +90,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .icon { width: 1.35rem; height: 1.35rem; fill: none; stroke: currentColor; stroke-width: 1.7;
   stroke-linecap: round; stroke-linejoin: round; }
 .tool-label { font-size: 0.72rem; line-height: 1; white-space: nowrap; }
-.no-tool-labels .tool-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+/* (a group that gave way in a narrow window: its buttons' icons alone, their names in the callouts: panels.js fitRibbon) */
+.no-tool-labels .tool-label, .rgroup.gave-way .tool-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .zoom-box { align-self: center; color: var(--muted); }
 .tool.active { background: var(--pressed); border-color: var(--sel); }
 /* The Home tab's Text section: two rows of small controls, as in PowerPoint's Font group, no
