@@ -2269,6 +2269,9 @@ async function ribbonFitChecks(app) {
     .every((b) => b && b.getAttribute("aria-label") && b.dataset.tipName);
   const out = {};
   const sizeKey = () => tabPanels().map((p) => `${rows(p)}:${gave(p).join("")}`).join("|");
+  // (as the window's own width has it, before: a laptop's window may need some groups to give way
+  // already; widened back to it, the same again)
+  const before = sizeKey();
   for (const w of [1280, 1240]) {
     ribbon.style.width = `${w}px`;
     window.dispatchEvent(new Event("resize"));   // (as a window made narrower sends)
@@ -2282,11 +2285,11 @@ async function ribbonFitChecks(app) {
   const names = named();
   ribbon.style.width = "";
   window.dispatchEvent(new Event("resize"));
-  await until(() => !document.querySelector(".ribbon-panels .rgroup.gave-way"), 3000);
-  const back = !document.querySelector(".ribbon-panels .rgroup.gave-way") && tabPanels().every((p) => rows(p) === 1);
+  await until(() => sizeKey() === before, 3000);
+  const back = sizeKey() === before && tabPanels().every((p) => rows(p) === 1);
   check(!out[1280].length && !out[1240].length && out.order1280 && out.order1240 && someGave && names && back,
     "in a narrower window (1280 px, 1240 px) every ribbon tab stays one row: groups from the last show icons alone, their names in the callouts; wider again, the names come back",
-    JSON.stringify({ ...out, someGave, names, back }).replace(/"/g, "'"));   // (no double quotes: the headless runner reads the line between them)
+    JSON.stringify({ ...out, someGave, names, back, before, width: ribbon.offsetWidth }).replace(/"/g, "'"));   // (no double quotes: the headless runner reads the line between them)
 }
 
 async function copyNameChecks(app) {
