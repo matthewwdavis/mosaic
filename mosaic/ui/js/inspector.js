@@ -818,6 +818,23 @@ export const inspector = {
       h("div", { class: "button-row" }, button("Put back in plot", () => this.app.run("putBackText"), "Put back")),
     ]);
   },
+  // Which copy of a plot saved as both PDF and SVG the page shows (canvas.previewVariant), and which
+  // exports draw the other one: R lays the two out a little differently
+  shownFromHint(a, it) {
+    if (!a.variants.pdf || !a.variants.svg) return null;
+    const shown = canvas.previewVariant(a, it).kind.toUpperCase();
+    let words;
+    if (it.source && it.source !== "auto") words = `Shown here from its ${shown} copy, which every export uses (Export from, below).`;
+    else if (shown === "PDF") {
+      words = "Shown here from its PDF copy, as the PDF, PNG, TIFF and JPEG exports draw it. SVG and PowerPoint exports use "
+        + "its SVG copy, which R lays out slightly differently (text can be a fraction of a point wider or narrower). "
+        + "View ▸ Show Plots from Their SVG Copies shows that one instead.";
+    } else {
+      words = "Shown here from its SVG copy (View ▸ Show Plots from Their SVG Copies), as the SVG and PowerPoint exports "
+        + "use it. PDF, PNG, TIFF and JPEG exports draw its PDF copy, which R lays out slightly differently.";
+    }
+    return h("p", { class: "hint shown-from" }, words);
+  },
   pictureSection(it) {
     const a = store.doc.assets[it.asset];
     const [sw, sh] = (a.page_sizes && a.page_sizes[it.page_index || 0]) || a.size_pt;
@@ -847,6 +864,7 @@ export const inspector = {
       h("p", { class: "hint" }, `Copies found: ${variants}. `
         + (a.variants.pdf ? "PDF export uses the PDF copy unchanged" : a.variants.svg ? "PDF export converts the SVG (no PDF copy)" : "")
         + (a.variants.svg ? "; SVG export uses the SVG copy unchanged." : a.variants.pdf ? "; SVG export converts the PDF (no SVG copy)." : ".")),
+      this.shownFromHint(a, it),
       h("p", { class: `scale ${uneven || Math.abs(scalePct - 100) > 0.05 ? "warn" : ""}` }, scaleText),
       h("div", { class: "button-row" },
         button("Crop picture", () => canvas.startCrop(it.id), "Crop"),

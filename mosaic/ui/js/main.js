@@ -132,7 +132,8 @@ const app = {
         tick("Rulers", "toggleRulers"), tick("Grid", "toggleGrid"), tick("Guides", "toggleGuides"), tick("Snap", "toggleSnap"),
         tick("Arrow Keys Follow the Zoom", "toggleNudgeZoom"), tick("Scale Text and Lines with Groups", "toggleScaleTextLines"),
         tick("Dangerous Mode", "toggleDangerous"), "-",
-        tick("Page Edge", "togglePageEdge"), tick("Dim Off the Page", "toggleDimOffPage"), tick("Preview", "togglePreview"), "-",
+        tick("Page Edge", "togglePageEdge"), tick("Dim Off the Page", "toggleDimOffPage"), tick("Preview", "togglePreview"),
+        tick("Show Plots from Their SVG Copies", "togglePlotPreviewSvg"), "-",
         { title: "Glass", items: GLASS_LEVELS.map(([k, name]) => tick(name, `glass_${k}`)) },
         { title: "Colour-Vision Preview", items: [...VISION.map(([mode, title]) => tick(title, `vision:${mode}`)), "-",
           c("Side by Side…", "compareVision")] }, "-",
@@ -157,7 +158,7 @@ const app = {
       toggleSnap: !!this.prefs.snap, toggleNudgeZoom: !!this.prefs.nudge_zoom, toggleFitOnResize: this.prefs.fit_on_resize !== false, toggleDangerous: !!this.dangerous,
       toggleScaleTextLines: !!this.prefs.scale_text_lines, toggleSpelling: this.prefs.spelling !== false,
       togglePageEdge: this.prefs.show_page_edge !== false, toggleDimOffPage: this.prefs.dim_off_page !== false,
-      togglePreview: !!canvas.preview, toggleAutoSave: !!store.doc?.meta?.autosave,
+      togglePreview: !!canvas.preview, togglePlotPreviewSvg: !!this.prefs.plot_preview_svg, toggleAutoSave: !!store.doc?.meta?.autosave,
       ...Object.fromEntries(GLASS_LEVELS.map(([k]) => [`glass_${k}`, glassLevel(this.prefs.glass) === k])),
       ...(this.commands.toggleAgents ? { toggleAgents: !!agentsTab?.showing } : {}),
       ...Object.fromEntries(VISION.map(([mode]) => [`vision:${mode}`, vision === mode])) };
@@ -3386,6 +3387,10 @@ app.commands = {
     + "(off: those stay as they are)", () => app.togglePref("scale_text_lines",
     "Resizing a group or several objects now scales their text sizes and line widths too",
     "Resizing a group or several objects keeps their text sizes and line widths"), null, null, "Scale text & lines"),
+  togglePlotPreviewSvg: cmd("Show plots from their SVG copies: a plot saved as PDF and SVG is drawn from its SVG, as the SVG "
+    + "and PowerPoint exports use it (off: from its PDF, as the PDF, PNG, TIFF and JPEG exports use it)",
+  () => app.togglePref("plot_preview_svg", "Plots saved as PDF and SVG now show their SVG copies, as the SVG and PowerPoint exports draw them",
+    "Plots saved as PDF and SVG now show their PDF copies, as the PDF, PNG, TIFF and JPEG exports draw them"), null, null, "SVG copies"),
   toggleDangerous: cmd("Dangerous mode: double-click text in a placed PDF or SVG to lift it out and edit it", () => app.toggleDangerous(),
     null, null, "Dangerous"),
   putBackText: cmd("Put back in plot: delete this lifted text box and show the plot's own text again", () => {

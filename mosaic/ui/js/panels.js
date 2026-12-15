@@ -48,6 +48,26 @@ function pagesChosen(value, selected) {
   return value === "all" ? null : value === "selected" ? selected : [store.pageIndex];
 }
 
+// The Export window's note where a format draws plots from a different copy than the page shows
+// (canvas.previewVariant): R lays out a plot's PDF and SVG copies a little differently
+export function shownCopyNotes(opts) {
+  const pages = (opts.pages ?? store.doc.pages.map((_, i) => i)).map((i) => store.doc.pages[i]).filter(Boolean);
+  const pics = [];
+  const walk = (items) => items.forEach((it) => (it.type === "group" ? walk(it.items) : pics.push(it)));
+  pages.forEach((p) => walk(p.items));
+  const NAMES = { pdf: "PDF", svg: "SVG", png: "PNG", tiff: "TIFF", jpeg: "JPEG", eps: "EPS", pptx: "PowerPoint" };
+  const notes = [];
+  for (const fmt of opts.formats || []) {
+    const names = [...new Set(pics.map((it) => canvas.previewDiffers(it, fmt)).filter(Boolean).map(([a]) => a.name))];
+    if (!names.length) continue;
+    const [shown, used] = fmt === "svg" || fmt === "pptx" ? ["PDF", "SVG"] : ["SVG", "PDF"];
+    notes.push({ level: "info", message: `${NAMES[fmt] || fmt} export draws ${names.length === 1 ? names[0] : `${names.length} plots`} `
+      + `from ${names.length === 1 ? "its" : "their"} ${used} cop${names.length === 1 ? "y" : "ies"}; the page shows the ${shown}, `
+      + `which R lays out slightly differently (text can be a fraction of a point wider or narrower).` });
+  }
+  return notes;
+}
+
 // 24 x 24 stroke icons, drawn for mosaic; a few follow Feather's and Lucide's designs (their
 // notices are in THIRD_PARTY_NOTICES.md)
 const ICONS = {
@@ -1765,6 +1785,7 @@ export const panels = {
       let found = [];
       try { found = await rpc("export_check", store.doc, settings()); } catch { found = []; }
       if (mine !== asked) return;   // (a newer change's answer is on its way)
+      found = [...found, ...shownCopyNotes(settings())];
       journal.replaceChildren(...(found.length ? [h("ul", { class: "preflight" }, ...found.map((f) => h("li", { class: f.level },
         h("span", { class: "level" }, f.level === "warning" ? "⚠ Check" : "ℹ Note"), " ", f.message)))] : []));
     };
@@ -2056,6 +2077,9 @@ export const panels = {
           + "(Scale text and lines, in the Arrange tab)"),
         chk("show_page_edge", "Draw the page's edge over objects, to see where the export cuts them off"),
         chk("dim_off_page", `Dim what's off the page, which the export leaves out (Preview, ${keys("togglePreview")}, hides it)`),
+        chk("plot_preview_svg", "Show plots from their SVG copies: a plot saved as PDF and SVG is drawn from its SVG, as the "
+          + "SVG and PowerPoint exports use it. Off: from its PDF, as the PDF, PNG, TIFF and JPEG exports use it (R lays the "
+          + "two out slightly differently)"),
         chk("fit_on_resize", "Fit on window resize: at Fit, the page fits the window again when the window is resized, "
           + "zoomed or made full screen (a zoom of your own is kept, the page staying in the middle)"),
         numField("Grid spacing", grid.spacing || 72 / 2.54, p.units || "cm",

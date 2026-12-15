@@ -4,7 +4,7 @@
 import { rpc } from "./api.js";
 import { canvas, copyItems, findDeep, resizeStep, visionMatrix } from "./canvas.js";
 import { inspector } from "./inspector.js";
-import { panels } from "./panels.js";
+import { panels, shownCopyNotes } from "./panels.js";
 import { rulers } from "./rulers.js";
 import { store } from "./store.js";
 import { convertLength, niceLength, pageScale, parseLength } from "./scalebar.js";
@@ -2253,6 +2253,188 @@ async function groupNudgeChecks(app) {
 // button (Option-click, Option+Enter: the full path of its file on disk); the right-click menu's
 // Copy file name and Copy file path, one per line for several pictures, the path greyed out for a
 // picture stored in the document only
+// What the page shows of a plot saved as PDF and SVG is what its exports draw (canvas.previewVariant):
+// tests/data/preview_export, made by its make_fixture.R, whose italic "P. coccineus" R lays out about
+// 0.6 pt wider in the PDF than in the SVG, running into a red dashed line the SVG shows clear of it.
+// Measured on the page's own drawing and on the exported files, at 16 px a point
+async function previewExportChecks(app, params, out) {
+  const dir = params.get("previewfix");
+  if (!dir || !out) return check(true, "(previews matching exports: skipped, no previewfix folder or out folder given)");
+  const K = 16, prefsBefore = !!app.prefs.plot_preview_svg;
+  await app.savePrefs({ plot_preview_svg: false });
+  store.setDoc(await rpc("new_document"));
+  // (copies in the self-test's own folder, as R saves them: the repository's never placed)
+  const paths = {};
+  for (const ext of ["svg", "pdf"]) {
+    paths[ext] = await rpc("selftest_scratch", `species_labels.${ext}`, await rpc("selftest_read", `${dir}/species_labels.${ext}`));
+  }
+  store.update("Page the plot's size", (doc) => { doc.pages[0].width = 72; doc.pages[0].height = 56; doc.pages[0].background = null; });
+  await app.placeFiles([paths.svg], [0, 0], false);
+  await settle();
+  const pic = () => store.items().find((it) => it.type === "picture");
+  const asset = store.doc.assets[pic()?.asset];
+  if (!asset?.variants.pdf || !asset?.variants.svg) {
+    await app.savePrefs({ plot_preview_svg: prefsBefore });
+    return check(false, "the made-up plot is placed with its PDF and SVG copies", q(JSON.stringify(asset && Object.keys(asset.variants))));
+  }
+  const [W, H] = asset.size_pt;
+  // Points from the longest label's right edge to the red line's left edge (negative: it runs into the line)
+  const gapOf = async (src) => {
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = Math.round(W * K);
+    c.height = Math.round(H * K);
+    const g = c.getContext("2d");
+    g.drawImage(img, 0, 0, c.width, c.height);
+    const px = g.getImageData(0, 0, c.width, c.height).data;
+    let lineLeft = Infinity, textRight = -Infinity;
+    for (let i = 0; i < px.length; i += 4) {
+      const a = px[i + 3] / 255, r = px[i] / 255, gr = px[i + 1] / 255, b = px[i + 2] / 255;
+      const x = (i / 4) % c.width, y = Math.floor(i / 4 / c.width);
+      if (a * (r - Math.max(gr, b)) > 0.5) lineLeft = Math.min(lineLeft, x);
+      // (only the labels: right of the y axis, above the x axis)
+      if (a * (1 - Math.max(r, gr, b)) > 0.5 && x >= 18.5 * K && y < 39.5 * K) textRight = Math.max(textRight, x + 1);
+    }
+    return (lineLeft - textRight) / K;
+  };
+  const shownImage = () => [...(canvas.els.get(pic().id)?.g.querySelectorAll("image") || [])].pop();   // (the newest drawing)
+  const shownGap = async () => {
+    await until(() => shownImage()?.loaded, 15000);
+    return gapOf(new URL(shownImage().getAttribute("href"), location.href).href);
+  };
+  canvas.setZoom(4);   // (a zoom that asks for the PDF drawn at 16 px a point: previewBucket)
+  await settle();
+  await until(() => /scale=16\b/.test(shownImage()?.getAttribute("href") || "") && shownImage().loaded, 15000);
+  const res = await rpc("export", store.doc, { base: `${out}/preview_export`, formats: ["png", "svg"], dpi: 72 * K,
+    transparent: true, pages: [store.pageIndex], doc_path: null });
+  const fileOf = (ext) => res.files?.find((f) => f.endsWith(`.${ext}`));
+  const pngGap = await gapOf(`data:image/png;base64,${await rpc("selftest_read", fileOf("png"))}`);
+  const svgGap = await gapOf(`data:image/svg+xml;base64,${await rpc("selftest_read", fileOf("svg"))}`);
+  const shown = await shownGap();
+  info.previewGaps = { shownPdf: +shown.toFixed(3), png: +pngGap.toFixed(3), svg: +svgGap.toFixed(3) };
+  check(svgGap - pngGap > 0.3, "(the made-up plot: R's PDF draws the label into the line, its SVG clear of it)", q(JSON.stringify(info.previewGaps)));
+  check(canvas.previewVariant(asset, pic()).kind === "pdf" && Math.abs(shown - pngGap) < 0.1,
+    "a plot saved as PDF and SVG shows on the page what the PDF and PNG exports draw (its PDF copy)", q(JSON.stringify(info.previewGaps)));
+  // The Picture tab says which copy shows; the Export window notes the formats that draw the other
+  store.select([pic().id]);
+  document.activeElement?.blur?.();
+  inspector.render();
+  document.getElementById("itab-picture")?.click();
+  await settle();
+  const hint = () => document.querySelector("#inspector .shown-from")?.textContent || "";
+  check(/^Shown here from its PDF copy/.test(hint()) && /Show Plots from Their SVG Copies/.test(hint()),
+    "the Picture tab says the plot shows its PDF copy, and how to show the SVG", hint());
+  let notes = shownCopyNotes({ formats: ["pdf", "png", "svg", "pptx"], pages: [store.pageIndex] }).map((n) => n.message);
+  check(notes.length === 2 && /^SVG export draws species_labels\.svg from its SVG copy; the page shows the PDF/.test(notes[0])
+    && /^PowerPoint export/.test(notes[1]), "the Export window notes that SVG and PowerPoint exports draw the plot's other copy", q(JSON.stringify(notes)));
+  // Switched to the SVG copies (View ▸ Show Plots from Their SVG Copies): the page shows what the SVG export draws
+  const zoomed = shownImage();
+  await app.run("togglePlotPreviewSvg");
+  await settle();
+  await until(() => shownImage() !== zoomed && /\.svg$/.test(shownImage()?.getAttribute("href") || "") && shownImage().loaded, 15000);
+  const shownSvg = await shownGap();
+  info.previewGaps.shownSvg = +shownSvg.toFixed(3);
+  check(app.prefs.plot_preview_svg === true && app.menuChecks().togglePlotPreviewSvg === true && Math.abs(shownSvg - svgGap) < 0.1,
+    "switched to SVG copies, the page shows what the SVG export draws, and the View menu ticks it", q(JSON.stringify(info.previewGaps)));
+  notes = shownCopyNotes({ formats: ["pdf", "svg"], pages: [store.pageIndex] }).map((n) => n.message);
+  document.activeElement?.blur?.();   // (a field left focused by an earlier part keeps the panel as it is)
+  inspector.render();
+  await settle();
+  check(/^Shown here from its SVG copy/.test(hint()) && notes.length === 1 && /^PDF export draws species_labels\.svg from its PDF copy; the page shows the SVG/.test(notes[0]),
+    "then the Picture tab says so, and the Export window notes the PDF export instead", q(JSON.stringify([hint(), notes])));
+  await app.run("togglePlotPreviewSvg");
+  await settle();
+  // Export from: one copy for every export, and for the page
+  store.update("Export from", (doc) => { findDeep(doc.pages[store.pageIndex].items, pic().id).source = "svg"; });
+  document.activeElement?.blur?.();
+  inspector.render();
+  await settle();
+  check(canvas.previewVariant(asset, pic()).kind === "svg" && !shownCopyNotes({ formats: ["pdf", "svg"], pages: [store.pageIndex] }).length
+    && /every export uses/.test(hint()), "a plot set to export from one copy shows that copy, with nothing to note", hint());
+  store.update("Export from", (doc) => { findDeep(doc.pages[store.pageIndex].items, pic().id).source = "auto"; });
+  await settle();
+  // A new zoom's drawing goes over the one showing, which stays until it has loaded (no blank picture)
+  await until(() => /scale=16\b/.test(shownImage()?.getAttribute("href") || "") && shownImage().loaded, 15000);
+  const before = shownImage();
+  canvas.setZoom(0.5);
+  const both = [...before.parentNode.querySelectorAll("image")];
+  const kept = before.isConnected && both.length === 2 && both[1] === shownImage();
+  await until(() => !before.isConnected, 15000);
+  check(kept && !before.isConnected && before.parentNode === null && shownImage().parentNode.querySelectorAll("image").length === 1,
+    "zoomed, a rendered PDF's earlier drawing stays until the new one has loaded, then goes", `${kept} ${both.length}`);
+  console.log(`SELFTEST INFO previews and exports, points from label to line: ${q(JSON.stringify(info.previewGaps))}`);
+  await app.savePrefs({ plot_preview_svg: prefsBefore });
+}
+
+// How fast placed plots draw (not part of the full run): ?only=previewperf&perffiles=a.svg,b.svg, each a
+// plot saved as SVG and PDF, four copies of it on a page, shown from each copy in turn. Prints a
+// SELFTEST INFO line per plot and copy: ms until drawn, each frame's ms while scrolling at Fit and
+// zoomed to 200, 400 and 800%, ms until each zoom's sharper drawing has loaded, and the pixels of the
+// rendered drawings held (megapixels; 4 bytes each once decoded)
+async function previewPerfChecks(app, params) {
+  const files = (params.get("perffiles") || "").split(",").filter(Boolean);
+  const before = !!app.prefs.plot_preview_svg;
+  const raf = () => new Promise((r) => requestAnimationFrame(() => r()));
+  const stats = (a) => { const v = [...a].sort((x, y) => x - y); return [v[v.length >> 1], v[Math.floor(v.length * 0.95)], v[v.length - 1]].map((n) => Math.round(n)); };
+  const images = () => [...canvas.itemsLayer.querySelectorAll("image")];
+  const drawn = async () => {
+    const t0 = performance.now();
+    await raf();
+    await until(() => images().every((im) => im.loaded), 60000);
+    await raf();
+    await raf();
+    return Math.round(performance.now() - t0);
+  };
+  const frames = async (step, n = 90) => {
+    const d = [];
+    let last = performance.now();
+    for (let i = 0; i < n; i++) { step(i); await raf(); const now = performance.now(); d.push(now - last); last = now; }
+    return stats(d);
+  };
+  const megapixels = (w, h) => Math.round(images().reduce((n, im) => {
+    const u = new URL(im.getAttribute("href") || "", location.href), k = +u.searchParams.get("scale");
+    const c = u.searchParams.get("clip")?.split(",").map(Number);
+    return n + (!/\.pdf$/.test(u.pathname) ? 0 : c ? (c[2] - c[0]) * (c[3] - c[1]) * k * k : w * h * k * k);
+  }, 0) / 1e5) / 10;
+  for (const file of files) {
+    for (const svgCopies of [true, false]) {
+      await app.savePrefs({ plot_preview_svg: svgCopies });
+      store.setDoc(await rpc("new_document"));
+      const [res] = await rpc("add_files", [file], false);
+      const [w, h] = res.asset.size_pt;
+      store.update("Four copies", (doc) => {
+        doc.assets[res.asset_id] = res.asset;
+        doc.pages[0].width = 2 * w + 30;
+        doc.pages[0].height = 2 * h + 30;
+        doc.pages[0].items = [0, 1, 2, 3].map((i) => ({ id: `perf${i}`, type: "picture", name: res.asset.name, asset: res.asset_id, page_index: 0,
+          frame: [10 + (i % 2) * (w + 10), 10 + Math.floor(i / 2) * (h + 10), w, h], crop: [0, 0, 0, 0], rot: 0, flip_h: false, flip_v: false,
+          opacity: 1, source: "auto" }));
+      });
+      canvas.fit();
+      const r = { first: await drawn() };
+      const x0 = canvas.panX;
+      r.scrollFit = await frames((i) => { canvas.panX = x0 + 4 * (i % 45); canvas.applyView(); });
+      for (const z of [2, 4, 8]) {
+        const t0 = performance.now();
+        canvas.setZoom(z);
+        await raf();
+        r[`zoom${z * 100}Frame`] = Math.round(performance.now() - t0);
+        r[`zoom${z * 100}Sharp`] = await drawn();
+        const px = canvas.panX;
+        r[`scroll${z * 100}`] = await frames((i) => { canvas.panX = px - 6 * (i % 45); canvas.applyView(); });
+        r[`zoom${z * 100}Sharp2`] = await drawn();   // (after scrolling: the part now in view)
+        r[`mp${z * 100}`] = megapixels(w, h);
+        r[`details${z * 100}`] = canvas.itemsLayer.querySelectorAll("image.detail").length;
+      }
+      console.log(`SELFTEST INFO previewperf ${file.split("/").pop()} ${svgCopies ? "svg" : "pdf"} ${q(JSON.stringify(r))}`);
+    }
+  }
+  check(true, `(preview timings for ${files.length} plot${files.length === 1 ? "" : "s"})`);
+  await app.savePrefs({ plot_preview_svg: before });
+}
+
 async function copyNameChecks(app) {
   store.setDoc(await rpc("new_document"));
   canvas.fit();
@@ -8374,6 +8556,8 @@ export async function run(app, params) {
     if (params.get("only") === "objectstyles") { await objectStyleChecks(app, out); throw ONLY; }
     if (params.get("only") === "groupnudge") { await groupNudgeChecks(app); throw ONLY; }
     if (params.get("only") === "copyname") { await copyNameChecks(app); throw ONLY; }
+    if (params.get("only") === "previewperf") { await previewPerfChecks(app, params); throw ONLY; }
+    if (params.get("only") === "previewexport") { await previewExportChecks(app, params, out); throw ONLY; }
     // In a 1440 px window (the app's own size) each ribbon tab is one row, the drawing tools fit
     // down the side without scrolling, and nothing spills off the window
     const ribbonTabs = [...document.querySelectorAll(".rtab")];
@@ -9696,6 +9880,7 @@ export async function run(app, params) {
     await areaGapChecks(app);
     await groupNudgeChecks(app);
     await copyNameChecks(app);
+    await previewExportChecks(app, params, out);
     await objectStyleChecks(app, out);
     store.setDoc(keepDoc);
     store.autosaveKey = keepKey;

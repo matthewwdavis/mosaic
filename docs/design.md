@@ -581,11 +581,31 @@ pre-export check says so.
   - *Matching:* by the same words (a minus sign counts as a hyphen), angle, size within 0.6 pt
     (R's pdf() writes 4.8 pt text at 5 pt) and middle within 1.5 pt or half the size, as R's
     PDF and SVG of one plot sit up to ~1.4 pt apart (it measures text differently for each). The
-    box is placed from the copy the editor shows (the SVG under 8 MB, else the PDF).
+    box is placed from the copy the editor shows (the PDF since 2026-12-14; see below).
   - *Boxes:* `lift_box` sets the frame so mosaic's first baseline lands on the plot's, lined up
     as the SVG's text-anchor says (PDFs don't say: left), not auto-fitted (it would grow from the
     left); `followLifted` keeps them on their picture through moves, crops, scaling (sizes too)
     and turns. A copy of the picture alone shows the texts whose boxes still exist elsewhere.
+- **What the page shows (2026-12-14):** a placed plot is drawn from the copy its PDF export uses
+  (`canvas.previewVariant`, in `SourceResolver.for_pdf`'s order, `it.source` first), so what's
+  seen is what the PDF, PNG, TIFF and JPEG exports and prose draw. Found on a real figure: R's
+  `pdf()` lays out an italic "P." label ~0.6 pt wider than svglite does, so labels touched dashed
+  lines in the export only. Options weighed: the PDF export drawing from the SVG (rsvg's
+  conversion, and the PDF Matthew relies on lost), making R's PDF match (his R code, not mosaic),
+  pdftocairo's SVG of the PDF (vector, but 5-6x R's SVG: 34 MB for a 60,000-point plot, slower to
+  scroll than R's). Chosen: the PDF rendered (pdfium), with the fonts R leaves out embedded as the
+  export embeds them (`pdffix.with_fonts`; pdfium's stand-in Helvetica Oblique ended a label
+  0.12 pt off). Measured in the editor (WebKit, four copies of a plot, `previewperf`): rendered PDFs
+  scroll at the display's rate at every zoom, where a large SVG doesn't (a 60,000-point plot at Fit:
+  13 ms a frame against 355 ms; 13 against 63 at 200%); they cost a first drawing ~0.35 s later
+  (rendered once, then kept) and, zoomed in, a sharper drawing 0.03-1.1 s after the zoom, the
+  earlier one showing meanwhile, where an SVG is redrawn sharp at once. A new zoom's drawing goes
+  over the old until loaded (no blank picture); a whole drawing is at most `PREVIEW_PIXELS` (16
+  million), past that only the part in view is drawn sharper over it (`previewDetail`, the
+  server's `clip=`). SVG and PowerPoint exports still use the SVG: the Export window notes it, the
+  Picture tab says which copy shows, and View ▸ Show Plots from Their SVG Copies
+  (`plot_preview_svg`) is the switch. Tests: `tests/test_preview_export.py`, self-test
+  `previewexport` (a made-up plot, `tests/data/preview_export`), timings `previewperf`.
 - **Kerning (2026-11-09):** letter pairs set as the font says. Matthew chose: new text kerned at
   every size (with a Kerning box on the Text tab), text from PowerPoint as each run's own setting
   (`kern`, hundredths of a point: kerned from that size up, so PowerPoint's default 12 pt leaves

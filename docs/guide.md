@@ -341,6 +341,15 @@ apps get nothing from a mosaic copy; mosaic windows still paste it.
   show that colour as thin grey edges around the picture, but Preview doesn't. On export, mosaic
   fills those hidden parts with the colour of the picture next to them. Nothing you can see
   changes. Check lists the pictures this applies to.
+- **What the page shows:** a plot saved as both PDF and SVG is drawn on the page from its PDF
+  copy, the one the PDF, PNG, TIFF and JPEG exports draw, so what you see is what they export.
+  R lays out a plot's PDF and SVG copies slightly differently: an italic label can be a fraction
+  of a point wider in one than in the other, enough to touch a line beside it in one copy only.
+  The SVG and PowerPoint exports use the SVG copy, so the Export window notes it when you choose
+  them, and the Picture tab says which copy the page shows. **View ▸ Show Plots from Their SVG
+  Copies** (also in Settings) draws the SVG copies instead, to see what those exports will show.
+  A picture set to one copy with **Export from** shows that copy, which every export then uses.
+  Zoomed in far, the part of a plot in view is drawn sharper a moment after the rest.
 
 The **Picture** tab of a selected picture shows its file, whether the link works, the copies found,
 and its **scale**. A picture that isn't at 100% says so, with a warning that its text has shrunk
@@ -399,6 +408,7 @@ warning that its text and curves are distorted. Its buttons:
 A crop never rescales a picture: what shows stays where it was on the page, at the same scale, and
 the frame shrinks to it.
 - **Export from** forces one copy (always the PDF, say) instead of the best copy for each format.
+  The page then shows that copy too.
 - **Kind** (a PNG, TIFF or JPEG with no PDF or SVG copy): **Photo**, **Photo with text or lines**
   or **Line art (graphs, drawings)**. Journals ask for more resolution for line art than for
   photos (Cell: 300 dpi for photos, 1,000 for line art), and some want line art as vector files
@@ -455,7 +465,8 @@ scales and turns with its picture. A double-click that misses the text crops the
   **Check** list what it said. Undo (⌘Z) brings back the older version with the edits.
 - R lays out a plot's PDF and SVG copies slightly differently (by up to about 1 pt), because it
   measures text differently for each. Texts are lifted from the copy mosaic shows, usually the
-  SVG, so in a PDF export a lifted text can sit up to about a point from where the plot's own was.
+  PDF (see [Pictures](#pictures), What the page shows), so in an SVG export a lifted text can sit up
+  to about a point from where the plot's own was.
 - Lifted text is kerned with the installed font's pairs, which aren't quite R's (see
   [Kerning](#text-and-panel-labels)), so a lifted title can come out a fraction of a point longer
   than R drew it.
