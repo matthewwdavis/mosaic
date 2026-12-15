@@ -49,7 +49,8 @@
 ## What it does
 
 - **Nothing is converted on the way.** A PDF you place goes into the exported PDF unchanged, and
-  an SVG into the exported SVG, so text and lines stay sharp and editable.
+  an SVG into the exported SVG, so text and lines stay sharp and editable. The page shows each
+  plot as the PDF export will draw it.
 - **True size, checked against the journal.** Plots keep their size, so 6 pt text stays 6 pt.
   **Check** compares text sizes, fonts, line widths and picture resolution with the journal's
   rules before you export.

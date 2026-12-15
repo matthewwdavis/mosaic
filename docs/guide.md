@@ -53,7 +53,7 @@ Shortcuts are written for a Mac; on Windows use **Ctrl** for **⌘**, **Shift** 
      size and Centre page; show or hide the Rulers, Grid and Guides; grid Settings; the
      [page's edge](#the-pages-edge-and-whats-off-it) over objects, dimming off the page, and
      Preview; a colour vision preview, and the page with each one side by side (Check colours);
-     [Spelling](#spelling) (Check spelling, As you type);
+     [Spelling](#spelling) (Check spelling, As you type); [SVG copies](#pictures) (Plots);
      [Dangerous mode](#dangerous-mode-editing-a-plots-own-text) (Plot text); and
      [Glass](#settings) (Window).
    - **AI Agents**: a chat with an agent program on your computer, which can work on the figure's
@@ -129,7 +129,8 @@ object, so you can see the object's own edges while you move and resize it.
   Typing. While you type in a box, they work on its text.
 - **View:** zoom, True Size, Fit Page in Window, Fit on Window Resize and Centre Page; Rulers,
   Grid, Guides and Snap, Arrow Keys Follow the Zoom, Scale Text and Lines with Groups and
-  Dangerous Mode, ticked when on; Page Edge, Dim Off the Page and Preview; Glass; the
+  Dangerous Mode, ticked when on; Page Edge, Dim Off the Page, Preview and Show Plots from Their
+  SVG Copies; Glass; the
   colour-vision preview, and Side by Side…; **AI Agents** (Chat, New Agent Conversation, Stop the
   Agent, AI Agents Settings…, while [AI agents](#ai-agents) are on); full screen.
 - **Window** and **Help:** Minimize and Zoom; keyboard shortcuts and help, Search Commands…, the
@@ -1914,8 +1915,9 @@ The gear button (⌘,):
   the pointer on a button for ¾ second shows its name, its keyboard shortcut and what it does;
   move straight on to the next button and its callout shows at once, and a
   click, a key or scrolling takes it away. Off, the buttons' plain tooltips come back.
-- **Rulers, grid, guides and the page edge:** what's shown, snapping, the page's edge over objects
-  and dimming off the page, the grid's spacing and how many finer lines each square has.
+- **Rulers, grid, guides and the page edge:** what's shown, snapping, Scale text and lines, the
+  page's edge over objects and dimming off the page, plots shown from their SVG copies, Fit on
+  window resize, the grid's spacing and how many finer lines each square has.
 - **AI agents:** the switch for the AI Agents tab (on unless you turn it off), the agent programs
   found on this computer and where, a command of your own, and the activity list (see
   [AI agents](#ai-agents)).
