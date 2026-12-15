@@ -40,6 +40,17 @@ const SVG_PREVIEW_LIMIT = 8e6; // bigger SVGs preview as rendered PDFs for speed
 // 16x): drawn at just the screen's scale, dense plots (heatmaps of thousands of rows) looked soft, their
 // rows averaged once by the PDF renderer and again when the preview was fitted to the zoom (2026-11-23)
 const PREVIEW_OVERSAMPLE = 2;
+// A rendered PDF's whole drawing is at most this many pixels (64 MB once decoded): zoomed in further,
+// only the part in view is drawn that sharply, over it. A plot 7 x 4 in drawn whole at 16x was 37
+// million pixels (149 MB), and four of them took 220 ms to show after each zoom (2026-12-14)
+const PREVIEW_PIXELS = 16e6;
+// A picture's drawing says when it has loaded (an SVG <image> has no .complete): .loaded, for
+// whatever waits on it, such as the self-test
+const loadedMark = (img) => {
+  const done = () => { img.loaded = true; };
+  img.addEventListener("load", done, { once: true });
+  img.addEventListener("error", done, { once: true });
+};
 const DEFAULT_SIZE = (72 / 2.54) * 2;   // a click (or Enter) with a drawing tool places a 2 cm object
 // The notes over the page (a preview on, editing inside a group, a finished export): presses on
 // them and their buttons are theirs, not the page's
@@ -341,10 +352,17 @@ export const canvas = {
     if (!stored) return;
     // (a plot with text lifted out in dangerous mode: its copy without that text, once it's made)
     const asset = { ...stored, variants: shownVariants(it, stored, () => this.updatePreviews()) };
+    const url = this.previewUrl(it, asset);
     const key = JSON.stringify([it.frame, it.crop, it.rot, it.flip_h, it.flip_v, it.opacity, it.page_index,
-      asset.variants, this.previewBucket(it), it.mask, it.border]);
-    if (e.key === key) return;
+      asset.variants, this.previewVariant(asset, it).kind, it.mask, it.border]);
+    if (e.key === key && e.img?.isConnected) {
+      if (e.url !== url) this.swapPreview(e, url);   // only a sharper (or lighter) drawing for a new zoom
+      this.showDetail(e, this.previewDetail(it, asset));
+      return;
+    }
     e.key = key;
+    e.url = url;
+    e.detailUrl = null;
     const [sw, sh] = (asset.page_sizes && asset.page_sizes[it.page_index || 0]) || asset.size_pt;
     const [l, t, r, b] = it.crop || [0, 0, 0, 0];
     const x0 = l * sw, y0 = t * sh, x1 = sw - r * sw, y1 = sh - b * sh;
@@ -352,8 +370,11 @@ export const canvas = {
     const inner = s("svg", { x: 0, y: 0, width: Math.max(it.frame[2], 1e-3), height: Math.max(it.frame[3], 1e-3),
       viewBox: `${x0} ${y0} ${Math.max(x1 - x0, 1e-6)} ${Math.max(y1 - y0, 1e-6)}`, preserveAspectRatio: "none",
       overflow: "hidden" });
-    const img = s("image", { width: sw, height: sh, preserveAspectRatio: "none", href: this.previewUrl(it, asset) });
+    const img = s("image", { width: sw, height: sh, preserveAspectRatio: "none" });
+    loadedMark(img);
+    img.setAttribute("href", url);
     inner.append(img);
+    e.img = img;
     // (a shape crop clips this, in the frame's own units: on the inner svg it would be in the file's)
     const framed = s("g");
     framed.append(inner);
@@ -368,6 +389,7 @@ export const canvas = {
       e.g.append(e.borderEl);
     }
     this.clipTo(e, it.id, it.mask ? it : null, true, framed);   // cropped to a shape, in its own frame
+    this.showDetail(e, this.previewDetail(it, asset));
   },
   // A clip from the engine (area_path): a picture's crop shape in its frame, or a clipping
   // mask's shape on the page. Asked for again only when the shape changes
@@ -404,14 +426,48 @@ export const canvas = {
       if (e.borderEl?.tagName === "path") e.borderEl.setAttribute("d", e.clipD);
     }).catch((err) => console.error(err));
   },
-  previewVariant(asset) {
+  // The copy a picture is drawn from: the one its PDF export uses (assets.SourceResolver.for_pdf),
+  // which the PNG, TIFF and JPEG exports are drawn from too, so what's on screen is what's exported.
+  // R lays out a plot's PDF and SVG a little differently (an italic "P." is ~0.6 pt wider in its
+  // PDF), so a plot saved as both shows its PDF. "Export from" (it.source) picks the copy for every
+  // export, and so for the screen too. SVG copies (View tab, View menu; plot_preview_svg)
+  // shows the SVG instead, as the SVG and PowerPoint exports use it
+  previewVariant(asset, it) {
     const v = asset.variants;
-    if (v.svg && v.svg.bytes < SVG_PREVIEW_LIMIT) return v.svg;
-    return v.pdf || v.svg || v.png || v.jpeg || v.tiff;
+    const own = it?.source && it.source !== "auto" && v[it.source] ? it.source : null;
+    const order = own ? [own] : this.defaults?.plot_preview_svg ? ["svg", "pdf", "png", "tiff", "jpeg"]
+      : ["pdf", "svg", "png", "tiff", "jpeg"];
+    const kind = order.find((k) => v[k]) || Object.keys(v)[0];
+    // (an SVG too big to draw quickly is drawn from its PDF copy, rendered)
+    if (kind === "svg" && v.svg.bytes >= SVG_PREVIEW_LIMIT && v.pdf) return v.pdf;
+    return v[kind];
+  },
+  // Plots whose screen copy isn't the one some export uses: [asset, the copy shown, the one exported]
+  previewDiffers(it, format) {
+    const a = it?.type === "picture" && store.doc.assets[it.asset];
+    if (!a || !a.variants.pdf || !a.variants.svg || (it.source && it.source !== "auto")) return null;
+    const shown = this.previewVariant(a, it).kind, used = format === "svg" || format === "pptx" ? "svg" : "pdf";
+    return shown === used ? null : [a, shown, used];
+  },
+  // A new zoom's drawing of a rendered PDF goes over the one showing, which stays until it has
+  // loaded, so zooming never blanks a picture; then the older drawings go
+  swapPreview(e, url) {
+    e.url = url;
+    const next = s("image", { width: e.img.getAttribute("width"), height: e.img.getAttribute("height"), preserveAspectRatio: "none" });
+    loadedMark(next);
+    const done = () => {
+      let o = next.previousElementSibling;
+      while (o?.tagName === "image") { const prev = o.previousElementSibling; o.remove(); o = prev; }
+    };
+    next.addEventListener("load", done, { once: true });
+    next.addEventListener("error", done, { once: true });
+    next.setAttribute("href", url);
+    e.img.after(next);
+    e.img = next;
   },
   previewBucket(it) {
     const asset = store.doc.assets[it.asset];
-    const v = asset && this.previewVariant(asset);
+    const v = asset && this.previewVariant(asset, it);
     if (!v || v.kind !== "pdf") return 0;
     const [sw] = asset.size_pt;
     const [l, , r] = it.crop || [0, 0, 0, 0];
@@ -419,9 +475,64 @@ export const canvas = {
     const need = this.k * (window.devicePixelRatio || 1) * pictureScale * PREVIEW_OVERSAMPLE;
     return Math.min(16, 2 ** Math.ceil(Math.log2(Math.max(need, 0.5))));
   },
+  // The scale a rendered PDF is drawn whole at: the zoom's, or less where that's over PREVIEW_PIXELS
+  wholeBucket(it, asset) {
+    const [sw, sh] = (asset.page_sizes && asset.page_sizes[it.page_index || 0]) || asset.size_pt;
+    let b = this.previewBucket(it);
+    while (b > 0.5 && sw * sh * b * b > PREVIEW_PIXELS) b /= 2;
+    return b;
+  },
   previewUrl(it, asset) {
-    const v = this.previewVariant(asset);
-    return assetUrl(v, this.previewBucket(it), it.page_index || 0);
+    const v = this.previewVariant(asset, it);
+    return assetUrl(v, v.kind === "pdf" ? this.wholeBucket(it, asset) : 0, it.page_index || 0);
+  },
+  // Zoomed past what a rendered PDF is drawn whole at: the part of it in view (with a margin, its
+  // edges on a grid so a little scrolling asks for nothing new), at the zoom's scale: {url, box} in
+  // the file's points, or null
+  previewDetail(it, asset) {
+    const v = this.previewVariant(asset, it);
+    if (v.kind !== "pdf" || !this.viewSize) return null;
+    const need = this.previewBucket(it);
+    if (need <= this.wholeBucket(it, asset)) return null;
+    const [sw, sh] = (asset.page_sizes && asset.page_sizes[it.page_index || 0]) || asset.size_pt;
+    const [l, t, r, b] = it.crop || [0, 0, 0, 0];
+    const sx = it.frame[2] / Math.max(sw * (1 - l - r), 1e-9), sy = it.frame[3] / Math.max(sh * (1 - t - b), 1e-9);
+    const back = invert(frameMatrix(it.frame, it.rot || 0, it.flip_h, it.flip_v));
+    const [vw, vh] = this.viewSize;
+    const corners = [[0, 0], [vw, 0], [0, vh], [vw, vh]].map(([x, y]) => {
+      const [u, w] = apply(back, ...this.toPage(x, y));
+      return [u / sx + l * sw, w / sy + t * sh];
+    });
+    const G = 512 / need;   // (points: 512 pixels of the drawing)
+    const xs = corners.map((c) => c[0]), ys = corners.map((c) => c[1]);
+    const x0 = Math.max(0, Math.floor(Math.min(...xs) / G - 1) * G), x1 = Math.min(sw, Math.ceil(Math.max(...xs) / G + 1) * G);
+    const y0 = Math.max(0, Math.floor(Math.min(...ys) / G - 1) * G), y1 = Math.min(sh, Math.ceil(Math.max(...ys) / G + 1) * G);
+    if (x1 <= x0 || y1 <= y0) return null;   // (out of view)
+    const box = [x0, y0, x1, y1].map((n) => Math.round(n * 100) / 100);
+    return { url: `${assetUrl(v, need, it.page_index || 0)}&clip=${box.join(",")}`, box };
+  },
+  // The part in view drawn sharper over the whole drawing; a new part goes over the one showing,
+  // which stays until it has loaded
+  showDetail(e, d) {
+    const url = d?.url || null;
+    if (e.detailUrl === url || !e.img?.parentNode) return;
+    e.detailUrl = url;
+    const inner = e.img.parentNode;
+    if (!d) {
+      for (const o of inner.querySelectorAll("image.detail")) o.remove();
+      return;
+    }
+    const [x0, y0, x1, y1] = d.box;
+    const next = s("image", { class: "detail", x: x0, y: y0, width: x1 - x0, height: y1 - y0, preserveAspectRatio: "none" });
+    loadedMark(next);
+    const done = () => {
+      let o = next.previousElementSibling;
+      while (o?.classList.contains("detail")) { const prev = o.previousElementSibling; o.remove(); o = prev; }
+    };
+    next.addEventListener("load", done, { once: true });
+    next.addEventListener("error", done, { once: true });
+    next.setAttribute("href", url);
+    inner.append(next);
   },
   updatePreviews() {
     if (!store.doc) return;
@@ -1243,7 +1354,7 @@ export const canvas = {
     }
     if (this.dangerous && hit.type === "picture" && !hit.locked && !hit.equation && isPlot(store.doc.assets[hit.asset])) {
       // Dangerous mode: the text under the pointer comes out of the plot as a text box (else a crop)
-      const prefer = this.previewVariant(store.doc.assets[hit.asset]).kind;
+      const prefer = this.previewVariant(store.doc.assets[hit.asset], hit).kind;
       textAt(hit, p, prefer).then((t) => (t ? lift(hit, t, (id) => this.startEdit(id)) : this.startCrop(hit.id)));
       return;
     }
@@ -1269,7 +1380,7 @@ export const canvas = {
       if (this.plotHover) { this.plotHover = null; this.drawOverlay(); }
       return;
     }
-    const prefer = this.previewVariant(asset).kind;
+    const prefer = this.previewVariant(asset, pic).kind;
     const found = await plotTexts(asset, pic.page_index || 0, prefer);
     const t = await textAt(pic, p, prefer);
     if (this.hoverAt !== p || !this.dangerous) return;   // (the pointer moved on meanwhile)
@@ -1281,7 +1392,7 @@ export const canvas = {
   },
   drawPlotTexts(o) {
     const hov = this.plotHover, pic = hov && store.item(hov.id), asset = pic && store.doc.assets[pic.asset];
-    const found = asset && plotTextsNow(asset, pic.page_index || 0, this.previewVariant(asset).kind);
+    const found = asset && plotTextsNow(asset, pic.page_index || 0, this.previewVariant(asset, pic).kind);
     if (!found) return;
     for (const t of found.texts || []) {
       if (isLifted(pic, t)) continue;

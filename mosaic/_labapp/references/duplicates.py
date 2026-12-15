@@ -1,7 +1,7 @@
 """The same paper twice in a library, found with match.py's matcher (the same id rules prose uses
 for a document's references: DOI, PubMed / PubMed Central / arXiv id, title + year + first author,
 then a close title). The list is for the person to look over; merging is never automatic
-(archive's import agent builds the merge with its review list on this).
+(archive's import builds the merge with its review list on this).
 
 Grew from prose's refcheck.duplicates (the same DOI, or the same title and year).
 """

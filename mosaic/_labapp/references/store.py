@@ -1,6 +1,6 @@
 """A library on disk (format.py's layout): reading it, changing it, and its checkpoints.
 
-    lib = Library.create(path, "My Library", by="Matthew Davis")   # a new one (a git repository too)
+    lib = Library.create(path, "My Library", by="Ada Okafor")   # a new one (a git repository too)
     lib = Library(path)                                             # an existing one
     ref = lib.add({"title": "...", "author": [...]}, origin={"via": "identifier"})
     lib.change(ref["id"], flags={"starred": True})

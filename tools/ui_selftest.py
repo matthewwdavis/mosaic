@@ -46,7 +46,8 @@ def stand_in_agents(folder: str) -> str | None:
     return folder
 
 
-def run_selftest(files: list[str], chrome: str, shot: str, out: str, budget: int = 480000, only: str | None = None) -> dict:
+def run_selftest(files: list[str], chrome: str, shot: str, out: str, budget: int = 480000, only: str | None = None,
+                 perffiles: list[str] | None = None) -> dict:
     """Returns {"lines": SELFTEST lines, "errors": other console errors, "done": bool, "failed": bool}.
 
     Runs with its own settings folder, so it never touches ~/.mosaic (autosaves, recent
@@ -74,6 +75,9 @@ def run_selftest(files: list[str], chrome: str, shot: str, out: str, budget: int
     agents = stand_in_agents(os.path.join(os.path.abspath(out), "agents-bin"))
     query = urllib.parse.urlencode({"selftest": 1, "files": ",".join(os.path.abspath(f) for f in files),
                                     "out": os.path.abspath(out), "finalSelect": "curve", **({"only": only} if only else {}),
+                                    # (the made-up plot whose PDF and SVG copies differ: previews matching exports)
+                                    "previewfix": os.path.join(ROOT, "tests", "data", "preview_export"),
+                                    **({"perffiles": ",".join(os.path.abspath(f) for f in perffiles)} if perffiles else {}),
                                     **({"agentbin": agents} if agents else {})})
     url = srv.url + "ui/index.html?" + query
     with tempfile.TemporaryDirectory() as profile:
@@ -114,11 +118,13 @@ def main() -> int:
                     "several objects and Select Same; windows: New and Open in windows of their own, a mosaic document "
                     "dropped on the page; rename: renaming the file, and .mff and older documents' extensions; sizes: page sizes, the Size menu and new documents' size; vision: colour "
                     "vision side by side and in command search; export: the window closing after an export, and its note; guides: clicking the rulers for guides, and a guide's right-click menu; pictures: the Style tab's picture menus)")
+    ap.add_argument("--perffiles", help="with --only previewperf: plots (SVG, each with a PDF copy) to time, comma-separated")
     args = ap.parse_args()
     if not args.chrome:
         print("Chrome not found; pass --chrome PATH")
         return 1
-    res = run_selftest(args.files, args.chrome, args.shot, args.out, args.budget, args.only)
+    res = run_selftest(args.files, args.chrome, args.shot, args.out, args.budget, args.only,
+                       args.perffiles.split(",") if args.perffiles else None)
     for line in res["lines"]:
         print(line)
     for e in res["errors"]:

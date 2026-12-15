@@ -335,6 +335,10 @@ def publish(args) -> None:
         die("main isn't the same as GitHub's (push or pull first), so the release would differ from what's there.")
     run("gh", "auth", "status")
     raw = load_key()
+    if raw is None and not trusted():
+        die(f"{APP} has no release key yet, so there's nothing to sign a release with. Make it first, in your own "
+            f"Terminal window: `python tools/release.py key new`; then commit {PACKAGE}/data/updates.json (it lists "
+            "the key's public half), push, and publish again.")
     if raw is None:
         die("There's no release key on this computer (`key restore` brings it back from its backup).")
     kid = updates.key_id(public_of(raw))

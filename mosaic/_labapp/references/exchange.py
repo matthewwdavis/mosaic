@@ -72,7 +72,7 @@ def _pages(page) -> tuple[str, str]:
 
 
 def _plain(text) -> str:
-    """CSL's rich text (<i>Pistacia</i>, <sup>2+</sup>, a nocase span) as plain text."""
+    """CSL's rich text (<i>Betula</i>, <sup>2+</sup>, a nocase span) as plain text."""
     return html.unescape(re.sub(r"<[^>]+>", "", str(text or ""))).strip()
 
 

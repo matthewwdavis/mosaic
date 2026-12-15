@@ -57,7 +57,7 @@ MAIN_NAME = "Main"               # …and its name, until the person renames it
 TRASH_DAYS = 30                  # days a deleted alternate version can still be brought back
 SMALL = 1024 * 1024              # loose objects up to this size go into packs (figures stay loose)
 SMALL_PACK = 64 * 1024 * 1024    # packs up to this size are folded into the next (bigger: git's, left)
-# compact (git repack): bounded for a laptop (measured 2026-12-07 on copies of Matthew's stores)
+# compact (git repack): bounded for a laptop (measured 2026-12-07 on copies of real stores)
 COMPACT_ARGS = ["--window=10", "--depth=20", "--window-memory=256m", "--threads=1"]
 COMPACT_LOOSE = 16 * 1024 * 1024   # compact once this much in use is loose (or there's more than one pack)
 COMPACT_BIG = "512m"             # files bigger than this are packed whole (git's default)

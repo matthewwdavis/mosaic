@@ -1,7 +1,7 @@
 """A window coming back on screen redraws all of itself, checks once it has settled that it did,
 cures what is still missing step by step, and says so in the log (Mac).
 
-2026-11-25: after Matthew swiped between full-screen spaces, part of mosaic's full-screen window
+2026-11-25: after a swipe between full-screen spaces, part of mosaic's full-screen window
 (Liquid Glass on, on an external display) stayed blank, a flat colour, until a click. From then on
 each return redrew the window and compared a capture taken 1 s later with one taken as it left.
 

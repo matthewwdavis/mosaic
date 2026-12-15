@@ -26,7 +26,7 @@ down to the whole millimetre. Checked against PNAS's published sizes, the method
 width within 0.2 mm; the full text width can be up to ~3 mm wider than a journal's stated
 double-column figure width.
 
-bioRxiv is no journal's layout but Matthew's choice for his lab's preprints (prose's "bioRxiv (in house)" template) (2026-11-16):
+bioRxiv is no journal's layout but the in-house choice for a lab's preprints (prose's "bioRxiv (in house)" template) (2026-11-16):
 a figure may be any size within a US Letter page's text area (0.75 in margins: 7 x 9.5 in), with
 one column of the lab's two-column template (3.375 in) and the full width as presets, and up to
 180 mm wide (Nature's double column, which he has posted to bioRxiv before): prose prints one
@@ -78,7 +78,7 @@ RULES = {j["name"]: {k: j[k] for k in _files.RULE_KEYS if k in j} for j in JOURN
 
 # The group each journal is listed under in both apps' journal lists: its publisher, as prose's
 # Journal menu has always grouped them (a society journal under the society that publishes it;
-# bioRxiv, Matthew's own layout, "In house" with prose's in-house templates): each journal file's
+# bioRxiv, the in-house layout, "In house" with prose's in-house templates): each journal file's
 # "group", else its "publisher" (journalfile.figure_entry)
 PUBLISHERS = {j["name"]: j["publisher"] for j in JOURNALS}
 

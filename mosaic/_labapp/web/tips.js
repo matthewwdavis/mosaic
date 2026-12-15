@@ -1,5 +1,5 @@
 // The callout a button shows when the pointer rests on it, as Word's ScreenTips: its name and its
-// keyboard shortcut on top, what it does under them, after ¾ second (Matthew's choice, 26 Nov 2026:
+// keyboard shortcut on top, what it does under them, after ¾ second (chosen 26 Nov 2026:
 // between Word's half second and a whole one). Shared by prose and mosaic (labapp/web, served to each
 // app's page as labapp/tips.js and labapp/tips.css by server.py): every button in the window that
 // says what it is, from data-tip-name, -keys and -desc (set by the app's ribbon), or a title ("Bold
