@@ -2253,6 +2253,42 @@ async function groupNudgeChecks(app) {
 // button (Option-click, Option+Enter: the full path of its file on disk); the right-click menu's
 // Copy file name and Copy file path, one per line for several pictures, the path greyed out for a
 // picture stored in the document only
+// The ribbon in a narrower window than the app's own 1440 px (a laptop's: 14 Dec 2026, Home, Arrange
+// and View took two rows in a 1291 px window): every tab one row at 1280 px (a 1280 px screen's
+// window) and 1240 px, the groups from the last giving way to icons alone, their names still in their
+// callouts and for screen readers; widened again, every name back. (Narrower than about 1240 px the
+// Arrange tab takes two rows again, icons alone.) The ribbon as narrow as such a window's: its width set, as a window
+// resize gives it (panels.js fitRibbon follows the ribbon's size)
+async function ribbonFitChecks(app) {
+  const ribbon = document.getElementById("ribbon");
+  const tabPanels = () => [...document.querySelectorAll(".ribbon-panels > .ribbon-panel")];
+  const rows = (p) => new Set([...p.children].filter((g) => g.getClientRects().length).map((g) => Math.round(g.getBoundingClientRect().top))).size;
+  const gave = (p) => [...p.querySelectorAll(":scope > .rgroup")].map((g) => g.classList.contains("gave-way"));
+  // (the buttons whose names were hidden: each still named for a screen reader and in its callout)
+  const named = () => [...document.querySelectorAll(".ribbon-panels .rgroup.gave-way .tool-label")].map((l) => l.closest("button"))
+    .every((b) => b && b.getAttribute("aria-label") && b.dataset.tipName);
+  const out = {};
+  const sizeKey = () => tabPanels().map((p) => `${rows(p)}:${gave(p).join("")}`).join("|");
+  for (const w of [1280, 1240]) {
+    ribbon.style.width = `${w}px`;
+    window.dispatchEvent(new Event("resize"));   // (as a window made narrower sends)
+    // (the fit runs just after the ribbon's size changes: waited for until it settles)
+    let last = "";
+    await until(() => { const k = sizeKey(); const same = k === last; last = k; return same && tabPanels().every((p) => rows(p) === 1); }, 3000);
+    out[w] = tabPanels().map((p) => `${p.id.replace("rpanel-", "")} ${rows(p)}`).filter((s) => !s.endsWith(" 1"));
+    out[`order${w}`] = tabPanels().every((p) => { const g = gave(p), i = g.indexOf(true); return i < 0 || g.slice(i).every(Boolean); });
+  }
+  const someGave = document.querySelectorAll(".ribbon-panels .rgroup.gave-way").length > 0;
+  const names = named();
+  ribbon.style.width = "";
+  window.dispatchEvent(new Event("resize"));
+  await until(() => !document.querySelector(".ribbon-panels .rgroup.gave-way"), 3000);
+  const back = !document.querySelector(".ribbon-panels .rgroup.gave-way") && tabPanels().every((p) => rows(p) === 1);
+  check(!out[1280].length && !out[1240].length && out.order1280 && out.order1240 && someGave && names && back,
+    "in a narrower window (1280 px, 1240 px) every ribbon tab stays one row: groups from the last show icons alone, their names in the callouts; wider again, the names come back",
+    JSON.stringify({ ...out, someGave, names, back }).replace(/"/g, "'"));   // (no double quotes: the headless runner reads the line between them)
+}
+
 async function copyNameChecks(app) {
   store.setDoc(await rpc("new_document"));
   canvas.fit();
@@ -8374,6 +8410,7 @@ export async function run(app, params) {
     if (params.get("only") === "objectstyles") { await objectStyleChecks(app, out); throw ONLY; }
     if (params.get("only") === "groupnudge") { await groupNudgeChecks(app); throw ONLY; }
     if (params.get("only") === "copyname") { await copyNameChecks(app); throw ONLY; }
+    if (params.get("only") === "ribbonfit") { await ribbonFitChecks(app); throw ONLY; }
     // In a 1440 px window (the app's own size) each ribbon tab is one row, the drawing tools fit
     // down the side without scrolling, and nothing spills off the window
     const ribbonTabs = [...document.querySelectorAll(".rtab")];
@@ -8391,6 +8428,7 @@ export async function run(app, params) {
     check(ribbonTabs.length === (app.prefs.agents ? 6 : 5) && tabRows.every((n) => n === 1) && toolbox.scrollHeight <= toolbox.clientHeight + 1
       && document.body.scrollWidth <= window.innerWidth + 1, "each ribbon tab fits on one row and the tools fit down the side",
     `rows ${tabRows}; tools ${toolbox.scrollHeight}/${toolbox.clientHeight}; width ${document.body.scrollWidth}`);
+    await ribbonFitChecks(app);   // (and in a narrower window: a laptop's)
     check(near(store.page().width, 210 * MMPT) && near(store.page().height, 297 * MMPT), "new pages are A4", pageSize());
     canvas.setZoom(1);
     check(document.querySelector("#status .zoom-box input")?.value === "100%", "zoom readout shows 100% at true size",
