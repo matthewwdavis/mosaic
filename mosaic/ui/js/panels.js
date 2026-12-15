@@ -395,7 +395,7 @@ export const panels = {
   },
   // The zoom as a percentage (the View tab's and the status bar's): a click selects it to type over,
   // Enter, Tab or a click elsewhere sets the zoom typed (past 5%–4000%: the limit), Escape puts it
-  // back; ▾ lists set zooms and Fit. labapp's zoom box, as prose's (Matthew asked, 27 Nov 2026)
+  // back; ▾ lists set zooms and Fit. labapp's zoom box, as prose's (asked for on 27 Nov 2026)
   zoomBox() {
     const fit = this.app.commands.zoomFit;
     const box = makeZoomBox(document, {

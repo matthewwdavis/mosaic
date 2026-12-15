@@ -6,7 +6,7 @@ on:
 
 jobs:
   test:
-    # macOS is tested locally; CI covers the other platforms labmates use
+    # macOS is tested locally; CI covers the other platforms collaborators use
     strategy:
       fail-fast: false
       matrix:

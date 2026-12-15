@@ -204,7 +204,7 @@ def test_biorxiv_takes_any_size_within_its_text_area():
     assert messages(doc, units="in") == ["The page, 4.72 × 7.87 in, fits bioRxiv's figures (any size up to 7.09 × 9.5 in)"]
     doc["pages"][0]["width"] = 85.7 * MM
     assert messages(doc) == ["The page, 85.7 × 200 mm, fits the bioRxiv one column size (at most 241.3 mm tall)"]
-    doc["pages"][0]["width"] = 180 * MM   # (Matthew's figures: Nature's double column)
+    doc["pages"][0]["width"] = 180 * MM   # (a Nature double-column figure)
     assert messages(doc) == ["The page, 180 × 200 mm, fits bioRxiv's figures (any size up to 180 × 241.3 mm); prose prints "
                              "it scaled to the 177.8 mm text width"]
     doc["pages"][0]["width"], doc["pages"][0]["height"] = 181 * MM, 250 * MM

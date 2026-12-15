@@ -1,6 +1,6 @@
 # A shared library under mosaic and prose: plan
 
-**Done, 14 November 2026.** The library is `~/Projects/labapp` (a working name; its README says
+**Done, 14 November 2026.** The library is labapp (a working name; its README says
 what's in it), and each app carries a copy in `<app>/_labapp/`. All eight parts below moved, with
 three differences from the plan:
 

@@ -1777,17 +1777,17 @@ async function exportNoteChecks(app, out) {
   try {
     store.setDoc(await rpc("new_document"));
     // The name Export and the figure report offer: the document's file name without its extension, whatever title it
-    // carries (a copy of main_figures_v2 saved as main_figures_v4.mff offered main_figures_v2); the title only before it's
+    // carries (a copy of birch_figures_v2 saved as birch_figures_v4.mff offered birch_figures_v2); the title only before it's
     // saved. (Path and title set and put back with nothing awaited between, so nothing is saved under them)
     {
       const realTitle = store.doc.meta.title;
-      store.doc.meta.title = "main_figures_v2";
-      store.path = "/figures/main_figures_v4.mff";
+      store.doc.meta.title = "birch_figures_v2";
+      store.path = "/figures/birch_figures_v4.mff";
       const fromFile = app.exportStem();
       store.path = null;
       const fromTitle = app.exportStem();
       store.doc.meta.title = realTitle;
-      check(fromFile === "main_figures_v4" && fromTitle === "main_figures_v2",
+      check(fromFile === "birch_figures_v4" && fromTitle === "birch_figures_v2",
         "Export offers the document's file name without its extension, its title only before it's saved", `${fromFile}; ${fromTitle}`);
     }
     store.update("Box", (doc) => doc.pages[0].items.push(gRectFor("exBox", 40, 40, 80, 50)), { select: ["exBox"] });
@@ -7341,7 +7341,7 @@ async function textComboChecks(app) {
   store.select([]);
 }
 
-// Command search (labapp's web/cmdsearch.js, shared with prose; Matthew, 2 Dec 2026): ⌘⇧P opens
+// Command search (labapp's web/cmdsearch.js, shared with prose; 2 Dec 2026): ⌘⇧P opens
 // it as prose's does, ⌘/ still does; every command with its shortcut and menu; letters in order
 // find one; the ones used lately on top; Return runs, Escape closes; Help ▸ Search Commands… shows ⌘⇧P
 // AI agents (Preferences ▸ AI agents, agents.js): on by default, the ribbon's AI Agents tab after

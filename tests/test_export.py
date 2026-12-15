@@ -124,7 +124,7 @@ def test_document_round_trip_embeds_assets(fixtures, cache, tmp_path):
 
 def test_font_codes_read_without_every_path_operator(monkeypatch):
     # A dense R plot: thousands of points drawn, a few labels. The codes each font shows are read with
-    # only the text and form operators handed to Python (all of them took 35 of main_figures_v8.mff's
+    # only the text and form operators handed to Python (all of them took 35 of birch_figures_v8.mff's
     # 40 s of PDF export, 9 Dec 2026), and every way of showing text is still read, in nested forms too
     from mosaic.export import pdffix
     pdf = pikepdf.new()

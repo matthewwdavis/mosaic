@@ -829,9 +829,9 @@ const app = {
     }
     announce(`Renamed to ${chosen.split(/[\\/]/).pop()}`);
   },
-  // The name Export and the figure report offer: the document's file name without its extension (main_figures_v4.mff gives
-  // main_figures_v4), else for a document never saved the name Save offers, else its title. (Was the title alone, which a
-  // document copied from another keeps: v4 offered main_figures_v2)
+  // The name Export and the figure report offer: the document's file name without its extension (birch_figures_v4.mff gives
+  // birch_figures_v4), else for a document never saved the name Save offers, else its title. (Was the title alone, which a
+  // document copied from another keeps: v4 offered birch_figures_v2)
   exportStem() {
     const named = store.path || store.suggested;
     const stem = named ? stripDocExt(named.split(/[\\/]/).pop()) : (store.doc.meta?.title || "").replace(/[^\w.-]+/g, "_");
@@ -3206,7 +3206,7 @@ app.commands = {
   insertPicture: cmd("Insert picture", () => app.insertPicture(), "I", (e) => plain(e) && !e.shiftKey && e.key.toLowerCase() === "i", "Picture"),
   // The eyedropper (colourtools.js): a colour from the page for the colour last changed in the
   // selection (else its fill, line or text); with nothing selected, a colour for the Recent row.
-  // ⇧I on every platform (7 Dec 2026: Matthew kept I for Insert picture)
+  // ⇧I on every platform (7 Dec 2026: I stays Insert picture)
   eyedropper: cmd("Eyedropper: pick a colour from the page for the selection (the colour you changed last, else its fill, line or text)",
     () => colourTools.pickForSelection(), `${S}I`, (e) => plain(e) && e.shiftKey && e.key.toLowerCase() === "i", "Eyedropper"),
   undo: cmd("Undo", () => app.undo(), `${M}Z`, key("z"), "Undo"),

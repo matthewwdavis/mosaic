@@ -56,9 +56,9 @@ def test_a_page_without_a_journal_takes_all_of_it_and_bracketed_forms():
 
 
 def test_biorxiv_labels_are_bold_lower_case_and_its_page_keeps_a_width_of_its_own():
-    # Matthew's labels (bold lower-case 8 pt Helvetica, as his figures have them) are bioRxiv's already
+    # Labels in bold lower-case 8 pt Helvetica are bioRxiv's already
     a, big = label("a", size=8.0, bold=True), label("B", size=12.0, bold=False, font="Arial")
-    doc = figure(a, width=120.0)   # (a Nature page before, as his are)
+    doc = figure(a, width=120.0)   # (a Nature page before)
     assert relabel.relabel(doc, relabel.find_journal("biorxiv")) == [0]
     assert runs(a) == [("a", "Helvetica", 8.0, True)]
     assert doc["pages"][0]["preset"] == {"journal": "bioRxiv"}, "any width: no figure type"
@@ -80,19 +80,19 @@ def test_journal_names_and_file_names():
 
 def test_export_journal_copy_leaves_the_document_alone(tmp_path, capsys):
     doc = figure(label("a"), label("b"))
-    src = tmp_path / "main_figures_v1.mosaic"
+    src = tmp_path / "birch_figures_v1.mosaic"
     docfile.save(doc, str(src))
     before = src.read_bytes()
     # How many would change, nothing written
     assert cli.main(["export", str(src), "--journal", "Cell", "--dry-run", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == {"journal": "Cell", "labels": [2]}
-    assert sorted(os.listdir(tmp_path)) == ["main_figures_v1.mosaic"]
+    assert sorted(os.listdir(tmp_path)) == ["birch_figures_v1.mosaic"]
     # The copy and its PDF
-    copy = tmp_path / "main_figures_v1_cell.mosaic"
+    copy = tmp_path / "birch_figures_v1_cell.mosaic"
     assert cli.main(["export", str(src), "--journal", "Cell", "--copy", str(copy), "--json"]) == 0
     out = json.loads(capsys.readouterr().out)
     assert out["copy"] == str(copy) and out["labels"] == [2]
-    assert out["files"] == [str(tmp_path / "main_figures_v1_cell.pdf")]
+    assert out["files"] == [str(tmp_path / "birch_figures_v1_cell.pdf")]
     assert src.read_bytes() == before, "the document untouched"
     relabelled = docfile.load(str(copy))
     texts = [it["text"]["paragraphs"][0]["runs"][0]["t"] for it in relabelled["pages"][0]["items"]]
@@ -101,7 +101,7 @@ def test_export_journal_copy_leaves_the_document_alone(tmp_path, capsys):
     assert relabelled["pages"][0]["items"][0]["frame"][3] != doc["pages"][0]["items"][0]["frame"][3]
     # Named after the journal when nothing names it
     assert cli.main(["export", str(src), "--journal", "Science"]) == 0
-    assert os.path.exists(tmp_path / "main_figures_v1_science.pdf")
+    assert os.path.exists(tmp_path / "birch_figures_v1_science.pdf")
 
 
 def test_never_over_the_document_or_its_own_exports(tmp_path, capsys):

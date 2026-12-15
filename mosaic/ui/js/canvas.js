@@ -21,7 +21,7 @@ import {
   fmt, pointInPoly, rotate, roundStep, s, shapeCatalog, svgMatrix, translate, uid,
 } from "./util.js";
 
-// The zoom's limits: 5% to 4000% (Matthew raised the top from 3200%, 27 Nov 2026)
+// The zoom's limits: 5% to 4000% (the top raised from 3200% on 27 Nov 2026)
 export const ZOOM_MIN = 0.05, ZOOM_MAX = 40;
 const HANDLE = 8;             // handle size, CSS px
 const SNAP_PX = 6;            // snapping distance, CSS px

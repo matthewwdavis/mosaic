@@ -20,7 +20,7 @@ def test_frames_inside_the_page_are_its_own_business():
 
 def test_a_file_is_put_on_the_page():
     # (what WebKit sends the window to for a file let go of before the page took the drag, 2026-11-24)
-    url = "file:///Users/someone/Projects/Example_Study/Figures/Panel_A/panel_a_split_reads.svg"
+    url = "file:///Users/someone/Projects/Example_Study/Figures/Panel_A/panel_a_leaf_curl.svg"
     assert decide(url, HOME) == "place"
     assert decide(url, HOME, link=True) == "place"
     assert file_path("file:///Users/x/My%20plots/a%20b.svg") == "/Users/x/My plots/a b.svg"

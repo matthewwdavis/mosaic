@@ -1,16 +1,16 @@
 # Journal lists grouped by publisher (branch journal-groups, 2026-11-17)
 
-Matthew: "I really like the way prose organizes the view of journals in the drop down by
-publishing group. Can we add that same grouping structure to mosaic?"
+Asked for: mosaic's journal lists grouped by publishing group, as prose's Journal drop-down
+list is.
 
-## What he sees
+## What changes
 
 Every list of journals in mosaic is now grouped by publisher, the way prose's Journal list is:
 a heading for each publisher, in alphabetical order, with its journals under it in alphabetical
 order.
 
 AAAS (Science) · BMC (Springer Nature) · Cell Press · Cold Spring Harbor Laboratory Press ·
-Genetics Society of America · In house (bioRxiv) · My journals (his own, when he has any) ·
+Genetics Society of America · In house (bioRxiv) · My journals (a person's own, when there are any) ·
 National Academy of Sciences · Oxford University Press · PLOS · Springer Nature · Wiley
 
 - **Size ▸ Journal**: a heading over each publisher's journals (the picture in the guide,
@@ -42,9 +42,9 @@ them as "My journals". bioRxiv is "In house", where prose lists its bioRxiv (in 
 
 ## Branches and commits
 
-- labapp `journal-groups` (worktree `~/Projects/labapp-worktrees/journal-groups`): the field.
+- labapp `journal-groups`: the field.
 - mosaic `journal-groups` (this one): re-vendored labapp, the grouped lists, tests, guide.
-- prose `journal-groups` (worktree `~/Projects/prose-worktrees/journal-groups`): re-vendored
+- prose `journal-groups`: re-vendored
   labapp; `journals.py` SETUP drops its publisher column and reads the shared table's.
   Merge note: the journal-format work rewrites the same tables; keep reading the publisher from
   the shared table.
@@ -56,4 +56,4 @@ them as "My journals". bioRxiv is "In house", where prose lists its bioRxiv (in 
 - labapp pytest: 43 passed. prose pytest: 660 passed, 6 skipped; editor tests 393 passed.
 - WebKit self-test in the app's window (hidden, scratch MOSAIC_HOME, MOSAIC_FAKE_CLIPBOARD=1):
   789/789, `SMOKE ready errors=[]`.
-- Not run: the real-keyboard smoke run (presses real keys on his Mac).
+- Not run: the real-keyboard smoke run (presses real keys on the Mac it runs on).
