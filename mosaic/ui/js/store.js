@@ -21,12 +21,14 @@ export const store = {
   listeners: new Set(),
   autosaveKey: null,
   afterChange: null,      // set by the canvas: attached line ends follow their objects
+  afterLoad: null,        // set by the canvas: what a figure opened needs noted first (noteFollowers)
 
   on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); },
   emit(what, detail) { for (const fn of this.listeners) fn(what, detail); },
 
   setDoc(doc, path = null) {
     upgradeDoc(doc);   // (brackets from before they had a line of their own)
+    this.afterLoad?.(doc);
     this.doc = doc;
     this.path = path;
     this.suggested = null;   // (the name Save offers a document never saved: a deck's, a rename's)

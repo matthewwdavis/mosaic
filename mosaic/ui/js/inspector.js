@@ -35,6 +35,8 @@ import {
   itemBBox, parseHex, shapeCatalog, shapeName, toUnit,
 } from "./util.js";
 
+// The file a picture's main copy was placed from, as stored (null: stored in the document only)
+export const fileOf = (a) => a?.variants[a.primary]?.src || a?.variants[a.primary]?.src_rel || null;
 const DASHES = [["solid", "Solid"], ["sysDot", "Round dot"], ["sysDash", "Short dash"], ["dash", "Dash"],
   ["dashDot", "Dash dot"], ["lgDash", "Long dash"], ["lgDashDot", "Long dash dot"], ["lgDashDotDot", "Long dash dot dot"],
   ["dot", "Dot"]];
@@ -828,8 +830,8 @@ export const inspector = {
       ? `Scale ${fmt(scalePct, 1)}% across, ${fmt(scaleDownPct, 1)}% down — stretched: its text and curves are distorted`
       : `Scale ${fmt(scalePct, 1)}%` + (Math.abs(scalePct - 100) > 0.05 ? ` — text in it prints at ${fmt(scalePct, 1)}% of its size` : " (true size)");
     const variants = Object.keys(a.variants).map((k) => k.toUpperCase()).join(" + ");
-    const status = h("p", { class: "link-status", id: `link-${it.id}` }, "Checking file…");
-    this.updateLinkStatus(a, it.asset, status);
+    const status = h("p", { class: "link-status", id: `link-${it.id}` }, "Checking file…"), copy = this.fileNameCopy(a);
+    this.updateLinkStatus(a, it.asset, status, copy);
     const exportKinds = [["auto", "Automatic (best copy for each format)"], ...Object.keys(a.variants).map((k) => [k, `Always the ${k.toUpperCase()} copy`])];
     // A PNG, TIFF or JPEG with no PDF or SVG copy: what kind of picture it is (journals ask more
     // dpi of line art than of photos). Automatic is the Check's guess from its pixels
@@ -839,7 +841,8 @@ export const inspector = {
     (v) => this.edit("Picture kind", (o) => { if (v === "auto") delete o.picture_kind; else o.picture_kind = v; })) : null;
     if (kind) this.guessKind(a, it.asset, kind);
     return section("Picture", [
-      h("p", { class: "file-name", title: a.name }, a.name),
+      // (the name can be picked out and copied with ⌘C too: app.css lets it be selected)
+      h("div", { class: "file-name-row" }, h("p", { class: "file-name", title: a.name }, a.name), copy),
       status,
       h("p", { class: "hint" }, `Copies found: ${variants}. `
         + (a.variants.pdf ? "PDF export uses the PDF copy unchanged" : a.variants.svg ? "PDF export converts the SVG (no PDF copy)" : "")
@@ -1187,10 +1190,33 @@ export const inspector = {
       if (guess && opt) opt.textContent = `Automatic (looks like ${KIND_NAMES[guess]})`;
     } catch { /* it stays "Automatic" */ }
   },
-  async updateLinkStatus(asset, assetId, el) {
+  // The Copy button beside a picture's file name: a click copies the name as shown, Option-click
+  // (Alt-click) the full path of its file on disk, as Enter and Option+Enter do from the keyboard
+  // (taken here: the page's Enter would start cropping). Its callout says when there's no path
+  // (setPath, from updateLinkStatus)
+  fileNameCopy(a) {
+    const name = "Copy file name", alt = `${isMac ? "Option" : "Alt"}-click`;
+    const b = h("button", { type: "button", class: "btn icon-btn small copy-name", "aria-label": name, "data-tip-name": name }, icon("copy"));
+    b.setPath = (why) => {
+      const desc = `Copies ${a.name}. ${why ? `No path to copy: ${why}` : `${alt} copies the full path of its file on disk`}`;
+      b.title = desc;
+      b.dataset.tipDesc = desc;
+    };
+    b.setPath(fileOf(a) ? null : "it's stored in this document only");
+    b.addEventListener("click", (e) => this.app.copyPictureFiles(e.altKey));
+    b.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.app.copyPictureFiles(e.altKey);
+    });
+    return b;
+  },
+  async updateLinkStatus(asset, assetId, el, copy = null) {
     try {
       const st = await rpc("link_status", { [assetId]: asset }, store.path);
       const s = st[assetId];
+      copy?.setPath({ missing: "its linked file wasn't found", embedded: "it's stored in this document only" }[s] || null);
       const src = asset.variants[asset.primary]?.src;
       const label = { linked: "🔗 Linked — updates when the file changes", missing: "⚠ Linked file not found — using the stored copy",
         embedded: "📦 Stored in this document only" }[s] || s;
