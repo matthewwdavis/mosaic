@@ -2243,6 +2243,8 @@ async function copyNameChecks(app) {
     return (got.paragraphs || []).map((p) => p.map((r) => r.t).join("")).join("\n");
   };
   const said = () => document.getElementById("live").textContent;
+  // (the Properties pane in view: an earlier part may leave the AI agents chat over it)
+  if (document.getElementById("ptab-properties")?.getAttribute("aria-selected") === "false") document.getElementById("ptab-properties").click();
   // (the clipboard and the spoken line cleared before each copy, so each is waited for on its own)
   const fresh = async () => {
     await wait(100);
@@ -2251,10 +2253,11 @@ async function copyNameChecks(app) {
   };
   store.select([p1.id]);
   inspector.render();
+  document.getElementById("itab-picture")?.click();   // (an earlier part may leave another of its tabs open)
   await settle();
   const nameEl = document.querySelector("#inspector .file-name"), copyBtn = document.querySelector("#inspector .copy-name");
   const tip = copyBtn && tipOf(copyBtn);
-  check(nameEl?.textContent === "copy_name_plot.svg" && getComputedStyle(nameEl).webkitUserSelect !== "none" && getComputedStyle(nameEl).userSelect !== "none"
+  check(nameEl?.textContent === "copy_name_plot.svg" && nameEl.getClientRects().length && getComputedStyle(nameEl).webkitUserSelect !== "none" && getComputedStyle(nameEl).userSelect !== "none"
     && copyBtn && tip?.name === "Copy file name" && /copy_name_plot\.svg/.test(tip.desc) && new RegExp(`${isMac ? "Option" : "Alt"}-click copies the full path`).test(tip.desc),
   "the Picture section shows the file name, selectable, with a Copy button whose callout says Option-click copies the path",
   q(JSON.stringify([nameEl?.textContent, nameEl && getComputedStyle(nameEl).userSelect, tip])));
@@ -2300,7 +2303,7 @@ async function copyNameChecks(app) {
   const menuSays = app.menuEdit("copy");
   check(!press.defaultPrevented && !copyEvent.defaultPrevented && menuSays === true && objectsCopied === 0 && String(window.getSelection()) === "copy_name_plot.svg",
     "with the file name picked out, ⌘C and Edit ▸ Copy copy the words, not the picture",
-    `${press.defaultPrevented} ${copyEvent.defaultPrevented} ${menuSays} ${objectsCopied}`);
+    `${press.defaultPrevented} ${copyEvent.defaultPrevented} ${menuSays} ${objectsCopied} [${String(window.getSelection())}]`);
   // Once the page is clicked, ⌘C copies the picture again
   pointer("pointerdown", screenOf(p1.frame[0] + 20, p1.frame[1] + 20));
   pointer("pointerup", screenOf(p1.frame[0] + 20, p1.frame[1] + 20), { buttons: 0 });
