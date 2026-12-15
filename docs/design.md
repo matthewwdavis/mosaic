@@ -630,8 +630,12 @@ pre-export check says so.
   over the old until loaded (no blank picture); a whole drawing is at most `PREVIEW_PIXELS` (16
   million), past that only the part in view is drawn sharper over it (`previewDetail`, the
   server's `clip=`). SVG and PowerPoint exports still use the SVG: the Export window notes it, the
-  Picture tab says which copy shows, and View ▸ Show Plots from Their SVG Copies (and Settings;
-  `plot_preview_svg`) is the switch (not in the ribbon: the View tab had 2 px left in WebKit). Tests: `tests/test_preview_export.py`, self-test
+  Picture tab says which copy shows, and SVG copies is the switch: a button in the View tab's Plots
+  group (with Dangerous), View ▸ Show Plots from Their SVG Copies and Settings, all in step
+  (`plot_preview_svg`). The View tab had 2 px left in WebKit without it, so on 2026-12-15 the
+  Grid group's Settings button (the same Settings window as the button always on the ribbon's
+  right) moved to View ▸ Grid Settings…, which opens Settings at the grid, and Plot text became
+  Plots. Tests: `tests/test_preview_export.py`, self-test
   `previewexport` (a made-up plot, `tests/data/preview_export`), timings `previewperf`.
 - **Kerning (2026-11-09):** letter pairs set as the font says. Matthew chose: new text kerned at
   every size (with a Kerning box on the Text tab), text from PowerPoint as each run's own setting

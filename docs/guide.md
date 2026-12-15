@@ -50,12 +50,13 @@ Shortcuts are written for a Mac; on Windows use **Ctrl** for **⌘**, **Shift** 
    - **Combine**: Pathfinder (Unite, Minus front, Intersect, Exclude) and clipping masks (Make mask,
      Release).
    - **View**: Zoom (from 5% to 4000%: type one, or choose from ▾), Fit, Fit on resize, True
-     size and Centre page; show or hide the Rulers, Grid and Guides; grid Settings; the
+     size and Centre page; show or hide the Rulers, Grid and Guides; the
      [page's edge](#the-pages-edge-and-whats-off-it) over objects, dimming off the page, and
      Preview; a colour vision preview, and the page with each one side by side (Check colours);
-     [Spelling](#spelling) (Check spelling, As you type);
-     [Dangerous mode](#dangerous-mode-editing-a-plots-own-text) (Plot text); and
-     [Glass](#settings) (Window).
+     [Spelling](#spelling) (Check spelling, As you type); [SVG copies](#pictures) and
+     [Dangerous mode](#dangerous-mode-editing-a-plots-own-text) (Plots); and
+     [Glass](#settings) (Window). The grid's spacing is in Settings (View ▸ Grid Settings… on a
+     Mac opens it there).
    - **AI Agents**: a chat with an agent program on your computer, which can work on the figure's
      files for you, with its model and what it may do (see [AI agents](#ai-agents)). It's
      optional: turned off in Settings, the tab isn't there.
@@ -128,7 +129,7 @@ object, so you can see the object's own edges while you move and resize it.
   [eyedropper](#colours-used-and-the-eyedropper)); Check Spelling… and Check Spelling While
   Typing. While you type in a box, they work on its text.
 - **View:** zoom, True Size, Fit Page in Window, Fit on Window Resize and Centre Page; Rulers,
-  Grid, Guides and Snap, Arrow Keys Follow the Zoom, Scale Text and Lines with Groups and
+  Grid (with Grid Settings… after it), Guides and Snap, Arrow Keys Follow the Zoom, Scale Text and Lines with Groups and
   Dangerous Mode, ticked when on; Page Edge, Dim Off the Page, Preview and Show Plots from Their
   SVG Copies; Glass; the
   colour-vision preview, and Side by Side…; **AI Agents** (Chat, New Agent Conversation, Stop the
@@ -353,9 +354,9 @@ apps get nothing from a mosaic copy; mosaic windows still paste it.
   R lays out a plot's PDF and SVG copies slightly differently: an italic label can be a fraction
   of a point wider in one than in the other, enough to touch a line beside it in one copy only.
   The SVG and PowerPoint exports use the SVG copy, so the Export window notes it when you choose
-  them, and the Picture tab says which copy the page shows. **View ▸ Show Plots from Their SVG
-  Copies** (on a Mac), or **Show plots from their SVG copies** in Settings, draws the SVG copies
-  instead, to see what those exports will show.
+  them, and the Picture tab says which copy the page shows. **SVG copies**, in the View tab, the
+  View menu and Settings, draws the SVG copies instead, to see what those exports will show; its
+  button in the View tab stays pressed while it's on.
   A picture set to one copy with **Export from** shows that copy, which every export then uses.
   Zoomed in far, the part of a plot in view is drawn sharper a moment after the rest.
 

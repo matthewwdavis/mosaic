@@ -430,7 +430,7 @@ export const canvas = {
   // which the PNG, TIFF and JPEG exports are drawn from too, so what's on screen is what's exported.
   // R lays out a plot's PDF and SVG a little differently (an italic "P." is ~0.6 pt wider in its
   // PDF), so a plot saved as both shows its PDF. "Export from" (it.source) picks the copy for every
-  // export, and so for the screen too. View ▸ Show Plots from Their SVG Copies (and Settings; plot_preview_svg)
+  // export, and so for the screen too. SVG copies (View tab, View menu and Settings; plot_preview_svg)
   // shows the SVG instead, as the SVG and PowerPoint exports use it
   previewVariant(asset, it) {
     const v = asset.variants;

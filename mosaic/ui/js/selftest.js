@@ -2254,8 +2254,8 @@ async function groupNudgeChecks(app) {
 // Copy file name and Copy file path, one per line for several pictures, the path greyed out for a
 // picture stored in the document only
 // The ribbon in a narrower window than the app's own 1440 px (a laptop's: 14 Dec 2026, Home, Arrange
-// and View took two rows in a 1291 px window): every tab one row at 1280 px (a 1280 px screen's
-// window) and 1240 px, the groups from the last giving way to icons alone, their names still in their
+// and View took two rows in a 1291 px window): every tab one row at 1291 px (that laptop's window
+// beside Stage Manager), 1280 px (a 1280 px screen's window) and 1240 px, the groups from the last giving way to icons alone, their names still in their
 // callouts and for screen readers; widened again, every name back. (Narrower than about 1240 px the
 // Arrange tab takes two rows again, icons alone.) The ribbon as narrow as such a window's: its width set, as a window
 // resize gives it (panels.js fitRibbon follows the ribbon's size)
@@ -2272,7 +2272,19 @@ async function ribbonFitChecks(app) {
   // (as the window's own width has it, before: a laptop's window may need some groups to give way
   // already; widened back to it, the same again)
   const before = sizeKey();
-  for (const w of [1280, 1240]) {
+  // The View tab: one row, every button there and inside the ribbon (none cut off), SVG copies
+  // included (room made for it on 15 Dec 2026: the Grid group's Settings went to the View menu)
+  const viewPanel = document.getElementById("rpanel-view");
+  const viewFits = () => {
+    const box = viewPanel.getBoundingClientRect();
+    const items = [...viewPanel.querySelectorAll("button.tool, select")];
+    return rows(viewPanel) === 1 && !!viewPanel.querySelector('[data-cmd="togglePlotPreviewSvg"]') && items.length > 15
+      && items.every((b) => { const r = b.getBoundingClientRect(); return r.width > 0 && r.left >= box.left - 0.5 && r.right <= box.right + 0.5; });
+  };
+  out.view = {};
+  // (at the app's own width, 1440 px, no View group gives way: every button keeps its name)
+  if (ribbon.offsetWidth >= 1440) out.view.own = viewFits() && !gave(viewPanel).some(Boolean);
+  for (const w of [1291, 1280, 1240]) {
     ribbon.style.width = `${w}px`;
     window.dispatchEvent(new Event("resize"));   // (as a window made narrower sends)
     // (the fit runs just after the ribbon's size changes: waited for until it settles)
@@ -2280,6 +2292,7 @@ async function ribbonFitChecks(app) {
     await until(() => { const k = sizeKey(); const same = k === last; last = k; return same && tabPanels().every((p) => rows(p) === 1); }, 3000);
     out[w] = tabPanels().map((p) => `${p.id.replace("rpanel-", "")} ${rows(p)}`).filter((s) => !s.endsWith(" 1"));
     out[`order${w}`] = tabPanels().every((p) => { const g = gave(p), i = g.indexOf(true); return i < 0 || g.slice(i).every(Boolean); });
+    out.view[w] = viewFits();
   }
   const someGave = document.querySelectorAll(".ribbon-panels .rgroup.gave-way").length > 0;
   const names = named();
@@ -2287,9 +2300,24 @@ async function ribbonFitChecks(app) {
   window.dispatchEvent(new Event("resize"));
   await until(() => sizeKey() === before, 3000);
   const back = sizeKey() === before && tabPanels().every((p) => rows(p) === 1);
-  check(!out[1280].length && !out[1240].length && out.order1280 && out.order1240 && someGave && names && back,
-    "in a narrower window (1280 px, 1240 px) every ribbon tab stays one row: groups from the last show icons alone, their names in the callouts; wider again, the names come back",
+  check([1291, 1280, 1240].every((w) => !out[w].length && out[`order${w}`] && out.view[w]) && out.view.own !== false && someGave && names && back,
+    "in a narrower window (1291 px, 1280 px, 1240 px) every ribbon tab stays one row, the View tab with every button (SVG copies too): groups from the last show icons alone, their names in the callouts; wider again, the names come back",
     JSON.stringify({ ...out, someGave, names, back, before, width: ribbon.offsetWidth }).replace(/"/g, "'"));   // (no double quotes: the headless runner reads the line between them)
+  // The Grid group's Settings button, moved out of the View tab to make room: View ▸ Grid Settings…
+  // (and command search) opens Settings at the grid's part
+  const viewMenu = app.menuSpec().find((m) => m.title === "View").items.map((i) => i?.title || i);
+  await app.run("gridSettings");
+  await settle();
+  const gridSet = document.getElementById("pref-grid-set");
+  const inView = () => {
+    const box = gridSet?.closest("dialog")?.getBoundingClientRect(), top = gridSet?.getBoundingClientRect().top;
+    return !!box && top >= box.top - 1 && top < box.bottom - 40;
+  };
+  const atGrid = await until(inView, 2000);
+  const where = `${Math.round(gridSet?.getBoundingClientRect().top)} in ${JSON.stringify(gridSet?.closest("dialog")?.getBoundingClientRect())}`;
+  document.querySelector("dialog[open]")?.close();
+  check(!document.querySelector('#ribbon [data-cmd="gridSettings"]') && viewMenu[viewMenu.indexOf("Grid") + 1] === "Grid Settings…" && atGrid,
+    "Grid Settings… is in the View menu after Grid (not the View tab) and opens Settings at the grid", q(`${JSON.stringify(viewMenu)} ${where}`));
 }
 
 // What the page shows of a plot saved as PDF and SVG is what its exports draw (canvas.previewVariant):
@@ -2363,14 +2391,21 @@ async function previewExportChecks(app, params, out) {
   document.getElementById("itab-picture")?.click();
   await settle();
   const hint = () => document.querySelector("#inspector .shown-from")?.textContent || "";
-  check(/^Shown here from its PDF copy/.test(hint()) && /(View ▸ Show Plots|Settings ▸ Show plots) from their SVG copies shows that one/i.test(hint()),
+  check(/^Shown here from its PDF copy/.test(hint()) && /SVG copies, in the View tab, shows that one instead/.test(hint()),
     "the Picture tab says the plot shows its PDF copy, and how to show the SVG", hint());
   let notes = shownCopyNotes({ formats: ["pdf", "png", "svg", "pptx"], pages: [store.pageIndex] }).map((n) => n.message);
   check(notes.length === 2 && /^SVG export draws species_labels\.svg from its SVG copy; the page shows the PDF/.test(notes[0])
     && /^PowerPoint export/.test(notes[1]), "the Export window notes that SVG and PowerPoint exports draw the plot's other copy", q(JSON.stringify(notes)));
-  // Switched to the SVG copies (View ▸ Show Plots from Their SVG Copies): the page shows what the SVG export draws
+  // Switched to the SVG copies by the View tab's SVG copies button: the page shows what the SVG
+  // export draws, and the button (pressed), the View menu's tick and Settings' box all say on
+  const svgButton = document.querySelector('#rpanel-view [data-cmd="togglePlotPreviewSvg"]');
+  const pressed = () => svgButton?.getAttribute("aria-pressed");
+  check(svgButton && pressed() === "false" && svgButton.dataset.tipName === "SVG copies" && /^Show plots from their SVG copies/.test(svgButton.dataset.tipDesc)
+    && /Off: from their PDF copies/.test(svgButton.dataset.tipDesc) && svgButton.querySelector("svg"),
+  "the View tab has an SVG copies button, not pressed while off, its callout naming it and saying what on and off do",
+  q(`${pressed()} ${svgButton?.dataset.tipName} ${svgButton?.dataset.tipDesc}`));
   const zoomed = shownImage();
-  await app.run("togglePlotPreviewSvg");
+  svgButton?.click();
   await settle();
   await until(() => shownImage() !== zoomed && /\.svg$/.test(shownImage()?.getAttribute("href") || "") && shownImage().loaded, 15000);
   const shownSvg = await shownGap();
@@ -2378,16 +2413,31 @@ async function previewExportChecks(app, params, out) {
   panels.preferencesDialog();
   const settingsBox = document.getElementById("pref-plot_preview_svg")?.checked;
   document.querySelector("dialog[open]")?.close();
-  check(app.prefs.plot_preview_svg === true && app.menuChecks().togglePlotPreviewSvg === true && settingsBox === true && Math.abs(shownSvg - svgGap) < 0.1,
-    "switched to SVG copies, the page shows what the SVG export draws, and the View menu and Settings show it on", q(JSON.stringify(info.previewGaps)));
+  check(app.prefs.plot_preview_svg === true && app.menuChecks().togglePlotPreviewSvg === true && settingsBox === true && pressed() === "true"
+    && Math.abs(shownSvg - svgGap) < 0.1,
+  "switched on by the View tab's button, the page shows what the SVG export draws, and the button (pressed), the View menu and Settings show it on",
+  q(JSON.stringify({ ...info.previewGaps, pressed: pressed(), settingsBox })));
   notes = shownCopyNotes({ formats: ["pdf", "svg"], pages: [store.pageIndex] }).map((n) => n.message);
   document.activeElement?.blur?.();   // (a field left focused by an earlier part keeps the panel as it is)
   inspector.render();
   await settle();
   check(/^Shown here from its SVG copy/.test(hint()) && notes.length === 1 && /^PDF export draws species_labels\.svg from its PDF copy; the page shows the SVG/.test(notes[0]),
     "then the Picture tab says so, and the Export window notes the PDF export instead", q(JSON.stringify([hint(), notes])));
+  // Off from Settings' box, on and off again from the View menu (its command, as the menu runs it):
+  // the button follows each
+  panels.preferencesDialog();
+  document.getElementById("pref-plot_preview_svg")?.click();
+  await settle();
+  const offBySettings = app.prefs.plot_preview_svg === false && pressed() === "false" && app.menuChecks().togglePlotPreviewSvg === false;
+  document.querySelector("dialog[open]")?.close();
   await app.run("togglePlotPreviewSvg");
   await settle();
+  const onByMenu = app.prefs.plot_preview_svg === true && pressed() === "true";
+  await app.run("togglePlotPreviewSvg");
+  await settle();
+  check(offBySettings && onByMenu && pressed() === "false" && app.prefs.plot_preview_svg === false,
+    "SVG copies switched in Settings or the View menu: the View tab's button follows, pressed only while on",
+    `${offBySettings} ${onByMenu} ${pressed()}`);
   // Export from: one copy for every export, and for the page
   store.update("Export from", (doc) => { findDeep(doc.pages[store.pageIndex].items, pic().id).source = "svg"; });
   document.activeElement?.blur?.();
