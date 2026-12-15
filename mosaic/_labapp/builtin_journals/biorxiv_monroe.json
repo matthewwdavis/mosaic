@@ -104,6 +104,41 @@
    "supplementary references left as typed. Matthew's choice, 2026-11-16)"
   ]
  },
+ "supplement": {
+  "extended": {
+   "one": [
+    "Extended Data Fig. ",
+    ""
+   ],
+   "many": [
+    "Extended Data Figs. ",
+    ""
+   ],
+   "s": false,
+   "legend": [
+    "Extended Data Fig. ",
+    ""
+   ]
+  },
+  "extended_tbl": {
+   "one": [
+    "Extended Data Table ",
+    ""
+   ],
+   "many": [
+    "Extended Data Tables ",
+    ""
+   ],
+   "s": false,
+   "legend": [
+    "Extended Data Table ",
+    ""
+   ]
+  },
+  "evidence": [
+   "prose's own (the lab's): figures and tables under a heading naming Extended Data are Extended Data Fig. 1, Extended Data Table 1, numbered on their own (2026-12-09); others under a supplementary heading Supplementary Fig. 1"
+  ]
+ },
  "legends": {
   "sep": ".",
   "title": {
