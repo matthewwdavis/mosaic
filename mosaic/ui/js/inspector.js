@@ -828,9 +828,9 @@ export const inspector = {
     else if (shown === "PDF") {
       words = "Shown here from its PDF copy, as the PDF, PNG, TIFF and JPEG exports draw it. SVG and PowerPoint exports use "
         + "its SVG copy, which R lays out slightly differently (text can be a fraction of a point wider or narrower). "
-        + "View ▸ Show Plots from Their SVG Copies shows that one instead.";
+        + "SVG copies, in the View tab, shows that one instead.";
     } else {
-      words = "Shown here from its SVG copy (View ▸ Show Plots from Their SVG Copies), as the SVG and PowerPoint exports "
+      words = "Shown here from its SVG copy (SVG copies, in the View tab), as the SVG and PowerPoint exports "
         + "use it. PDF, PNG, TIFF and JPEG exports draw its PDF copy, which R lays out slightly differently.";
     }
     return h("p", { class: "hint shown-from" }, words);

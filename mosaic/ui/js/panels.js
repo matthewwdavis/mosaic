@@ -140,6 +140,7 @@ const ICONS = {
   // The page with a picture running past its edge; that part hatched; a page trimmed to its crop marks
   pageEdge: "M3 3h11v18H3zM8 8h13v8H8z", dimOff: "M3 3h11v18H3zM14 8H8v8h6M14 8h7v8h-7M14 12l4-4M14 16l7-7M18 16l3-3",
   preview: "M7 7h10v10H7zM7 2v3M2 7h3M17 2v3M22 7h-3M7 22v-3M2 17h3M17 22v-3M22 17h-3",
+  plotCopy: "M5 3h10l4 4v14H5zM15 3v4h4M8 17c2-7 5-7 8-2",
   magnet: "M5 4h4.5v7.5a2.5 2.5 0 005 0V4H19v7.5a7 7 0 01-14 0zM5 8h4.5M14.5 8H19",
   scaleText: "M3 4h9M7.5 4v10M14 14l6 6M20 15.5V20h-4.5M3 19.5h7",
   closed: "M9 6l6 6-6 6", open: "M6 9l6 6 6-6",
@@ -770,6 +771,8 @@ export const panels = {
           this.previewButton = this.toolButton("togglePreview", "preview")),
         group("Check colours", colourVisionField(), t("compareVision", "compare")),
         group("Spelling", t("checkSpelling", "spelling"), this.toggleButton("toggleSpelling", "spellingLive", "spelling", ". Never exported")),
+        group("Plots", this.toggleButton("togglePlotPreviewSvg", "plotCopy", "plot_preview_svg",
+          ". Off: from their PDF copies, as the PDF, PNG, TIFF and JPEG exports draw them")),
         group("Plot text", this.dangerButton = this.toolButton("toggleDangerous", "danger")),
         group("Window", this.glassField()),
       ]],

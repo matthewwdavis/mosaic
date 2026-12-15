@@ -2324,7 +2324,7 @@ async function previewExportChecks(app, params, out) {
   document.getElementById("itab-picture")?.click();
   await settle();
   const hint = () => document.querySelector("#inspector .shown-from")?.textContent || "";
-  check(/^Shown here from its PDF copy/.test(hint()) && /Show Plots from Their SVG Copies/.test(hint()),
+  check(/^Shown here from its PDF copy/.test(hint()) && /SVG copies, in the View tab/.test(hint()),
     "the Picture tab says the plot shows its PDF copy, and how to show the SVG", hint());
   let notes = shownCopyNotes({ formats: ["pdf", "png", "svg", "pptx"], pages: [store.pageIndex] }).map((n) => n.message);
   check(notes.length === 2 && /^SVG export draws species_labels\.svg from its SVG copy; the page shows the PDF/.test(notes[0])
@@ -2336,8 +2336,9 @@ async function previewExportChecks(app, params, out) {
   await until(() => shownImage() !== zoomed && /\.svg$/.test(shownImage()?.getAttribute("href") || "") && shownImage().loaded, 15000);
   const shownSvg = await shownGap();
   info.previewGaps.shownSvg = +shownSvg.toFixed(3);
-  check(app.prefs.plot_preview_svg === true && app.menuChecks().togglePlotPreviewSvg === true && Math.abs(shownSvg - svgGap) < 0.1,
-    "switched to SVG copies, the page shows what the SVG export draws, and the View menu ticks it", q(JSON.stringify(info.previewGaps)));
+  const ribbonOn = document.querySelector('#ribbon [data-pref="plot_preview_svg"]')?.getAttribute("aria-pressed");
+  check(app.prefs.plot_preview_svg === true && app.menuChecks().togglePlotPreviewSvg === true && ribbonOn === "true" && Math.abs(shownSvg - svgGap) < 0.1,
+    "switched to SVG copies, the page shows what the SVG export draws, and the View menu and View tab show it on", q(JSON.stringify(info.previewGaps)));
   notes = shownCopyNotes({ formats: ["pdf", "svg"], pages: [store.pageIndex] }).map((n) => n.message);
   document.activeElement?.blur?.();   // (a field left focused by an earlier part keeps the panel as it is)
   inspector.render();
