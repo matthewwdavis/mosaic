@@ -39,7 +39,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme-window-dark.png">
-  <img src="docs/images/readme-window-light.png" alt="mosaic with a three-panel figure on a Nature double-column page: the ribbon at the top, the Pages and Objects lists on the left, the tools, the page, and the Page panel on the right">
+  <img src="docs/images/readme-window-light.png" alt="mosaic with a three-panel figure on a Nature double-column page: the ribbon at the top with its Home, Arrange, Figure, Combine, View and AI Agents tabs, the Pages and Objects lists on the left, the tools, the page, and the page's properties on the right">
 </picture>
 
 > [!NOTE]
