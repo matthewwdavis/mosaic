@@ -1,8 +1,8 @@
 {
  "note": "A copy of labapp. Don't edit it here: change labapp and run its tools/vendor.py.",
  "version": "0.1.0",
- "commit": "6dbafcd",
- "branch": "lo-history-default",
+ "commit": "7db8588",
+ "branch": "sr-integrate",
  "files": {
   "__init__.py": "31a5f079dced0670595cd1e2d977994f631cca696ddcd2e3eca56fa2aaf8b09a",
   "agentchat.py": "2923eb1e6110277a40c36da2079dc892c642db1f2aecf8b3d02012d748c04322",
@@ -36,7 +36,7 @@
   "packaging.py": "dc900c939433c11c6706d0fa23046111c8c03fa1d92bd56875c4e972f5dce690",
   "platform.py": "81f26f8533ed177e11883df79e63fd6fc63877fe3e15499a58286aa3d153d5a3",
   "release.py": "31bdd96cb7e29b49d6af008ac3bc18b4f34fca4f51ae42fd49c2e97c0938e8ab",
-  "server.py": "b9d06ba48d72535adca08b03cd0bebf86aa49e03a0f5d1e840a84c9e93b73fa3",
+  "server.py": "f192bcf7ccbb3feadce7626471c45b2f612cdba7747f6606d8db1aaf3b27fe31",
   "spelling.py": "a85f661569079fa18d5ef1f83649c9e6154b6ab60aa34a0bc208e0a1ef2987ed",
   "themes.py": "21c35b6bf05b083dc81a19571f1bde8180d42ba561eec630fc240a8195f5218b",
   "updates.py": "87ac6a230fef81fce6fb11646a10a1baedc7e4989575980872d8389e611cd122",
@@ -135,6 +135,8 @@
   "web/themes.js": "1425ff107f9303626905dc87161bbb890b293c2fabd89bcee66dff8e76edc23b",
   "web/tips.css": "f454497164b7d8ccb5b86245cce3eda078654fc7949e0ac2f7e9a04f651a08da",
   "web/tips.js": "b82671e971f22b117ca19148ed425024f77547fd27af729c20bb9803292821e0",
+  "web/workprogress.css": "465c8b0037ee55549ecd655f73b8b2911117c93ac6d2b6184936e01eac769943",
+  "web/workprogress.js": "e5c0cac50657fd1ace80ac93ea55faa1aa6baa017791e3434cca966d829f8d75",
   "web/zoombox.css": "b53c7af11558d0e07e9b5bad24c4f57cb8358a933a03c7878e56090f8ba9046a",
   "web/zoombox.js": "4953208291c013357535d7e7f3d75827271ffe97f9f808730ca08a9989b71505"
  }
