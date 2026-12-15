@@ -1,4 +1,4 @@
-// Command search: type a few letters of any command, and Return runs it (Matthew, 2 Dec 2026: ⌘⇧P
+// Command search: type a few letters of any command, and Return runs it (2 Dec 2026: ⌘⇧P
 // in both apps, "every menu command with its shortcut, fuzzy matching, recent commands first,
 // Return runs, Escape closes"). Shared by prose (⌘⇧P) and mosaic (⌘⇧P, and its own ⌘/ as
 // before), from labapp/web, served to each app's page as labapp/cmdsearch.js and

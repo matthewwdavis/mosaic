@@ -15,8 +15,8 @@ and, read by the session only: {"kind": "session", "id"} (the program's conversa
 next turn), {"kind": "reply", "line"} (a line the program must be sent at once) and
 {"kind": "end"} (the turn is over: stdin can be closed).
 
-Each provider's command line and output format, and which of them was verified by running here,
-is in docs/agents-tab-notes/PLAN.md.
+Each provider's command line and output format is below; Claude Code's was verified by running it
+(levels.py says which).
 """
 from __future__ import annotations
 

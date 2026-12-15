@@ -20,8 +20,7 @@ that first, so a send at a level the provider can't honour runs at the safer one
 
 Verified on this computer (Claude Code 2.1.337, 7 Dec 2026): the claude flags below, and that with
 --permission-prompt-tool stdio a change is asked as a control_request (can_use_tool) answered on
-stdin. Codex's and Gemini CLI's flags are from their documentation and source (not installed here):
-docs/agents-tab-notes/PLAN.md says which.
+stdin. Codex's and Gemini CLI's flags are from their documentation and source (not installed here).
 """
 from __future__ import annotations
 

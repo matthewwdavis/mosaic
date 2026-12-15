@@ -1,5 +1,5 @@
 // The zoom as a percentage you can click and type into, with a ▾ beside it listing set zooms, as
-// Illustrator's zoom box (Matthew asked, 27 Nov 2026: "click the small Zoom percent and type in a
+// Illustrator's zoom box (asked for 27 Nov 2026: "click the small Zoom percent and type in a
 // number", the list too, in both apps). Shared by prose (its status bar) and mosaic (its status bar
 // and the View tab), from labapp/web, served to each app's page as labapp/zoombox.js and
 // labapp/zoombox.css by server.py.
