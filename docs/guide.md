@@ -353,9 +353,9 @@ apps get nothing from a mosaic copy; mosaic windows still paste it.
   R lays out a plot's PDF and SVG copies slightly differently: an italic label can be a fraction
   of a point wider in one than in the other, enough to touch a line beside it in one copy only.
   The SVG and PowerPoint exports use the SVG copy, so the Export window notes it when you choose
-  them, and the Picture tab says which copy the page shows. **SVG copies** in the View tab (on a
-  Mac also View ▸ Show Plots from Their SVG Copies, and in Settings) draws the SVG copies instead,
-  to see what those exports will show.
+  them, and the Picture tab says which copy the page shows. **View ▸ Show Plots from Their SVG
+  Copies** (on a Mac), or **Show plots from their SVG copies** in Settings, draws the SVG copies
+  instead, to see what those exports will show.
   A picture set to one copy with **Export from** shows that copy, which every export then uses.
   Zoomed in far, the part of a plot in view is drawn sharper a moment after the rest.
 
