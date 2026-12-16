@@ -6,7 +6,7 @@
 //
 // A click selects the percentage, ready to type over. Enter, Tab or a click elsewhere sets the zoom
 // typed ("150", "150%", "33.3", "33,3"); Escape puts back the one there was. A zoom past the app's
-// limits goes to the limit (his choice); anything that isn't a number changes nothing. ↓ (or ⌥↓)
+// limits goes to the limit (by design); anything that isn't a number changes nothing. ↓ (or ⌥↓)
 // opens the list, as the ▾ does; ↑ ↓ move in it, Enter chooses, Escape closes it.
 //
 // The same box serves any value typed or chosen from a list (makeComboBox, the same function):

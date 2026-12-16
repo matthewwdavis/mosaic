@@ -4,7 +4,7 @@
     lib = Library(path)                                             # an existing one
     ref = lib.add({"title": "...", "author": [...]}, origin={"via": "identifier"})
     lib.change(ref["id"], flags={"starred": True})
-    lib.checkpoint("Added Stamler 2015")                            # one local checkpoint (a git commit)
+    lib.checkpoint("Added Smith 2015")                            # one local checkpoint (a git commit)
     lib.revert(commit)                                              # a checkpoint's changes taken back (undo)
 
 Every write takes the library's lock (labapp.oslock on a file in .git, and a lock in this process),
@@ -1410,7 +1410,7 @@ class Library:
 
     def checkpoint(self, message: str, by: str = "", scan: bool = False, paths=None, when: int | None = None) -> str | None:
         """One local checkpoint (a git commit) of what changed since the last: message in plain
-        words ("Added Stamler 2015"). scan: look over every file rather than only those changed
+        words ("Added Smith 2015"). scan: look over every file rather than only those changed
         through this object. when: the checkpoint's time (seconds; now unless given: the upgrade
         gives its own, so every device makes the same one). None when nothing changed. In a library
         that was format 2 at its last checkpoint, format-1 files among the changes (an older copy's,

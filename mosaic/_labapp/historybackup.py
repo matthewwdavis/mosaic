@@ -16,7 +16,7 @@ and the app's File ▸ Restore from Backup…. The sending is historysync.py's; 
   (one made public is left alone: said plainly). The engine then refuses one holding anything but
   this document's history (historysync's lease).
 - GitHub shows the Main draft first: once a backup has been made, its default branch is set to
-  main when the App may (Administration: the suite's own App doesn't have it, Matthew's decision
+  main when the App may (Administration: the suite's own App doesn't have it, a choice
   of 2026-12-09, so there GitHub's own choice stands); if not, nothing breaks.
 - Not signed in, or this copy has no GitHub App: `target` is None and nothing is sent.
 

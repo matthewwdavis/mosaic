@@ -58,7 +58,7 @@
   },
   "evidence": [
    "(GENETICS and G3: \"Figure S1\", their guidelines' citation example, though the files are named",
-   "\"Supplementary Figure 1\": Matthew's decision, 2026-11-16)"
+   "\"Supplementary Figure 1\": house choice, 2026-11-16)"
   ]
  },
  "legends": {
@@ -962,7 +962,7 @@
    }
   },
   "differs_from_prose": [
-   "Supplementary names: the page asks for files named 'Supplementary Figure 1, Supplementary Table 1, Supplementary File 1' and in the same list says the citation 'must match the file name. Example: See Figure S1.' Decided (Matthew, 2026-11-16): prose writes 'Figure S1' (GENETICS and G3)."
+   "Supplementary names: the page asks for files named 'Supplementary Figure 1, Supplementary Table 1, Supplementary File 1' and in the same list says the citation 'must match the file name. Example: See Figure S1.' Decided (2026-11-16): prose writes 'Figure S1' (GENETICS and G3)."
   ],
   "unconfirmed": []
  }

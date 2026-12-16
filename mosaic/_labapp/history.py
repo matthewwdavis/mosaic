@@ -72,7 +72,7 @@ _VERSION_RE = re.compile(r"v\d{1,6}")
 # The person's settings -------------------------------------------------------------------------
 
 # Every knob, with what it is once History is on. History itself is on unless the person turned it
-# off (since 9 Dec 2026, Matthew's decision; it was off until turned on before): "chosen" says
+# off (since 9 Dec 2026; it was off until turned on before): "chosen" says
 # whether "enabled" is theirs, so a History never switched follows this default.
 DEFAULTS: dict = {
     "enabled": True,             # keep a history of my documents

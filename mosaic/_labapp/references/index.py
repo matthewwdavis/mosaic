@@ -5,7 +5,7 @@ library's files, so it is safe to delete; never synced.
     ix = Index(library)                       # <library>/../index.sqlite (archive's layout), else .git/archive/index.sqlite
     ix.refresh()                              # brought up to date with the files (only those changed are read)
     ix.refresh(["r7k2m9q4x1ab"])              # just these references
-    ix.search("author:stamler year:2015-2020 drought", folder=None, label=None, limit=50)
+    ix.search("author:smith year:2015-2020 drought", folder=None, label=None, limit=50)
     ix.list(view="all", sort="added", desc=True, query="")   # every row the list shows
 
 Search: words match the title, authors, year, journal, abstract, notes, labels, keys and DOI (the

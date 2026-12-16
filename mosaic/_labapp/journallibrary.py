@@ -91,6 +91,19 @@ class OfflineError(LibraryError):
     """The library couldn't be reached (no connection, or it's down)."""
 
 
+# Journal ids that were renamed: old id → the id it has now. A document or setting written with the old
+# id still gets the same journal (current_id); nothing lists or writes an old id.
+RENAMED_IDS = {
+    "biorxiv_monroe": "biorxiv_house",   # 2026-12-15: bioRxiv (house style)
+}
+
+
+def current_id(ident: str) -> str:
+    """The id a journal has now: an old id from RENAMED_IDS becomes its new one, any other id is
+    returned as it is (an unknown id stays unknown)."""
+    return RENAMED_IDS.get(ident, ident) if isinstance(ident, str) else ident
+
+
 # The core ----------------------------------------------------------------------------------------------
 
 def ship_all() -> bool:
@@ -498,6 +511,7 @@ def _cached_name(ident: str, version: str) -> str:
 
 
 def cached_versions(ident: str, cache: str | None = None) -> list[str]:
+    ident = current_id(ident)
     folder = os.path.join(_root(cache), "journals")
     out = []
     try:
@@ -525,6 +539,7 @@ def cached_versions_all(cache: str | None = None) -> dict[str, list[str]]:
 
 
 def load_cached(ident: str, version: str, cache: str | None = None) -> dict:
+    ident = current_id(ident)
     path = os.path.join(_root(cache), "journals", _cached_name(ident, version))
     with open(path, encoding="utf-8") as fh:
         return journalfile.check(json.load(fh), path)
@@ -627,6 +642,7 @@ def fetch(ident: str, version=None, source: str = DEFAULT_SOURCE, cache: str | N
     """A library journal (version: None for the newest, else a version whose major version is kept).
     From the cache when it's there; else downloaded, its checksum and contents checked, and kept.
     OfflineError says when it needs a connection the first time."""
+    ident = current_id(ident)
     got = pick(cached_versions(ident, cache), version)
     if got:
         return load_cached(ident, got, cache)
@@ -657,7 +673,8 @@ def fetch(ident: str, version=None, source: str = DEFAULT_SOURCE, cache: str | N
 def resolve(ident: str, version=None, source: str = DEFAULT_SOURCE, cache: str | None = None, online: bool = True) -> dict:
     """What a document set for this journal (written with `version`) uses:
     {"journal": the file or None, "version", "update": a newer major version known, or None,
-     "missing": a sentence when it can't be had (offline, gone)}."""
+     "missing": a sentence when it can't be had (offline, gone)}. An old id (RENAMED_IDS) gets its new one."""
+    ident = current_id(ident)
     out = {"journal": None, "version": None, "update": None, "missing": None}
     have = pick(cached_versions(ident, cache), version)
     if have:

@@ -21,7 +21,7 @@ is passed for it.
 
 Where each came from (9 Dec 2026):
 
-- Claude Code: `claude --help` of Claude Code 2.1.341 on this computer ("--model <model>  Model for
+- Claude Code: `claude --help` of Claude Code 2.1.341 ("--model <model>  Model for
   the current session. Use an alias for the latest model (e.g. 'fable', 'opus', or 'sonnet') or a
   model's full name."; "--effort <level>  Effort level for the current session (low, medium, high,
   xhigh, max)"), and https://code.claude.com/docs/en/model-config (the aliases fable, opus, sonnet,

@@ -31,7 +31,6 @@ import getpass
 import hashlib
 import json
 import os
-import platform
 import re
 import shutil
 import subprocess
@@ -142,7 +141,7 @@ def key_new(args) -> None:
     raw = Ed25519PrivateKey.generate().private_bytes_raw()
     text = backup_text(raw)
     keystore().set(text)
-    trust(public_of(raw), f"made {time.strftime('%Y-%m-%d')} on {platform.node()}")
+    trust(public_of(raw), f"made {time.strftime('%Y-%m-%d')}")   # (a date only: the note is in the public app, and nothing reads it)
     print(f"""
 A release key is made and kept {_kept_where()}.
 {APP} will trust it once {PACKAGE}/data/updates.json (which now lists it) is committed and

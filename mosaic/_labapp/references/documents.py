@@ -2,7 +2,7 @@
 document (prose's references.json) carries a copy of every reference it cites, as CSL JSON whose "id"
 is the key it is cited by. A copy made from an archive reference also carries where it came from:
 
-    {"id": "Stamler2015-qd", ...CSL..., "DOI": "...", "PMID": "...",
+    {"id": "Smith2015-qd", ...CSL..., "DOI": "...", "PMID": "...",
      "_archive": {"library": "<library id>", "id": "<reference id>"}}
 
 so the document never depends on anyone's library to open or typeset, and a reader's prose can

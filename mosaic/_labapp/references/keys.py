@@ -1,4 +1,4 @@
-"""Citation keys: the key a reference is cited by ([@Stamler2015-qd]), and the keys it was cited by
+"""Citation keys: the key a reference is cited by ([@Smith2015-qd]), and the keys it was cited by
 before archive (its aliases), so manuscripts written earlier keep resolving.
 
 A new reference's key is FamilyYear-xx, as Paperpile writes keys. It is given once and then stays
@@ -119,10 +119,10 @@ def make(csl: dict, taken=()) -> str:
 DEFAULT_PATTERN = "[auth][year]-[xx]"
 # (id, template, what the person sees: English, shown through _()) in the order Settings lists them
 PRESETS = [
-    ("FamilyYear-xx", DEFAULT_PATTERN, N_("Family name, year and two letters (Stamler2015-qd)")),
-    ("familyyear", "[auth.lower][year]", N_("family name and year, lower case (stamler2015)")),
-    ("FamilyYearTitleword", "[auth][year][title]", N_("Family name, year and the title's first word (Stamler2015Somatic)")),
-    ("betterbibtex", "[auth.lower][year][title]", N_("As Better BibTeX's auth.lower + year + shorttitle(1,1) (stamler2015Somatic)")),
+    ("FamilyYear-xx", DEFAULT_PATTERN, N_("Family name, year and two letters (Smith2015-qd)")),
+    ("familyyear", "[auth.lower][year]", N_("family name and year, lower case (smith2015)")),
+    ("FamilyYearTitleword", "[auth][year][title]", N_("Family name, year and the title's first word (Smith2015Leaf)")),
+    ("betterbibtex", "[auth.lower][year][title]", N_("As Better BibTeX's auth.lower + year + shorttitle(1,1) (smith2015Leaf)")),
 ]
 TOKENS = ("auth", "auth.lower", "year", "title", "title.lower", "xx")
 _TOKEN_RE = re.compile(r"\[([a-z.]+)\]")
@@ -240,8 +240,8 @@ def make_with(pattern: str | None, csl: dict, taken=()) -> str:
 
 def example(pattern: str, csl: dict | None = None) -> str:
     """What a pattern makes, for the live example in Settings (a made-up paper when none is given)."""
-    csl = csl or {"author": [{"family": "Stamler", "given": "Lisa"}], "issued": {"date-parts": [[2015]]},
-                  "title": "Somatic mutations in long-lived trees",   # i18n-ignore (a made-up paper: its key is the example)
+    csl = csl or {"author": [{"family": "Smith", "given": "Jane"}], "issued": {"date-parts": [[2015]]},
+                  "title": "Leaf shape in coastal grasses",   # i18n-ignore (a made-up paper: its key is the example)
                   "DOI": "10.5555/example.2015"}
     return make_with(pattern, csl)
 

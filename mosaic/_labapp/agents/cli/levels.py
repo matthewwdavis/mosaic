@@ -18,7 +18,7 @@ that first, so a send at a level the provider can't honour runs at the safer one
     plan(provider_id, level) -> {"args": [...], "asks": bool, "note": "...", "effective": level, "level": level}
     usable(provider_id, level) -> the level itself, or the nearest safer one the provider has
 
-Verified on this computer (Claude Code 2.1.337, 7 Dec 2026): the claude flags below, and that with
+Verified with Claude Code 2.1.337 (7 Dec 2026): the claude flags below, and that with
 --permission-prompt-tool stdio a change is asked as a control_request (can_use_tool) answered on
 stdin. Codex's and Gemini CLI's flags are from their documentation and source (not installed here).
 """

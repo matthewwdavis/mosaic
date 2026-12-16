@@ -54,7 +54,7 @@ CHECK_AGAIN = 600           # s a check of the App's installation is trusted for
 LOCK_WAIT = 60              # s to wait for another window or app renewing the same sign-in
 
 # What a backup needs of the App, the person's words for it, GitHub's name for what to give it, and
-# GitHub's permissions that will do (the suite's App has no Administration, Matthew's decision of
+# GitHub's permissions that will do (the suite's App has no Administration, chosen
 # 2026-12-09, so it's never what a person is told to give; an App that has it can make backups too)
 NEEDS = (
     ("create", "make new private backups", "“Repository creation”: read and write",
@@ -503,7 +503,7 @@ class Account:
         """What Settings shows, without asking GitHub: {"set_up", "state", "text", "login",
         "signin" (the code under way), "install_url", "missing" (GitHub's names), "signed_in"}.
         install_url: the App's install page on GitHub whenever this copy can sign in and the App's
-        slug is known (it may be installed on any account: Matthew, 2026-12-09), else None."""
+        slug is known (it may be installed on any account, 2026-12-09), else None."""
         s = self.signin
         out = {"set_up": self.set_up(), "signed_in": False, "login": None, "signin": self._public(s),
                "install_url": None, "missing": [], "app": self.app, "github_app": self.app_name()}

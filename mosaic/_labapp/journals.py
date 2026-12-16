@@ -26,11 +26,11 @@ down to the whole millimetre. Checked against PNAS's published sizes, the method
 width within 0.2 mm; the full text width can be up to ~3 mm wider than a journal's stated
 double-column figure width.
 
-bioRxiv is no journal's layout but the in-house choice for a lab's preprints (prose's "bioRxiv (in house)" template) (2026-11-16):
+bioRxiv is no journal's layout but an in-house choice for preprints (prose's "bioRxiv (house style)" template) (2026-11-16):
 a figure may be any size within a US Letter page's text area (0.75 in margins: 7 x 9.5 in), with
-one column of the lab's two-column template (3.375 in) and the full width as presets, and up to
-180 mm wide (Nature's double column, which he has posted to bioRxiv before): prose prints one
-wider than 7 in scaled to the text width. Its panel letters are lower case, as he has posted them.
+one column of the in-house two-column template (3.375 in) and the full width as presets, and up to
+180 mm wide (Nature's double column): prose prints one
+wider than 7 in scaled to the text width. Its panel letters are lower case, as Nature writes them.
 bioRxiv itself sets no figure sizes or figure rules, so mosaic's own apply.
 
 Panel labels ("labels": font, size, bold, case, and form: how a letter is written, "a", "(a)")

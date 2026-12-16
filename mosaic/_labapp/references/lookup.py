@@ -2,7 +2,7 @@
 
     http = lookup.Http("archive/0.1 (reference manager)")      # who is asking: the app, nobody in particular
     csl = lookup.by_ident(http, ("pmid", "31452104"))
-    hits = lookup.search_title(http, "Somatic mutations in long-lived trees")   # [(score, csl)], best first
+    hits = lookup.search_title(http, "Leaf shape in coastal grasses")   # [(score, csl)], best first
 
 Services, each sent only the identifier being looked up (or, for a title, the title):
 

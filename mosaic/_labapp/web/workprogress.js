@@ -3,8 +3,8 @@
 // the stage it's at ("Drawing with mosaic…"), "2 of 3" when there are several, and a Cancel; when it
 // finishes, a short confirmation ("Added main_figures.mff") that fades. Shared by the apps (labapp/web,
 // served to each app's page as labapp/workprogress.js and workprogress.css). prose's first use: adding
-// figures (9 Dec 2026, Matthew: "embedding mff files takes a long time … so that people know it is
-// happening and that it worked").
+// figures (9 Dec 2026: embedding .mff files takes a long time, so people should see that it is
+// happening and that it worked).
 //
 // The bar is a real progressbar (role, aria-valuenow, aria-valuetext with the stage) and a polite live
 // region says when it starts, each new file and the end. Indeterminate (fraction null) only when how far

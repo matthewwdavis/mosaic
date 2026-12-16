@@ -993,7 +993,7 @@ def names_of(csl: dict, role: str = "author") -> list[str]:
 
 
 def authors_short(csl: dict) -> str:
-    """"Stamler", "Stamler & Monroe", "Stamler et al." (editors when there are no authors)."""
+    """"Smith", "Smith & Jones", "Smith et al." (editors when there are no authors)."""
     names = names_of(csl) or names_of(csl, "editor")
     if not names:
         return ""

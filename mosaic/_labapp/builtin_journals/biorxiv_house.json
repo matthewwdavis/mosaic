@@ -1,7 +1,7 @@
 {
  "format": 1,
- "id": "biorxiv_monroe",
- "name": "bioRxiv (in house)",
+ "id": "biorxiv_house",
+ "name": "bioRxiv (house style)",
  "version": "1.2.0",
  "kind": "house",
  "publisher": "In house",
@@ -100,8 +100,8 @@
    }
   },
   "evidence": [
-   "(prose's bioRxiv (in house) template: lower-case panels as Nature writes them, \"Fig. 2b,c\";",
-   "supplementary references left as typed. Matthew's choice, 2026-11-16)"
+   "(prose's bioRxiv (house style) template: lower-case panels as Nature writes them, \"Fig. 2b,c\";",
+   "supplementary references left as typed. Chosen 2026-11-16)"
   ]
  },
  "supplement": {
@@ -136,7 +136,7 @@
    ]
   },
   "evidence": [
-   "prose's own (the lab's): figures and tables under a heading naming Extended Data are Extended Data Fig. 1, Extended Data Table 1, numbered on their own (2026-12-09); others under a supplementary heading Supplementary Fig. 1"
+   "prose's own (a house choice): figures and tables under a heading naming Extended Data are Extended Data Fig. 1, Extended Data Table 1, numbered on their own (2026-12-09); others under a supplementary heading Supplementary Fig. 1"
   ]
  },
  "legends": {
@@ -152,7 +152,7 @@
   },
   "scale": 0.9,
   "evidence": [
-   "(its look sets Helvetica 10 pt; title on its own line, Matthew 2026-11-16)"
+   "(its look sets Helvetica 10 pt; title on its own line, chosen 2026-11-16)"
   ]
  },
  "house_style": {
@@ -263,14 +263,14 @@
   "any_width": true,
   "max_width_mm": 180.0,
   "note": "Any size on a US Letter page's text area: up to 7 in (177.8 mm) wide and 9.5 in (241.3 mm) tall, legend aside; up to 180 mm wide, printed scaled to the 7 in text width. One column (3.375 in, 85.7 mm) and full width are presets for prose's in-house bioRxiv two-column template.",
-  "source": "Matthew's choice for prose's in-house bioRxiv template (2026-11-16): a US Letter page with 0.75 in margins, as the original template has, and 180 mm figures, which he has posted there; bioRxiv itself sets no figure sizes",
+  "source": "A house choice for prose's in-house bioRxiv template (2026-11-16): a US Letter page with 0.75 in margins, as the original template has, and figures up to 180 mm wide (Nature's double column); bioRxiv itself sets no figure sizes",
   "labels": {
    "font": "Helvetica",
    "size": 8.0,
    "bold": true,
    "case": "lower",
    "form": "a",
-   "source": "Matthew's choice for bioRxiv (2026-11-16): bold lower-case a, b, c in 8 pt Helvetica, as his posted figures have them and prose's bioRxiv (in house) legends letter them, (a)",
+   "source": "A house choice for bioRxiv (2026-11-16): bold lower-case a, b, c in 8 pt Helvetica, as Nature's figures have them and prose's bioRxiv (house style) legends letter them, (a)",
    "measured": false
   },
   "text": {

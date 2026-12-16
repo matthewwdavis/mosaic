@@ -372,6 +372,14 @@ def builtin() -> list[dict]:
     return copy.deepcopy(_BUILTIN)
 
 
+def builtin_journal(ident: str) -> dict | None:
+    """The built-in journal with this id (an old, renamed id gives the journal under its new id:
+    journallibrary.current_id), or None when there's none (or it isn't fetched yet)."""
+    from . import journallibrary
+    ident = journallibrary.current_id(ident)
+    return next((j for j in builtin() if j.get("id") == ident), None)
+
+
 def reload() -> list[dict]:
     """builtin() read again (a journal was fetched from the library)."""
     global _BUILTIN
