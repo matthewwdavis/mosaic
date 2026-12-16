@@ -1,7 +1,7 @@
 // Progress for work that may take a while, in the status bar: a slim bar that shows only once the work
 // has gone on for a second (under a second nothing shows, so nothing flashes), with the file's name,
 // the stage it's at ("Drawing with mosaic…"), "2 of 3" when there are several, and a Cancel; when it
-// finishes, a short confirmation ("Added main_figures.mff") that fades. Shared by the apps (labapp/web,
+// finishes, a short confirmation ("Added birch_figures.mff") that fades. Shared by the apps (labapp/web,
 // served to each app's page as labapp/workprogress.js and workprogress.css). prose's first use: adding
 // figures (9 Dec 2026: embedding .mff files takes a long time, so people should see that it is
 // happening and that it worked).
@@ -11,9 +11,9 @@
 // it has got isn't known. With reduced motion asked for, nothing slides or fades (workprogress.css).
 //
 //   const work = workProgress(statusBar, { onCancel: () => stopIt() });
-//   work.update({ name: "main_figures.mff", step: "Drawing with mosaic", fraction: 0.4, k: 0, n: 1 });
+//   work.update({ name: "birch_figures.mff", step: "Drawing with mosaic", fraction: 0.4, k: 0, n: 1 });
 //   work.pause(); … a dialog … work.resume();
-//   work.finish("Added main_figures.mff");   // or work.close() (cancelled, failed: said elsewhere)
+//   work.finish("Added birch_figures.mff");   // or work.close() (cancelled, failed: said elsewhere)
 
 import { t } from "./i18n.js";
 
@@ -92,7 +92,7 @@ export function workProgress(host, opts = {}) {
     if (pct == null) bar.removeAttribute("aria-valuenow"); else bar.setAttribute("aria-valuenow", String(pct));
     bar.setAttribute("aria-valuetext", [words.detail, pct == null ? "" : `${pct}%`].filter(Boolean).join(" "));
   };
-  // (the label and the file: "Adding figures: main_figures.mff, 2 of 3")
+  // (the label and the file: "Adding figures: birch_figures.mff, 2 of 3")
   const announce = () => {
     const what = [opts.label, state.name].filter(Boolean).join(": ") || t("Working");
     say(state.n > 1 ? `${what}, ${t("{k} of {n}", { k: Math.min(state.k, state.n - 1) + 1, n: state.n })}` : what);

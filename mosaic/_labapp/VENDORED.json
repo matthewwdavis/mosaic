@@ -1,7 +1,7 @@
 {
  "note": "A copy of labapp. Don't edit it here: change labapp and run its tools/vendor.py.",
  "version": "0.1.0",
- "commit": "30995c0",
+ "commit": "8891757",
  "branch": "sr-integrate-ans",
  "files": {
   "__init__.py": "31a5f079dced0670595cd1e2d977994f631cca696ddcd2e3eca56fa2aaf8b09a",
@@ -136,7 +136,7 @@
   "web/tips.css": "f454497164b7d8ccb5b86245cce3eda078654fc7949e0ac2f7e9a04f651a08da",
   "web/tips.js": "e7a0c4a946f2f08928fcf36f2c92a12e5e9f1fe08d0cd7d16663eb8f6053451b",
   "web/workprogress.css": "465c8b0037ee55549ecd655f73b8b2911117c93ac6d2b6184936e01eac769943",
-  "web/workprogress.js": "bf9dc6017c111708558be21186a2e5638ea65ea52f48bafac62b530f7f8c28b0",
+  "web/workprogress.js": "779784a5f5d153d3453f549d3833b1badf825683aa0a5a4dd2044a5cd4dea54a",
   "web/zoombox.css": "b53c7af11558d0e07e9b5bad24c4f57cb8358a933a03c7878e56090f8ba9046a",
   "web/zoombox.js": "3ccfd30b853c4adf95c378c370601a4c0078f733e03eeb6c2c574d2a59bf4b71"
  }
