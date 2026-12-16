@@ -1019,7 +1019,7 @@ class Resolver:
         "ns", a p-value) beyond the bar. dir is the side the label is on: up (ticks down, over bars),
         down, left or right. Across, the ticks are as long as the frame leaves below the label;
         upright, they're `tick` long. Its line is `stroke` (round ends and mitred corners unless
-        it says otherwise, as in Matthew's figures; brackets from before 2026-11-18 have color
+        it says otherwise, as R draws them; brackets from before 2026-11-18 have color
         and line_width), the label in the line's colour and transparency. With `gap`, the letters
         stand that far from the bar's edge (to their outline: 0 touches; across, the label's room
         is the gap and a line of text); without it, the text's box stands 0.3 text sizes from the

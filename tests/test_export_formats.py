@@ -40,7 +40,7 @@ def figure(cache, tmp_path, fixtures=None, n_pages=3):
     """Pages named as figures, each with a description and the R plot; with fixtures, an SVG-only
     plot on the first page too (drawn by converting it)."""
     doc = model.new_document("Main figures")
-    doc["pages"] = [model.new_page(f"Fig {i + 1} field and physiology" if i == 0 else f"Fig {i + 1}") for i in range(n_pages)]
+    doc["pages"] = [model.new_page(f"Fig {i + 1} birch and alder" if i == 0 else f"Fig {i + 1}") for i in range(n_pages)]
     aid, asset, _ = assets.new_asset(r_plot(tmp_path / "rplot.pdf"), cache)
     doc["assets"][aid] = asset
     for i, page in enumerate(doc["pages"]):
@@ -63,7 +63,7 @@ def said(res, p):
 
 def test_a_png_export_says_nothing_about_a_pdf(cache, tmp_path, fixtures):
     p = Watched()
-    res = export_document(figure(cache, tmp_path, fixtures), str(tmp_path / "out" / "main_figures_v8"), ["png"], dpi=72,
+    res = export_document(figure(cache, tmp_path, fixtures), str(tmp_path / "out" / "birch_figures_v8"), ["png"], dpi=72,
                           cache=cache, progress=p)
     assert all(f.endswith(".png") for f in res["files"]) and len(res["files"]) == 3
     everything = said(res, p)
@@ -93,21 +93,21 @@ def test_with_a_pdf_exported_it_says_so(cache, tmp_path, fixtures):
 
 
 def test_png_names_are_the_chosen_name_then_the_pages(cache, tmp_path):
-    res = export_document(figure(cache, tmp_path), str(tmp_path / "main_figures_v8"), ["png", "pdf"], dpi=72, cache=cache)
+    res = export_document(figure(cache, tmp_path), str(tmp_path / "birch_figures_v8"), ["png", "pdf"], dpi=72, cache=cache)
     assert [os.path.basename(f) for f in res["files"]] == [
-        "main_figures_v8_01_Fig_1_field_and_physiology.png", "main_figures_v8_02_Fig_2.png", "main_figures_v8_03_Fig_3.png",
-        "main_figures_v8.pdf"]
+        "birch_figures_v8_01_Fig_1_birch_and_alder.png", "birch_figures_v8_02_Fig_2.png", "birch_figures_v8_03_Fig_3.png",
+        "birch_figures_v8.pdf"]
 
 
 def test_a_separate_pdf_for_each_page_named_as_the_pngs_are(cache, tmp_path):
     p = Watched()
-    res = export_document(figure(cache, tmp_path), str(tmp_path / "main_figures_v8"), ["pdf", "png"], dpi=72, cache=cache,
+    res = export_document(figure(cache, tmp_path), str(tmp_path / "birch_figures_v8"), ["pdf", "png"], dpi=72, cache=cache,
                           progress=p, separate_pdfs=True)
     names = [os.path.basename(f) for f in res["files"]]
     pdfs = [n for n in names if n.endswith(".pdf")]
-    assert pdfs == ["main_figures_v8_01_Fig_1_field_and_physiology.pdf", "main_figures_v8_02_Fig_2.pdf", "main_figures_v8_03_Fig_3.pdf"]
+    assert pdfs == ["birch_figures_v8_01_Fig_1_birch_and_alder.pdf", "birch_figures_v8_02_Fig_2.pdf", "birch_figures_v8_03_Fig_3.pdf"]
     assert [n[:-4] for n in names if n.endswith(".png")] == [n[:-4] for n in pdfs]
-    assert not os.path.exists(tmp_path / "main_figures_v8.pdf")
+    assert not os.path.exists(tmp_path / "birch_figures_v8.pdf")
     for i, path in enumerate(f for f in res["files"] if f.endswith(".pdf")):
         with pikepdf.open(path) as pdf:
             assert len(pdf.pages) == 1
@@ -134,7 +134,7 @@ def test_a_single_page_is_one_pdf_either_way(cache, tmp_path):
 
 
 def test_the_command_line_writes_separate_pdfs(cache, tmp_path, capsys):
-    path = str(tmp_path / "main_figures.mff")
+    path = str(tmp_path / "birch_figures.mff")
     docfile.save(figure(cache, tmp_path, n_pages=2), path, cache)
     assert cli_main(["export", path, "-f", "pdf", "--separate-pdfs", "-o", str(tmp_path / "out" / "fig")]) == 0
-    assert sorted(os.listdir(tmp_path / "out")) == ["fig_01_Fig_1_field_and_physiology.pdf", "fig_02_Fig_2.pdf"]
+    assert sorted(os.listdir(tmp_path / "out")) == ["fig_01_Fig_1_birch_and_alder.pdf", "fig_02_Fig_2.pdf"]

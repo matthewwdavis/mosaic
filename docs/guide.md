@@ -50,12 +50,13 @@ Shortcuts are written for a Mac; on Windows use **Ctrl** for **⌘**, **Shift** 
    - **Combine**: Pathfinder (Unite, Minus front, Intersect, Exclude) and clipping masks (Make mask,
      Release).
    - **View**: Zoom (from 5% to 4000%: type one, or choose from ▾), Fit, Fit on resize, True
-     size and Centre page; show or hide the Rulers, Grid and Guides; grid Settings; the
+     size and Centre page; show or hide the Rulers, Grid and Guides; the
      [page's edge](#the-pages-edge-and-whats-off-it) over objects, dimming off the page, and
      Preview; a colour vision preview, and the page with each one side by side (Check colours);
-     [Spelling](#spelling) (Check spelling, As you type);
-     [Dangerous mode](#dangerous-mode-editing-a-plots-own-text) (Plot text); and
-     [Glass](#settings) (Window).
+     [Spelling](#spelling) (Check spelling, As you type); [SVG copies](#pictures) and
+     [Dangerous mode](#dangerous-mode-editing-a-plots-own-text) (Plots); and
+     [Glass](#settings) (Window). The grid's spacing is in Settings (View ▸ Grid Settings… on a
+     Mac opens it there).
    - **AI Agents**: a chat with an agent program on your computer, which can work on the figure's
      files for you, with its model and what it may do (see [AI agents](#ai-agents)). It's
      optional: turned off in Settings, the tab isn't there.
@@ -128,7 +129,7 @@ object, so you can see the object's own edges while you move and resize it.
   [eyedropper](#colours-used-and-the-eyedropper)); Check Spelling… and Check Spelling While
   Typing. While you type in a box, they work on its text.
 - **View:** zoom, True Size, Fit Page in Window, Fit on Window Resize and Centre Page; Rulers,
-  Grid, Guides and Snap, Arrow Keys Follow the Zoom, Scale Text and Lines with Groups and
+  Grid (with Grid Settings… after it), Guides and Snap, Arrow Keys Follow the Zoom, Scale Text and Lines with Groups and
   Dangerous Mode, ticked when on; Page Edge, Dim Off the Page, Preview and Show Plots from Their
   SVG Copies; Glass; the
   colour-vision preview, and Side by Side…; **AI Agents** (Chat, New Agent Conversation, Stop the
@@ -353,9 +354,9 @@ apps get nothing from a mosaic copy; mosaic windows still paste it.
   R lays out a plot's PDF and SVG copies slightly differently: an italic label can be a fraction
   of a point wider in one than in the other, enough to touch a line beside it in one copy only.
   The SVG and PowerPoint exports use the SVG copy, so the Export window notes it when you choose
-  them, and the Picture tab says which copy the page shows. **View ▸ Show Plots from Their SVG
-  Copies** (on a Mac), or **Show plots from their SVG copies** in Settings, draws the SVG copies
-  instead, to see what those exports will show.
+  them, and the Picture tab says which copy the page shows. **SVG copies**, in the View tab, the
+  View menu and Settings, draws the SVG copies instead, to see what those exports will show; its
+  button in the View tab stays pressed while it's on.
   A picture set to one copy with **Export from** shows that copy, which every export then uses.
   Zoomed in far, the part of a plot in view is drawn sharper a moment after the rest.
 
@@ -1475,7 +1476,7 @@ blind" (or "color blind"), or a name such as "deuter".
 - **Resolution** for PNG, TIFF and JPEG: 300, 600 or 1200 dpi, or any other.
 - **Pages:** this page, the selected pages, or all pages. **Background:** transparent or white.
 - **PDF pages** (with PDF ticked and more than one page chosen): **One PDF with every page**, or
-  **A separate PDF for each page**, named as the PNGs are (`main_figures_v4_01_Fig_1.pdf`).
+  **A separate PDF for each page**, named as the PNGs are (`birch_figures_v4_01_Fig_1.pdf`).
 - **The page's journal:** for a page with a journal's size, the window says which files the
   journal takes, in what colour and how big, and flags the settings it doesn't take as you
   choose them: a format (PLOS Genetics takes only TIFF and EPS), too low or high a resolution
@@ -1483,12 +1484,12 @@ blind" (or "color blind"), or a name such as "deuter".
   transparent background where the journal takes no transparency. Your settings stay as you
   set them. Once written, files bigger than the journal takes are flagged in the note.
 
-Click **Export…** and choose a name and folder (it offers the document's own name, `main_figures_v4` for
-`main_figures_v4.mff`, with the first ticked format's extension); one file is written per format.
+Click **Export…** and choose a name and folder (it offers the document's own name, `birch_figures_v4` for
+`birch_figures_v4.mff`, with the first ticked format's extension); one file is written per format.
 Whatever extension the name ends in is dropped and each format's own added. A PDF holds all the
 chosen pages, unless PDF pages says a separate PDF for each; the other formats write one file per
-page, the name followed by the page's number and name (`main_figures_v4_01_Fig_1.png`). A single
-page is just the name (`main_figures_v4.png`).
+page, the name followed by the page's number and name (`birch_figures_v4_01_Fig_1.png`). A single
+page is just the name (`birch_figures_v4.png`).
 Your choices are remembered for next time.
 
 What the window and the note say name only the formats being written: PNG, TIFF, JPEG and EPS
@@ -2087,7 +2088,7 @@ at the end of the script that makes the plots and the finished figure follows th
 opening mosaic:
 
 ```sh
-Rscript make_plots.R && mosaic build main_figures.mff -f pdf,png
+Rscript make_plots.R && mosaic build birch_figures.mff -f pdf,png
 ```
 
 The document itself is left as it is; add `--save` to save it with the new plots too (with
@@ -2101,10 +2102,10 @@ stored in the document, with a warning. `--journal`, `--pages`, `-o` and the res
 ```r
 # Saves plot.pdf, plot.png and plot.svg at one size (whole points, so mosaic takes the three as
 # one picture), each written under a temporary name first so an open mosaic never reads half a file
-save_for_mosaic(depth.plot, "./Figures/depth/chr1_depth", width = 60, height = 45, units = "mm")
+save_for_mosaic(growth.plot, "./Figures/growth/birch_growth", width = 60, height = 45, units = "mm")
 
 # Runs `mosaic build`: returns the exported files
-mosaic_build("./Figures/main_figures.mff", formats = c("pdf", "png"))
+mosaic_build("./Figures/birch_figures.mff", formats = c("pdf", "png"))
 ```
 
 With the figure open in mosaic, the first is enough: mosaic notices the new files within a

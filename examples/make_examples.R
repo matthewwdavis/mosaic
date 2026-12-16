@@ -3,7 +3,7 @@
 #
 #   Rscript examples/make_examples.R      (from the repository's top folder)
 #
-# Style as in Matthew's figures: theme_classic, Helvetica at base size 6, transparent
+# House style: theme_classic, Helvetica at base size 6, transparent
 # backgrounds, margins cropped to the ink, 0.2 cm legend keys. Each panel has its own random
 # seed, and the jitter a fixed one, so the three copies of a plot are identical and re-running
 # the script makes the same plots.
@@ -35,7 +35,7 @@ theme_figure <- function() {
 }
 
 # Smallest margins that keep everything inside a figure of the given size (as in
-# Matthew's analysis notebooks); returns the plot and its size
+# analysis notebooks); returns the plot and its size
 fit_margins <- function(plot, width = NULL, height = NULL, sides = c("t", "r", "b", "l"), pad_pt = 0.5, res = 300) {
   margins <- c(t = 0, r = 0, b = 0, l = 0)
   old_dev <- grDevices::dev.cur()

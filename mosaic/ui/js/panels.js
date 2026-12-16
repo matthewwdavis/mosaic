@@ -140,6 +140,8 @@ const ICONS = {
   // The page with a picture running past its edge; that part hatched; a page trimmed to its crop marks
   pageEdge: "M3 3h11v18H3zM8 8h13v8H8z", dimOff: "M3 3h11v18H3zM14 8H8v8h6M14 8h7v8h-7M14 12l4-4M14 16l7-7M18 16l3-3",
   preview: "M7 7h10v10H7zM7 2v3M2 7h3M17 2v3M22 7h-3M7 22v-3M2 17h3M17 22v-3M22 17h-3",
+  // A plot's SVG copy: a file with its corner turned down and a curve drawn through two points
+  plotCopy: "M5 3h10l4 4v14H5zM15 3v4h4M8 17c2-7 5-7 8-2M7 16h2v2H7zM15 14h2v2h-2z",
   magnet: "M5 4h4.5v7.5a2.5 2.5 0 005 0V4H19v7.5a7 7 0 01-14 0zM5 8h4.5M14.5 8H19",
   scaleText: "M3 4h9M7.5 4v10M14 14l6 6M20 15.5V20h-4.5M3 19.5h7",
   closed: "M9 6l6 6-6 6", open: "M6 9l6 6 6-6",
@@ -393,7 +395,7 @@ export const panels = {
   },
   // The zoom as a percentage (the View tab's and the status bar's): a click selects it to type over,
   // Enter, Tab or a click elsewhere sets the zoom typed (past 5%–4000%: the limit), Escape puts it
-  // back; ▾ lists set zooms and Fit. labapp's zoom box, as prose's (Matthew asked, 27 Nov 2026)
+  // back; ▾ lists set zooms and Fit. labapp's zoom box, as prose's (asked for on 27 Nov 2026)
   zoomBox() {
     const fit = this.app.commands.zoomFit;
     const box = makeZoomBox(document, {
@@ -764,13 +766,18 @@ export const panels = {
         group("Show", this.toggleButton("toggleRulers", "ruler", "show_rulers"),
           this.toggleButton("toggleGrid", "grid", "show_grid", ". Things snap to it while it shows"),
           this.toggleButton("toggleGuides", "guides", "show_guides", ". Drag a new one out of a ruler")),
-        group("Grid", t("gridSettings", "gear")),
         group("Page edge", this.toggleButton("togglePageEdge", "pageEdge", "show_page_edge", ". Never exported"),
           this.toggleButton("toggleDimOffPage", "dimOff", "dim_off_page", ". Never exported"),
           this.previewButton = this.toolButton("togglePreview", "preview")),
         group("Check colours", colourVisionField(), t("compareVision", "compare")),
         group("Spelling", t("checkSpelling", "spelling"), this.toggleButton("toggleSpelling", "spellingLive", "spelling", ". Never exported")),
-        group("Plot text", this.dangerButton = this.toolButton("toggleDangerous", "danger")),
+        // (SVG copies: the switch for what the page shows of a plot saved as PDF and SVG, in step with
+        // View ▸ Show Plots from Their SVG Copies and Settings; pressed while on. Room made for it on
+        // 15 Dec 2026 by taking the Grid group's Settings button, the same window as the Settings
+        // button always on the right, into the View menu as Grid Settings…)
+        group("Plots", this.toggleButton("togglePlotPreviewSvg", "plotCopy", "plot_preview_svg",
+          ". Off: from their PDF copies, as the PDF, PNG, TIFF and JPEG exports draw them"),
+        this.dangerButton = this.toolButton("toggleDangerous", "danger")),
         group("Window", this.glassField()),
       ]],
     ];
@@ -2058,7 +2065,7 @@ export const panels = {
         chk("button_tips", "When the pointer rests on a button for ¾ second, show what it is, its keyboard shortcut and what it does"),
         chk("reduced_motion", "Reduce motion")),
       spelling.settingsFieldset(),
-      h("fieldset", {}, h("legend", {}, "Rulers, grid, guides and the page edge"),
+      h("fieldset", { id: "pref-grid-set" }, h("legend", {}, "Rulers, grid, guides and the page edge"),
         chk("show_rulers", `Show rulers (${keys("toggleRulers")})`),
         chk("show_grid", `Show the grid (${keys("toggleGrid")}); things snap to it while it shows`),
         chk("show_guides", `Show guides (${keys("toggleGuides")}); hidden guides don't snap`),
@@ -2100,6 +2107,14 @@ export const panels = {
     ));
     if (section === "history") dlg.querySelector(".history-settings")?.scrollIntoView({ block: "start" });
     if (section === "agents") document.getElementById("pref-agents-set")?.scrollIntoView({ block: "start" });
+    // (the grid's part, for View ▸ Grid Settings…: its list scrolled to it directly, and again once laid
+    // out, as WebKit's scrollIntoView left a dialog just opened at its top)
+    if (section === "grid") {
+      const body = dlg.querySelector(".dialog-body"), part = document.getElementById("pref-grid-set");
+      const go = () => { if (body && part) body.scrollTop += part.getBoundingClientRect().top - body.getBoundingClientRect().top; };
+      go();
+      setTimeout(go, 0);
+    }
     return dlg;
   },
 

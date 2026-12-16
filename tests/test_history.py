@@ -341,7 +341,7 @@ def test_the_first_save_takes_up_what_was_brought_in_and_keeps_the_file_as_it_wa
 
 
 def test_save_as_of_a_figure_saved_before_history_carries_what_was_brought_in(api, tmp_path):
-    # (main_figures_v7 saved as main_figures_v8 the first time with History: v8's history starts
+    # (birch_figures_v7 saved as birch_figures_v8 the first time with History: v8's history starts
     # with v7's earlier versions, and v7 still takes up its own when next saved)
     home, docs = v020_home(tmp_path)
     path, new = str(docs / "Figure A.mff"), str(docs / "Figure A v8.mff")
@@ -621,8 +621,7 @@ def test_quitting_closes_history_once_its_background_work_is_done(api, on, docs)
     assert len(on.history("list", {"doc": ident})["entries"]) == 2
 
 
-# History on by default (Matthew, 2026-12-09: "Lets make history on by default so we can remove
-# old code"): what mosaic kept before History (made by mosaic 0.2.0's own code) brought in for
+# History on by default (2026-12-09, so the older keeping could be removed): what mosaic kept before History (made by mosaic 0.2.0's own code) brought in for
 # everyone at the start, History on or off, never changed or removed; the one notice ------------
 
 V020 = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "v020_kept")
@@ -760,7 +759,7 @@ def test_someone_who_turned_history_off_keeps_it_off_and_can_still_look_back(tmp
 
 
 def test_someone_with_history_on_already_finds_it_as_it_was(tmp_path, monkeypatch):
-    # (switched on in Settings ▸ History on 8 Dec 2026, as Matthew did: its import done, figures saved since)
+    # (switched on in Settings ▸ History on 8 Dec 2026, as someone did: its import done, figures saved since)
     api, home, docs = started(tmp_path, monkeypatch, prefs={"history": MAIN_ON})
     a = str(docs / "Figure A.mff")
     try:

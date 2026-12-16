@@ -127,7 +127,7 @@ const app = {
         c("Check Spelling…", "checkSpelling"), tick("Check Spelling While Typing", "toggleSpelling")] },
       { title: "View", items: [c("Zoom In", "zoomIn"), c("Zoom Out", "zoomOut"), c("True Size", "zoom100"),
         c("Fit Page in Window", "zoomFit"), tick("Fit on Window Resize", "toggleFitOnResize"), c("Centre Page", "centrePage"), "-",
-        tick("Rulers", "toggleRulers"), tick("Grid", "toggleGrid"), tick("Guides", "toggleGuides"), tick("Snap", "toggleSnap"),
+        tick("Rulers", "toggleRulers"), tick("Grid", "toggleGrid"), c("Grid Settings…", "gridSettings"), tick("Guides", "toggleGuides"), tick("Snap", "toggleSnap"),
         tick("Arrow Keys Follow the Zoom", "toggleNudgeZoom"), tick("Scale Text and Lines with Groups", "toggleScaleTextLines"),
         tick("Dangerous Mode", "toggleDangerous"), "-",
         tick("Page Edge", "togglePageEdge"), tick("Dim Off the Page", "toggleDimOffPage"), tick("Preview", "togglePreview"),
@@ -829,9 +829,9 @@ const app = {
     }
     announce(`Renamed to ${chosen.split(/[\\/]/).pop()}`);
   },
-  // The name Export and the figure report offer: the document's file name without its extension (main_figures_v4.mff gives
-  // main_figures_v4), else for a document never saved the name Save offers, else its title. (Was the title alone, which a
-  // document copied from another keeps: v4 offered main_figures_v2)
+  // The name Export and the figure report offer: the document's file name without its extension (birch_figures_v4.mff gives
+  // birch_figures_v4), else for a document never saved the name Save offers, else its title. (Was the title alone, which a
+  // document copied from another keeps: v4 offered birch_figures_v2)
   exportStem() {
     const named = store.path || store.suggested;
     const stem = named ? stripDocExt(named.split(/[\\/]/).pop()) : (store.doc.meta?.title || "").replace(/[^\w.-]+/g, "_");
@@ -3206,7 +3206,7 @@ app.commands = {
   insertPicture: cmd("Insert picture", () => app.insertPicture(), "I", (e) => plain(e) && !e.shiftKey && e.key.toLowerCase() === "i", "Picture"),
   // The eyedropper (colourtools.js): a colour from the page for the colour last changed in the
   // selection (else its fill, line or text); with nothing selected, a colour for the Recent row.
-  // ⇧I on every platform (7 Dec 2026: Matthew kept I for Insert picture)
+  // ⇧I on every platform (7 Dec 2026: I stays Insert picture)
   eyedropper: cmd("Eyedropper: pick a colour from the page for the selection (the colour you changed last, else its fill, line or text)",
     () => colourTools.pickForSelection(), `${S}I`, (e) => plain(e) && e.shiftKey && e.key.toLowerCase() === "i", "Eyedropper"),
   undo: cmd("Undo", () => app.undo(), `${M}Z`, key("z"), "Undo"),
@@ -3344,7 +3344,8 @@ app.commands = {
   centrePage: cmd("Centre page", () => { canvas.centre(); announce("Page centred"); }, `${M}${S}0`,
     (e) => mod(e) && e.shiftKey && !e.altKey && (e.key === "0" || e.key === ")" || e.code === "Digit0"), "Centre"),
   zoom100: cmd("True size (100%)", () => canvas.setZoom(1), `${M}1`, (e) => mod(e) && e.key === "1", "100%"),
-  gridSettings: cmd("Grid spacing and snapping settings", () => panels.preferencesDialog(), null, null, "Settings"),
+  gridSettings: cmd("Grid settings: its spacing, its finer lines and snapping, in Settings", () => panels.preferencesDialog("grid"), null, null,
+    "Grid settings"),
   toggleRulers: cmd("Show or hide the rulers", () => app.togglePref("show_rulers", "Rulers shown", "Rulers hidden"),
     `${M}R`, key("r"), "Rulers"),
   toggleGrid: cmd("Show or hide the grid", () => app.togglePref("show_grid", "Grid shown; things snap to it while it shows",

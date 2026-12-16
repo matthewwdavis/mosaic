@@ -41,12 +41,12 @@
       user guide with screenshots from the real editor (`tools/doc_shots.py`), sample plots in
       `examples/`; one-step installers for Mac and Windows (Miniforge if needed) tested on fresh
       machines in CI; GitHub issue forms for problems and ideas
-- [ ] Matthew's first real use: feedback round (in progress)
+- [ ] First real use: feedback round (in progress)
 - [ ] Windows: try the app window and the installer on a real machine (the installer runs in CI)
 
 ## Illustrator-style and figure tools (asked for 2026-10-31)
 
-Matthew's choices are in brackets.
+The author's choices are in brackets.
 
 - [x] Outlines under see-through lines and arrowheads kept off them (like see-through fills)
 - [x] Colour-blind preview of the page (deuteranopia, protanopia, tritanopia, greyscale), never exported
@@ -67,7 +67,7 @@ Matthew's choices are in brackets.
 
 ## Ideas from other figure tools (asked for 2026-10-31, second round)
 
-Matthew's choices are in brackets.
+The author's choices are in brackets.
 
 - [x] Pathway arrowheads: bar (inhibition), half arrow, open circle, open triangle [all four]
 - [x] Superscript and subscript (⌘⇧= / ⌘= while typing, and buttons) and a symbol picker [PowerPoint's keys]
@@ -90,7 +90,7 @@ Matthew's choices are in brackets.
 
 ## Feedback (asked for 2026-11-01)
 
-Matthew's choices are in brackets.
+The author's choices are in brackets.
 
 - [x] Drag objects in the Objects list to change what's in front [groups open in the list, and rows
       drag into and out of them; the rows slide apart; the page shows the new order while dragging;
@@ -129,37 +129,37 @@ Matthew's choices are in brackets.
 - [x] Double-clicking a .mosaic in Finder or Explorer opens it (the Mac app owns the type; the
       Windows installer registers it for the account), and each document has a window of its own:
       New, Open and Open Recent open a new window unless the front one is blank, a document open
-      already comes to the front, closing the last window quits [Matthew's choices, over replacing
+      already comes to the front, closing the last window quits [the author's choices, over replacing
       the figure and over staying open with no windows]; decks have mosaic under Open With; a
       .mosaic dropped on the window adds its pages; rulers, grid, guides and snap are each
       window's own
 - [x] Slide and poster sizes beside paper: 16:9, 4:3 and 16:10 slides, 48 × 36 in and A0
       posters; a Size menu in the Home tab, whatever is selected (journals' sizes too, Swap, Custom
-      size…); the size new documents start at, in Settings [Matthew's choices]
+      size…); the size new documents start at, in Settings [the author's choices]
 - [x] Colour vision side by side: the page normally and with each preview at once (View tab),
-      and the previews in command search ("colour blind", "color blind", "deuter") [Matthew's
+      and the previews in command search ("colour blind", "color blind", "deuter") [the author's
       choices, over a shortcut stepping through them]
 - [x] Deleting the only page leaves an empty page like it (size, background, guides) instead of
-      refusing; one with objects asks first, as any page does [Matthew's choices]
+      refusing; one with objects asks first, as any page does [the author's choices]
 - [x] Export and Figure report close by themselves once the files are written; a note over the
-      page names them, with Show in Finder and any warnings [Matthew's choices: the note, closing
+      page names them, with Show in Finder and any warnings [the author's choices: the note, closing
       even with warnings, the report too]; fonts embedded for placed PDFs are a plain line that
       doesn't keep the note open
 - [x] Pictures for every Style-tab list (shape, fill, line, dash, ends, corners, arrowheads and
       sizes, outline sides and gaps, route): picture menus, drawn by the engine where exactness
       matters; outline sides on everything (Left side and Right side on lines and open shapes,
       Both sides on fills with no line); lists that change nothing yet greyed out with the reason
-      [Matthew's choices]
+      [the author's choices]
 - [x] Click a ruler for a guide at that spot (top: vertical, left: horizontal), rounded to a fine
       step of its ticks, with a preview while pointing; drags out of a ruler stay as they were;
       right-click a guide or its ruler mark: Remove guide, Remove all guides, Hide guides
-      [Matthew's choices]
+      [the author's choices]
 - [x] Corner pictures on a thick line's outline (square, rounded, cut across); in the pictures,
       colours too faint against the menu drawn grey (black in dark themes, white or pale yellow
-      in light ones) [Matthew's choices]
+      in light ones) [the author's choices]
 - [x] Journal styles: a page's journal gives its panel labels the journal's look (case, brackets,
       font, size, bold; measured from published figures where the guidelines don't say) and Check
-      its text sizes and fonts; switching journals keeps hand changes [Matthew's choices]
+      its text sizes and fonts; switching journals keeps hand changes [the author's choices]
 - [x] Journal checks: Check holds each page to its journal's line widths and to its resolution for
       each kind of picture (photo, photo with text or lines, line art; guessed from the pixels, set
       on the Picture tab), and the Export window flags formats, resolution, colour, fonts and
@@ -169,126 +169,126 @@ Matthew's choices are in brackets.
       spacing, bold, italic, underline, superscript, subscript, colour, alignment, top/middle/bottom;
       on the text boxes selected (several at once) or the highlighted words while typing (each an
       undo step); selecting text shows Home and the tab before comes back (switch in Settings);
-      ⌘B, ⌘I and ⌘U on selected boxes [Matthew's choices]
+      ⌘B, ⌘I and ⌘U on selected boxes [the author's choices]
 - [x] Closing with unsaved changes asks Save, Don't Save or Cancel, naming the figure, in a sheet on
       its window (on Windows, a message box); quitting asks about each unsaved figure in turn;
-      Don't Save keeps an up-to-date recovery copy [Matthew's choices]
+      Don't Save keeps an up-to-date recovery copy [the author's choices]
 - [x] Fill reaches the middle, inner edge or outer edge of its lines, for shapes and area fills
-      (shows through dashed, dotted or see-through lines) [Matthew's choices]
+      (shows through dashed, dotted or see-through lines) [the author's choices]
 - [x] Clicks go through shapes with no fill (or a clear one), which are picked by their line or
       text; shapes are picked by their real outline; a selected empty shape drags from inside
-      [Matthew's choices]
+      [the author's choices]
 - [x] Drag a page from one window's Pages list into another window: a copy goes in, where a
-      line shows in its Pages list or after the page showing (Mac) [Matthew's choices]
+      line shows in its Pages list or after the page showing (Mac) [the author's choices]
 - [x] The area around the page works like the page: scroll past its edges, select, move, resize,
       draw, drop and paste there, park objects wholly off it (left out of every export); a click
-      picks an object anywhere it shows [Matthew's choices]
+      picks an object anywhere it shows [the author's choices]
 - [x] Zoom insets as rounded rectangles, ellipses and circles: ▾ beside Zoom inset and a Zoom shape
       list later; box and inset share the shape unless told not to; the lines touch both outlines
-      [Matthew's choices]
+      [the author's choices]
 - [x] Renamed mosaic, always lower case, inside and out (package, command, settings, app id,
       GitHub repo, folder); documents save as .mosaic and .figasm ones still open; settings and
       recovery copies copied over from ~/.figassemble once; a new icon, figure panels fitted
-      together as a mosaic [Matthew's choices]
+      together as a mosaic [the author's choices]
 - [x] Documents are .mff ("mosaic figure file", 2026-11-16); .mosaic and .figasm ones open
-      everywhere and save under their own names; Save As offers .mff [Matthew's choice]
+      everywhere and save under their own names; Save As offers .mff [the author's choice]
 - [x] Dangerous mode (asked 2026-11-09; the 11-04 idea of editable text from placed figures): in the
       View menu, off at launch, a red status-bar badge; a double-click lifts a plot's text out as a
       text box (anything about it editable, and movable); each placed copy its own; edits re-applied
       when R saves the file again, the rest dropped and listed by Check; the file itself untouched
-      [Matthew's choices]
+      [the author's choices]
 - [x] Kerning (asked 2026-11-09): the font's own pairs; new text kerned at every size, a Kerning
-      box on the Text tab, PowerPoint text as each run says, saved figures unchanged [Matthew's choices]
+      box on the Text tab, PowerPoint text as each run says, saved figures unchanged [the author's choices]
 - [x] Refresh All Pictures (asked 2026-11-09): every linked picture on every page read again now,
-      undone updates and newly saved copies included; Home tab, File menu, page menu, ⌘⇧R [Matthew's choices]
+      undone updates and newly saved copies included; Home tab, File menu, page menu, ⌘⇧R [the author's choices]
 - [x] Arrange tab for several objects (asked 2026-11-10): two or more selected show it, text boxes
-      included; one or none brings the tab before back; a Settings switch, on [Matthew's choices]
+      included; one or none brings the tab before back; a Settings switch, on [the author's choices]
 - [x] Aligning to the highest (leftmost…) object (asked 2026-11-10): key objects by Option-click only,
-      for that selection only and never saved; Same width / height with no key match the largest [Matthew's choices]
+      for that selection only and never saved; Same width / height with no key match the largest [the author's choices]
 - [x] Position and size always in view (asked 2026-11-10): X, Y, Width, Height above the properties
-      panel's tabs, following drags, typed to change; groups scale from their top-left [Matthew's choices]
+      panel's tabs, following drags, typed to change; groups scale from their top-left [the author's choices]
 - [x] Dash spacing (asked 2026-11-10): the gaps between dashes and dots as a percentage of the
-      style's, in the Line section; Dash menu pictures at 2 pt so dots show [Matthew's choices]
+      style's, in the Line section; Dash menu pictures at 2 pt so dots show [the author's choices]
 - [x] Several objects' styles at once (asked 2026-11-10): a Style tab for several selected or a
       group, blank (Mixed) where they differ, each change to those that can take it, groups'
-      objects included, shape kind and rounding too [Matthew's choices]
+      objects included, shape kind and rounding too [the author's choices]
 - [x] Freeform tool (asked 2026-11-10): clicks for straight lines, drags drawn freehand and
-      smoothed into curves, as in PowerPoint; beside the Pen, N [Matthew's choices]
+      smoothed into curves, as in PowerPoint; beside the Pen, N [the author's choices]
 - [x] Black off the page shows white in a dark theme (asked 2026-11-10): near-black too, only the
-      part off the page, pictures included, never exported; a Settings switch [Matthew's choices];
+      part off the page, pictures included, never exported; a Settings switch [the author's choices];
       taken out 2026-11-11 (slow), see below
 - [x] Area fills that vanished when a line was moved or an end dragged off a corner (reported
-      2026-11-10): gaps up to 3.5 pt bridged; past that, a dashed outline and a note [Matthew's choices]
+      2026-11-10): gaps up to 3.5 pt bridged; past that, a dashed outline and a note [the author's choices]
 - [x] Angle snapping and typed angles (asked 2026-11-11): the rotation handle pulls onto 0°, 45°,
       90°… within 4° with the angle shown; Rotation above the tabs; a line's Angle; groups and
-      several objects turned by a typed angle [Matthew's choices]
+      several objects turned by a typed angle [the author's choices]
 - [x] Typing in a shape starts in its middle (reported 2026-11-11): the editor's text sits where it
       will be drawn, at the top, middle or bottom of the shape
 - [x] Slow in a dark theme (reported 2026-11-11): black off the page in white taken out; the dark
-      themes' area around the page is a dark grey instead (High contrast stays black) [Matthew's choice]
+      themes' area around the page is a dark grey instead (High contrast stays black) [the author's choice]
 - [x] Double-clicking to highlight while typing put back the text from before (reported 2026-11-11)
 - [x] Crop pictures to shapes and sizes (asked 2026-11-11): aspect ratios (PowerPoint's and
       custom, corners keeping it), a typed width or height from the middle, a shape drawn over
-      the picture (used up, its line the border), and a Crop ▾ menu on the Figure tab [Matthew's
+      the picture (used up, its line the border), and a Crop ▾ menu on the Figure tab [the author's
       choices]
 - [x] Guides can be grabbed over objects (reported 2026-11-12); Shift, ⌘ and Option still reach
-      the object, and a rule lying along a guide is picked first [Matthew's choices]
+      the object, and a rule lying along a guide is picked first [the author's choices]
 - [x] Line ends attach where meant (reported 2026-11-12): corners before dash points, shapes before
       other lines' ends at one spot, ends on dashes kept by place when the dashes change, and no
-      moves before a shape's own points are known [Matthew's choices]
+      moves before a shape's own points are known [the author's choices]
 - [x] Extra small and extra large line ends (asked 2026-11-12): 3 and 16 pt on a thin line; a
-      picture in PowerPoint exports [Matthew's choices]
+      picture in PowerPoint exports [the author's choices]
 - [x] Rotate 90° and flip for every object (asked 2026-11-12), lines, groups and several objects
       included: in the Arrange tab, the right-click menu and the properties panel; the selection as
-      a whole, flips as seen on the page, text boxes kept readable [Matthew's choices]
+      a whole, flips as seen on the page, text boxes kept readable [the author's choices]
 - [x] Seeing the page's edge under a picture (asked 2026-11-13): the edge drawn over objects, what's
       off the page dimmed (both on at first), and Preview (W): only what's on the page, no guides
-      or grid [Matthew's choices]
+      or grid [the author's choices]
 - [x] Renaming the file from the title bar (asked 2026-11-13): double-click the name for a Rename
       dialog; right-click for Rename…, Show in Finder, Copy File Path and its folders; File ▸
-      Rename…; a figure never saved is named, then saved [Matthew's choices]
+      Rename…; a figure never saved is named, then saved [the author's choices]
 - [x] Several pages selected (asked 2026-11-13): ⌘-click and Shift-click in the Pages list;
       duplicate, delete, drag, copy/cut/paste (between documents too), drop in another window and
-      export them together [Matthew's choices]
+      export them together [the author's choices]
 - [x] Protection against crashes (asked 2026-11-13): recovery copy 10 s after changes and on
       switching away (was once a minute); a history of recovery copies; earlier versions of saved
       files with Browse Versions; AutoSave into the file (per figure); recovering as the document
-      it was [Matthew's choices]
+      it was [the author's choices]
 - [x] Progress while exporting (asked 2026-11-13): a filling bar with what it's on and the time
       left, settings greyed out, Keep working (the bar carries on over the page) and Stop (files
-      removed); the figure report, Check and Refresh all pictures too [Matthew's choices]
+      removed); the figure report, Check and Refresh all pictures too [the author's choices]
 - [x] Scale bars (asked 2026-11-17): measure a picture's scale again (from the bar's tab too),
       with the last line shown and its length offered; correct the measured length; remove a
       scale to start over; the label's font, italic and text style; turning a bar (its label
-      with it); the gap from bar to letters, typed or dragged by a handle [Matthew's choices]
+      with it); the gap from bar to letters, typed or dragged by a handle [the author's choices]
 - [x] Round ends for scale bars (asked 2026-11-17): an option (square stays the default), the
-      rounded tips at the length's ends [Matthew's choices]
+      rounded tips at the length's ends [the author's choices]
 - [x] Figure-tab objects with what lines and shapes have (asked 2026-11-17): outlines for scale bars
       and brackets (round the bar or lines, and on its own switch round the text), the full Line
       section for brackets and picture borders (an outline round the border too), scale bar
       transparency, bracket labels as scale bar labels (font, italic, text style, gap and its
       handle), quick-set p-values beside the stars, copy/paste style and the Format Painter,
-      several at once with Mixed, Select Same [Matthew's choices]
+      several at once with Mixed, Select Same [the author's choices]
 - [x] Bracket labels with only the p in italics (asked 2026-11-18): quick-set p-values as the page's
       journal writes P values (house_style.p; a figure-wide p/P switch), following journal changes
       while still as set; labels typed in on the page with the Home tab's text tools on highlighted
-      letters; the Label text box for every label, keeping letters' formatting [Matthew's choices]
+      letters; the Label text box for every label, keeping letters' formatting [the author's choices]
 - [x] Typing in a shape shows the Home tab (asked 2026-11-18): every Text section tool on the words
       typed in a rectangle, ellipse or other shape, the tab before back when typing ends; a shape
-      only selected keeps the tab [Matthew's choices]
+      only selected keeps the tab [the author's choices]
 - [x] Names kept as typed (asked 2026-11-19): no automatic capitals or corrections from the Mac's
       typing settings in any one-line field (page names, the document's Title, swatch/style/symbol
       names…); text boxes and notes unchanged; default names (Page 1, Untitled figure) kept
-      [Matthew's choices]
+      [the author's choices]
 - [x] Scale bars drawn (asked 2026-11-19): the Scale bar button is a tool, the draw cursor over the
       picture selected (or a click picks one); a drag draws the bar level or upright (Shift: any
       angle), a round length (⌘: as dragged); a picture without a scale is measured as it's
-      drawn; imperial units (in, ft, yd, mi), a bar's unit list converting exactly [Matthew's choices]
+      drawn; imperial units (in, ft, yd, mi), a bar's unit list converting exactly [the author's choices]
 - [x] Groups and several objects resized together (asked 2026-12-01): eight handles round them all,
       corners in proportion (Shift lets go), sides stretching everything one way, pictures too;
       text sizes and line widths kept unless Scale text and lines is on (small button beside Match
       size, a box under Width and Height, View menu, Settings); several objects get X, Y, Width and
-      Height; Transform Again repeats it as one [Matthew's choices]
+      Height; Transform Again repeats it as one [the author's choices]
 
 ## Since version 0.2.0 (2026-11-20 to 2026-12-08; not released yet)
 
@@ -352,8 +352,8 @@ Matthew's choices are in brackets.
       while some wait (someone turning it on later, or copies kept with it off for a while), stay
       where they are, and Browse Versions reads them until they're all in. A figure renamed in the
       Finder before its first save with History still takes up what was brought in for it
-- [x] History on by default (Matthew, 2026-12-09: "Lets make history on by default so we can
-      remove old code"): on unless the person turns it off (someone who had turned it off keeps it
+- [x] History on by default (2026-12-09, to
+      remove old code): on unless the person turns it off (someone who had turned it off keeps it
       off); one notice in the status bar for someone who used mosaic before; the older keeping
       retired (kept.py's earlier versions and copies kept while editing, their thinning, File ▸
       Browse Versions, the one-time offer to turn History on); what it kept brought in for
@@ -365,10 +365,10 @@ Matthew's choices are in brackets.
 ## Acceptance test (test slide)
 
 - Imported all 52 objects; 8 of 9 SVGs relinked to the R originals with their PDF copies (the 9th is
-  parked off the slide and has no original on disk; Matthew's own figure script couldn't match it either)
+  parked off the slide and has no original on disk; the author's own figure script couldn't match it either)
 - Text baselines within 0.15 pt of PowerPoint's own export (PowerPoint snaps to a 0.24 pt grid)
 - Arrowheads within 0.02 pt of PowerPoint's; dashes/dots identical
-- All fonts embedded; 0.2% of pixels differ from the figure Matthew's own script makes
+- All fonts embedded; 0.2% of pixels differ from the figure the author's own script makes
   (text now uses real Helvetica instead of the viewer's stand-in); file 2.07 MB vs 2.23 MB
 
 ## Later

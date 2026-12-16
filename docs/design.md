@@ -31,11 +31,11 @@ pre-export check says so.
 
 ## Decisions (2026-10-30)
 
-- **Users and platforms:** Matthew and labmates. macOS is the primary build; everything
+- **Users and platforms:** the author and collaborators. macOS is the primary build; everything
   stays cross-platform (Python + web UI, no Mac-only APIs) so Windows works too.
   Helvetica falls back to Arial (identical letter widths) where it isn't installed.
 - **Linked and embedded, both by default:** a dropped file is linked (refreshes when R
-  re-saves it) and a copy is stored inside the document, so a file sent to a labmate
+  re-saves it) and a copy is stored inside the document, so a file sent to a collaborator
   still opens complete. Option/Alt-drop embeds without a link. Pictures can be relinked,
   unlinked or replaced later. Drag and drop is a primary way of working.
 - **Multi-page documents**, so a figure's versions can live side by side.
@@ -56,7 +56,7 @@ pre-export check says so.
   with shortcuts, PowerPoint-like behaviour, undo for everything); disability access
   (full keyboard control, screen-reader labels and announcements, high contrast,
   colour-blind-safe interface, adjustable interface text size, reduced motion); easy
-  to install for labmates on Mac and Windows without the command line.
+  to install for collaborators on Mac and Windows without the command line.
 - **Units:** positions and sizes of objects in centimetres (changed from points on
   2026-10-31); font sizes and line widths always in points; page sizes in millimetres.
   Anyone can switch. Settings files store only real choices, so changed defaults reach everyone.
@@ -68,7 +68,7 @@ pre-export check says so.
   Phytologist, Plant Cell, PLOS Genetics, PNAS, Science; Horticulture Research added 2026-11-05
   and The Plant Journal 2026-11-06 (below). Where a journal publishes no sizes (Genetics, G3,
   Genome Research, Heredity, MBE, Horticulture Research; The Plant Journal's depth), they were
-  measured from a published 2025-26 open-access article, as Matthew chose; the app's note says so. On journal pages "Fit to
+  measured from a published 2025-26 open-access article, as the author chose; the app's note says so. On journal pages "Fit to
   content" keeps the column width. Data and sources: `journals.py`.
 - **Shapes (2026-10-31):** a Shapes menu (S, now in the drawing tools beside the page) with PowerPoint's rectangles,
   basic shapes, block arrows, stars, brackets and braces, and equation symbols (88 in all),
@@ -91,20 +91,20 @@ pre-export check says so.
   by its mark on a ruler or typed in the Page panel. The grid is graph paper (1 cm squares, 1 mm
   lines that appear when zoomed in far enough to see them apart). Neither is ever exported. The
   View tab holds the three switches; Snap has its own button, always in view.
-- **Snapping must be easy to override (Matthew's requirement):** the Snap button (⌘⇧;) turns it
+- **Snapping must be easy to override (the author's requirement):** the Snap button (⌘⇧;) turns it
   all off and always shows its state; holding ⌘/Ctrl frees a single drag; Escape cancels a drag.
-  Nothing snaps to lines that can't be seen: the grid only while it shows (Matthew's choice), and
+  Nothing snaps to lines that can't be seen: the grid only while it shows (the author's choice), and
   hidden guides don't snap either. Targets: page edges and centre, other objects' edges and
   centres, equal gaps between objects (PowerPoint-style smart guides, with the gap's size shown),
   guides, then the grid, which only counts when nothing chosen on purpose is near. Resizing doesn't
   snap (not chosen). Keyboard nudges and typed values never snap.
 - **Even dash spacing (2026-10-31):** PowerPoint runs a dash pattern continuously along a path,
   so dashes straddling a corner sit closer than anywhere else (up to ~30% for dots) and closed
-  outlines have a squeezed seam; Matthew asked for this to be fixed. Like Illustrator's "align
+  outlines have a squeezed seam; the author asked for this to be fixed. Like Illustrator's "align
   dashes to corners", a dash is centred on every corner (a dot sits on it), including bends in
   lines and the middles of rounded corners (curves between straight stretches turning 45 degrees or
   more); lines start and end on a whole dash; each stretch holds a whole number of repeats, dashes
-  and gaps scaled together (his choice); closed curves fit whole repeats, so no seam; gaps are
+  and gaps scaled together (the author's choice); closed curves fit whole repeats, so no seam; gaps are
   measured straight across, so dots on tight curves don't bunch. On for every dashed stroke,
   imported ones too, with a per-object "Even dashes" tick box (`stroke.even_dashes: false`) for
   PowerPoint's spacing. Exports carry each dash as its own subpath with a solid stroke (dots are
@@ -117,13 +117,13 @@ pre-export check says so.
   (Arrange, Style, Text, Picture) over sections that fold away, like PowerPoint's Format pane. The
   last tab for each kind of object and the folded sections are remembered (prefs). Zoom is also in
   the status bar, since a different tab is usually open. The earlier View menu is now the View tab.
-- **Align and distribute (2026-10-31), Illustrator's full set (Matthew's choice):** align ×6;
+- **Align and distribute (2026-10-31), Illustrator's full set (the author's choice):** align ×6;
   distribute by edges or centres ×6 (outer objects stay, or go to the page's edges when aligning
   to the page); equal spacing across/down, or an exact gap counted out from the key object (or the
   first object); align to selection / key object / page. Clicking (without dragging) one of several
   selected objects makes it the key object and switches to key mode, as in Illustrator; clicking it
   again stops (an Option-click since 11-10, below). Controls in the ribbon's Arrange tab and the properties panel stay in step.
-  - *Arrange tab follows the selection (2026-11-10, Matthew's choices):* two or more objects show
+  - *Arrange tab follows the selection (2026-11-10, the author's choices):* two or more objects show
     it (text boxes too, ahead of the Text section's switch to Home); one or none brings the tab
     before back unless another was picked meanwhile; a Settings switch, on by default
     (`several_arrange_tab`). The one group Group makes keeps it showing, so the tab doesn't flip
@@ -132,7 +132,7 @@ pre-export check says so.
     by the ribbon rule below. The tabs' panels now
     share one grid cell (hidden ones invisible but still taking room), since Arrange was 1.4 px
     taller than Home and the page jumped by that whenever the tab changed by itself.
-  - *Position and size strip (2026-11-10, Matthew's choices):* X, Y, Width and Height moved from
+  - *Position and size strip (2026-11-10, the author's choices):* X, Y, Width and Height moved from
     the Arrange tab to a strip above the properties panel's tabs, sticky with them, so they're in
     view on the Picture and Style tabs too (where pictures, shapes and lines open) and follow a
     handle drag (`inspector.sizeStrip`, refreshValues). Groups got editable fields: their
@@ -140,7 +140,7 @@ pre-export check says so.
     and Transform Again do; groups have no resize handles). Lines keep their points in Arrange;
     area fills have none; scale bars have X, Y and Rotation (their size comes from their picture's
     scale). Several objects selected show no size.
-  - *Groups and several objects resized together (2026-12-01, Matthew's choices; reverses "no
+  - *Groups and several objects resized together (2026-12-01, the author's choices; reverses "no
     resize handles" and "several show no size" above):* eight handles round a group, or round
     several selected objects (`canvas.boxHandles`, level and upright on the page), drag as one
     (`boxResizeTo`): corners keep proportions (Shift lets go), sides stretch one way, pictures
@@ -155,39 +155,39 @@ pre-export check says so.
     scale bars' sizes). Several objects get their outline's X, Y, Width and Height; typed sizes
     come out exact (`sizeFactor`: lines' half widths don't grow). Transform Again repeats a
     together-resize about the next selection's outline (`together` in the note).
-  - *Dash spacing and dash pictures (2026-11-10, Matthew's choices):* `stroke.dash_spacing`
+  - *Dash spacing and dash pictures (2026-11-10, the author's choices):* `stroke.dash_spacing`
     scales a dash style's gaps (dash_pattern in geometry.py; the dashes keep their length), shown
     as a percentage in the Line section; PowerPoint gets a custDash. The Dash menu's pictures are
     drawn at 2 pt: at the line's 1 pt, Dot and Round dot all but vanished in WebKit (checked in a
-    WKWebView snapshot). On 2026-11-12 Matthew's screenshot from a 1x monitor (dark theme)
+    WKWebView snapshot). On 2026-11-12 a screenshot from a 1x monitor (dark theme)
     showed some or all of the dots still missing: the Mac app's on-screen drawing leaves out some
     of the engine's dots (0.001 pt strokes made round by their caps), though offscreen snapshots,
     even at 1x, draw them all. So the pictures alone (pictures.js filledDots) draw each dot as a
     filled circle as wide as the line, and dash pictures are always evenly spaced, so a line with
     PowerPoint's spacing gets drawn dots too; the page and exports keep the engine's dots
-    (Matthew's choice: only the pictures showed it).
-  - *Area fills keep going through small gaps (2026-11-10, Matthew's report and choices):* a
+    (the author's choice: only the pictures showed it).
+  - *Area fills keep going through small gaps (2026-11-10, the author's report and choices):* a
     corner's two ends are usually one attached to the other, so dragging the attached end, or
     moving that whole line, opened a gap and the fill vanished, though it stayed selectable by its
     last outline. Now regions.py bridges an open end within BRIDGE (3.5 pt; an arrow nudge is 2.8)
     of another line with a short edge (`_bridges`, STRtree), and `find` falls back to the face most
     of its items edge when the seed drifts outside after a big change. Past that, the canvas marks
     the fill areaLost: selected, its last outline dashed (warn colour), and a note on both tabs.
-  - *Black off the page in a dark theme (2026-11-10, Matthew's choices):* objects reaching past
+  - *Black off the page in a dark theme (2026-11-10, the author's choices):* objects reaching past
     the page's edge get a `<use>` copy in a layer over the items (canvas.drawOffPage), clipped to
     outside the page, through an SVG filter (#fa-offpage): pixels whose linear luminance is below
     the 2:1-contrast threshold against the theme's --stage turn white, unless light pixels lie
     within two screen pixels (a blurred light mask), so black text on a white box or a
     white-backed plot stays black. Pictures too; display only, never exported; a Settings switch
     (offpage_light). Checked in a WKWebView snapshot on a real transparent R plot.
-  - *Freeform tool (2026-11-10, Matthew's choices):* PowerPoint's Freeform beside the Pen (N):
+  - *Freeform tool (2026-11-10, the author's choices):* PowerPoint's Freeform beside the Pen (N):
     clicks are corners with straight lines, a drag draws freehand, fitted as it's let go
     (pen.fitFreehand: Schneider's curve fitting, corners where the path turns more than 70°,
     end directions from a little way along) within max(0.5 pt, 2 px); the Pen keeps its curve
     handles. Shares the pen's state (pen.freeform), finishing, closing and Backspace (a whole
     freehand stretch, by its run). The window's grid column is now minmax(0, 1fr): a long status
     message (editing points) had widened the window past the screen.
-  - *Several objects' Style tab (2026-11-10, Matthew's choices):* several selected, or one group,
+  - *Several objects' Style tab (2026-11-10, the author's choices):* several selected, or one group,
     get a Style tab (`inspector.lookTab`) working on every line and shape among them, inside groups
     too (not a clipping mask's shape). The single-object sections are reused: built from a
     representative look (the first object's, each part from the first that has it), with the
@@ -195,13 +195,13 @@ pre-export check says so.
     checkField `mixed`), and their `edit` swapped for one that goes to each target that can take the
     change (`editLooks`: fills to shapes, arrowheads to lines and open shapes, line and outline
     settings to those that have one). Shape kind and corner rounding too (not freeforms' kind).
-  - *Key objects (2026-11-10, Matthew's choices):* he found Top aligning to the first selected
+  - *Key objects (2026-11-10, the author's choices):* the author found Top aligning to the first selected
     object, not the highest. A plain click on one of several selected objects had switched Align
-    to into Key mode, which was saved in his settings, and with no key clicked it took the first
+    to into Key mode, which was saved in the author's settings, and with no key clicked it took the first
     selected. Now an Option-click makes the key (a plain click can't), and it lasts for that
     selection only (`app.keySel`), never saved: once the selection changes, Align to goes back to
     the saved Selection or Page. Same width / Same height with no key match the widest / tallest.
-  - *Angle snapping and typed angles (2026-11-11, Matthew's choices):* the rotation handle pulls
+  - *Angle snapping and typed angles (2026-11-11, the author's choices):* the rotation handle pulls
     onto multiples of 45° within ROT_SNAP (4°) and turns freely between, under the Snap button
     (⌘ ignores it for one drag); Shift still keeps to 15° steps. While turning, the angle shows
     beside the pointer, with a dashed guide along the object's up when it's on a multiple of 45°
@@ -217,14 +217,14 @@ pre-export check says so.
     Typed turns of lines, groups and selections go through `inspector.turnTogether` (as Transform
     Again: about the outline's middle, `detachMoved` first). `rotateItem` turns quarter turns
     exactly.
-  - *Typing in a shape at its text's place (2026-11-11, Matthew's report):* the editor had always
+  - *Typing in a shape at its text's place (2026-11-11, the author's report):* the editor had always
     started its text at the top of the shape, so a shape's centred text (new shapes' default)
     jumped to the middle when typing stopped. `canvas.positionEditor` now follows the anchor
     (data-anchor): a flex column in app.css, centred or at the end, with AUTOFIT_EXTRA under it as
     textlayout.py has; a fixed height unless the box grows to fit (autofit shape), so taller text
     spills out both ways as it's drawn. The flex is in the stylesheet, before `.text-editor[hidden]`:
     set inline at first, it outranked the hidden attribute and the editor stayed after a click off.
-  - *A dark grey around the page instead of black off the page in white (2026-11-11, Matthew's
+  - *A dark grey around the page instead of black off the page in white (2026-11-11, the author's
     choice):* the off-page filter (2026-11-10 above) made the editor very slow in a dark theme. The
     `<use>` copy took a whole object whenever any of it reached the edge (a full-page picture 4 pt
     over it), and WebKit ran the filter, blur included, over its full area on every repaint. It's
@@ -234,7 +234,7 @@ pre-export check says so.
     while selection and guide colours keep 3:1 on both the white page and the stage
     (themes.RULES); the selection, guide and guide-line colours that fell short were made a little
     lighter.
-  - *Crops to a ratio, a typed size and a drawn shape (2026-11-11, Matthew's choices):* crop.js,
+  - *Crops to a ratio, a typed size and a drawn shape (2026-11-11, the author's choices):* crop.js,
     with a Crop button and ▾ menu at the start of the Figure tab (Picture group) and right-click
     entries. Every crop goes through `canvas.cropped(o, [l, t, r, b])`, which keeps the picture's
     scale and where it lies (the full-picture matrix) and fits the frame to the window; cropTo
@@ -250,21 +250,21 @@ pre-export check says so.
     w and h the frame's, so it stretches with it as presets do) and even_odd; `resolve.item_area`
     now passes a mask's path. The shape is removed and its line becomes the border.
     `canvas.fullFrame` now takes a page's own size (page_sizes), as renderPicture draws it.
-  - *Double-clicking in the text being typed (2026-11-11, Matthew's report):* retyping a
+  - *Double-clicking in the text being typed (2026-11-11, the author's report):* retyping a
     duplicated text box, then double- or triple-clicking to highlight, put the duplicated text
     back. The stage's dblclick handler hit-tested the box under the editor and called startEdit
     again, which refilled the editor from the document, where nothing typed had gone yet.
     `canvas.doubleClick` now leaves a double-click inside the editor to the browser, and
     `startEdit` carries on when it's already typing in that box (and commits typing in another
     first).
-  - *Guides over objects (2026-11-12, Matthew's report and choices):* a guide could only be
+  - *Guides over objects (2026-11-12, the author's report and choices):* a guide could only be
     grabbed where no object covered it. `canvas.guideOver(pt, hit, e)` now decides for a press,
     the hover cursor and the right-click menu: the guide wins within GUIDE_HIT px, except when
     the object lies along it (its box across the guide within 2 × GUIDE_HIT px either side, so a
     rule or thin box on a guide can still be picked) or the press has Shift, ⌘ (Ctrl) or Option,
     which only act on objects. A selected object's handles still come first, and so does crop
     mode and point editing. Inside a selected empty shape, that shape counts as the object.
-  - *Where line ends attach (2026-11-12, Matthew's reports and choices):* an end dropped near a
+  - *Where line ends attach (2026-11-12, the author's reports and choices):* an end dropped near a
     dashed shape's corner usually took a dash's point beside it (about 70% of drops 2-4 px off),
     and links name a dash by number ("d55e"), which is another dash once the dashes change: a
     new dash style sent ends 80-110 pt round the shape, and solid quietly detached them.
@@ -278,14 +278,14 @@ pre-export check says so.
     (`sitesKnown`): before the engine sends them, sitesOf stands in the frame's corners, whose
     numbering differs (a triangle's c0 isn't the frame's), so a change right after opening a file
     or showing a page could move ends there.
-  - *Extra small and extra large line ends (2026-11-12, Matthew's choices):* sizes xs and xl beside
+  - *Extra small and extra large line ends (2026-11-12, the author's choices):* sizes xs and xl beside
     DrawingML's sm / med / lg, at 1.5 and 8 times the base (the line's width, at least 2 pt): 3 and
     16 pt on a thin line, against 4, 6 and 10. One size still sets w and len together. PowerPoint
     has neither, so pptxwriter puts a line with one in as an exact picture ("an extra small or
     extra large arrowhead"). The arrowhead pictures are 18 pt tall (HEAD_BOX) to hold an extra
     large head whole; a picture list's name now wraps onto a second line rather than being cut
     off, and two picture lists side by side stretch to the same height.
-  - *Rotate 90° and flip for every object (2026-11-12, Matthew's choices):* Rotate right / left 90°
+  - *Rotate 90° and flip for every object (2026-11-12, the author's choices):* Rotate right / left 90°
     and Flip horizontally / vertically (`rotateRight90`, `rotateLeft90`, `flipHorizontal`,
     `flipVertical`) in the Arrange tab (Rotate: four small buttons in two rows, `panels.turnFlipGroup`,
     so the tab stays one row at 1440 px in WebKit, whose text is wider than Chrome's), the right-click menu (Rotate and flip) and the strip above
@@ -309,7 +309,7 @@ pre-export check says so.
     moved line's dashes (held from its first point). `sitesKnown` now also waits for a line's dashes
     to be drawn for its current shape (`geomKey`): turned or flipped, the old ones (only shifted
     along) sent such an end to the wrong dash.
-  - *The page's edge over objects, dimming off the page, and Preview (2026-11-13, Matthew's
+  - *The page's edge over objects, dimming off the page, and Preview (2026-11-13, the author's
     choices):* a picture over the page's edge hid it (the edge was only the page rect's shadow,
     under the objects). Three switches, in the View tab (Page edge group), the View menu, the
     page's right-click menu and Settings: **Page edge** draws the page's outline over the objects
@@ -324,7 +324,7 @@ pre-export check says so.
     read); a click off the page picks nothing; selection handles still show, so editing goes on.
     A note on the page says it's on, with Stop; dragging a guide out of a ruler ends it. It's
     the window's, never saved, like Dangerous mode. None of the three is ever exported.
-  - *Renaming the file from the title bar (2026-11-13, Matthew's choices):* the title bar is
+  - *Renaming the file from the title bar (2026-11-13, the author's choices):* the title bar is
     macOS's, so a local NSEvent monitor (`mosaic/app/mactitle.py`) takes only presses on the
     title's text (the title bar's NSTextField showing the window's title, as wide as its text):
     a double-click runs the editor's `rename` command (the release is taken too, so the window
@@ -340,7 +340,7 @@ pre-export check says so.
     without clearing dirty). Linked pictures keep working since their relative paths are from the
     same folder. A document never saved is named and then saved: the Save dialog with that name.
     File > Rename… is in the menu bar.
-  - *Several pages selected (2026-11-13, Matthew's choices):* ⌘-click (Ctrl-click) adds or takes
+  - *Several pages selected (2026-11-13, the author's choices):* ⌘-click (Ctrl-click) adds or takes
     away a page and Shift-click or Shift+arrows a run, as in the Objects list and the Finder
     (Control-click stays a right-click on a Mac). `store.pageSel` holds the other selected pages'
     ids beside the one showing (`store.selectedPages()`, `selectPages()`); an ordinary change of
@@ -351,7 +351,7 @@ pre-export check says so.
     and ⌘V with the Pages list focused copy, cut and paste pages: the clipboard's mosaic copy
     carries `pages` (`pagesPacket`, figure_pages' shape), and Paste puts them after the page
     showing through `addFigurePages`, here or in another document.
-  - *Protection against crashes (2026-11-13, Matthew's choices):* unsaved work was copied once a
+  - *Protection against crashes (2026-11-13, the author's choices):* unsaved work was copied once a
     minute. Now `app.noteChange`/`keepNow` keep it 10 s after the last change (`KEEP_QUIET`), at
     once on the window's blur, and at least once a minute (`KEEP_AT_LEAST`), by `store.version`
     (counting edits, undo and redo); a copy (~0.6 s for an 8 MB, 19-picture figure) runs on the
@@ -374,7 +374,7 @@ pre-export check says so.
     the older keeping retired: "History on by default" below.)* Off until turned on in Settings ▸
     History (every rule a setting there); while it's on, kept.py's earlier versions and editing history
     stop (their folders stay as they are) and Browse Versions gives way to File > History…
-    (⇧⌘H) and Save Checkpoint… (⌥⌘S). *(Phase 7, 2026-12-09, Matthew's decisions:)* History is
+    (⇧⌘H) and Save Checkpoint… (⌥⌘S). *(Phase 7, 2026-12-09, the author's decisions:)* History is
     the one way while it's on: nothing in versions/, autosave/history/ or kept-assets/ is written
     or removed then (deleting a recovery copy leaves the copies kept while editing it before
     History; a file changed outside mosaic that History can't take is kept as an earlier version,
@@ -401,7 +401,7 @@ pre-export check says so.
     knows at that file) and Save Checkpoint; `mosaic build --save` saves as the app does.
     Restoring or switching versions puts the checkpoint in the editor as one undo step and saves
     it; the figure's id belongs to its file, so Undo never brings an old one back (`store.restore`).
-    *(2026-12-07, Matthew's decisions):* what the History engine calls versions are "Drafts" in
+    *(2026-12-07, the author's decisions):* what the History engine calls versions are "Drafts" in
     all of mosaic's text. A figure put back from History (Restore, Undo Restore, a switch of
     draft, Open as Copy) holds its linked pictures as they were then: `figurehistory.hold_pictures`
     marks each linked file that differs as `held` (its mtime and size now), and
@@ -434,8 +434,8 @@ pre-export check says so.
     (`history_backup_open`). All of it is inert until the App's client ID is in labapp's
     `githubapp.json` (or `MOSAIC_BACKUP_CLIENT_ID`); the self-test stands in for GitHub with
     `selftest_github` (labapp's `fakegithub`, only with MOSAIC_FAKE_CLIPBOARD).
-    *History on by default (2026-12-09, Matthew: "Lets make history on by default so we can remove
-    old code"; reverses 12-01's off-until-turned-on):* the preferences' "history" is read whole
+    *History on by default (2026-12-09, so old code could be removed; reverses 12-01's
+    off-until-turned-on):* the preferences' "history" is read whole
     (`figurehistory.rules` = labapp's `history.settings`): on unless the person turned it off;
     "chosen" says the switch is theirs (settings from 8 Dec without it: an "enabled" there was only
     ever written by the switch, so it counts). The older keeping is retired: kept.py's earlier
@@ -479,7 +479,7 @@ pre-export check says so.
     `figurediff.compare` says was added, removed or changed (one line weight, Okabe-Ito colours,
     words too); each page is drawn and its boxes fetched only as it scrolls into view, at the
     engine's set widths, and both sides are sized by width and height (no CSS scale).
-  - *Progress bars (2026-11-13, Matthew's choices):* an export of his 6-page figure took ~25 s
+  - *Progress bars (2026-11-13, the author's choices):* an export of a 6-page figure took ~25 s
     (PDF 13 s, PNG 600 dpi 11 s, 1200 dpi 19 s) with only "Exporting…" at the window's foot.
     `mosaic/progress.py`: a job plans weighted steps (run.py's W_* rough seconds at 600 dpi, images
     by (dpi/600)²), says each (`step`, where a Stop takes effect) and moves on (`advance`);
@@ -493,10 +493,10 @@ pre-export check says so.
     stands in for the engine there (fetch held, progress made up); in WebKit it also watches a
     real 1200 dpi export's bar fill.
 - **Connectors (2026-10-31):** line and arrow ends attach to connection points and follow them
-  (`start_link` / `end_link`: {item, site}). Points come from each shape's own outline (Matthew's
+  (`start_link` / `end_link`: {item, site}). Points come from each shape's own outline (the author's
   choice): corners (sharp ones and rounded corners' middles) and side middles; 8 points round
   smooth outlines; ends of open ones; frame corners and side middles for pictures, text boxes and
-  groups; a line's ends and middle; and on dashed outlines each dash's start, middle and end (his
+  groups; a line's ends and middle; and on dashed outlines each dash's start, middle and end (the author's
   reading of "connect to either end of the dash, or the middle"). The engine gives shapes' points
   as fractions of the frame (connect.py), so the editor follows resizes and turns at once and
   takes the exact points when the engine answers. Links are kept up inside every change's undo
@@ -508,7 +508,7 @@ pre-export check says so.
   recovered document keeps its copy's name, so saving it clears the copy.
 - **Journal styles for panel labels and text (2026-11-04):** each journal in `journals.py` has its
   labels' look (font, size, bold, case, and form: "a" or "(a)") and its rules for figure text
-  (smallest and largest size, accepted fonts). Matthew chose: all of a page's labels follow its
+  (smallest and largest size, accepted fonts). The author chose: all of a page's labels follow its
   journal; the Label tool's labels and lone-letter text boxes count; journals that don't say how
   labels look get them measured from published figures; and Check follows each journal's text
   sizes and fonts.
@@ -532,7 +532,7 @@ pre-export check says so.
   its line widths (`lines`), the resolution it asks of each kind of placed picture (`pictures`:
   photo, photo with text or lines, line art, or kinds it wants as vector artwork) and the files it
   takes (`export`: formats, colour, largest file, highest resolution, embedded fonts, alpha
-  channels). Matthew chose all three, a guessed picture kind with an override on the Picture tab,
+  channels). The author chose all three, a guessed picture kind with an override on the Picture tab,
   the publisher's rules where a journal states none (mosaic's 0.25 pt and 300 dpi where nothing is
   stated), and an Export window that flags what the journal doesn't take without changing the
   settings.
@@ -568,13 +568,13 @@ pre-export check says so.
     text depth, so 85.5 / 178 x 241 mm by the usual rounding.
   - *Labels:* the journal doesn't restyle authors' figures, so labels vary. In 13 articles (2026),
     12 used capitals, 7 of 12 measured were bold, sizes ran 8.5–16 pt with 10 pt the middle;
-    the only label kept as text was 8.95 pt Arial Bold. Matthew chose 10 pt Arial Bold capitals.
-  - *Text:* Matthew chose OUP's 7 pt as a note (it's a tip), with its four fonts preferred.
-    Genetics, G3 and MBE also fall back on OUP's guide but keep no text rule (his choice: leave
+    the only label kept as text was 8.95 pt Arial Bold. The author chose 10 pt Arial Bold capitals.
+  - *Text:* The author chose OUP's 7 pt as a note (it's a tip), with its four fonts preferred.
+    Genetics, G3 and MBE also fall back on OUP's guide but keep no text rule (the author's choice: leave
     them). On the way, a journal's rough smallest size ("about") no longer lifts mosaic's 5 pt for
     all pages, so Cell and Molecular Plant pages now warn below 5 pt too (before: only a note).
 - **The Plant Journal (2026-11-06):** the 16th journal (Wiley, Society for Experimental Biology),
-  listed by its full name as Matthew chose. Wiley's site refuses scripted reads, so its author
+  listed by its full name as the author chose. Wiley's site refuses scripted reads, so its author
   guidelines come from the Wayback Machine's latest copy (2022-10-25): figures 8 cm wide, or up
   to 16.8 cm for full-page composite photographs; lettering "in 8pt Helvetica if possible"; panels
   in lowercase letters. They link Wiley's figure guidelines (2016 PDF; the current
@@ -587,11 +587,11 @@ pre-export check says so.
     as New Phytologist (also Wiley) states.
   - *Labels:* Wiley re-letters every panel label: in 81 figures from 15 articles, all were
     bracketed, regular weight, about 9 pt (brackets 8.4–8.6 pt tall, capital A 6.5 pt, a 5.0 pt);
-    case follows the authors (7 articles (A), 8 (a)). Matthew chose the guidelines' 8 pt Helvetica
+    case follows the authors (7 articles (A), 8 (a)). The author chose the guidelines' 8 pt Helvetica
     and lowercase, with the published brackets and weight: (a) in regular 8 pt Helvetica.
-  - *Text:* Matthew chose 8 pt as a note ("if possible"), with Helvetica preferred.
+  - *Text:* The author chose 8 pt as a note ("if possible"), with Helvetica preferred.
 - **Dangerous mode (2026-11-09):** editing the text of placed PDFs and SVGs, the 2026-11-04 idea
-  ("Later" on the roadmap) as Matthew asked for it: a mode switched on in the View menu (and the
+  ("Later" on the roadmap) as the author asked for it: a mode switched on in the View menu (and the
   ribbon's View tab, command search), off whenever mosaic opens, with a red status-bar badge;
   everything about a text editable, and movable; each placed copy with its own edits; edits
   re-applied when R saves the file again, those whose text is gone dropped and listed by Check.
@@ -618,7 +618,7 @@ pre-export check says so.
   seen is what the PDF, PNG, TIFF and JPEG exports and prose draw. Found on a real figure: R's
   `pdf()` lays out an italic "P." label ~0.6 pt wider than svglite does, so labels touched dashed
   lines in the export only. Options weighed: the PDF export drawing from the SVG (rsvg's
-  conversion, and the PDF Matthew relies on lost), making R's PDF match (his R code, not mosaic),
+  conversion, and the PDF the author relies on lost), making R's PDF match (the author's R code, not mosaic),
   pdftocairo's SVG of the PDF (vector, but 5-6x R's SVG: 34 MB for a 60,000-point plot, slower to
   scroll than R's). Chosen: the PDF rendered (pdfium), with the fonts R leaves out embedded as the
   export embeds them (`pdffix.with_fonts`; pdfium's stand-in Helvetica Oblique ended a label
@@ -630,10 +630,14 @@ pre-export check says so.
   over the old until loaded (no blank picture); a whole drawing is at most `PREVIEW_PIXELS` (16
   million), past that only the part in view is drawn sharper over it (`previewDetail`, the
   server's `clip=`). SVG and PowerPoint exports still use the SVG: the Export window notes it, the
-  Picture tab says which copy shows, and View ▸ Show Plots from Their SVG Copies (and Settings;
-  `plot_preview_svg`) is the switch (not in the ribbon: the View tab had 2 px left in WebKit). Tests: `tests/test_preview_export.py`, self-test
+  Picture tab says which copy shows, and SVG copies is the switch: a button in the View tab's Plots
+  group (with Dangerous), View ▸ Show Plots from Their SVG Copies and Settings, all in step
+  (`plot_preview_svg`). The View tab had 2 px left in WebKit without it, so on 2026-12-15 the
+  Grid group's Settings button (the same Settings window as the button always on the ribbon's
+  right) moved to View ▸ Grid Settings…, which opens Settings at the grid, and Plot text became
+  Plots. Tests: `tests/test_preview_export.py`, self-test
   `previewexport` (a made-up plot, `tests/data/preview_export`), timings `previewperf`.
-- **Kerning (2026-11-09):** letter pairs set as the font says. Matthew chose: new text kerned at
+- **Kerning (2026-11-09):** letter pairs set as the font says. The author chose: new text kerned at
   every size (with a Kerning box on the Text tab), text from PowerPoint as each run's own setting
   (`kern`, hundredths of a point: kerned from that size up, so PowerPoint's default 12 pt leaves
   figure text unkerned), and saved figures left as they are (a run kerns only with `kern: true`).
@@ -645,7 +649,7 @@ pre-export check says so.
     mosaic's width; PowerPoint gets `kern="100"` (from 1 pt up) or `kern="0"`.
   - *R:* R's pdf() kerns with Adobe's Helvetica AFM (about 250 pairs, "Ty" -120/1000); macOS's
     Helvetica has 105 pairs ("Ty" -55), so lifted text gets closer to R's spacing, not identical.
-- **Refresh All Pictures (2026-11-09):** Matthew's choices: re-read everything (every linked file
+- **Refresh All Pictures (2026-11-09):** The author's choices: re-read everything (every linked file
   whatever its date, an undone update included, and copies saved beside a file since it was
   placed), every page, a Refresh button in the Home tab's File group plus File menu, the page's
   right-click menu and command search, and ⌘⇧R. `refresh_asset(force=True)` re-reads each
@@ -654,16 +658,16 @@ pre-export check says so.
   step, so its undo asks first as an automatic update's does, and texts lifted out in dangerous
   mode are matched again in the new files.
 - **Text section in the Home tab (2026-11-04):** font, size and the rest in the ribbon, beside the
-  properties panel's Text tab (`ui/js/textribbon.js`). Matthew chose all the extra controls
+  properties panel's Text tab (`ui/js/textribbon.js`). The author chose all the extra controls
   (superscript and subscript, bigger and smaller, top/middle/bottom, the text style list, line
   spacing), changes to just the highlighted words while typing, a switch to Home and back, and
   text boxes only (one or several; not shapes with text, nor scale bar and bracket labels).
-  Since 2026-11-18 (Matthew's choices) typing in anything the editor opens on counts: bracket
+  Since 2026-11-18 (the author's choices) typing in anything the editor opens on counts: bracket
   labels, and any shape (rectangle, ellipse…), which shows Home with the whole section while
   typing; a shape with text only selected still leaves the tab alone and the section greyed out.
   - *Layout:* two rows of small controls, as in PowerPoint's Font group, no taller than the
     ribbon's other buttons, between Edit and Clipboard (moved there from after Clipboard at
-    Matthew's request). The Home tab still fits one row at 1440 px.
+    the author's request). The Home tab still fits one row at 1440 px.
   - *While typing:* a change to highlighted words puts what's been typed into the document as
     one undo step and the change as another, then fills the editor again with the same words
     highlighted (`canvas.retype`). Text and its positions ([paragraph, character]) are read
@@ -680,7 +684,7 @@ pre-export check says so.
   - *The properties panel's Text tab* now goes through the same changes, so what it changes
     while typing stays when typing ends (before, the editor's copy of the text overwrote it).
 - **Closing with unsaved changes (2026-11-03):** asks Save, Don't Save or Cancel, naming the
-  figure (`app/closing.py`). Matthew chose the Mac's standard wording, each figure in turn
+  figure (`app/closing.py`). The author chose the Mac's standard wording, each figure in turn
   when quitting, Don't Save keeping an up-to-date recovery copy, and Windows too.
   - *The question:* on a Mac, a sheet on the window (`app/macclose.py`); on Windows, a message
     box where Yes saves.
@@ -698,34 +702,34 @@ pre-export check says so.
     of answering "not now" instead: a logout or shutdown is called off, and has to be started
     again once the figures are answered.
   - *Fallback:* pywebview's own two-button question still asks if any of this fails.
-- **Collaborators (2026-10-31):** installers that set up conda too (Matthew's choice):
+- **Collaborators (2026-10-31):** installers that set up conda too (the author's choice):
   `install-mac.command` / `install-windows.bat` install Miniforge if there's no conda, then the
   environment, a non-editable mosaic and the app or shortcuts; re-running updates. Docs:
   README (install, quick start, feedback) + tutorial + user guide, with screenshots of neutral
-  sample plots (his unpublished figures stay out); feedback through GitHub issue forms.
+  sample plots (the author's unpublished figures stay out); feedback through GitHub issue forms.
 - **Objects list (2026-11-01):** a tree of the page's objects, front to back, groups opening to
-  show their parts (Matthew's choice, over a list of one level). The selection stays at one
+  show their parts (the author's choice, over a list of one level). The selection stays at one
   working level, as before, so picking a part of a group in the list works inside that group
   (isolation mode), as double-clicking it on the page does. Rows drag like the Finder's: the row
-  follows the pointer and the others slide apart (his choice, over a line marking the place);
+  follows the pointer and the others slide apart (the author's choice, over a line marking the place);
   the depth a row goes to follows how far across it's dragged; the page draws the new order while
   dragging (a copy of the page put back for each new place, one undo step on letting go). Rows go
   into and out of groups and onto pages in the Pages list; a clipping mask's shape stays its top
   part. The Pages list drags the same way (layers.js, listdrag.js).
 - **Selecting several (2026-11-02):** ⌘-click (Ctrl-click on Windows, where Control-click isn't a
   right-click) adds an object at once, so ⌘ held from the press of a drag moves the whole
-  selection unsnapped, as in Keynote, PowerPoint and the Finder (Matthew's choice, over a ⌘-drag
+  selection unsnapped, as in Keynote, PowerPoint and the Finder (the author's choice, over a ⌘-drag
   that moves the pressed object alone); on a selected object it takes it away only on letting go
   without a drag. Shift-click still adds or takes away at once. A ⌘- or Shift-press on empty page
   keeps the selection (a missed ⌘-click loses nothing) and its box adds. With Option held as the
   box is let go, it takes what it touches where a click would pick it: a line within half its
-  width, an area fill's area, anything else its frame. **Select Same** (selectsame.js, his
+  width, an area fill's area, anything else its frame. **Select Same** (selectsame.js, the author's
   choice of extras) matches any selected object's fill colour, line colour or width, fill and line
   (with dash), the fonts, sizes or colours of its text runs, or its kind (a preset's name, text
   box, line or arrow, picture, equation, zoom inset, one symbol's copies); "none" matches "none".
   It keeps to the working level like every selection, so a group's parts count only inside it.
 - **Documents and windows (2026-11-02):** a mosaic document double-clicked opens in mosaic, and each
-  document has a window of its own (Matthew's choice, over replacing the open figure). The Mac
+  document has a window of its own (the author's choice, over replacing the open figure). The Mac
   app owns the types (`io.github.matthewwdavis.mosaic.mff` for .mff since 2026-11-16,
   `io.github.matthewwdavis.mosaic.document` for .mosaic, and
   `org.figassemble.figasm` for .figasm, from when it was called FigAssemble; declared in its
@@ -736,44 +740,44 @@ pre-export check says so.
   documents, rather than going through pywebview's delegate. The windows share one process and
   one engine: each editor sends its window's number with every request, so dialogs, the title
   and the close confirmation go to the right window. New, Open and Open Recent use the window in
-  front if it's blank (nothing on any page, nothing unsaved, no dialog open; his rule), else open
-  a new one. A document open already comes to the front, and closing the last window quits (his
+  front if it's blank (nothing on any page, nothing unsaved, no dialog open; the author's rule), else open
+  a new one. A document open already comes to the front, and closing the last window quits (the author's
   choice, over staying open with no windows). Documents arriving before the first editor has
   started wait until the launch has finished (applicationDidFinishLaunching), so a double-click
   that starts mosaic opens the document in the first window. The Mac menu bar works in the
   window in front, which sends its own ticks when it comes to the front. On Windows the installer
   registers the type in HKEY_CURRENT_USER (no administrator needed), and each double-click starts a
-  mosaic of its own, as Notepad does (his choice, over sending it to the open window).
-  Rulers, grid, guides, snap and the interface's state are each window's own (his choice), while
+  mosaic of its own, as Notepad does (the author's choice, over sending it to the open window).
+  Rulers, grid, guides, snap and the interface's state are each window's own (the author's choice), while
   Settings are shared: a window takes changes from another when it comes to the front. A mosaic document
-  dropped on the window adds its pages (his choice, over opening it), with the swatches,
+  dropped on the window adds its pages (the author's choice, over opening it), with the swatches,
   symbols, styles and pictures they use. One that's the same here is shared, and one whose id
   means something else here gets a new id. Recovery copies a window is writing are locked
   (flock, or msvcrt on Windows), so another mosaic running at the same time doesn't offer
   them back as lost work. The lock goes when the window closes or the process ends, however it
   ends.
-- **Slides, posters and the Size menu (2026-11-02, Matthew's choices):** the standard sizes come
+- **Slides, posters and the Size menu (2026-11-02, the author's choices):** the standard sizes come
   in groups: paper (A4, US Letter), slides as PowerPoint makes them (16:9 its default, exactly
-  960 x 540 pt; 4:3 its old Standard; 16:10) and posters (48 x 36 in, A0). He didn't take the
+  960 x 540 pt; 4:3 its old Standard; 16:10) and posters (48 x 36 in, A0). The author didn't take the
   smaller 16:9 (Google Slides' 10 x 5.625 in). Size, in the Home tab, offers these and every
   journal's figure sizes (one Journal submenu, as menus here go one level deep) whatever is
   selected, with Swap width and height and Custom size…; the Page panel shows only with nothing
-  selected, which hid the sizes (his choice, recommended). Settings → New documents gives the
-  size new documents start at, any of the same sizes (his choice); a size this version doesn't
+  selected, which hid the sizes (the author's choice, recommended). Settings → New documents gives the
+  size new documents start at, any of the same sizes (the author's choice); a size this version doesn't
   have falls back to A4.
-- **Colour vision side by side (2026-11-02, Matthew's choices):** Side by side (View tab, beside
+- **Colour vision side by side (2026-11-02, the author's choices):** Side by side (View tab, beside
   the preview's list) shows the page normally and with each preview at once, from copies of what
   the page shows: each copy has its own colour matrix filter, loses its ids (so its references
   to clips and gradients reach the page's own definitions) and isolation mode's fading. Clicking
   one previews it on the page. Command search finds each preview by "colour blind", "color
-  blind" or a kind's name. He didn't take a shortcut to step through the views.
-- **Deleting the only page (2026-11-02, Matthew's choices):** a document always has a page, so
+  blind" or a kind's name. The author didn't take a shortcut to step through the views.
+- **Deleting the only page (2026-11-02, the author's choices):** a document always has a page, so
   deleting the only one puts an empty page like it in its place (its size, standard or journal
   size, background and guides, named Page 1) rather than refusing; one with objects asks first, as
   any page does. + Add page makes the same empty page, now keeping the page's standard or journal
   size too.
-- **Export and report windows close when done (2026-11-02, Matthew's choices):** once the files
-  are written the window closes, even with warnings (his choice), and a note at the top of the
+- **Export and report windows close when done (2026-11-02, the author's choices):** once the files
+  are written the window closes, even with warnings (the author's choice), and a note at the top of the
   page names them, with Show in Finder (Explorer) and the warnings. It goes after 10 seconds but
   not while pointed at or focused, and one with warnings stays until closed so they're read (a
   failed export keeps its window, with the error). The figure report's window does the same. The
@@ -781,34 +785,34 @@ pre-export check says so.
   one), and presses on any note stay off the page: before, a click on a note's button also reached
   the canvas underneath, which could select or deselect what lay under the note. Fonts embedded for
   placed PDFs are reported as a note, not a warning (export results have `notes` beside
-  `warnings`), so they show as a plain line and don't keep the note open (his choice).
-- **Picture menus; every outline choice on every object (2026-11-02, Matthew's choices):** each
+  `warnings`), so they show as a plain line and don't keep the note open (the author's choice).
+- **Picture menus; every outline choice on every object (2026-11-02, the author's choices):** each
   list in the Style tab is a picture menu (inspector.pictureField): a button showing the choice's
   picture and name, opening a menu (contextmenu.js, with pictures, group headings and greyed lines)
-  with a picture of every choice in the object's own colours and width (his choice over picture
+  with a picture of every choice in the object's own colours and width (the author's choice over picture
   buttons or a picture beside the list). Dashes, arrowheads and outlines are drawn by the engine
   (one resolve request for a menu's pictures, kept by what they draw), so they look as on the page;
   ends, corners, fills and routes are simple SVG drawings (pictures.js). This replaces the 10-31
-  rule of offering only outline choices that look different (his request): lines and open shapes
+  rule of offering only outline choices that look different (the author's request): lines and open shapes
   now have Left side and Right side (left or right going from start to end; resolve.with_outline
   clips Both sides to a one-sided buffer of the line drawn whole, carried past its ends for the
-  arrowheads), his choice over "as if the ends were joined"; a fill with no line has Both sides (a
+  arrowheads), the author's choice over "as if the ends were joined"; a fill with no line has Both sides (a
   band along the edge, half over the fill). Choices that change nothing yet are greyed out with the
-  reason (his choice over hiding them or allowing them): Gaps on a solid line, Sides on something
+  reason (the author's choice over hiding them or allowing them): Gaps on a solid line, Sides on something
   with neither line nor fill, an arrowhead's size before there's an arrowhead.
-- **Guides from a click on a ruler; a guide's menu (2026-11-02, Matthew's choices):** clicking a
+- **Guides from a click on a ruler; a guide's menu (2026-11-02, the author's choices):** clicking a
   ruler puts a guide at that spot, across it (the top ruler a vertical guide), while a drag out of
-  a ruler still brings one out along it (his choice, as in Illustrator). He chose rounding to the
+  a ruler still brings one out along it (the author's choice, as in Illustrator). The author chose rounding to the
   ruler's ticks over snapping to objects. The visible ticks are 5 mm apart at 100% (finer ones would
   crowd), so a click rounds to the finest step that divides them and is at least 2.5 px on screen:
   1 mm at 100%, and a click on a tick lands on it. ⌘ (Ctrl) or Snap off gives exactly where
-  clicked, per his rule that automatic behaviour has an override. Pointing at a ruler previews
-  the guide with its position (his extra). A press that moves less than 4 px is a click. A guide's
+  clicked, per the author's rule that automatic behaviour has an override. Pointing at a ruler previews
+  the guide with its position (the author's extra). A press that moves less than 4 px is a click. A guide's
   right-click menu (on the page where no object covers it, or its mark on a ruler) has Remove
-  guide, Remove all guides and Hide guides (his choices; not under objects).
-- **Where a fill stops (2026-11-03, Matthew's choices):** a fill stops at its lines' middle (as
-  drawn, the default: his choice, so nothing changes), their inner edge or their outer edge
-  (fill_reach), for a shape's own fill and for an area fill (his choice). It shows only in the gaps
+  guide, Remove all guides and Hide guides (the author's choices; not under objects).
+- **Where a fill stops (2026-11-03, the author's choices):** a fill stops at its lines' middle (as
+  drawn, the default: the author's choice, so nothing changes), their inner edge or their outer edge
+  (fill_reach), for a shape's own fill and for an area fill (the author's choice). It shows only in the gaps
   of dashed or dotted lines or through see-through ones, so the list is greyed out otherwise.
   skia-pathops traces each line's whole outline, dashes left out (fillreach.reach): inner is the
   fill less what the lines cover, outer the fill with what they cover, kept to the area grown by
@@ -816,66 +820,66 @@ pre-export check says so.
   Area fills keep finding their area from the lines' centres; only the drawn fill changes.
   PowerPoint export takes such a shape as an exact picture; an area fill's freeform takes the
   drawn area. Pathfinder's skia conversions moved into fillreach.py.
-- **Clicking through empty shapes (2026-11-03, Matthew's choices):** a shape with no fill, or a
-  fully clear one, is picked only by its line (and its text: his choice), so a click inside it
-  reaches what's underneath; a fill you can see catches clicks (his choice over faint fills too).
+- **Clicking through empty shapes (2026-11-03, the author's choices):** a shape with no fill, or a
+  fully clear one, is picked only by its line (and its text: the author's choice), so a click inside it
+  reaches what's underneath; a fill you can see catches clicks (the author's choice over faint fills too).
   Shapes are picked by what's drawn: the engine sends each shape's own fill and line paths with its
   drawing (resolve.shape_outline), and the canvas tests them with a 2D canvas's isPointInPath and
   isPointInStroke (canvas.hits), shifted for a move since (a move doesn't redraw); a shape not yet
   drawn as it is goes by its frame. An empty box's text counts by its drawn text's box. A selected
   empty shape drags from inside, and a click there without a drag picks what's under it (⌘: adds
-  it) (his choice). Text boxes, pictures, lines and the rest keep their hit tests.
-- **Pages dragged between windows (2026-11-03, Matthew's choices):** a page dragged out of one
-  window's Pages list into another mosaic window is copied there (his choice over moving it): into
+  it) (the author's choice). Text boxes, pictures, lines and the rest keep their hit tests.
+- **Pages dragged between windows (2026-11-03, the author's choices):** a page dragged out of one
+  window's Pages list into another mosaic window is copied there (the author's choice over moving it): into
   its Pages list where a line shows, or onto its page, after the page showing (a blank page takes
-  its place), as for a dropped .mosaic file (his choice), arriving as a one-page figure through
+  its place), as for a dropped .mosaic file (the author's choice), arriving as a one-page figure through
   addFigurePages with its pictures, swatches, symbols and styles. The windows share one process, so
   the source's drag (listDrag's `away`: the pointer outside the window, still captured) asks
   api.page_drag_over / page_drop, which find the other window under the real pointer with nothing
   covering it (macdrag.page_target, Sense.where) and call its editor (FA.pageDragOver / pageDrop)
   with the point in it. Mac only for now: Windows would need its own pointer and window lookup.
-- **Around the page (2026-11-03, Matthew's choices):** the grey area works like the page. Scrolling
+- **Around the page (2026-11-03, the author's choices):** the grey area works like the page. Scrolling
   goes past the page's edges (it's no longer held centred while it fits: this replaces the 10-31
   rule), stopping while the last 64 px of the page and its objects are in view (canvas.keepInReach),
   so nothing gets lost; Fit (⌘0) and Centre page (⌘⇧0) still centre it. Selecting, moving,
   resizing, drawing, dropping and pasting work there; Enter with a drawing tool places the shape in
   the middle of the view even off the page. Objects can be parked wholly off the page and save with
   the document; exports leave them out (PowerPoint export now too) and cut what sticks out at the
-  page's edge (his choice, as before), and they're drawn as normal (his choice over faded). Fit page
+  page's edge (the author's choice, as before), and they're drawn as normal (the author's choice over faded). Fit page
   to content ignores parked objects. A click picks an object by all that shows of it, its line's
-  or border's outer half and its outline included, not only its frame and 4 px. He reported that
+  or border's outer half and its outline included, not only its frame and 4 px. The author reported that
   clicks on an object's part outside the page did nothing; it didn't reproduce (clicks select there
-  in Chrome and in the app's WebKit window, with real clicks too, now a smoke check), and his
+  in Chrome and in the app's WebKit window, with real clicks too, now a smoke check), and the author's
   figure's panel labels stick out only 2-3 pt. Fixed on the way: Fit page to content used where
   objects were last drawn, so it went wrong after moving them (a move only shifts the drawing).
-- **Zoom inset shapes (2026-11-03, Matthew's choices):** a zoom inset can be a rectangle, a rounded
-  rectangle, an ellipse or a circle (Circle stays round when resized, as well as a free Ellipse: his
+- **Zoom inset shapes (2026-11-03, the author's choices):** a zoom inset can be a rectangle, a rounded
+  rectangle, an ellipse or a circle (Circle stays round when resized, as well as a free Ellipse: the author's
   choice over Ellipse with Shift). Chosen when adding (▾ beside Zoom inset; a plain click is still a
   rectangle) and later (Zoom shape in the box's and the inset's Zoom inset sections). The box is a
   shape (geom rect + rounding, or ellipse; zoom.circle keeps its frame square); the inset is cropped
-  to the box's shape (mask), the same unless zoom.own_shapes (his choice: the same, with a way to
+  to the box's shape (mask), the same unless zoom.own_shapes (the author's choice: the same, with a way to
   make one different later; an inset on its own keeps the box's proportions). Rounding starts at 20%,
-  the same share on both, so it scales up (his choice). The lines are the two edges of the convex
+  the same share on both, so it scales up (the author's choice). The lines are the two edges of the convex
   hull of both outlines that bridge them (outlines sampled finely enough to stay within 0.01 pt);
   two rectangles keep the corner rule, so existing figures don't change. Found on the way: the
   canvas clipped a picture cropped to a shape in its file's units (a clip-path on the nested svg),
   so a scaled or cropped one showed the wrong area; it's now clipped by a group in the frame's
   units. The zoom tool takes the picture under the pointer even when another box is on top.
-- **Renamed mosaic (2026-11-03, Matthew's choices):** FigAssemble became mosaic, always lower
+- **Renamed mosaic (2026-11-03, the author's choices):** FigAssemble became mosaic, always lower
   case, wherever people see it and inside too: the Python package and command `mosaic`, MOSAIC_*
   settings, the Mac app's id io.github.matthewwdavis.mosaic, Windows' mosaic.Document and
-  mosaic.Deck, the GitHub repo matthewwdavis/mosaic and the folder ~/Projects/mosaic. Documents
+  mosaic.Deck, the GitHub repo and the source folder. Documents
   save as .mosaic; a .figasm opens, and saves as itself (its "figassemble" format key reads as
   "mosaic"). The settings folder is ~/.mosaic, made the first time from ~/.figassemble (settings,
   recovery copies renamed .mosaic, math fonts; not the caches), which stays as it was. The GitHub
   sign-in moves to "mosaic GitHub sign-in", read once from FigAssemble's entry. The release key's
   Keychain entry and its backup's prefix keep FigAssemble's names, since renaming them means key
-  steps only Matthew runs. The icon is figure panels fitted together as a mosaic of tiles, in the
-  Okabe-Ito colours (his choice over a tiled "m" and stone-like tesserae).
+  steps only the author runs. The icon is figure panels fitted together as a mosaic of tiles, in the
+  Okabe-Ito colours (the author's choice over a tiled "m" and stone-like tesserae).
 - **PowerPoint slides in (2026-11-01):** Open goes through a slide picker (a picture of each
   slide, drawn by the PDF export at 320 px; one or several chosen), and a deck imported once is
   kept for the picker and the slides then chosen. Where slides dropped on the window go depends
-  on where they land (Matthew's choice): on the page, their objects at the drop point; in the
+  on where they land (the author's choice): on the page, their objects at the drop point; in the
   Pages list, new pages in the gap, a line showing where meanwhile. Copied slides and shapes come
   from PowerPoint's own clipboard formats, checked by having PowerPoint for Mac 16.114 copy from
   a test deck: copied slides are a small deck with its parts under clipboard/ ("PowerPoint 14.0
@@ -884,7 +888,7 @@ pre-export check says so.
   naming the deck they came from. A slide dragged out of PowerPoint carries only a reference
   (com.microsoft.PowerPoint.internal.Slide: session id, slide id, in-memory creation id), so the
   slide is found by its id in the decks PowerPoint's process has open (lsof) and read as last
-  saved, asking which deck when several match (slide ids start at 256 in every deck); his choice,
+  saved, asking which deck when several match (slide ids start at 256 in every deck); the author's choice,
   over not taking slide drags. The web view, which doesn't take drags of types it doesn't know, is
   registered for PowerPoint's and its drag methods are wrapped (macdrag.py, powerpoint.py,
   importers/gvml.py). PowerPoint also offers its copied slides as web data ("ppt/slides"), which a
@@ -892,7 +896,7 @@ pre-export check says so.
 - **Slide drags followed by hand; blank pages take the slide's size (2026-11-01):** a real slide
   drag out of PowerPoint for Mac 16.114 never reached the web view: a logging copy of the window
   got no drag calls at all, though the drag pasteboard held the slide's reference. PowerPoint lets
-  only its own windows take slide thumbnails, so macOS offers other apps nothing. Matthew chose to
+  only its own windows take slide thumbnails, so macOS offers other apps nothing. The author chose to
   take them anyway, over a note suggesting copy and paste. So macdrag.SlideWatch follows the drag
   itself, needing no permission: a global monitor sees the mouse go down in another app, and until
   it comes up the drag pasteboard is watched (its change count). Once it holds PowerPoint's slide
@@ -904,7 +908,7 @@ pre-export check says so.
   the web view is left to the wrapped methods, so it isn't dropped twice. Slides added to a page
   with no objects (guides don't count) make it the first slide, at the slide's size with its
   objects where they were, keeping the page's name and guides; more slides become pages after it
-  (Matthew's choices, over all of them on one page, and over only pages at the default size).
+  (the author's choices, over all of them on one page, and over only pages at the default size).
   Copied shapes don't change the page. While dragged slides are read (5.5 s the first time for
   a large deck of figures), the drop area stays on the page saying so.
 - **Mac menu bar (2026-11-01):** macOS names an app from its main bundle, and conda's Python has
@@ -914,7 +918,7 @@ pre-export check says so.
   (the call Java's -Xdock:name makes). Changing the bundle's CFBundleName at run time doesn't
   rename it. pywebview's menus have no shortcuts, so the menu bar is made with AppKit
   (macmenu.py) from the editor's description of it: mosaic, File, Edit, View, Window, Help
-  (Matthew's choice of menus; not Insert or Arrange, and Mac only, since on Windows the ribbon
+  (the author's choice of menus; not Insert or Arrange, and Mac only, since on Windows the ribbon
   does this job, as in Office). Menu items run the editor's commands as their keys do, and wait
   while a dialog is open. Cut, Copy, Paste, Undo, Redo, Select All and Delete ask the editor
   first: in a text field they're the web view's own. macOS's Dictation and Emoji & Symbols items
@@ -923,9 +927,9 @@ pre-export check says so.
 - **Arrow keys follow the zoom (2026-11-01):** a press moves the smallest round amount (1, 2 or 5
   times a power of ten) in the units the panels show that is at least 1 pt at 100% zoom, so it's
   about the same distance on screen (1⅓ to 3⅓ px) at any zoom and positions stay on round numbers:
-  in centimetres 0.05 cm at 100%, 0.01 cm at 400%, 0.2 cm at 25% (Matthew's choices, over round
+  in centimetres 0.05 cm at 100%, 0.01 cm at 400%, 0.2 cm at 25% (the author's choices, over round
   steps in points and over an exact screen distance with uneven numbers). Shift is 10 steps,
-  Option a tenth, Option+Shift resizes by one. Per his rule for automatic behaviour, the status
+  Option a tenth, Option+Shift resizes by one. Per the author's rule for automatic behaviour, the status
   bar shows the step and a click there switches to the old fixed 1 pt (the nudge_zoom setting;
   also View ▸ Arrow Keys Follow the Zoom and the command search).
 - **Undoing an update from a linked file (2026-11-01):** the editor looks at linked files every
@@ -936,11 +940,11 @@ pre-export check says so.
   document is open, so a document opened later catches up with its files. Looks also wait while
   a drag is in progress. Found by the linked-files tests (tests/test_links.py, linkedFileChecks).
 - **Updates (2026-11-01):** installed copies update themselves from GitHub releases, for rolling
-  out to early adopters while changes come often. Matthew's choices: the repository stays private
+  out to early adopters while changes come often. The author's choices: the repository stays private
   for now, with a one-time GitHub sign-in in mosaic, made so that going public needs no
   change; new versions install automatically by default, with Ask me first and Off in Settings
-  (his rule for automatic behaviour: the setting always shows its state, and Check for updates
-  works whichever is chosen); releases come from a command on his Mac, with a backup of the key
+  (the author's rule for automatic behaviour: the setting always shows its state, and Check for updates
+  works whichever is chosen); releases come from a command on the author's Mac, with a backup of the key
   for a new computer; going back a version, test versions first, and a warning on opening a
   document saved by a newer version. How:
   - *Not Sparkle or WinSparkle:* they replace a self-contained app, and mosaic lives in a
@@ -948,7 +952,7 @@ pre-export check says so.
     (already tested in CI on fresh machines) in an update mode, after mosaic closes: Windows
     can't replace files a running Python has open. conda runs only when `environment.yml`
     changed (its SHA-256 is kept in the environment), so most updates take seconds.
-  - *Signed with a key on Matthew's Mac, not just downloaded from GitHub:* collaborators on a
+  - *Signed with a key on the author's Mac, not just downloaded from GitHub:* collaborators on a
     personal repository can push and make releases, so GitHub's word isn't enough for code that
     installs on everyone's computer. Ed25519 (`cryptography`), the public keys in
     `data/updates.json`; a key in GitHub's secrets would be readable by the same collaborators.
@@ -971,17 +975,17 @@ pre-export check says so.
     version says so on opening, and a document in a newer format version explains itself
     instead of "unsupported document version".
 - **Licenses, for a public release (2026-11-01):** MIT for the code and CC BY 4.0 for the
-  documentation and pictures (Matthew's choice; Creative Commons advises against its licenses
+  documentation and pictures (the author's choice; Creative Commons advises against its licenses
   for software). Checked for others' material first: no code from other projects; the icons
   were drawn for mosaic, but compared with Feather, Lucide and Tabler (6,705 icons) four
-  simple ones are identical to Feather's and six follow Feather's or Lucide's designs, which he
+  simple ones are identical to Feather's and six follow Feather's or Lucide's designs, which the author
   chose to keep with credit (both are MIT/ISC); the twelve RStudio-favourite themes keep their
   names, with their authors credited; PowerPoint's shape formulas carry Ecma's notice, whose
   terms allow implementing the standard in products. All in THIRD_PARTY_NOTICES.md. Mentions of
-  his unpublished manuscript decks and scripts were reworded out of the current files (they
-  remain in the git history). Open: whether UC Davis, as his employer, should be the copyright
+  the author's unpublished manuscript decks and scripts were reworded out of the current files (they
+  remain in the git history). Open: whether the author's employer should be the copyright
   holder.
-- **Document extension .mff (2026-11-16, Matthew's choice):** "mosaic figure file". New
+- **Document extension .mff (2026-11-16, the author's choice):** "mosaic figure file". New
   documents and Save As take .mff; .mosaic (until then) and .figasm documents open everywhere a
   document opens (double-click, File ▸ Open, Open Recent, a drop, the command line, recovery) and
   Save keeps them under their own names, as Word keeps a .doc a .doc. `docfile.EXTENSION` and
@@ -990,7 +994,7 @@ pre-export check says so.
   versions are written as .mff and read as any of them; a recovery copy left as .mosaic goes on
   being written under that name once recovered. A journal copy named without an extension
   (`--copy`) is .mff. The settings folder stays ~/.mosaic, the conda environment as it was.
-- **Scale bars measured again, turned, and their label's font and gap (2026-11-17, Matthew's
+- **Scale bars measured again, turned, and their label's font and gap (2026-11-17, the author's
   choices):** a picture keeps the line last measured on it and the length typed
   (`picture.measured`, the line in the source's own points so it survives moves, resizes and
   crops). Measure again… (Picture tab), Measure scale again… (the bar's tab) and the Figure
@@ -1032,7 +1036,7 @@ pre-export check says so.
   flipped; turned step by step; following twice changes nothing; turned back, the bar is back) and in the editor's
   self-test (scalebars: turned with Rotate 90°, flipped, a typed Rotation; the SVG and PNG
   exports read back).
-- **Scale bars drawn, and imperial units (2026-11-19, Matthew's choices):** Scale bar (Figure
+- **Scale bars drawn, and imperial units (2026-11-19, the author's choices):** Scale bar (Figure
   tab, the Picture tab's Draw scale bar) is a tool (`canvas.tool === "scalebar"`, the button
   pressed) that draws on the selected picture: crosshair over it, a hand over other pictures (a
   click selects one, so choosing a picture in the Objects list works too; a drag on any picture
@@ -1049,7 +1053,7 @@ pre-export check says so.
   exactly (`convertLength`: full precision, tidied to ≤ 9 significant digits when it's really a
   short number, so 13,851 three-unit round trips all came back exact; trimming to 15 digits
   failed 1,882). The engine's label is still `{length:g} {unit}`: 1.9685 in.
-- **Figure-tab objects get lines' and shapes' features (2026-11-17/18, Matthew's choices):**
+- **Figure-tab objects get lines' and shapes' features (2026-11-17/18, the author's choices):**
   brackets now have a `stroke` like a line's (round ends and mitred corners to start), so the
   Line section, the multi-object Style tab, copy/paste style and Select Same work on them as on
   lines; brackets from before (color, line_width, swatch) are upgraded when a figure opens
@@ -1068,7 +1072,7 @@ pre-export check says so.
   the whole look; onto lines and shapes, colour, width and outline (a scale bar's thickness as
   a width); from a text box onto a label, its font, size, bold and italic. Object styles stay
   for lines and shapes.
-- **Bracket labels typed in, p-values as the journal writes them (2026-11-18, Matthew's choices):**
+- **Bracket labels typed in, p-values as the journal writes them (2026-11-18, the author's choices):**
   a bracket's label can be rich, `text` like a text box's, so the text box's in-place editor and
   the Home tab's text tools work on it (the editor goes over the label's box as the engine laid it
   out, `text_box`; the bar stays in view; runs get the whole label's look while typed in and are
@@ -1083,7 +1087,7 @@ pre-export check says so.
   Research, New Phytologist, Plant Cell, The Plant Journal and PNAS, p for Cell, Molecular Plant
   and PLOS Genetics, unsaid (so p) for Nature and MBE. The Label text box edits any label keeping
   letters' formatting (a common prefix and suffix kept, new letters like the one before).
-- **The ribbon follows the selection (2026-11-22, Matthew's rule, the same in prose):** selecting
+- **The ribbon follows the selection (2026-11-22, the author's rule, the same in prose):** selecting
   something shows its tab; clicking the empty page goes back to Home; a tab picked by hand stays
   until something else is selected. Picture, equation, scale bar, bracket, symbol and a zoom
   inset's box and lines: Figure; group: Arrange; clipping mask: Combine; several objects:
@@ -1096,8 +1100,7 @@ pre-export check says so.
   page with nothing selected goes Home too (`canvas.onEmptyClick`). No tab to go back to any more:
   the old "tab before comes back" is gone. Settings: `object_tabs` (new), `text_home_tab`,
   `several_arrange_tab`, each on by default.
-- **Copy out to other apps (2026-12-01, Matthew's choices; plan in the private labapp
-  docs/mosaic-notes/copy-out-plan.md):** a copy used to be `"mosaic:" + JSON` as plain text,
+- **Copy out to other apps (2026-12-01, the author's choices):** a copy used to be `"mosaic:" + JSON` as plain text,
   which every other app pasted as that string. Now `clipboard_copy` (app/copyout.py) writes one
   clipboard item from Python (Mac and Windows together; Linux keeps the text, written by the page):
   mosaic's own type (`io.github.me.mosaic.objects` / "mosaic objects"), which `plan()` reads
@@ -1117,11 +1120,11 @@ pre-export check says so.
   PowerPoint centres the set on the slide; a ready-made shape with only some of its adjustments
   pasted nothing (a star with `adj` but not `hf`/`vf`), so the pptx writer now writes all of a
   shape's adjustments whenever one is set. The clipboard PDF leaves placed PDFs' fonts as their
-  files have them (embedding R's Helvetica took 11 s on one page). Matthew's choices: 600 dpi,
+  files have them (embedding R's Helvetica took 11 s on one page). The author's choices: 600 dpi,
   see-through PNG; a lone picture is just the picture; groups stay editable. Since every copy
   now carries a picture, Edit ▸ Paste as Picture of a mosaic copy pastes that picture (it used to
   paste the objects again).
-- **A file back at another size resets its picture (2026-12-06, Matthew's request):** a picture
+- **A file back at another size resets its picture (2026-12-06, the author's request):** a picture
   used to keep its crop fractions and per-axis scale when its file came back at a new size, so a
   re-rendered plot stayed stretched or scaled and Check kept flagging it. Now (ui/js/reloadreset.js
   `takeNewFile`, refresh.py `take_new_file` for `mosaic build`), on every way a file is swapped
@@ -1137,7 +1140,7 @@ pre-export check says so.
   the picture's frame size is `shown`, uncropped, with no crop shape; `store.update`/`endLive`
   drop it once that's no longer so (a hand resize or crop; moves and turns don't count), and a
   new version of the file replaces it. Reset and restore are one undo step each.
-- **Character formatting is one model, the runs (2026-12-07, Matthew's report: bold undid
+- **Character formatting is one model, the runs (2026-12-07, the author's report: bold undid
   itself while typing, then came back on clicking away; colour too):** a text is paragraphs of
   runs, and that is all the editor, the ribbon, the panel, the undo history and every export
   know. The editor (a contenteditable `div`, `richtext.js`) only shows runs: `fillEditor` writes a
@@ -1160,7 +1163,7 @@ pre-export check says so.
   reach other fields (it focused and changed the page's name field). Checked by the self-test
   parts `textmodel` and `textformat` and the Mac smoke test's real key presses (`SMOKE text
   formatting`).
-- **Object styles set chosen aspects (2026-12-07, Matthew's decision):** a style used to give an
+- **Object styles set chosen aspects (2026-12-07, the author's decision):** a style used to give an
   object its whole look, so a style meant for line weight also recoloured. Now each style has tick
   boxes for its aspects (objectstyles.js `ASPECT_GROUPS`, drawn from what styles store): Line
   (colour, which carries "no line" and the swatch link; transparency; width; dashes with dash
@@ -1186,7 +1189,7 @@ pre-export check says so.
   - *Fixed with it:* the old match check took a missing `even_dashes` as false; absent is even
     dashes (true), as model.py and the Style tab say. The list's style pictures were empty (the
     shapes were passed to `s()`, which takes no children).
-- **A group's parts move together (2026-12-14, Matthew's report: some parts of a group took
+- **A group's parts move together (2026-12-14, the author's report: some parts of a group took
   bigger steps with the arrow keys than others, and stayed apart):** two causes, both moving a
   part twice. `withRegionLines` (canvas.js) added an area fill's lines to a move even when they
   were already inside a group being moved, so they (and the fill) went twice as far with each
@@ -1203,11 +1206,11 @@ pre-export check says so.
   objects are copied, before the copies are moved. Panel labels and scale bars
   were already placed from their picture, not moved by it, so were never moved twice. Checked by
   the self-test's `groupnudge` part (every kind of object in one group, each way of moving it).
-- **Repository:** `~/Projects/mosaic`, private GitHub repo `matthewwdavis/mosaic`;
+- **Repository:** GitHub repo `matthewwdavis/mosaic` (public since 2026-11-20);
   tests run on Windows and Linux via GitHub Actions (macOS is tested locally).
-  Called FigAssemble, a working name, until 2026-11-03, when Matthew named it mosaic.
-- **Acceptance test for the first version:** rebuild a slide of one of Matthew's manuscript
-  figure decks and match or beat the figure his own script makes from the same R files (from
+  Called FigAssemble, a working name, until 2026-11-03, when the author named it mosaic.
+- **Acceptance test for the first version:** rebuild a slide of one of the author's manuscript
+  figure decks and match or beat the figure the author's own script makes from the same R files (from
   their PDFs, and from their SVGs), using PowerPoint's own export of the slide as the layout
   reference.
 
@@ -1252,7 +1255,7 @@ mosaic/
   (ECMA-376 Part 1) publishes the formulas of all 187 presets; `tools/build_presets.py`
   turns them into `data/presets.json`, and `presets.py` evaluates them in points for each
   frame: paths, the text area, darker/lighter faces (cubes, cylinders) and handle positions.
-  Every preset in a .pptx imports as itself (Matthew's decks use braces, block arrows,
+  Every preset in a .pptx imports as itself (the author's decks use braces, block arrows,
   equals signs...). Items store adjust values as fractions or, for angles, degrees.
 - **Adjust handles** are solved numerically: the engine searches each handle's range for
   the adjust value that puts it nearest the pointer (and polishes two-value handles with

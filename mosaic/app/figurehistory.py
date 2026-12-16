@@ -1,7 +1,6 @@
 """History for mosaic's figures: what the shared History (_labapp/history.py, historyservice.py)
 needs from mosaic. History is on unless the person turns it off in Settings ▸ History (since 9 Dec
-2026, Matthew: "Lets make history on by default so we can remove old code"; it was off until turned
-on before). With History off nothing new is kept, but for a file changed outside mosaic, kept before
+2026, so the older keeping could be removed; it was off until turned on before). With History off nothing new is kept, but for a file changed outside mosaic, kept before
 mosaic saves over it (api._keep_outside); what History has stays, to look at, restore or open as a
 copy. What mosaic kept before History (kept.py's earlier versions and copies kept while editing) is
 no longer kept: History brings those in, for everyone, and kept.py now only reads them.

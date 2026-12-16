@@ -94,7 +94,7 @@ def _strings(operands) -> list[bytes]:
 
 
 # The operators collect_codes reads. pikepdf passes on only these (QPDF skips the rest in C++), so a
-# dense R plot's millions of path operators never become Python objects: main_figures_v8.mff's PDF
+# dense R plot's millions of path operators never become Python objects: birch_figures_v8.mff's PDF
 # export spent 35 of its 40 s here reading every operator, 0.7 s like this (9 Dec 2026)
 TEXT_OPERATORS = "Tf Tj TJ ' \" Do"
 

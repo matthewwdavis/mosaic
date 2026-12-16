@@ -21,7 +21,7 @@ import {
   fmt, pointInPoly, rotate, roundStep, s, shapeCatalog, svgMatrix, translate, uid,
 } from "./util.js";
 
-// The zoom's limits: 5% to 4000% (Matthew raised the top from 3200%, 27 Nov 2026)
+// The zoom's limits: 5% to 4000% (the top raised from 3200% on 27 Nov 2026)
 export const ZOOM_MIN = 0.05, ZOOM_MAX = 40;
 const HANDLE = 8;             // handle size, CSS px
 const SNAP_PX = 6;            // snapping distance, CSS px
@@ -430,7 +430,7 @@ export const canvas = {
   // which the PNG, TIFF and JPEG exports are drawn from too, so what's on screen is what's exported.
   // R lays out a plot's PDF and SVG a little differently (an italic "P." is ~0.6 pt wider in its
   // PDF), so a plot saved as both shows its PDF. "Export from" (it.source) picks the copy for every
-  // export, and so for the screen too. View ▸ Show Plots from Their SVG Copies (and Settings; plot_preview_svg)
+  // export, and so for the screen too. SVG copies (View tab, View menu and Settings; plot_preview_svg)
   // shows the SVG instead, as the SVG and PowerPoint exports use it
   previewVariant(asset, it) {
     const v = asset.variants;

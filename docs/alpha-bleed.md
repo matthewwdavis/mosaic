@@ -9,8 +9,8 @@ mask). Apple's renderer (Preview) combines them before scaling, so nothing shows
 Chrome, prose, and mosaic's own PNG/TIFF/JPEG export and PDF previews) scales them separately,
 so the hidden black leaks into the soft edges and draws thin grey outlines around light shapes.
 
-Matthew's `main_figures_v2`, page 3 panel b (39 leaf and fade pictures) showed it in Chrome and
-prose. So did his PNG export of that page, which PDFium draws. Page 2 has a grey box edge too.
+A five-page figure with a panel of 39 leaf and fade pictures showed it in Chrome and prose. So
+did its PNG export, which PDFium draws. A white box on another page had a grey edge too.
 
 ## What mosaic does now
 
@@ -43,28 +43,38 @@ PDFium draws `/Matte` clean. Apple's renderer ignores it and draws the pre-multi
 is, so the edges go dark in Preview instead (darkest pixel 170 against 217). Bleeding is clean in
 both renderers, so mosaic uses bleeding.
 
-## Evidence (on a scratch copy of main_figures_v2.mosaic)
+## Evidence
 
-In `docs/status/alpha-bleed/`:
+Measured on a scratch copy of that five-page figure:
 
-- `b_sheet_{1,2,6}x.png` show panel b, with PDFium on the top row and Quartz below, before on
-  the left and after on the right. The grey outlines at the leaf stems are gone in PDFium.
-- `leaf_zoom_6x.png` shows one leaf: PDFium before, PDFium after, then Quartz.
-- `png_export_600dpi_before_after.png` shows mosaic's own PNG export of page 3, before on top
-  and after below.
-- `page2_zoom.png` shows a grey box edge on page 2 that was fixed too (PDFium before, PDFium
-  after, then Quartz).
-- `canvas_webkit_vs_pdfium_6x.png` shows the editor's canvas. Panel b shows its SVG in WebKit,
-  which is clean. The PDF-preview path (PDFium) had the fringe before (middle) and is clean
-  after (right).
-- Quartz before vs after, all 5 pages at 2×, and page 3 at 1×, 2× and 6×: **0 pixels differ**.
+- Quartz before vs after, all 5 pages at 2×, and the leaf panel at 1×, 2× and 6×: **0 pixels
+  differ**.
 - Every PDFium pixel that changed on pages 1 and 5 moved closer to Quartz. On pages 2–4 most
   changed pixels moved closer. The rest are places where the two renderers place edges up to a
   pixel apart anyway.
-- Scripts: `proof.py` (renders), `fringe.py`, `render.py` (PDFium and Quartz),
-  `wksnap.py` (a WebKit snapshot), `matte.py`.
 
-## Cost on main_figures_v2 (5 pages, 13 placed files cleaned, 173 images in all)
+The pictures in `docs/status/alpha-bleed/` are of a made-up figure that shows the same thing
+(`madeup.py` makes them: pale birch leaves with a white fade over one tip, and a white label box
+over a row of cells, each saved as `cairo_pdf` saves a picture, with black hidden under the
+see-through pixels). "Before" is that PDF as placed, which export embedded unchanged; "after" is
+the cleaned copy export embeds now. On it, Quartz before vs after differs by 0 at 1×, 2× and 6×,
+and PDFium's grey edge pixels (white in Quartz, 40 or more darker in PDFium) go from 54 to 0 at 1×
+and from 30 to 0 at 2×.
+
+- `b_sheet_{1,2,6}x.png` show the leaves, with PDFium on the top row and Quartz below, before on
+  the left and after on the right. The grey outlines round the leaves are gone in PDFium.
+- `leaf_zoom_6x.png` shows one leaf: PDFium before, PDFium after, then Quartz.
+- `png_export_600dpi_before_after.png` shows the leaves as the PNG export draws them at 600 dpi,
+  before on top and after below.
+- `page2_zoom.png` shows the white box's grey edge, fixed too (PDFium before, PDFium after, then
+  Quartz).
+- `canvas_webkit_vs_pdfium_6x.png` shows the editor's canvas: the leaf's SVG copy in WebKit, which
+  is clean, then the PDF-preview path (PDFium), with the fringe before (middle) and clean after
+  (right).
+- Scripts: `proof.py` and `fringe.py` (the measurements on the real figure), `madeup.py` (the
+  pictures), `render.py` (PDFium and Quartz), `wksnap.py` (a WebKit snapshot), `matte.py`.
+
+## Cost on the five-page figure (13 placed files cleaned, 173 images in all)
 
 | | main | this branch |
 |---|---|---|
