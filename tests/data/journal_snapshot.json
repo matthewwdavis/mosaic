@@ -16,14 +16,14 @@
    "any_width": true,
    "max_width_mm": 180.0,
    "note": "Any size on a US Letter page's text area: up to 7 in (177.8 mm) wide and 9.5 in (241.3 mm) tall, legend aside; up to 180 mm wide, printed scaled to the 7 in text width. One column (3.375 in, 85.7 mm) and full width are presets for prose's in-house bioRxiv two-column template.",
-   "source": "Matthew's choice for prose's in-house bioRxiv template (2026-11-16): a US Letter page with 0.75 in margins, as the original template has, and 180 mm figures, which he has posted there; bioRxiv itself sets no figure sizes",
+   "source": "A house choice for prose's in-house bioRxiv template (2026-11-16): a US Letter page with 0.75 in margins, as the original template has, and figures up to 180 mm wide (Nature's double column); bioRxiv itself sets no figure sizes",
    "labels": {
     "font": "Helvetica",
     "size": 8.0,
     "bold": true,
     "case": "lower",
     "form": "a",
-    "source": "Matthew's choice for bioRxiv (2026-11-16): bold lower-case a, b, c in 8 pt Helvetica, as his posted figures have them and prose's bioRxiv (in house) legends letter them, (a)",
+    "source": "A house choice for bioRxiv (2026-11-16): bold lower-case a, b, c in 8 pt Helvetica, as Nature's figures have them and prose's bioRxiv (house style) legends letter them, (a)",
     "measured": false
    },
    "text": {
@@ -1140,7 +1140,7 @@
     "bold": true,
     "case": "lower",
     "form": "a",
-    "source": "Matthew's choice for bioRxiv (2026-11-16): bold lower-case a, b, c in 8 pt Helvetica, as his posted figures have them and prose's bioRxiv (in house) legends letter them, (a)",
+    "source": "A house choice for bioRxiv (2026-11-16): bold lower-case a, b, c in 8 pt Helvetica, as Nature's figures have them and prose's bioRxiv (house style) legends letter them, (a)",
     "measured": false
    },
    "text": {
@@ -1181,6 +1181,454 @@
     "embed_fonts": false,
     "no_alpha": false,
     "source": "bioRxiv sets no rules for figures (a preprint is posted as the authors' own PDF): any of mosaic's files, in RGB or CMYK, to place in the manuscript"
+   }
+  },
+  "Cell": {
+   "labels": {
+    "font": "Arial",
+    "size": 9.0,
+    "bold": true,
+    "case": "upper",
+    "form": "a",
+    "source": "Cell Press figure guidelines: capital letters; size and weight measured from a published figure (PMC11813165, 2025): 9 pt bold",
+    "measured": true
+   },
+   "text": {
+    "min_pt": 6.0,
+    "max_pt": 8.0,
+    "fonts": [
+     "Arial"
+    ],
+    "fonts_only": true,
+    "about": true,
+    "source": "Cell Press figure guidelines: text about 6–8 pt; Arial only"
+   },
+   "lines": {
+    "min_pt": 0.5,
+    "max_pt": 1.5,
+    "about": false,
+    "source": "Cell Press figure guidelines (Cell's page links to them): line weights 0.5–1.5 pt"
+   },
+   "pictures": {
+    "photo": 300.0,
+    "combination": 300.0,
+    "line_art": 1000.0,
+    "vector": [],
+    "source": "Cell Press figure guidelines: colour or greyscale figures at least 300 dpi, line art at least 1,000 dpi"
+   },
+   "export": {
+    "formats": [
+     "tiff",
+     "pdf",
+     "eps",
+     "jpeg"
+    ],
+    "colour": "rgb",
+    "max_mb": 20.0,
+    "firm": true,
+    "max_dpi": null,
+    "embed_fonts": true,
+    "no_alpha": false,
+    "source": "Cell Press figure guidelines: TIFF or PDF preferred, EPS and JPEG accepted; RGB; at most 20 MB a figure; fonts embedded"
+   }
+  },
+  "G3": {
+   "labels": {
+    "font": "Helvetica",
+    "size": 10.0,
+    "bold": true,
+    "case": "lower",
+    "form": "a",
+    "source": "G3 author guidelines: lowercase a, b, c at the top left; size and weight measured from a published figure (PMC12836119, 2025): 10 pt Helvetica Bold",
+    "measured": true
+   },
+   "text": {
+    "min_pt": null,
+    "max_pt": null,
+    "fonts": [],
+    "fonts_only": false,
+    "about": false,
+    "source": "G3's guidelines set no sizes or fonts for figure text"
+   },
+   "lines": {
+    "min_pt": 0.25,
+    "max_pt": 1.0,
+    "about": false,
+    "source": "OUP's guidance for preparing artwork (the journal's page refers authors to OUP's for the rest): line thickness 0.25–1 pt"
+   },
+   "pictures": {
+    "photo": 350.0,
+    "combination": 600.0,
+    "line_art": 600.0,
+    "vector": [],
+    "source": "G3's guidelines: printed pictures at least 350 dpi, line art at least 600 dpi (1200 for complex or fine line art); OUP's guidance for preparing artwork: combination half-tones 600–900 dpi"
+   },
+   "export": {
+    "formats": [
+     "tiff",
+     "pdf",
+     "eps",
+     "svg",
+     "png"
+    ],
+    "colour": "rgb_preferred",
+    "max_mb": null,
+    "firm": true,
+    "max_dpi": null,
+    "embed_fonts": true,
+    "no_alpha": false,
+    "source": "G3's guidelines: TIFF and other raster files, PDF for vector figures, not Word, AI or JPEG; OUP's guidance for preparing artwork: EPS, SVG and PNG too, RGB recommended, fonts embedded"
+   }
+  },
+  "Genetics": {
+   "labels": {
+    "font": "Helvetica",
+    "size": 10.0,
+    "bold": true,
+    "case": "lower",
+    "form": "a",
+    "source": "Genetics author guidelines: lowercase a, b, c at the top left; size and weight measured from a published figure (PMC12693585, 2025): 10 pt bold",
+    "measured": true
+   },
+   "text": {
+    "min_pt": null,
+    "max_pt": null,
+    "fonts": [],
+    "fonts_only": false,
+    "about": false,
+    "source": "Genetics's guidelines set no sizes or fonts for figure text"
+   },
+   "lines": {
+    "min_pt": 0.25,
+    "max_pt": 1.0,
+    "about": false,
+    "source": "OUP's guidance for preparing artwork (the journal's page refers authors to OUP's for the rest): line thickness 0.25–1 pt"
+   },
+   "pictures": {
+    "photo": 350.0,
+    "combination": 600.0,
+    "line_art": 600.0,
+    "vector": [],
+    "source": "Genetics's guidelines: printed pictures at least 350 dpi, line art at least 600 dpi (1200 for complex or fine line art); OUP's guidance for preparing artwork: combination half-tones 600–900 dpi"
+   },
+   "export": {
+    "formats": [
+     "tiff",
+     "pdf",
+     "eps",
+     "svg",
+     "png"
+    ],
+    "colour": "rgb_preferred",
+    "max_mb": null,
+    "firm": true,
+    "max_dpi": null,
+    "embed_fonts": true,
+    "no_alpha": false,
+    "source": "Genetics's guidelines: TIFF and other raster files, PDF for vector figures, not Word, AI or JPEG; OUP's guidance for preparing artwork: EPS, SVG and PNG too, RGB recommended, fonts embedded"
+   }
+  },
+  "Genome Biology": {
+   "labels": {
+    "font": "Helvetica",
+    "size": 10.0,
+    "bold": true,
+    "case": "upper",
+    "form": "a",
+    "source": "Genome Biology's guidelines don't say; measured from a published figure (PMC12849586, 2025): 10 pt bold capitals",
+    "measured": true
+   },
+   "text": {
+    "min_pt": null,
+    "max_pt": null,
+    "fonts": [],
+    "fonts_only": false,
+    "about": false,
+    "source": "Genome Biology's guidelines ask only that text be legible at 85 or 170 mm wide"
+   },
+   "lines": {
+    "min_pt": 0.25,
+    "max_pt": null,
+    "about": false,
+    "source": "Genome Biology's guidelines: all lines wider than 0.25 pt at 85 or 170 mm wide"
+   },
+   "pictures": {
+    "photo": 300.0,
+    "combination": 300.0,
+    "line_art": 300.0,
+    "vector": [],
+    "source": "Genome Biology's guidelines: about 300 dpi at the final size"
+   },
+   "export": {
+    "formats": [
+     "pdf",
+     "eps",
+     "pptx",
+     "tiff",
+     "jpeg",
+     "png"
+    ],
+    "colour": "either",
+    "max_mb": 10.0,
+    "firm": true,
+    "max_dpi": null,
+    "embed_fonts": true,
+    "no_alpha": false,
+    "source": "Genome Biology's guidelines: EPS, PDF, PowerPoint, TIFF, JPEG or PNG (or Word, BMP, CDX); no colour mode stated; figures at most 10 MB; fonts embedded"
+   }
+  },
+  "Genome Research": {
+   "labels": {
+    "font": "Helvetica",
+    "size": 12.0,
+    "bold": true,
+    "case": "upper",
+    "form": "a",
+    "source": "Genome Research's digital art guidelines (final figures): capital A, B, C, 12 pt bold, Helvetica or Arial",
+    "measured": false
+   },
+   "text": {
+    "min_pt": 8.0,
+    "max_pt": 10.0,
+    "fonts": [
+     "Helvetica",
+     "Arial"
+    ],
+    "fonts_only": false,
+    "about": false,
+    "source": "Genome Research's guidelines: 8–10 pt, Helvetica or Arial"
+   },
+   "lines": {
+    "min_pt": 0.25,
+    "max_pt": null,
+    "about": false,
+    "source": "Genome Research's digital art guidelines: rules 0.25 pt or heavier"
+   },
+   "pictures": {
+    "photo": 300.0,
+    "combination": 600.0,
+    "line_art": 1000.0,
+    "vector": [],
+    "source": "Genome Research's digital art guidelines: halftones 300 dpi, combination halftones 600–900 dpi, line art 1000–1200 dpi, at publication size"
+   },
+   "export": {
+    "formats": [
+     "tiff",
+     "eps",
+     "pdf",
+     "jpeg"
+    ],
+    "colour": "rgb",
+    "max_mb": null,
+    "firm": true,
+    "max_dpi": null,
+    "embed_fonts": true,
+    "no_alpha": false,
+    "source": "Genome Research's digital art guidelines: TIFF, EPS, PDF, JPEG or AI only; original RGB colour; fonts embedded"
+   }
+  },
+  "Heredity": {
+   "labels": {
+    "font": "Helvetica",
+    "size": 9.0,
+    "bold": true,
+    "case": "upper",
+    "form": "a",
+    "source": "Heredity's guidelines don't say; measured from a published figure (PMC13031541, 2025): 9 pt bold capitals",
+    "measured": true
+   },
+   "text": {
+    "min_pt": 5.0,
+    "max_pt": 7.0,
+    "fonts": [
+     "Helvetica",
+     "Arial"
+    ],
+    "fonts_only": false,
+    "about": false,
+    "source": "Springer Nature's artwork guide (linked from Heredity's): 5–7 pt, sans-serif, preferably Helvetica or Arial"
+   },
+   "lines": {
+    "min_pt": null,
+    "max_pt": null,
+    "about": false,
+    "source": "Heredity's house style asks for rules no thinner than 1 pt without saying whether that covers figure lines, and its artwork guide gives no line widths, so Check uses mosaic's 0.25 pt"
+   },
+   "pictures": {
+    "photo": 300.0,
+    "combination": null,
+    "line_art": null,
+    "vector": [
+     "line_art",
+     "combination"
+    ],
+    "source": "Nature Portfolio's guide to preparing final artwork (linked from Heredity's): photos at least 300 dpi; graphs and line art as vector files; text and lines over photos as editable vectors"
+   },
+   "export": {
+    "formats": [
+     "pdf",
+     "eps",
+     "pptx"
+    ],
+    "colour": "rgb",
+    "max_mb": 50.0,
+    "firm": false,
+    "max_dpi": null,
+    "embed_fonts": false,
+    "no_alpha": false,
+    "source": "Nature Portfolio's guide to preparing final artwork: AI, EPS, PDF or editable PowerPoint, not JPEG, PNG or TIFF; RGB; each figure under 50 MB where possible"
+   }
+  },
+  "Horticulture Research": {
+   "labels": {
+    "font": "Arial",
+    "size": 10.0,
+    "bold": true,
+    "case": "upper",
+    "form": "a",
+    "source": "Horticulture Research's guidelines: capital letters A, B, C at each panel's upper left; the look measured in published figures (13 articles, 2026): mostly bold, sans-serif ones in Arial (PMC13102514's, kept as text, 8.95 pt Arial Bold), 10 pt the middle size",
+    "measured": true
+   },
+   "text": {
+    "min_pt": 7.0,
+    "max_pt": null,
+    "fonts": [
+     "Arial",
+     "Times New Roman",
+     "Courier",
+     "Symbol"
+    ],
+    "fonts_only": false,
+    "about": true,
+    "source": "OUP's guidance for preparing artwork (linked from Horticulture Research's guidelines): text no less than 7 pt; Arial, Times New Roman, Courier or Symbol. OUP calls its guide tips rather than strict rules, so Check notes rather than warns"
+   },
+   "lines": {
+    "min_pt": 0.25,
+    "max_pt": 1.0,
+    "about": false,
+    "source": "OUP's guidance for preparing artwork (linked from Horticulture Research's guidelines): line thickness 0.25–1 pt"
+   },
+   "pictures": {
+    "photo": 350.0,
+    "combination": 600.0,
+    "line_art": 600.0,
+    "vector": [],
+    "source": "Horticulture Research's guidelines: printed pictures at least 350 dpi, line art at least 600 dpi (1200 for complex or finely drawn line art); OUP's guidance for preparing artwork: combination half-tones 600–900 dpi"
+   },
+   "export": {
+    "formats": [
+     "tiff",
+     "eps",
+     "pdf",
+     "svg",
+     "png"
+    ],
+    "colour": "rgb_preferred",
+    "max_mb": null,
+    "firm": true,
+    "max_dpi": null,
+    "embed_fonts": true,
+    "no_alpha": false,
+    "source": "Horticulture Research's guidelines: TIFF for photographs; EPS, AI or PDF for charts and diagrams; not Word or JPEG; OUP's guidance for preparing artwork: SVG and PNG too, RGB recommended, fonts embedded"
+   }
+  },
+  "Molecular Biology and Evolution": {
+   "labels": {
+    "font": "Helvetica",
+    "size": 10.0,
+    "bold": true,
+    "case": "lower",
+    "form": "(a)",
+    "source": "MBE's guidelines don't say; measured from a published figure (PMC13696352, 2026): (a), (b) in 10 pt bold",
+    "measured": true
+   },
+   "text": {
+    "min_pt": null,
+    "max_pt": null,
+    "fonts": [],
+    "fonts_only": false,
+    "about": false,
+    "source": "MBE's guidelines set no sizes or fonts for figure text"
+   },
+   "lines": {
+    "min_pt": 0.25,
+    "max_pt": 1.0,
+    "about": false,
+    "source": "OUP's guidance for preparing artwork (MBE's page refers authors to OUP's for the rest): line thickness 0.25–1 pt"
+   },
+   "pictures": {
+    "photo": 300.0,
+    "combination": 600.0,
+    "line_art": 1200.0,
+    "vector": [],
+    "source": "MBE's guidelines: 300 dpi for colour and half-tone artwork, 1200 dpi for line drawings; OUP's guidance for preparing artwork: combination half-tones 600–900 dpi"
+   },
+   "export": {
+    "formats": [
+     "tiff",
+     "eps",
+     "pptx",
+     "pdf",
+     "jpeg"
+    ],
+    "colour": "rgb_preferred",
+    "max_mb": null,
+    "firm": true,
+    "max_dpi": null,
+    "embed_fonts": true,
+    "no_alpha": false,
+    "source": "MBE's guidelines: .tif, .eps, .ppt, .xls, .doc, .pdf, .gif or .jpg; OUP's guidance for preparing artwork: RGB recommended, fonts embedded"
+   }
+  },
+  "Molecular Plant": {
+   "labels": {
+    "font": "Arial",
+    "size": 9.0,
+    "bold": true,
+    "case": "upper",
+    "form": "a",
+    "source": "Molecular Plant's guidelines: capital letters in Helvetica or Arial; size and weight measured from a published Cell figure (Cell Press publishes Molecular Plant, and no Molecular Plant figure PDF could be had; PMC11813165, 2025): 9 pt bold",
+    "measured": true
+   },
+   "text": {
+    "min_pt": 6.0,
+    "max_pt": 8.0,
+    "fonts": [
+     "Helvetica",
+     "Arial"
+    ],
+    "fonts_only": true,
+    "about": true,
+    "source": "Molecular Plant's guidelines: Helvetica or Arial only; text about 6–8 pt (Cell Press figure guidelines)"
+   },
+   "lines": {
+    "min_pt": 0.5,
+    "max_pt": 1.5,
+    "about": false,
+    "source": "Cell Press figure guidelines (Molecular Plant's page links to them): line weights 0.5–1.5 pt"
+   },
+   "pictures": {
+    "photo": 300.0,
+    "combination": 300.0,
+    "line_art": 1000.0,
+    "vector": [],
+    "source": "Molecular Plant's final file checklist: colour figures at least 300 dpi; line art at least 1,000 dpi (Cell Press figure guidelines)"
+   },
+   "export": {
+    "formats": [
+     "tiff",
+     "eps",
+     "pdf",
+     "pptx",
+     "jpeg"
+    ],
+    "colour": "rgb",
+    "max_mb": 20.0,
+    "firm": true,
+    "max_dpi": null,
+    "embed_fonts": true,
+    "no_alpha": false,
+    "source": "Molecular Plant's final file checklist: TIFF, EPS, PDF, AI, PPT or JPG; RGB, at most 20 MB a figure and fonts embedded (Cell Press figure guidelines)"
    }
   },
   "Nature": {
@@ -1237,101 +1685,152 @@
     "source": "Nature's figure guide: vector files (PDF or EPS preferred, SVG accepted), not JPEG, TIFF or PNG; RGB recommended, CMYK accepted; files under 50 MB where possible; fonts embedded"
    }
   },
-  "Science": {
+  "New Phytologist": {
    "labels": {
     "font": "Helvetica",
-    "size": 10.0,
+    "size": 8.0,
     "bold": true,
-    "case": "upper",
-    "form": "a",
-    "source": "Science's manuscript instructions: capital A, B, C, 10 pt bold",
-    "measured": false
+    "case": "lower",
+    "form": "(a)",
+    "source": "New Phytologist author guidelines: bold lowercase (a), (b); size measured from a published figure (PMC13669809, 2026): 8 pt",
+    "measured": true
    },
    "text": {
-    "min_pt": 5.0,
+    "min_pt": null,
     "max_pt": null,
-    "fonts": [
-     "Helvetica"
-    ],
+    "fonts": [],
     "fonts_only": false,
     "about": false,
-    "source": "Science's manuscript instructions: about 7 pt and never below 5 pt; sans-serif, Helvetica preferred"
+    "source": "New Phytologist's guidelines set no sizes or fonts for figure text"
    },
    "lines": {
-    "min_pt": 0.5,
+    "min_pt": 0.7,
+    "max_pt": null,
+    "about": true,
+    "source": "New Phytologist author guidelines: lines about 0.5 mm thick on figures drawn at twice their printed size, so about 0.7 pt printed"
+   },
+   "pictures": {
+    "photo": 300.0,
+    "combination": 600.0,
+    "line_art": 600.0,
+    "vector": [],
+    "source": "Wiley's figure guidelines (New Phytologist refers authors to them): images 300 dpi, line art 600 dpi, and figures with both follow line art"
+   },
+   "export": {
+    "formats": [
+     "pdf",
+     "eps",
+     "tiff",
+     "png",
+     "jpeg",
+     "pptx"
+    ],
+    "colour": "rgb",
+    "max_mb": 10.0,
+    "firm": false,
+    "max_dpi": null,
+    "embed_fonts": false,
+    "no_alpha": false,
+    "source": "New Phytologist author guidelines: RGB; Wiley's figure guidelines: any standard file type after acceptance (SVG isn't among those listed), under 10 MB each preferred"
+   }
+  },
+  "Plant Cell": {
+   "labels": {
+    "font": "Arial",
+    "size": 12.0,
+    "bold": true,
+    "case": "lower",
+    "form": "a",
+    "source": "The Plant Cell author guidelines: panel headers in a sans-serif font, 12 pt bold; lowercase as in its current figures (PMC13711675, 2026; its 2020 figure guide asks for capitals)",
+    "measured": true
+   },
+   "text": {
+    "min_pt": 6.0,
+    "max_pt": null,
+    "fonts": [
+     "Arial",
+     "Helvetica"
+    ],
+    "fonts_only": true,
+    "about": false,
+    "source": "The Plant Cell author guidelines: 8 pt recommended, no smaller than 6 pt; Arial or Helvetica, not Times New Roman or Calibri"
+   },
+   "lines": {
+    "min_pt": 0.25,
+    "max_pt": 1.0,
+    "about": false,
+    "source": "OUP's guidance for preparing artwork (The Plant Cell's pages give no line widths): line thickness 0.25–1 pt"
+   },
+   "pictures": {
+    "photo": 300.0,
+    "combination": 600.0,
+    "line_art": 1000.0,
+    "vector": [],
+    "source": "The Plant Cell author guidelines: at least 300 PPI; its detailed figure guidelines (2020): 600 ppi for line graphs mixed with photographs, 1,000 ppi for line graphs saved as TIFF"
+   },
+   "export": {
+    "formats": [
+     "tiff",
+     "jpeg",
+     "eps"
+    ],
+    "colour": "rgb",
+    "max_mb": null,
+    "firm": true,
+    "max_dpi": null,
+    "embed_fonts": true,
+    "no_alpha": false,
+    "source": "The Plant Cell author guidelines: tif, jpeg or eps (the page dropped PDF in 2026; its 2020 figure guidelines still prefer it); RGB, not CMYK; OUP's guidance for preparing artwork: fonts embedded"
+   }
+  },
+  "PLOS Genetics": {
+   "labels": {
+    "font": "Arial",
+    "size": 12.0,
+    "bold": false,
+    "case": "upper",
+    "form": "a",
+    "source": "PLOS figure guidelines: lettered panels, (A) or (a); the look measured from a published figure (PMC12758814, 2025): 12 pt regular capitals",
+    "measured": true
+   },
+   "text": {
+    "min_pt": 8.0,
+    "max_pt": 12.0,
+    "fonts": [
+     "Arial",
+     "Times",
+     "Times New Roman",
+     "Symbol"
+    ],
+    "fonts_only": true,
+    "about": false,
+    "source": "PLOS figure guidelines: Arial, Times or Symbol only, 8–12 pt"
+   },
+   "lines": {
+    "min_pt": null,
     "max_pt": null,
     "about": false,
-    "source": "Science's manuscript instructions: lines at least 0.5 pt at the final reduced size (its 2022 figure guide says 0.28 pt)"
+    "source": "PLOS figure guidelines set no line widths"
    },
    "pictures": {
     "photo": 300.0,
     "combination": 300.0,
     "line_art": 300.0,
     "vector": [],
-    "source": "Science's revised-manuscript instructions: greyscale and colour images, and line art that isn't vector, at least 300 dpi at final size"
-   },
-   "export": {
-    "formats": [
-     "pdf",
-     "eps",
-     "tiff"
-    ],
-    "colour": "cmyk_preferred",
-    "max_mb": null,
-    "firm": true,
-    "max_dpi": null,
-    "embed_fonts": false,
-    "no_alpha": false,
-    "source": "Science's revised-manuscript instructions: PDF, EPS or AI preferred, TIFF for raster figures, not Word or PowerPoint; its 2022 figure guide asks for CMYK colour unless the paper is online only"
-   }
-  },
-  "Cell": {
-   "labels": {
-    "font": "Arial",
-    "size": 9.0,
-    "bold": true,
-    "case": "upper",
-    "form": "a",
-    "source": "Cell Press figure guidelines: capital letters; size and weight measured from a published figure (PMC11813165, 2025): 9 pt bold",
-    "measured": true
-   },
-   "text": {
-    "min_pt": 6.0,
-    "max_pt": 8.0,
-    "fonts": [
-     "Arial"
-    ],
-    "fonts_only": true,
-    "about": true,
-    "source": "Cell Press figure guidelines: text about 6–8 pt; Arial only"
-   },
-   "lines": {
-    "min_pt": 0.5,
-    "max_pt": 1.5,
-    "about": false,
-    "source": "Cell Press figure guidelines (Cell's page links to them): line weights 0.5–1.5 pt"
-   },
-   "pictures": {
-    "photo": 300.0,
-    "combination": 300.0,
-    "line_art": 1000.0,
-    "vector": [],
-    "source": "Cell Press figure guidelines: colour or greyscale figures at least 300 dpi, line art at least 1,000 dpi"
+    "source": "PLOS figure guidelines: 300–600 dpi for every figure"
    },
    "export": {
     "formats": [
      "tiff",
-     "pdf",
-     "eps",
-     "jpeg"
+     "eps"
     ],
     "colour": "rgb",
-    "max_mb": 20.0,
+    "max_mb": 10.0,
     "firm": true,
-    "max_dpi": null,
+    "max_dpi": 600.0,
     "embed_fonts": true,
-    "no_alpha": false,
-    "source": "Cell Press figure guidelines: TIFF or PDF preferred, EPS and JPEG accepted; RGB; at most 20 MB a figure; fonts embedded"
+    "no_alpha": true,
+    "source": "PLOS figure guidelines: TIFF or EPS only; RGB or greyscale; 300–600 dpi; 10 MB or less; no alpha channels; fonts embedded"
    }
   },
   "PNAS": {
@@ -1389,551 +1888,52 @@
     "source": "PNAS's submission guidelines: TIFF, EPS, PDF or PPT; its Digital Art Guidelines: original RGB colour, fonts embedded"
    }
   },
-  "PLOS Genetics": {
-   "labels": {
-    "font": "Arial",
-    "size": 12.0,
-    "bold": false,
-    "case": "upper",
-    "form": "a",
-    "source": "PLOS figure guidelines: lettered panels, (A) or (a); the look measured from a published figure (PMC12758814, 2025): 12 pt regular capitals",
-    "measured": true
-   },
-   "text": {
-    "min_pt": 8.0,
-    "max_pt": 12.0,
-    "fonts": [
-     "Arial",
-     "Times",
-     "Times New Roman",
-     "Symbol"
-    ],
-    "fonts_only": true,
-    "about": false,
-    "source": "PLOS figure guidelines: Arial, Times or Symbol only, 8–12 pt"
-   },
-   "lines": {
-    "min_pt": null,
-    "max_pt": null,
-    "about": false,
-    "source": "PLOS figure guidelines set no line widths"
-   },
-   "pictures": {
-    "photo": 300.0,
-    "combination": 300.0,
-    "line_art": 300.0,
-    "vector": [],
-    "source": "PLOS figure guidelines: 300–600 dpi for every figure"
-   },
-   "export": {
-    "formats": [
-     "tiff",
-     "eps"
-    ],
-    "colour": "rgb",
-    "max_mb": 10.0,
-    "firm": true,
-    "max_dpi": 600.0,
-    "embed_fonts": true,
-    "no_alpha": true,
-    "source": "PLOS figure guidelines: TIFF or EPS only; RGB or greyscale; 300–600 dpi; 10 MB or less; no alpha channels; fonts embedded"
-   }
-  },
-  "Genetics": {
+  "Science": {
    "labels": {
     "font": "Helvetica",
     "size": 10.0,
     "bold": true,
-    "case": "lower",
-    "form": "a",
-    "source": "Genetics author guidelines: lowercase a, b, c at the top left; size and weight measured from a published figure (PMC12693585, 2025): 10 pt bold",
-    "measured": true
-   },
-   "text": {
-    "min_pt": null,
-    "max_pt": null,
-    "fonts": [],
-    "fonts_only": false,
-    "about": false,
-    "source": "Genetics's guidelines set no sizes or fonts for figure text"
-   },
-   "lines": {
-    "min_pt": 0.25,
-    "max_pt": 1.0,
-    "about": false,
-    "source": "OUP's guidance for preparing artwork (the journal's page refers authors to OUP's for the rest): line thickness 0.25–1 pt"
-   },
-   "pictures": {
-    "photo": 350.0,
-    "combination": 600.0,
-    "line_art": 600.0,
-    "vector": [],
-    "source": "Genetics's guidelines: printed pictures at least 350 dpi, line art at least 600 dpi (1200 for complex or fine line art); OUP's guidance for preparing artwork: combination half-tones 600–900 dpi"
-   },
-   "export": {
-    "formats": [
-     "tiff",
-     "pdf",
-     "eps",
-     "svg",
-     "png"
-    ],
-    "colour": "rgb_preferred",
-    "max_mb": null,
-    "firm": true,
-    "max_dpi": null,
-    "embed_fonts": true,
-    "no_alpha": false,
-    "source": "Genetics's guidelines: TIFF and other raster files, PDF for vector figures, not Word, AI or JPEG; OUP's guidance for preparing artwork: EPS, SVG and PNG too, RGB recommended, fonts embedded"
-   }
-  },
-  "G3": {
-   "labels": {
-    "font": "Helvetica",
-    "size": 10.0,
-    "bold": true,
-    "case": "lower",
-    "form": "a",
-    "source": "G3 author guidelines: lowercase a, b, c at the top left; size and weight measured from a published figure (PMC12836119, 2025): 10 pt Helvetica Bold",
-    "measured": true
-   },
-   "text": {
-    "min_pt": null,
-    "max_pt": null,
-    "fonts": [],
-    "fonts_only": false,
-    "about": false,
-    "source": "G3's guidelines set no sizes or fonts for figure text"
-   },
-   "lines": {
-    "min_pt": 0.25,
-    "max_pt": 1.0,
-    "about": false,
-    "source": "OUP's guidance for preparing artwork (the journal's page refers authors to OUP's for the rest): line thickness 0.25–1 pt"
-   },
-   "pictures": {
-    "photo": 350.0,
-    "combination": 600.0,
-    "line_art": 600.0,
-    "vector": [],
-    "source": "G3's guidelines: printed pictures at least 350 dpi, line art at least 600 dpi (1200 for complex or fine line art); OUP's guidance for preparing artwork: combination half-tones 600–900 dpi"
-   },
-   "export": {
-    "formats": [
-     "tiff",
-     "pdf",
-     "eps",
-     "svg",
-     "png"
-    ],
-    "colour": "rgb_preferred",
-    "max_mb": null,
-    "firm": true,
-    "max_dpi": null,
-    "embed_fonts": true,
-    "no_alpha": false,
-    "source": "G3's guidelines: TIFF and other raster files, PDF for vector figures, not Word, AI or JPEG; OUP's guidance for preparing artwork: EPS, SVG and PNG too, RGB recommended, fonts embedded"
-   }
-  },
-  "Genome Research": {
-   "labels": {
-    "font": "Helvetica",
-    "size": 12.0,
-    "bold": true,
     "case": "upper",
     "form": "a",
-    "source": "Genome Research's digital art guidelines (final figures): capital A, B, C, 12 pt bold, Helvetica or Arial",
+    "source": "Science's manuscript instructions: capital A, B, C, 10 pt bold",
     "measured": false
    },
    "text": {
-    "min_pt": 8.0,
-    "max_pt": 10.0,
+    "min_pt": 5.0,
+    "max_pt": null,
     "fonts": [
-     "Helvetica",
-     "Arial"
+     "Helvetica"
     ],
     "fonts_only": false,
     "about": false,
-    "source": "Genome Research's guidelines: 8–10 pt, Helvetica or Arial"
+    "source": "Science's manuscript instructions: about 7 pt and never below 5 pt; sans-serif, Helvetica preferred"
    },
    "lines": {
-    "min_pt": 0.25,
+    "min_pt": 0.5,
     "max_pt": null,
     "about": false,
-    "source": "Genome Research's digital art guidelines: rules 0.25 pt or heavier"
-   },
-   "pictures": {
-    "photo": 300.0,
-    "combination": 600.0,
-    "line_art": 1000.0,
-    "vector": [],
-    "source": "Genome Research's digital art guidelines: halftones 300 dpi, combination halftones 600–900 dpi, line art 1000–1200 dpi, at publication size"
-   },
-   "export": {
-    "formats": [
-     "tiff",
-     "eps",
-     "pdf",
-     "jpeg"
-    ],
-    "colour": "rgb",
-    "max_mb": null,
-    "firm": true,
-    "max_dpi": null,
-    "embed_fonts": true,
-    "no_alpha": false,
-    "source": "Genome Research's digital art guidelines: TIFF, EPS, PDF, JPEG or AI only; original RGB colour; fonts embedded"
-   }
-  },
-  "Genome Biology": {
-   "labels": {
-    "font": "Helvetica",
-    "size": 10.0,
-    "bold": true,
-    "case": "upper",
-    "form": "a",
-    "source": "Genome Biology's guidelines don't say; measured from a published figure (PMC12849586, 2025): 10 pt bold capitals",
-    "measured": true
-   },
-   "text": {
-    "min_pt": null,
-    "max_pt": null,
-    "fonts": [],
-    "fonts_only": false,
-    "about": false,
-    "source": "Genome Biology's guidelines ask only that text be legible at 85 or 170 mm wide"
-   },
-   "lines": {
-    "min_pt": 0.25,
-    "max_pt": null,
-    "about": false,
-    "source": "Genome Biology's guidelines: all lines wider than 0.25 pt at 85 or 170 mm wide"
+    "source": "Science's manuscript instructions: lines at least 0.5 pt at the final reduced size (its 2022 figure guide says 0.28 pt)"
    },
    "pictures": {
     "photo": 300.0,
     "combination": 300.0,
     "line_art": 300.0,
     "vector": [],
-    "source": "Genome Biology's guidelines: about 300 dpi at the final size"
+    "source": "Science's revised-manuscript instructions: greyscale and colour images, and line art that isn't vector, at least 300 dpi at final size"
    },
    "export": {
     "formats": [
      "pdf",
      "eps",
-     "pptx",
-     "tiff",
-     "jpeg",
-     "png"
+     "tiff"
     ],
-    "colour": "either",
-    "max_mb": 10.0,
+    "colour": "cmyk_preferred",
+    "max_mb": null,
     "firm": true,
-    "max_dpi": null,
-    "embed_fonts": true,
-    "no_alpha": false,
-    "source": "Genome Biology's guidelines: EPS, PDF, PowerPoint, TIFF, JPEG or PNG (or Word, BMP, CDX); no colour mode stated; figures at most 10 MB; fonts embedded"
-   }
-  },
-  "Heredity": {
-   "labels": {
-    "font": "Helvetica",
-    "size": 9.0,
-    "bold": true,
-    "case": "upper",
-    "form": "a",
-    "source": "Heredity's guidelines don't say; measured from a published figure (PMC13031541, 2025): 9 pt bold capitals",
-    "measured": true
-   },
-   "text": {
-    "min_pt": 5.0,
-    "max_pt": 7.0,
-    "fonts": [
-     "Helvetica",
-     "Arial"
-    ],
-    "fonts_only": false,
-    "about": false,
-    "source": "Springer Nature's artwork guide (linked from Heredity's): 5–7 pt, sans-serif, preferably Helvetica or Arial"
-   },
-   "lines": {
-    "min_pt": null,
-    "max_pt": null,
-    "about": false,
-    "source": "Heredity's house style asks for rules no thinner than 1 pt without saying whether that covers figure lines, and its artwork guide gives no line widths, so Check uses mosaic's 0.25 pt"
-   },
-   "pictures": {
-    "photo": 300.0,
-    "combination": null,
-    "line_art": null,
-    "vector": [
-     "line_art",
-     "combination"
-    ],
-    "source": "Nature Portfolio's guide to preparing final artwork (linked from Heredity's): photos at least 300 dpi; graphs and line art as vector files; text and lines over photos as editable vectors"
-   },
-   "export": {
-    "formats": [
-     "pdf",
-     "eps",
-     "pptx"
-    ],
-    "colour": "rgb",
-    "max_mb": 50.0,
-    "firm": false,
     "max_dpi": null,
     "embed_fonts": false,
     "no_alpha": false,
-    "source": "Nature Portfolio's guide to preparing final artwork: AI, EPS, PDF or editable PowerPoint, not JPEG, PNG or TIFF; RGB; each figure under 50 MB where possible"
-   }
-  },
-  "New Phytologist": {
-   "labels": {
-    "font": "Helvetica",
-    "size": 8.0,
-    "bold": true,
-    "case": "lower",
-    "form": "(a)",
-    "source": "New Phytologist author guidelines: bold lowercase (a), (b); size measured from a published figure (PMC13669809, 2026): 8 pt",
-    "measured": true
-   },
-   "text": {
-    "min_pt": null,
-    "max_pt": null,
-    "fonts": [],
-    "fonts_only": false,
-    "about": false,
-    "source": "New Phytologist's guidelines set no sizes or fonts for figure text"
-   },
-   "lines": {
-    "min_pt": 0.7,
-    "max_pt": null,
-    "about": true,
-    "source": "New Phytologist author guidelines: lines about 0.5 mm thick on figures drawn at twice their printed size, so about 0.7 pt printed"
-   },
-   "pictures": {
-    "photo": 300.0,
-    "combination": 600.0,
-    "line_art": 600.0,
-    "vector": [],
-    "source": "Wiley's figure guidelines (New Phytologist refers authors to them): images 300 dpi, line art 600 dpi, and figures with both follow line art"
-   },
-   "export": {
-    "formats": [
-     "pdf",
-     "eps",
-     "tiff",
-     "png",
-     "jpeg",
-     "pptx"
-    ],
-    "colour": "rgb",
-    "max_mb": 10.0,
-    "firm": false,
-    "max_dpi": null,
-    "embed_fonts": false,
-    "no_alpha": false,
-    "source": "New Phytologist author guidelines: RGB; Wiley's figure guidelines: any standard file type after acceptance (SVG isn't among those listed), under 10 MB each preferred"
-   }
-  },
-  "Molecular Plant": {
-   "labels": {
-    "font": "Arial",
-    "size": 9.0,
-    "bold": true,
-    "case": "upper",
-    "form": "a",
-    "source": "Molecular Plant's guidelines: capital letters in Helvetica or Arial; size and weight measured from a published Cell figure (Cell Press publishes Molecular Plant, and no Molecular Plant figure PDF could be had; PMC11813165, 2025): 9 pt bold",
-    "measured": true
-   },
-   "text": {
-    "min_pt": 6.0,
-    "max_pt": 8.0,
-    "fonts": [
-     "Helvetica",
-     "Arial"
-    ],
-    "fonts_only": true,
-    "about": true,
-    "source": "Molecular Plant's guidelines: Helvetica or Arial only; text about 6–8 pt (Cell Press figure guidelines)"
-   },
-   "lines": {
-    "min_pt": 0.5,
-    "max_pt": 1.5,
-    "about": false,
-    "source": "Cell Press figure guidelines (Molecular Plant's page links to them): line weights 0.5–1.5 pt"
-   },
-   "pictures": {
-    "photo": 300.0,
-    "combination": 300.0,
-    "line_art": 1000.0,
-    "vector": [],
-    "source": "Molecular Plant's final file checklist: colour figures at least 300 dpi; line art at least 1,000 dpi (Cell Press figure guidelines)"
-   },
-   "export": {
-    "formats": [
-     "tiff",
-     "eps",
-     "pdf",
-     "pptx",
-     "jpeg"
-    ],
-    "colour": "rgb",
-    "max_mb": 20.0,
-    "firm": true,
-    "max_dpi": null,
-    "embed_fonts": true,
-    "no_alpha": false,
-    "source": "Molecular Plant's final file checklist: TIFF, EPS, PDF, AI, PPT or JPG; RGB, at most 20 MB a figure and fonts embedded (Cell Press figure guidelines)"
-   }
-  },
-  "Plant Cell": {
-   "labels": {
-    "font": "Arial",
-    "size": 12.0,
-    "bold": true,
-    "case": "lower",
-    "form": "a",
-    "source": "The Plant Cell author guidelines: panel headers in a sans-serif font, 12 pt bold; lowercase as in its current figures (PMC13711675, 2026; its 2020 figure guide asks for capitals)",
-    "measured": true
-   },
-   "text": {
-    "min_pt": 6.0,
-    "max_pt": null,
-    "fonts": [
-     "Arial",
-     "Helvetica"
-    ],
-    "fonts_only": true,
-    "about": false,
-    "source": "The Plant Cell author guidelines: 8 pt recommended, no smaller than 6 pt; Arial or Helvetica, not Times New Roman or Calibri"
-   },
-   "lines": {
-    "min_pt": 0.25,
-    "max_pt": 1.0,
-    "about": false,
-    "source": "OUP's guidance for preparing artwork (The Plant Cell's pages give no line widths): line thickness 0.25–1 pt"
-   },
-   "pictures": {
-    "photo": 300.0,
-    "combination": 600.0,
-    "line_art": 1000.0,
-    "vector": [],
-    "source": "The Plant Cell author guidelines: at least 300 PPI; its detailed figure guidelines (2020): 600 ppi for line graphs mixed with photographs, 1,000 ppi for line graphs saved as TIFF"
-   },
-   "export": {
-    "formats": [
-     "tiff",
-     "jpeg",
-     "eps"
-    ],
-    "colour": "rgb",
-    "max_mb": null,
-    "firm": true,
-    "max_dpi": null,
-    "embed_fonts": true,
-    "no_alpha": false,
-    "source": "The Plant Cell author guidelines: tif, jpeg or eps (the page dropped PDF in 2026; its 2020 figure guidelines still prefer it); RGB, not CMYK; OUP's guidance for preparing artwork: fonts embedded"
-   }
-  },
-  "Molecular Biology and Evolution": {
-   "labels": {
-    "font": "Helvetica",
-    "size": 10.0,
-    "bold": true,
-    "case": "lower",
-    "form": "(a)",
-    "source": "MBE's guidelines don't say; measured from a published figure (PMC13696352, 2026): (a), (b) in 10 pt bold",
-    "measured": true
-   },
-   "text": {
-    "min_pt": null,
-    "max_pt": null,
-    "fonts": [],
-    "fonts_only": false,
-    "about": false,
-    "source": "MBE's guidelines set no sizes or fonts for figure text"
-   },
-   "lines": {
-    "min_pt": 0.25,
-    "max_pt": 1.0,
-    "about": false,
-    "source": "OUP's guidance for preparing artwork (MBE's page refers authors to OUP's for the rest): line thickness 0.25–1 pt"
-   },
-   "pictures": {
-    "photo": 300.0,
-    "combination": 600.0,
-    "line_art": 1200.0,
-    "vector": [],
-    "source": "MBE's guidelines: 300 dpi for colour and half-tone artwork, 1200 dpi for line drawings; OUP's guidance for preparing artwork: combination half-tones 600–900 dpi"
-   },
-   "export": {
-    "formats": [
-     "tiff",
-     "eps",
-     "pptx",
-     "pdf",
-     "jpeg"
-    ],
-    "colour": "rgb_preferred",
-    "max_mb": null,
-    "firm": true,
-    "max_dpi": null,
-    "embed_fonts": true,
-    "no_alpha": false,
-    "source": "MBE's guidelines: .tif, .eps, .ppt, .xls, .doc, .pdf, .gif or .jpg; OUP's guidance for preparing artwork: RGB recommended, fonts embedded"
-   }
-  },
-  "Horticulture Research": {
-   "labels": {
-    "font": "Arial",
-    "size": 10.0,
-    "bold": true,
-    "case": "upper",
-    "form": "a",
-    "source": "Horticulture Research's guidelines: capital letters A, B, C at each panel's upper left; the look measured in published figures (13 articles, 2026): mostly bold, sans-serif ones in Arial (PMC13102514's, kept as text, 8.95 pt Arial Bold), 10 pt the middle size",
-    "measured": true
-   },
-   "text": {
-    "min_pt": 7.0,
-    "max_pt": null,
-    "fonts": [
-     "Arial",
-     "Times New Roman",
-     "Courier",
-     "Symbol"
-    ],
-    "fonts_only": false,
-    "about": true,
-    "source": "OUP's guidance for preparing artwork (linked from Horticulture Research's guidelines): text no less than 7 pt; Arial, Times New Roman, Courier or Symbol. OUP calls its guide tips rather than strict rules, so Check notes rather than warns"
-   },
-   "lines": {
-    "min_pt": 0.25,
-    "max_pt": 1.0,
-    "about": false,
-    "source": "OUP's guidance for preparing artwork (linked from Horticulture Research's guidelines): line thickness 0.25–1 pt"
-   },
-   "pictures": {
-    "photo": 350.0,
-    "combination": 600.0,
-    "line_art": 600.0,
-    "vector": [],
-    "source": "Horticulture Research's guidelines: printed pictures at least 350 dpi, line art at least 600 dpi (1200 for complex or finely drawn line art); OUP's guidance for preparing artwork: combination half-tones 600–900 dpi"
-   },
-   "export": {
-    "formats": [
-     "tiff",
-     "eps",
-     "pdf",
-     "svg",
-     "png"
-    ],
-    "colour": "rgb_preferred",
-    "max_mb": null,
-    "firm": true,
-    "max_dpi": null,
-    "embed_fonts": true,
-    "no_alpha": false,
-    "source": "Horticulture Research's guidelines: TIFF for photographs; EPS, AI or PDF for charts and diagrams; not Word or JPEG; OUP's guidance for preparing artwork: SVG and PNG too, RGB recommended, fonts embedded"
+    "source": "Science's revised-manuscript instructions: PDF, EPS or AI preferred, TIFF for raster figures, not Word or PowerPoint; its 2022 figure guide asks for CMYK colour unless the paper is online only"
    }
   },
   "The Plant Journal": {
