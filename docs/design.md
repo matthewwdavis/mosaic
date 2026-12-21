@@ -820,6 +820,22 @@ pre-export check says so.
   Area fills keep finding their area from the lines' centres; only the drawn fill changes.
   PowerPoint export takes such a shape as an exact picture; an area fill's freeform takes the
   drawn area. Pathfinder's skia conversions moved into fillreach.py.
+- **Fused outlines (2026-12-21; a live switch, the author's choice over a one-time command):** a group
+  with `fuse: true` draws its lines, arrows and shapes as one outline (fuse.py); without it nothing
+  changes, so older figures open as they were. The switch, above the properties panel's tabs, groups
+  a loose selection first. `fuse.parts` gives the objects a fused group is drawn as: one freeform
+  where its lowest line or shape was (so a label or picture over it stays over it), each shape's text
+  over that, the rest as they are. The resolver, the PowerPoint writer and Check all go through it,
+  so the editor and every export agree. The look is the top object's, as Unite's is; a line on
+  top gives its colour as the fill and its outline as the line. The freeform's edge is a shape's own
+  path, and round a line half the fused line's width outside what it paints, so the
+  line keeps its thickness inside its outline and the outline keeps its weight. skia-pathops
+  strokes and joins the areas at 64 times their size (its curves are within a quarter of a unit) and
+  keeps curves; shapely checks each result, closes hairline gaps along edges that only touch,
+  and stands in with 0.002 pt straight edges if skia fails. No corner is rounded where outlines meet.
+  In the editor (fuse.js) the merged outline is a drawing of its own among the group's objects, from the
+  engine, moved with the group without being drawn again; the objects' own drawings are hidden but
+  for text, and still take the clicks inside the group.
 - **Clicking through empty shapes (2026-11-03, the author's choices):** a shape with no fill, or a
   fully clear one, is picked only by its line (and its text: the author's choice), so a click inside it
   reaches what's underneath; a fill you can see catches clicks (the author's choice over faint fills too).

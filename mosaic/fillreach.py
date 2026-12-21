@@ -38,18 +38,19 @@ def to_skia(area: list) -> pathops.Path:
 
 
 def from_skia(p: pathops.Path) -> Path:
-    out = Path()
-    for verb, pts in p.segments:
-        if verb == "moveTo":
+    """A skia path's own points (not its `segments`, which join quadratics up and leave out the points
+    between them: a contour of nothing but those, a dot's, then has no point to start from)."""
+    out, verb = Path(), pathops.PathVerb
+    for op, pts in p:
+        if op == verb.MOVE:
             out.move_to(*pts[0])
-        elif verb == "lineTo":
+        elif op == verb.LINE:
             out.line_to(*pts[0])
-        elif verb == "curveTo":
+        elif op == verb.CUBIC:
             out.curve_to(*pts[0], *pts[1], *pts[2])
-        elif verb == "qCurveTo":
-            for (cx, cy), (x, y) in pathops.decompose_quadratic_segment(pts):
-                out.quad_to(cx, cy, x, y)
-        elif verb == "closePath":
+        elif op == verb.QUAD:
+            out.quad_to(*pts[0], *pts[1])
+        elif op == verb.CLOSE:
             out.close()
     return out
 

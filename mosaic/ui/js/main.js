@@ -16,6 +16,7 @@ import {
   idsWithin, noteFollowers, shiftItem, withRegionLines,
 } from "./canvas.js";
 import { contextMenu } from "./contextmenu.js";
+import { fuseSwitch } from "./fuse.js";
 import { gridFor } from "./gridlayout.js";
 import { canHold, copiesOf, editGroup, finishEdits, makeSymbol, placedItems, symbolOf } from "./symbols.js";
 import { middle, panelAt } from "./labels.js";
@@ -2234,11 +2235,12 @@ const app = {
     const x = containerAt(items, place.path)?.list.find((it) => it.id === place.behind);
     return `behind ${x ? itemLabel(x, store.doc) : "the object above"}${g ? `, in ${name}` : ""}`;
   },
-  group() {
+  // (`fuse`: with their outlines fused, from the switch in the properties)
+  group(fuse = false) {
     const ids = new Set(store.selection);
     if (ids.size < 2) return announce("Select two or more objects to group");
-    const g = { id: uid("it"), type: "group", name: "", items: [] };
-    store.update("Group", (doc) => {
+    const g = { id: uid("it"), type: "group", name: "", items: [], ...(fuse ? { fuse: true } : {}) };
+    store.update(fuse ? "Fuse outlines" : "Group", (doc) => {
       const items = store.container(doc);
       const top = Math.max(...items.map((it, i) => (ids.has(it.id) ? i : -1)));
       g.items = items.filter((it) => ids.has(it.id));
@@ -2247,7 +2249,25 @@ const app = {
       rest.splice(at, 1, g);
       items.splice(0, items.length, ...rest);
     }, { select: [g.id] });
-    announce(`Grouped ${g.items.length} objects`);
+    announce(fuse ? `${g.items.length} objects grouped, their outlines fused` : `Grouped ${g.items.length} objects`);
+  },
+  // Fuse outlines (fuse.js): the lines, arrows and shapes selected drawn as one merged outline, or
+  // overlapping again. The switch is the group's; objects not in one yet are grouped
+  fuseNow() { return fuseSwitch(store.selected(), store.scope.map((id) => findDeep(store.page().items, id)).filter(Boolean)); },
+  fuseOutlines(on = null) {
+    const now = this.fuseNow();
+    if (!now) return announce("Select two or more lines, arrows or shapes, or a group of them, to fuse their outlines");
+    const fuse = on ?? !now.on;
+    if (fuse === now.on && !now.mixed) return;
+    if (fuse && now.loose) return this.group(true);
+    const ids = now.groups.map((g) => g.id);
+    store.update(fuse ? "Fuse outlines" : "Stop fusing outlines", (doc) => {
+      for (const id of ids) {
+        const g = findDeep(doc.pages[store.pageIndex].items, id);
+        if (fuse) g.fuse = true; else delete g.fuse;
+      }
+    });
+    announce(fuse ? "Outlines fused" : "Outlines overlap again");
   },
   // Grid layout (gridlayout.js): the selected objects grouped into rows and columns that reflow;
   // attached panel labels stay outside, with their panels
@@ -2475,6 +2495,7 @@ const app = {
       c("copyStyle", { disabled: !sel.length }), c("pasteStyle", { disabled: !this.styleClipboard || locked }),
       "-",
       c("group", { disabled: sel.length < 2 }), c("ungroup", { disabled: !sel.some((it) => it.type === "group") }),
+      c("fuseOutlines", { disabled: !this.fuseNow(), checked: !!this.fuseNow()?.on }),
       c("gridLayout", { disabled: sel.filter((it) => !it.attach).length < 2 }),
       "-",
       c("bringToFront"), c("bringForward"), c("sendBackward"), c("sendToBack"),
@@ -3311,6 +3332,8 @@ app.commands = {
   ...Object.fromEntries(SAME.map(([what, name]) => [sameCommand(what), cmd(`Select same ${name.toLowerCase()}`, () => app.selectSame(what))])),
   group: cmd("Group", () => app.group(), `${M}G`, key("g"), "Group"),
   ungroup: cmd("Ungroup", () => app.ungroup(), `${M}${S}G`, key("g", { shift: true }), "Ungroup"),
+  fuseOutlines: cmd("Fuse outlines: draw the selected lines, arrows and shapes as one merged outline, or overlapping again",
+    () => app.fuseOutlines(), null, null, "Fuse"),
   bringToFront: cmd("Bring to front", () => app.reorder("front"), `${M}${S}]`, (e) => mod(e) && e.shiftKey && (e.key === "]" || e.key === "}"), "To front"),
   bringForward: cmd("Bring forward", () => app.reorder("forward"), `${M}]`, (e) => mod(e) && !e.shiftKey && e.key === "]", "Forward"),
   sendBackward: cmd("Send backward", () => app.reorder("backward"), `${M}[`, (e) => mod(e) && !e.shiftKey && e.key === "[", "Backward"),

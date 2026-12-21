@@ -360,6 +360,8 @@ The author's choices are in brackets.
       everyone at each start while some aren't in yet, History on or off, and never removed; with
       History off nothing new is kept but a file changed outside mosaic; the first save with
       History keeps the file as it was first
+- [x] Fuse outlines (asked 2026-12-21): a group's lines, arrows and shapes drawn as one merged
+      outline by a switch in the properties panel; they stay separate, and overlap again with it off
 - [ ] Release the above as the next version
 
 ## Acceptance test (test slide)

@@ -23,6 +23,7 @@ import { keyLabel, tipOf } from "../../labapp/tips.js";
 import { compareViews } from "./compare.js";
 import { RECENT, SETTLE_MS, colourTools } from "./colourtools.js";
 import { spellingChecks } from "./selftest_spelling.js";
+import { fuseChecks } from "./selftest_fuse.js";
 import { lift, textAt } from "./liftedtext.js";
 
 const MMPT = 72 / 25.4;
@@ -8646,6 +8647,7 @@ export async function run(app, params) {
     if (params.get("only") === "freeform") { await freeformChecks(app); throw ONLY; }
     if (params.get("only") === "areagap") { await areaGapChecks(app); throw ONLY; }
     if (params.get("only") === "objectstyles") { await objectStyleChecks(app, out); throw ONLY; }
+    if (params.get("only") === "fuse") { await fuseChecks(app, { check, until, settle, drag, pointer, screenOf, out }); throw ONLY; }
     if (params.get("only") === "groupnudge") { await groupNudgeChecks(app); throw ONLY; }
     if (params.get("only") === "copyname") { await copyNameChecks(app); throw ONLY; }
     if (params.get("only") === "ribbonfit") { await ribbonFitChecks(app); throw ONLY; }
@@ -9973,6 +9975,7 @@ export async function run(app, params) {
     await freeformChecks(app);
     await areaGapChecks(app);
     await groupNudgeChecks(app);
+    await fuseChecks(app, { check, until, settle, drag, pointer, screenOf, out });
     await copyNameChecks(app);
     await previewExportChecks(app, params, out);
     await objectStyleChecks(app, out);

@@ -8,6 +8,7 @@ import re
 
 from .. import alphableed, picturekind, plottext, vectors
 from ..assets import PDFIUM_LOCK, SourceResolver, get_cache, resolve_link
+from ..fuse import drawn
 from ..geometry import DrawPath
 from .._labapp import journals as _shared_journals
 from ..journals import JOURNALS, MM
@@ -173,9 +174,10 @@ def preflight(doc: dict, options: dict, progress: Progress | None = None) -> dic
     text_cache: dict = {}
     free_smallest = None   # the smallest text on pages whose journal doesn't set one
     free_thinnest = None   # and the thinnest line on pages whose journal sets no line width
-    p.plan(sum(1 for page in sel for _ in iter_items(page.get("items", []))) or 1)
+    shown = [drawn(page.get("items", [])) for page in sel]   # (fused outlines as the one shape they're drawn as)
+    p.plan(sum(1 for items in shown for _ in iter_items(items)) or 1)
     checked = 0
-    for page in sel:
+    for page, page_items in zip(sel, shown):
         pw, ph = float(page["width"]), float(page["height"])
         # The page's size against a journal's: the one asked for, else the page's own journal size
         jname = options["journal"] if "journal" in options else (page.get("preset") or {}).get("journal")
@@ -188,7 +190,7 @@ def preflight(doc: dict, options: dict, progress: Progress | None = None) -> dic
         line_min, line_max = lrules.get("min_pt"), lrules.get("max_pt")
         sizes, fonts = [], {}   # the page's text: (printed size, item, a panel label?); family -> first item
         resolver.use_page(page.get("items", []))
-        for item in iter_items(page.get("items", [])):
+        for item in iter_items(page_items):
             if checked:
                 p.advance(1)   # (the one before: done)
             checked += 1
