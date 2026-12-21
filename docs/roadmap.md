@@ -360,6 +360,9 @@ The author's choices are in brackets.
       everyone at each start while some aren't in yet, History on or off, and never removed; with
       History off nothing new is kept but a file changed outside mosaic; the first save with
       History keeps the file as it was first
+- [x] Groups and several objects turned together (asked 2026-12-21): a round handle above their
+      outline, with one object's snapping and keys; a group keeps its angle, its outline and size
+      along its own sides, and goes back to 0; area fills stay in place as their lines turn or flip
 - [ ] Release the above as the next version
 
 ## Acceptance test (test slide)

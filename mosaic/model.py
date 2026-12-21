@@ -57,8 +57,9 @@ Every item has an `id` and a `type`:
             page's journal writes P values (house_style.p), or as meta.p_letter (p or P) says
 - group    {items: [...], clip, rot}   children keep page coordinates; with clip true it's a clipping
             mask: its last item, a shape, clips the others and isn't drawn. rot: how far the group
-            has turned as a whole since it was made (degrees clockwise), for the editor's Rotation
-            field only; its children already carry the turn, so nothing draws it
+            has turned as a whole since it was made (degrees clockwise), for the editor only: its
+            Rotation field, and its outline, handles and size along its own sides
+            (canvas.turnedFrame). Its children already carry the turn, so nothing draws it
 
 adj     {name: value}: a preset's adjust values as fractions, or degrees for angles (presets.py)
 rounding 0..1: corner rounding of a shape's straight-edged corners (1 = as round as fits)

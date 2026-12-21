@@ -575,6 +575,10 @@ export const canvas = {
       // Only moved: shift what's drawn instead of asking the engine again
       const dx = origin[0] - e.origin[0], dy = origin[1] - e.origin[1];
       e.g.setAttribute("transform", dx || dy ? `translate(${dx} ${dy})` : "");
+      if (it.region?.at && e.regionSeed) {   // (an area found already, its lines back where they were then: carryFills)
+        it.region = { ...it.region, seed: e.regionSeed };
+        delete it.region.at;
+      }
       return;
     }
     this.pending.set(it.id, it);
@@ -597,7 +601,7 @@ export const canvas = {
   },
   async resolveItems(items) {
     // What each item looked like when sent: if it changes meanwhile, it's drawn again
-    const keys = items.map((it) => this.geomKey(it));
+    const keys = items.map((it) => this.geomKey(it)), points = items.map((it) => JSON.stringify(it.region?.at));
     // Area fills need the lines and shapes round them
     const sent = new Set(items.map((it) => it.id)), context = [];
     for (const it of items) {
@@ -618,7 +622,7 @@ export const canvas = {
       // A scale bar's label beside it, its letters a new width: its frame makes room (scalebar.js)
       if (r.label_w != null && items[i].type === "scalebar" && beside(items[i])
         && Math.abs(r.label_w - (items[i].label_w ?? -1)) > 0.005) widths.push([r.id, r.label_w]);
-      if (r.region) areas.push([r.id, r.region]);
+      if (r.region) areas.push([r.id, r.region, points[i]]);
       // An area fill whose lines no longer enclose an area: nothing to draw, but it keeps its last
       // outline, dashed when selected, and the panel says why (areaLost)
       if (items[i].geom === "region") {
@@ -638,13 +642,16 @@ export const canvas = {
           if (it && beside(it)) it.label_w = +lw.toFixed(4);
         }
         // An area fill's box and seed as its area is now; its path is kept for copying it
-        for (const [id, a] of areas) {
+        for (const [id, a, point] of areas) {
           const it = findDeep(doc.pages[store.pageIndex].items, id);
           if (!it) continue;
           it.frame = a.frame;
-          it.region = { ...it.region, seed: a.seed };
           const e = this.els.get(id);
           if (e) e.regionPath = a.path;
+          if (JSON.stringify(it.region?.at) !== point) continue;   // (turned on since: that point still counts, carryFills)
+          it.region = { ...it.region, seed: a.seed };
+          delete it.region.at;
+          if (e) [e.regionAt, e.regionSeed] = [a.at, a.seed];
         }
       });
       this.render({});
@@ -741,8 +748,14 @@ export const canvas = {
       this.drawAttachment(o, sel[0]);
       this.drawLostArea(o, sel[0]);
       this.drawHandles(sel[0]);
-      if (this.op?.type === "rotate") this.drawRotateLabel(o, sel[0]);
+      if (this.op?.type === "rotate" && sel[0].frame) {
+        const [x, y, w, hh] = sel[0].frame;
+        this.drawRotateLabel(o, [x + w / 2, y + hh / 2], sel[0].rot || 0);
+      }
+      if (this.op?.type === "boxrotate") this.drawRotateLabel(o, this.op.mid, this.op.from + this.op.angle);
       if (this.op?.type === "gap") this.drawGapLabel(o, sel[0]);
+    } else if (sel.length > 1 && this.op?.type === "boxrotate") {
+      this.drawBoxTurn(o, sel);
     } else if (sel.length > 1) {
       const key = this.keyObject?.();
       for (const it of sel) {
@@ -752,7 +765,8 @@ export const canvas = {
       const b = itemsBBox(sel);
       if (b) o.append(this.outlineAround([[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]], "sel-outline"));
       for (const hd of this.boxHandles(resizable(sel))) {
-        o.append(s("rect", { class: "handle resize", x: hd.at[0] - HANDLE / 2, y: hd.at[1] - HANDLE / 2, width: HANDLE, height: HANDLE }));
+        o.append(hd.kind === "rotate" ? s("circle", { class: "handle rot", cx: hd.at[0], cy: hd.at[1], r: HANDLE / 2 + 1 })
+          : s("rect", { class: "handle resize", x: hd.at[0] - HANDLE / 2, y: hd.at[1] - HANDLE / 2, width: HANDLE, height: HANDLE }));
       }
     }
     if (this.cropping) this.drawCropHandles();
@@ -872,7 +886,7 @@ export const canvas = {
       const mids = lineMidpoints(it).map((m) => ({ kind: "mid", index: m.index, at: this.toScreen(m.at[0], m.at[1]) }));
       return [...pts, ...mids];
     }
-    if (it.type === "group") return this.boxHandles([it]);
+    if (it.type === "group") return this.boxHandles([it], groupTurn(it));
     if (it.geom === "region") return [];   // an area fill takes its shape from its lines
     const m = frameMatrix(it.frame, it.rot || 0, it.flip_h, it.flip_v);
     const [, , w, h] = it.frame;
@@ -901,18 +915,23 @@ export const canvas = {
     out.push({ kind: "rotate", at: [tx + ux * up, ty + uy * up] });
     return out;
   },
-  // A group's handles, or several objects': eight round their outline as a whole, level and
-  // upright on the page, that resize them together (boxResizeTo). None on a side they have no
-  // length along (a level line has no height to stretch), nor corners then
-  boxHandles(items) {
-    const vis = itemsBBox(items), g = shapeBox(items);
+  // A group's handles, or several objects': eight round their outline as a whole that resize them
+  // together (boxResizeTo), and the round one above it that turns them (boxTurnTo). Along the
+  // group's own sides once it's turned (rot: groupTurn); several objects' stay level and upright on
+  // the page. None on a side they have no length along (a level line has no height to stretch),
+  // nor corners then
+  boxHandles(items, rot = 0) {
+    const vis = turnedFrame(items, rot), g = turnedFrame(items, rot, false);
     if (!vis || !g) return [];
-    const wide = g[2] - g[0] > 1e-6, tall = g[3] - g[1] > 1e-6;
-    const [x0, y0] = this.toScreen(vis[0], vis[1]), [x1, y1] = this.toScreen(vis[2], vis[3]);
-    const xs = { w: x0 - SEL_GAP, e: x1 + SEL_GAP, "": (x0 + x1) / 2 }, ys = { n: y0 - SEL_GAP, s: y1 + SEL_GAP, "": (y0 + y1) / 2 };
-    return ["nw", "n", "ne", "e", "se", "s", "sw", "w"]
+    const wide = g.frame[2] > 1e-6, tall = g.frame[3] > 1e-6;
+    const [mx, my] = this.toScreen(...vis.mid), hw = (vis.frame[2] / 2) * this.k, hh = (vis.frame[3] / 2) * this.k, m = rotate(rot);
+    const at = (x, y) => { const [dx, dy] = apply(m, x, y); return [mx + dx, my + dy]; };
+    const out = ["nw", "n", "ne", "e", "se", "s", "sw", "w"]
       .filter((d) => (wide || !/[ew]/.test(d)) && (tall || !/[ns]/.test(d)))
-      .map((dir) => ({ kind: "resize", dir, box: true, at: [xs[dir.replace(/[ns]/, "")], ys[dir.replace(/[ew]/, "")]] }));
+      .map((dir) => ({ kind: "resize", dir, box: true, rot,
+        at: at(dir.includes("w") ? -hw - SEL_GAP : dir.includes("e") ? hw + SEL_GAP : 0, dir.includes("n") ? -hh - SEL_GAP : dir.includes("s") ? hh + SEL_GAP : 0) }));
+    if (turnable(items).length) out.push({ kind: "rotate", box: true, rot, at: at(0, -hh - SEL_GAP - ROT_OFFSET) });
+    return out;
   },
   // A scale bar's handles: its length comes from its picture's scale, so none to resize it; a
   // diamond where its letters start (drag it to move them nearer the bar or further off; beside
@@ -943,7 +962,8 @@ export const canvas = {
       o.append(s("polyline", { class: "sel-outline line",
         points: lineSamples(it).map(([x, y]) => this.toScreen(x, y).join(",")).join(" ") }));
     } else {
-      o.append(this.outlineAround(itemCorners(it), "sel-outline"));
+      const turned = it.type === "group" && turnedFrame([it], groupTurn(it));   // (a turned group: along its own sides)
+      o.append(this.outlineAround(itemCorners(turned || it), "sel-outline"));
     }
     for (const hd of this.handlesFor(it)) {
       if (hd.kind === "rotate") {
@@ -1175,6 +1195,7 @@ export const canvas = {
     if (op.type === "resize") return this.resizeTo(p, e);
     if (op.type === "boxresize") return this.boxResizeTo(p, e);
     if (op.type === "rotate") return this.rotateTo(p, e);
+    if (op.type === "boxrotate") return this.boxTurnTo(p, e);
     if (op.type === "gap") return this.gapTo(p, e);
     if (op.type === "end") return this.endTo(p, e);
     if (op.type === "adjust") return this.adjustTo(p);
@@ -1262,7 +1283,8 @@ export const canvas = {
       if (!add) store.select(id ? [id] : []);
       else if (id && !store.selection.includes(id)) store.select([...store.selection, id]);
     }
-    if (op.type === "boxresize" && op.moved) announce(resizedText(op.orig, op.sx, op.sy, op.looks));
+    if (op.type === "boxresize" && op.moved) announce(resizedText(op.items, op.sx, op.sy, op.looks));
+    else if (op.type === "boxrotate" && op.moved) announce(turnedText(op.items, op.angle));
     else if (op.moved && store.selection.length === 1) announce(describeItem(store.selected()[0], store.doc));
     this.drawOverlay();
   },
@@ -1276,6 +1298,8 @@ export const canvas = {
     } else if (op.type === "resize" && it?.frame && o.frame[2] > 0 && o.frame[3] > 0) {
       const fixed = (lo, hi) => (op.alt ? 0.5 : op.dir.includes(lo) ? 1 : op.dir.includes(hi) ? 0 : 0.5);
       this.onTransform?.({ kind: "resize", sx: it.frame[2] / o.frame[2], sy: it.frame[3] / o.frame[3], anchor: [fixed("w", "e"), fixed("n", "s")] });
+    } else if (op.type === "boxrotate") {
+      this.onTransform?.({ kind: "rotate", angle: op.angle });
     } else if (op.type === "rotate" && it) {
       this.onTransform?.({ kind: "rotate", angle: ((((it.rot || 0) - (o.rot || 0)) % 360) + 540) % 360 - 180 });
     }
@@ -1300,7 +1324,7 @@ export const canvas = {
       if (hd) {
         cursor = hd.kind === "rotate" ? "grab" : (hd.kind === "mid" || hd.kind === "adjust") ? "pointer"
           : hd.kind === "gap" ? (this.gapAcross(store.selected()[0]) ? "col-resize" : "row-resize")
-          : (hd.kind === "end" || hd.kind === "point") ? "move" : resizeCursor(hd.dir, hd.box ? null : store.selected()[0]);
+          : (hd.kind === "end" || hd.kind === "point") ? "move" : resizeCursor(hd.dir, hd.box ? hd : store.selected()[0]);
       }
       else {
         const hit = this.itemAt(p), guide = this.guideOver(pt, hit, e);
@@ -1950,7 +1974,7 @@ export const canvas = {
   startHandle(hd, p, e) {
     const it = store.selected()[0];
     if (hd.kind === "crop") return this.startCropHandle(hd, p);
-    if (hd.box) return this.startBoxResize(hd, p);
+    if (hd.box) return hd.kind === "rotate" ? this.startBoxTurn(hd) : this.startBoxResize(hd, p);
     store.beginLive();
     const orig = JSON.parse(JSON.stringify(it));
     if (hd.kind === "resize") {
@@ -2059,19 +2083,26 @@ export const canvas = {
   // dragged side follows the pointer and the other stays put (Option/Alt: from the middle); a
   // corner keeps their proportions (Shift lets go), a side stretches them one way, pictures too.
   // Text sizes and line widths stay unless Scale text and lines is on (the scale_text_lines
-  // setting), then they scale by the mean of the two ways. Not past the other side: nothing flips
+  // setting), then they scale by the mean of the two ways. Not past the other side: nothing flips.
+  // A turned group resizes along its own sides, so what's worked out here is as if it were level,
+  // turned back about its middle (turned: turnedFrame, back: the pointer that way)
   startBoxResize(hd, p) {
     const sel = store.selected(), items = sel.length > 1 ? resizable(sel) : sel;
-    const box = shapeBox(items), d = hd.dir;
-    if (!items.length || !box) return;
+    const turned = turnedFrame(items, hd.rot || 0, false), d = hd.dir;
+    if (!items.length || !turned) return;
+    const [bx, by, bw, bh] = turned.frame, box = [bx, by, bx + bw, by + bh];
+    const back = mul(translate(bx, by), invert(frameMatrix(turned.frame, turned.rot)));
+    p = apply(back, ...p);
     store.beginLive();
     const grab = [d.includes("w") ? p[0] - box[0] : d.includes("e") ? p[0] - box[2] : 0,
       d.includes("n") ? p[1] - box[1] : d.includes("s") ? p[1] - box[3] : 0];
-    this.op = { type: "boxresize", dir: d, orig: items.map((it) => JSON.parse(JSON.stringify(it))), box, grab, moved: false,
+    const orig = items.map((it) => JSON.parse(JSON.stringify(it)));
+    this.op = { type: "boxresize", dir: d, orig, items: orig, box, turned, back, grab, moved: false,
       label: "Resize", looks: !!this.defaults?.scale_text_lines, sx: 1, sy: 1, anchor: [0.5, 0.5] };
   },
   boxResizeTo(p, e) {
     const op = this.op, d = op.dir, [x0, y0, x1, y1] = op.box, w = x1 - x0, h = y1 - y0;
+    p = apply(op.back, ...p);
     const [qx, qy] = [p[0] - op.grab[0], p[1] - op.grab[1]], [cx, cy] = [(x0 + x1) / 2, (y0 + y1) / 2];
     const alt = e.altKey;
     let sx = 1, sy = 1;
@@ -2084,16 +2115,60 @@ export const canvas = {
     sx = Math.max(sx, w > 1e-6 ? 0.5 / w : 1);
     sy = Math.max(sy, h > 1e-6 ? 0.5 / h : 1);
     const anchor = [alt ? 0.5 : d.includes("w") ? 1 : d.includes("e") ? 0 : 0.5, alt ? 0.5 : d.includes("n") ? 1 : d.includes("s") ? 0 : 0.5];
-    for (const o of op.orig) {
-      const it = findDeep(store.items(), o.id);
-      if (!it) continue;
-      for (const key of Object.keys(it)) delete it[key];
-      Object.assign(it, JSON.parse(JSON.stringify(o)));
-    }
-    const live = op.orig.map((o) => findDeep(store.items(), o.id)).filter(Boolean);
-    scaleTogether(live, sx, sy, anchor, { looks: op.looks, box: op.box });
+    scaleTogether(this.putBack(op.orig), sx, sy, anchor, { looks: op.looks, turned: op.turned });
     Object.assign(op, { sx, sy, anchor, moved: true });
     store.live();
+  },
+  // Objects as they were when a drag began (copies of them), put back to work out its next step;
+  // returns them
+  putBack(orig) {
+    return orig.map((o) => {
+      const it = findDeep(store.items(), o.id);
+      if (!it) return null;
+      for (const key of Object.keys(it)) delete it[key];
+      return Object.assign(it, JSON.parse(JSON.stringify(o)));
+    }).filter(Boolean);
+  },
+  // A group, or several objects, turned together by the round handle above them (boxHandles), about
+  // the middle of their outline, as a typed Rotation turns them (turnTogether). It pulls onto 45°
+  // steps, and Shift keeps to 15° ones, as for one object (rotateTo): a group's own angle, which it
+  // keeps (rot), or how far several objects have gone from where they were, which nothing keeps
+  startBoxTurn(hd) {
+    const sel = store.selected(), group = sel.length === 1, items = turnable(sel), mid = turnMiddle(items);
+    if (!mid) return;
+    store.beginLive();
+    const [hx, hy] = this.toPage(...hd.at), copy = (it) => JSON.parse(JSON.stringify(it));
+    // Everything a turn changes, as it is now: lines left out with an end on what turns, and area
+    // fills that go with their lines, with the point they fill from (carryFills)
+    this.carryFills(store.items(), idsWithin(items), (q) => q);
+    const along = this.turnsAlong(store.items(), idsWithin(items));
+    this.op = { type: "boxrotate", orig: [...items, ...along].map(copy), items: items.map(copy), ids: items.map((it) => it.id), mid,
+      outline: turnedFrame(resizable(sel)), group, from: group ? items[0].rot || 0 : 0, start: Math.atan2(hy - mid[1], hx - mid[0]),
+      angle: 0, moved: false, label: "Rotate" };
+  },
+  boxTurnTo(p, e) {
+    const op = this.op;
+    let to = op.from + ((Math.atan2(p[1] - op.mid[1], p[0] - op.mid[0]) - op.start) * 180) / Math.PI;
+    if (e.shiftKey) to = Math.round(to / 15) * 15;
+    else if (this.snapEnabled(e) && Math.abs(to - Math.round(to / 45) * 45) <= ROT_SNAP) to = Math.round(to / 45) * 45;
+    // (how far from the start, -180 to 180, to a millionth of a degree: what rot is kept to)
+    const angle = Math.round(((((to - op.from) % 360) + 540) % 360 - 180) * 1e6) / 1e6;
+    this.putBack(op.orig);
+    if (angle) this.turnTogether(store.items(), op.ids.map((id) => findDeep(store.items(), id)).filter(Boolean), angle, op.mid);
+    Object.assign(op, { angle, moved: !!angle, snapped: Math.abs(to - Math.round(to / 45) * 45) < 1e-9, pt: this.toScreen(...p) });
+    store.live();
+  },
+  // Several objects while they turn: each one's own outline, and theirs as a whole as it was, turned
+  drawBoxTurn(o, sel) {
+    const op = this.op, turn = turner(op.angle, ...op.mid);
+    for (const it of sel) o.append(it.type === "line" ? this.outline(itemCorners(it), "sel-outline thin") : this.outlineAround(itemCorners(it), "sel-outline thin"));
+    if (op.outline) {
+      const [x, y, w, h] = op.outline.frame, up = (ROT_OFFSET + SEL_GAP) / this.k;
+      o.append(this.outlineAround([[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map(turn), "sel-outline"));
+      const [cx, cy] = this.toScreen(...turn([x + w / 2, y - up]));
+      o.append(s("circle", { class: "handle rot", cx, cy, r: HANDLE / 2 + 1 }));
+    }
+    this.drawRotateLabel(o, op.mid, op.angle, true);
   },
   // Turning by the round handle. Shift keeps to 15° steps; otherwise, while snapping is on (and
   // ⌘ isn't held), the angle pulls onto 0°, 45°, 90°… within ROT_SNAP degrees and turns freely
@@ -2149,19 +2224,20 @@ export const canvas = {
     o.append(label);
   },
   // The angle beside the pointer while an object turns, and on 0°, 45°, 90°… a dashed guide
-  // through its middle along its own up and down, so the snap shows
-  drawRotateLabel(o, it) {
+  // through its middle (mid) along its own up and down, so the snap shows. signed: how far several
+  // objects have turned, either way, rather than an object's own angle
+  drawRotateLabel(o, mid, rot, signed = false) {
     const op = this.op;
-    if (!op.pt || !it?.frame) return;
-    const rot = it.rot || 0;
+    if (!op.pt) return;
     if (op.snapped) {
-      const [x, y, w, h] = it.frame, [cx, cy] = this.toScreen(x + w / 2, y + h / 2);
+      const [cx, cy] = this.toScreen(...mid);
       const [ux, uy] = apply(rotate(rot), 0, -1), reach = Math.hypot(op.pt[0] - cx, op.pt[1] - cy) + 24;
       o.append(s("line", { class: "snap-guide", x1: cx - ux * reach, y1: cy - uy * reach, x2: cx + ux * reach, y2: cy + uy * reach }));
     }
     const r = this.stage.getBoundingClientRect();
     const label = s("text", { class: "guide-label", x: clamp(op.pt[0] + 14, 4, r.width - 60), y: clamp(op.pt[1] - 12, 16, r.height - 6) });
-    label.textContent = `${fmt((Math.round(rot * 10) / 10) % 360, 1)}°`;
+    const shown = Math.round(rot * 10) / 10 || 0;
+    label.textContent = `${fmt(signed ? shown : ((shown % 360) + 360) % 360, 1)}°`;
     o.append(label);
   },
   endTo(p, e) {
@@ -2393,6 +2469,33 @@ export const canvas = {
         else delete link.at;
       }
     }
+  },
+  // Objects turned together by `angle` degrees clockwise about a point, among a page's items: the
+  // round handle above them, a typed Rotation, Rotate 90° and Transform Again all come here. A line
+  // among them stays attached to what turns with it and lets go of anything else (detachMoved); a
+  // line left out keeps its end where the objects still have a point of that kind (keepEnds)
+  turnTogether(page, items, angle, mid) {
+    const ids = idsWithin(items), turn = turner(angle, ...mid);
+    this.carryFills(page, ids, turn);
+    detachMoved(items);
+    for (const it of items) rotateItem(it, angle, ...mid);
+    this.keepEnds(page, ids, turner(angle, 0, 0));
+  },
+  // Area fills whose lines and shapes all turn or mirror (moved: their ids): the point each fills
+  // from goes too (region.at; to: where a point goes), or a fill between two crossing circles would
+  // jump to the part across from it. The engine fills from there, then keeps it its own way
+  // (regions.find). One whose lines only partly move follows them as ever
+  carryFills(page, moved, to) {
+    for (const it of followingFills(page, moved)) {
+      const at = it.region.at || this.els.get(it.id)?.regionAt;
+      if (at) it.region = { ...it.region, at: to(at) };
+    }
+  },
+  // What turning objects changes besides them: lines left out that are attached to them, and area
+  // fills left out whose lines all turn
+  turnsAlong(page, moved) {
+    const ends = allLines(page).filter((l) => [l.start_link, l.end_link].some((k) => k && moved.has(k.item)));
+    return [...ends, ...followingFills(page, moved)].filter((it) => !moved.has(it.id));
   },
   // The way out of the side of an object an end is attached to: [dx, dy], or null
   attachedSide(link, items, at) {
@@ -3378,6 +3481,11 @@ export function resizedText(items, sx, sy, looks) {
   const size = Math.abs(sx - sy) < 1e-9 ? `to ${pct(sx)}` : `to ${pct(sx)} wide and ${pct(sy)} tall`;
   return `Resized ${what} ${size}; text sizes and line widths ${looks ? "scaled with them" : "kept"}`;
 }
+// What turning them did: "Turned the group 30 degrees", "Turned 3 objects 30 degrees anticlockwise, together"
+export function turnedText(items, angle) {
+  const what = items.length > 1 ? `${items.length} objects` : items[0]?.type === "group" ? "the group" : itemLabel(items[0], store.doc);
+  return `Turned ${what} ${+Math.abs(angle).toFixed(1)} degrees${angle < 0 ? " anticlockwise" : ""}${items.length > 1 ? ", together" : ""}`;
+}
 function resizeCursor(dir, it) {
   const base = { n: 0, ne: 45, e: 90, se: 135, s: 180, sw: 225, w: 270, nw: 315 }[dir] ?? 0;
   const a = (((base + (it?.rot || 0)) % 180) + 180) % 180;
@@ -3399,23 +3507,84 @@ export function shiftItem(it, orig, dx, dy) {
 // round and the object turns with it; a line's points turn; a group's parts each do, and the
 // group keeps count of how far it has turned as a whole (rot, shown in its Rotation field). A
 // significance bracket stays level or upright (the engine draws it so): a quarter turn moves its
-// label to the next side round, any other turn just carries its middle round
+// label to the next side round, any other turn just carries its middle round. An area fill takes
+// its shape from its lines, so it's only carried round (its box comes back from the engine), and a
+// grid layout starts where its turned parts now start
 export function rotateItem(it, angle, cx, cy) {
-  // (quarter turns exact, so a line turned upright stays exactly upright)
-  const q = ((angle % 360) + 360) % 360, r = (angle * Math.PI) / 180;
-  const [c, s] = { 0: [1, 0], 90: [0, 1], 180: [-1, 0], 270: [0, -1] }[q] || [Math.cos(r), Math.sin(r)];
-  const turn = ([x, y]) => [cx + (x - cx) * c - (y - cy) * s, cy + (x - cx) * s + (y - cy) * c];
+  const q = ((angle % 360) + 360) % 360, turn = turner(angle, cx, cy);
   if (it.type === "group") {
     it.items.forEach((k) => rotateItem(k, angle, cx, cy));
     it.rot = turnedBy(it.rot, angle);
+    if (it.grid) regrid(it);
   } else if (it.type === "line") it.points = it.points.map(turn);
   else if (it.type === "bracket") turnBracket(it, q % 90 ? 0 : q / 90, turn);
   else {
     const [x, y, w, h] = it.frame;
     const [mx, my] = turn([x + w / 2, y + h / 2]);
     it.frame = [mx - w / 2, my - h / 2, w, h];
-    it.rot = turnedBy(it.rot, angle);
+    if (it.geom !== "region") it.rot = turnedBy(it.rot, angle);
   }
+}
+// Where a point goes, turned by `angle` degrees clockwise about (cx, cy): quarter turns exact, so a
+// line turned upright stays exactly upright
+function turner(angle, cx, cy) {
+  const q = ((angle % 360) + 360) % 360, r = (angle * Math.PI) / 180;
+  const [c, s] = { 0: [1, 0], 90: [0, 1], 180: [-1, 0], 270: [0, -1] }[q] || [Math.cos(r), Math.sin(r)];
+  return ([x, y]) => [cx + (x - cx) * c - (y - cy) * s, cy + (x - cx) * s + (y - cy) * c];
+}
+// A grid layout whose parts have all turned or mirrored starts again where they now start
+function regrid(g) {
+  if (!g.items.length) return;
+  g.grid.origin = itemsBBox(g.items).slice(0, 2);
+  delete g.grid.seen;
+}
+// What Rotate moves of the objects selected: not locked ones, area fills (they follow their lines)
+// or a zoom inset's lines (its box)
+export function turnable(items) { return resizable(items).filter((it) => !it.zoomline); }
+// The angle a group's outline, handles and size fields take: how far it has turned as a whole
+// (rot), so they stay along its own sides. A grid layout lays its parts out level whatever their
+// turn, so its outline stays level too
+export function groupTurn(it) { return (it?.type === "group" && !it.grid && it.rot) || 0; }
+// The outline of objects along axes turned by `rot` degrees, as a turned object's frame: {frame: [x,
+// y, w, h], rot, mid}, null if nothing shows. edges: with lines' half widths, as itemsBBox counts
+// them (without: shapeBox). Its middle stays put however far the objects turn round it, so a
+// group turned and turned back comes back to exactly where it was
+export function turnedFrame(items, rot = 0, edges = true) {
+  let b = rot ? null : edges ? itemsBBox(items) : shapeBox(items);
+  if (rot) {
+    const back = rotate(-rot), ids = idsWithin(items);
+    const add = (it) => {
+      if (it.hidden) return;
+      if (it.type === "group") { it.items.forEach(add); return; }
+      const pad = edges && it.type === "line" && it.stroke ? (it.stroke.width || 1) / 2 : 0;
+      for (const q of it.geom === "region" ? areaPoints(it, ids) : itemCorners(it)) {
+        const [x, y] = apply(back, ...q), at = [x - pad, y - pad, x + pad, y + pad];
+        b = b ? [Math.min(b[0], at[0]), Math.min(b[1], at[1]), Math.max(b[2], at[2]), Math.max(b[3], at[3])] : at;
+      }
+    };
+    items.forEach(add);
+  }
+  if (!b) return null;
+  const w = b[2] - b[0], h = b[3] - b[1], mid = apply(rotate(rot), (b[0] + b[2]) / 2, (b[1] + b[3]) / 2);
+  return { frame: rot ? [mid[0] - w / 2, mid[1] - h / 2, w, h] : [b[0], b[1], w, h], rot, mid };
+}
+// An area fill's own points on the page (its frame is upright, so its corners reach too far once it's
+// turned); none when its lines are there too, as they go round it
+function areaPoints(it, ids) {
+  if ((it.region?.items || []).every((id) => ids.has(id))) return [];
+  const out = [];
+  for (const sub of canvas.els.get(it.id)?.regionPath?.subpaths || []) {
+    for (const [, ...v] of sub.cmds || []) for (let k = 0; k + 1 < v.length; k += 2) out.push([v[k] + it.frame[0], v[k + 1] + it.frame[1]]);
+  }
+  return out.length ? out : itemCorners(it);
+}
+// The point objects turn round: the middle of their outline as a whole, a group's own (turnedFrame)
+export function turnMiddle(items) {
+  return turnedFrame(items, items.length === 1 ? groupTurn(items[0]) : 0)?.mid || null;
+}
+// Area fills whose lines and shapes are all among `moved` (ids)
+function followingFills(page, moved) {
+  return allRegions(page).filter((it) => it.region?.items?.length && it.region.items.every((id) => moved.has(id)));
 }
 // A bracket turned `quarters` quarter turns clockwise (turn: where a point goes). Its frame turns
 // about its middle; across to upright, the ticks keep their length (tick); upright to across, the
@@ -3442,10 +3611,7 @@ export function flipItem(it, axis, at) {
   if (it.type === "group") {
     it.items.forEach((k) => flipItem(k, axis, at));
     if (it.rot) it.rot = turnedBy(-it.rot, 0);
-    if (it.grid && it.items.length) {
-      it.grid.origin = itemsBBox(it.items).slice(0, 2);
-      delete it.grid.seen;
-    }
+    if (it.grid) regrid(it);
     return;
   }
   if (it.type === "line") {
@@ -3454,6 +3620,7 @@ export function flipItem(it, axis, at) {
   }
   const [x, y, w, h] = it.frame;
   it.frame = axis ? [x, 2 * at - y - h, w, h] : [2 * at - x - w, y, w, h];
+  if (it.geom === "region") return;   // (it follows its lines, which mirror)
   if (it.type === "bracket") {
     const swap = axis ? { up: "down", down: "up" } : { left: "right", right: "left" };
     it.dir = swap[it.dir || "up"] || it.dir || "up";
@@ -3488,8 +3655,10 @@ export function angleOf(it) {
 }
 
 // Resize an object by (sx, sy), keeping the point at (fx, fy) of its own box where it is (a
-// turned object along its own sides; a line or group along the page's)
+// turned object along its own sides, a turned group too when it stretches; a line or level group
+// along the page's)
 export function scaleItem(it, sx, sy, [fx, fy]) {
+  if (sx !== sy && groupTurn(it)) return scaleTogether([it], sx, sy, [fx, fy], { turned: turnedFrame([it], groupTurn(it), false) });
   if (it.frame && it.type !== "group") {
     const [, , w, h] = it.frame;
     const [px, py] = apply(frameMatrix(it.frame, it.rot || 0, it.flip_h, it.flip_v), fx * w, fy * h);
@@ -3537,22 +3706,27 @@ export function shapeBox(items) {
 export function resizable(items) { return items.filter((it) => !it.locked && it.geom !== "region"); }
 // Resize objects together as one, by (sx, sy), keeping the point (fx, fy) of their outline as a
 // whole where it is (0, 0 its top left; 1, 1 its bottom right). looks: their text sizes and line
-// widths too (scaleLooks); without, those stay as they are
-export function scaleTogether(items, sx, sy, [fx, fy], { looks = false, box = shapeBox(items) } = {}) {
-  if (!box) return;
-  const ax = box[0] + fx * (box[2] - box[0]), ay = box[1] + fy * (box[3] - box[1]);
+// widths too (scaleLooks); without, those stay as they are. turned: a turned group's outline
+// (turnedFrame), to resize it along its own sides, as if it were level: turned back about its
+// middle, resized and turned again
+export function scaleTogether(items, sx, sy, [fx, fy], { looks = false, turned = turnedFrame(items, 0, false) } = {}) {
+  if (!turned) return;
+  const { frame: [x, y, w, h], rot, mid } = turned;
   for (const it of items) {
-    scaleAbout(it, sx, sy, ax, ay);
+    if (rot) rotateItem(it, -rot, ...mid);
+    scaleAbout(it, sx, sy, x + fx * w, y + fy * h);
+    if (rot) rotateItem(it, rot, ...mid);
     if (looks) scaleLooks(it, Math.sqrt(Math.abs(sx * sy)));
   }
 }
 // The factor that makes objects `want` wide (axis 0) or tall (1) on the page, keeping their
 // proportions: line widths stay unless looks, so their half widths at the edges don't grow with
-// the rest. Null when they have no width (or height) to scale, or `want` is less than those edges
-export function sizeFactor(items, axis, want, looks = false) {
-  const v = itemsBBox(items), g = shapeBox(items);
+// the rest. Null when they have no width (or height) to scale, or `want` is less than those edges.
+// rot: along a turned group's own sides (groupTurn)
+export function sizeFactor(items, axis, want, looks = false, rot = 0) {
+  const v = turnedFrame(items, rot), g = turnedFrame(items, rot, false);
   if (!v || !g) return null;
-  const have = v[axis + 2] - v[axis], geo = g[axis + 2] - g[axis];
+  const have = v.frame[axis + 2], geo = g.frame[axis + 2];
   const k = looks ? (have > 1e-9 ? want / have : null) : (geo > 1e-9 ? (want - (have - geo)) / geo : null);
   return k > 0 ? k : null;
 }

@@ -4,7 +4,9 @@ and shapes encloses, found again from their current geometry every time it's dra
 An area fill is a shape with geom "region" and region {items: [the lines and shapes round it],
 seed: [u, v]}, the seed being a point inside the area as fractions of those items' combined
 box, so it moves and scales with them. Each time the area is found, the seed moves to a point
-well inside it, ready for the next change.
+well inside it, ready for the next change. Turned or mirrored, the seed's fractions would point
+at another place, so the editor gives the point itself for that change: region.at, [x, y] on the
+page (canvas.carryFills), which counts instead of the seed until the area has been found again.
 
 Lines enclose an area along their centre lines; the fill is drawn behind them, so their width
 covers its edge. An open line's ends reach a little past where they stop (half the line's
@@ -268,15 +270,19 @@ def area_at(items: list[dict], point) -> dict | None:
 
 
 def find(region: dict, items: dict) -> dict | None:
-    """An area fill's area now: {path, frame, seed} from its lines and shapes (`items` by id), or
-    None if they no longer enclose an area round its seed."""
+    """An area fill's area now: {path, frame, seed, at} from its lines and shapes (`items` by id), or
+    None if they no longer enclose an area round its seed. at: the seed as a point on the page."""
     lines_by, bridges = _lines_of([items[i] for i in region.get("items", []) if i in items])
     lines = [line for found in lines_by.values() for line in found]
     if not lines:
         return None
     x0, y0, w, h = _box(lines)
-    u, v = region.get("seed", (0.5, 0.5))
-    pt = Point(x0 + u * w, y0 + v * h)
+    at = region.get("at")
+    if isinstance(at, (list, tuple)) and len(at) == 2 and all(isinstance(c, (int, float)) and math.isfinite(c) for c in at):
+        pt = Point(at)
+    else:
+        u, v = region.get("seed", (0.5, 0.5))
+        pt = Point(x0 + u * w, y0 + v * h)
     faces = _faces(lines + bridges)
     face = next((f for f in faces if f.contains(pt)), None)
     if face is None:
@@ -293,7 +299,8 @@ def find(region: dict, items: dict) -> dict | None:
         face = best if edged(best) >= min(2, len(lines_by)) else None
     if face is None:
         return None
-    return {"path": _path(face), "frame": _frame(face), "seed": _seed(face, lines)}
+    seed = _seed(face, lines)
+    return {"path": _path(face), "frame": _frame(face), "seed": seed, "at": [x0 + seed[0] * w, y0 + seed[1] * h]}
 
 
 def _seed(face: Polygon, lines: list[LineString]) -> list[float]:

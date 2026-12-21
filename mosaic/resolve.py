@@ -68,7 +68,7 @@ class Resolved:
     bbox: tuple[float, float, float, float] | None = None
     autofit_frame: list[float] | None = None    # frame an auto-fitted text box should take
     warnings: list[str] = field(default_factory=list)
-    region: dict | None = None                  # an area fill's area now: {seed, frame, path}
+    region: dict | None = None                  # an area fill's area now: {seed, at, frame, path}
     handles: list | None = None                 # a scale bar's text gap handle, in frame coordinates
     label_gap: float | None = None              # a scale bar's gap between its bar and its letters
     label_w: float | None = None                # a scale bar's label beside it: its letters' width
@@ -845,7 +845,7 @@ class Resolver:
             body = reach_fill([(found["path"], True)], lines, item.get("fill_reach")) or found["path"]
             r.prims.append(DrawPath(body, fill=fill, meta={"role": "body", "item": item.get("id")}))
         r.prims = with_outline(r.prims, item.get("outline"), [(found["path"], True)] if fill is not None else None)
-        r.region = {"seed": found["seed"], "frame": found["frame"],
+        r.region = {"seed": found["seed"], "at": found["at"], "frame": found["frame"],
                     "path": regions.custom_path(found["path"], found["frame"])}
         return r
 
