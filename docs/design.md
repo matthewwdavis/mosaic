@@ -826,8 +826,10 @@ pre-export check says so.
   a loose selection first. `fuse.parts` gives the objects a fused group is drawn as: one freeform
   where its lowest line or shape was (so a label or picture over it stays over it), each shape's text
   over that, the rest as they are. The resolver, the PowerPoint writer and Check all go through it,
-  so the editor and every export agree. The look is the top object's, as Unite's is; a line on
-  top gives its colour as the fill and its outline as the line. The freeform's edge is a shape's own
+  so the editor and every export agree. The look is the top shape's, as Unite's is, or
+  the top line's if it has an outline (its colour is the fill, its outline the line). A plain line has
+  no line round it to give, and an arrow is often drawn after the boxes it joins, so on top of them it
+  doesn't turn them all its colour. The freeform's edge is a shape's own
   path, and round a line half the fused line's width outside what it paints, so the
   line keeps its thickness inside its outline and the outline keeps its weight. skia-pathops
   strokes and joins the areas at 64 times their size (its curves are within a quarter of a unit) and

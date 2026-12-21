@@ -47,14 +47,14 @@ export async function fuseChecks(app, h) {
   check(sw && !sw.checked && !sw.indeterminate && sw.closest(".insp-head") && sw.getBoundingClientRect().height > 0,
     "a line, an arrow and a shape selected together have a Fuse outlines switch above the tabs, off to start");
   const tip = tipOf(sw.closest(".field"));
-  check(tip?.name === "Fuse outlines" && /one on top/.test(tip.desc) && /overlap again/.test(tip.desc), "its callout says what it does and whose look is used", JSON.stringify(tip));
+  check(tip?.name === "Fuse outlines" && /top shape/.test(tip.desc) && /overlap again/.test(tip.desc), "its callout says what it does and whose look is used", JSON.stringify(tip));
   sw.click();
   await until(() => one(store.selected()[0] || { id: "" })?.firstChild);
   await settle();
   const g = store.selected()[0];
   check(g?.type === "group" && g.fuse === true && g.items.map((x) => x.id).join() === "fuL,fuA,fuB" && box()?.checked,
     "switched on, they're a group with its outlines fused, still three objects, the switch ticked", JSON.stringify(g?.items?.map((x) => x.id)));
-  check(/on top: “Gene”|on top: Rectangle/.test(document.querySelector("#inspector .fuse-strip .hint")?.textContent || ""), "the properties name the object whose look it has",
+  check(/fill and line of (“Gene”|Rectangle)/.test(document.querySelector("#inspector .fuse-strip .hint")?.textContent || ""), "the properties name the object whose look it has",
     document.querySelector("#inspector .fuse-strip .hint")?.textContent);
   // 3. One outline is drawn, in the look of the one on top, where its objects were; their own drawings don't show, their text does
   const paths = [...one(g).querySelectorAll("path")];
@@ -102,15 +102,22 @@ export async function fuseChecks(app, h) {
   check(/#009e73/.test(one(g).querySelector("path").getAttribute("style")), "changing the top one's fill changes the outline's");
   store.undo();
   await settle();
-  // A shape with no fill of its own, drawn in another's colour: a click in there picks it too
-  const inside = () => findDeep(store.doc.pages[store.pageIndex].items, g.id).items;
-  store.update("Line on top", () => { const items = inside(), i = items.findIndex((x) => x.id === "fuB"); items[i].fill = null; items.unshift(...items.splice(i, 1)); });
+  // A plain line on top leaves the look to the shape; one with an outline has a look to give. A shape
+  // with no fill of its own, drawn in another's colour: a click in there picks it too
+  const parts = () => findDeep(store.doc.pages[store.pageIndex].items, g.id).items;
+  const colour = () => one(g).querySelector("path").getAttribute("style");
+  store.update("Line on top", () => { const items = parts(), i = items.findIndex((x) => x.id === "fuB"); items.unshift(...items.splice(i, 1)); });
   store.select([]);
   await settle();
-  const colour = one(g).querySelector("path").getAttribute("style");
+  const plain = colour();
+  store.update("Outlined line", () => { parts()[0].fill = null; parts()[2].outline = { color: "#0072b2", width: 1 }; });
+  await settle();
+  const outlined = colour();
   await click([116, 101]);
-  check(/fill:#000000/.test(colour) && store.selection.join() === "fuB",
-    "with a line on top its colour fills the outline, and a click there picks the unfilled shape under it", `${colour} ${store.selection.join()}`);
+  check(/fill:#ffd700/.test(plain) && /fill:#000000/.test(outlined) && store.selection.join() === "fuB",
+    "a plain line on top leaves the look to the shape, an outlined one gives its colour; a click in it picks an unfilled shape there",
+    `${plain} | ${outlined} | ${store.selection.join()}`);
+  store.undo();
   store.undo();
   await settle();
   store.exitGroup();

@@ -5,8 +5,9 @@ switching it off gives their own look back).
 A fused group is drawn as other objects would be (parts): one freeform shape where its lowest
 line or shape was, each shape's text over it, and what can't fuse (pictures, text boxes, area
 fills, scale bars, clipping masks...) as it is. Every writer and the editor draw those, so they
-agree. The freeform takes the top object's look. A line on top gives its own colour as the fill
-and its outline as the line round it.
+agree. The freeform takes the look of the top one with a fill and line to give (leader): a shape, or
+a line with an outline, whose colour is the fill and its outline the line round it. A plain line gives
+its colour only where there's nothing else, so an arrow drawn over a box doesn't black it out.
 
 Where the edge runs: a shape's own path (the middle of its line), and round a line, its arrowheads
 and a shape with an outline but no line, outside what they paint by half the fused line's width,
@@ -124,7 +125,7 @@ def fused(fusing: list[dict]) -> dict | None:
 @functools.lru_cache(maxsize=256)
 def _fused(key: str) -> dict | None:
     fusing = json.loads(key)
-    look = look_of(fusing[-1])
+    look = look_of(leader(fusing))
     width = float((look.get("stroke") or {}).get("width", 0.0))
     objects = [a for a in (_area(it, width) for it in fusing) if a]
     path = union(objects)
@@ -136,8 +137,16 @@ def _fused(key: str) -> dict | None:
             "path": custom_path(path, frame, stroke=True), **look}
 
 
+def leader(fusing: list[dict]) -> dict:
+    """The object whose look the fused shape has: the top shape, or line with an outline; the top
+    line where they're all plain lines."""
+    def gives(it):
+        return not (it.get("type") == "line" or _line_like(it)) or float((it.get("outline") or {"width": 0}).get("width", 1.0)) > 0
+    return next((it for it in reversed(fusing) if gives(it)), fusing[-1])
+
+
 def look_of(top: dict) -> dict:
-    """The fused shape's fill, line and outline: the top object's. A line's colour is the fill, and
+    """The fused shape's fill, line and outline, from one object. A line's colour is the fill, and
     its outline the line round it (a shape's outline too, where it has no line of its own)."""
     line, outline = top.get("stroke"), top.get("outline") or None
     if outline and not float(outline.get("width", 1.0)) > 0:

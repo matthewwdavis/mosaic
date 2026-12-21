@@ -127,10 +127,16 @@ def test_the_top_objects_look():
     # A line on top: its colour fills, and its outline is the line round it all, on the outside
     drawn = paths(group(box("b", 50, 45), line("a", (20, 60), (150, 60), arrow_end=HEAD, stroke=stroke(4, "#cc0000"), outline=white)))
     assert fused_look(drawn)[1:] == ("#cc0000", ("#ffffff", 0.75))
-    # With no outline, only its colour, over just what they paint (half the box's line outside its edge too)
-    shape = fuse.fused([box("b", 50, 45), line("a", (20, 60), (150, 60), stroke=stroke(4, "#cc0000"))])
-    assert shape["stroke"] is None and shape["fill"] == {"color": "#cc0000"} | {k: v for k, v in shape["fill"].items() if k == "opacity"}
-    assert rings(shape)[0].bounds == pytest.approx((20, 44.75, 150, 75.25), abs=0.005)
+    # A plain line has no line round it to give: the box under it does, not black all over
+    assert fused_look(paths(group(box("b", 50, 45), line("a", (20, 60), (150, 60), arrow_end=HEAD))))[1:] == ("#ffd700", ("#000000", 0.5))
+    # All plain lines: the top one's colour, over just what they paint
+    shape = fuse.fused([line("a", (20, 60), (150, 60)), line("b", (80, 20), (80, 100), stroke=stroke(4, "#cc0000"))])
+    assert shape["stroke"] is None and shape["fill"]["color"] == "#cc0000"
+    assert rings(shape)[0].bounds == pytest.approx((20, 20, 150, 100), abs=0.005) and rings(shape)[0].area == pytest.approx(130 * 4 + 80 * 4 - 16, abs=0.01)
+    # A shape with a fill and no line: its fill, and no line; half of another's line outside its edge is covered too
+    shape = fuse.fused([box("b", 50, 45), box("c", 80, 50, stroke=None, fill={"color": "#00aa00"})])
+    assert shape["stroke"] is None and shape["fill"]["color"] == "#00aa00"
+    assert rings(shape)[0].bounds == pytest.approx((49.75, 44.75, 120, 80), abs=0.005)
     # The one on top is the last in the group, whatever it's nested in
     nested = group(box("b", 50, 45), {"id": "n", "type": "group", "items": [box("c", 70, 50, fill={"color": "#00aa00"})]})
     assert paths(nested)[0].fill.color == "#00aa00"
@@ -214,3 +220,26 @@ def test_check_measures_the_line_thats_drawn():
 def test_the_editor_gets_its_outline_to_click():
     one, = json.loads(json.dumps(Api().resolve({}, [group(*mix())])))
     assert len(one["outline"]["fill"]) == 1 and one["outline"]["reach"] == 0.25
+
+
+def test_inside_symbols_and_clipping_masks():
+    doc = {"assets": {}, "symbols": [{"id": "S", "name": "Pathway", "items": [group(*mix())]}]}
+    one = fused_look(paths(group(*mix())))[0].to_svg(3)
+    copy_ = {"id": "c", "type": "symbol", "symbol": "S", "frame": [19.5, 44.75, 131, 30.5], "rot": 0}
+    drawn = paths(copy_, doc)
+    assert fused_look(drawn)[1:] == ("#ffd700", ("#000000", 0.5)) and drawn[0].path.to_svg(3).count("M") == 1
+    masked = {"id": "m", "type": "group", "clip": True, "items": [group(*mix()), box("top", 60, 50, 60, 20)]}
+    assert one in {p.path.to_svg(3) for p in paths(masked)}
+    # A clipping mask's own parts never join the group it's in
+    outer = group({"id": "m", "type": "group", "clip": True, "items": mix()}, box("x", 100, 80))
+    assert fuse.members(outer["items"]) == [outer["items"][1]]
+
+
+def test_a_see_through_outline_keeps_off_the_fill(cache):
+    """A line on top with a see-through outline: nothing of the fill under it, as round a line alone."""
+    arrow = line("a", (20, 60), (150, 60), arrow_end=HEAD, stroke=stroke(4, "#cc0000"), outline={"color": "#0000ff", "width": 2, "opacity": 0.5})
+    shape = fuse.fused([box("b", 50, 45), arrow])
+    assert shape["fill_reach"] == "inner" and shape["stroke"]["opacity"] == 0.5
+    doc = page_with(group(box("b", 50, 45), arrow))
+    data, _ = write_gvml(doc, doc["pages"][0], doc["pages"][0]["items"], cache)
+    assert data

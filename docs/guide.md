@@ -954,10 +954,10 @@ no edges where they cross or touch. A box with arrows running into it becomes on
   switch). It's in the right-click menu and command search (⌘/) too.
 - **Switch it off:** untick it, and they overlap again with their own looks. Ungrouping them does
   the same.
-- **Its look** is that of the object on top: its fill and its line, as thick as it is there. With a
-  line or an arrow on top, the line's colour fills the whole outline, and its outline, if it has one,
-  goes round it. The panel names the object on top; to use another's look, double-click the group and
-  bring that object to the front.
+- **Its look** is the top shape's: its fill and its line, as thick as they are there. An arrow or a
+  line with an outline counts too: its colour is the fill and its outline goes round it all. (A plain
+  line gives its colour only when there's nothing but plain lines.) The panel names the object whose
+  look it is; to use another's, double-click the group and bring that object to the front.
 - **The objects stay separate.** Double-click the group to move, resize or change one, and the
   outline follows as you drag. Text in the shapes stays on top.
 - **What takes part:** lines and arrows with their heads and ends, shapes, and those in groups

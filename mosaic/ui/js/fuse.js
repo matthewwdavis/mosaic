@@ -1,6 +1,7 @@
 // Fused outlines (fuse.py): a group with `fuse` on is drawn as one merged outline of its lines,
 // arrows and shapes, which stay objects of their own to edit. Switching it off gives back their
 // overlapping look.
+import { shapeCatalog } from "./util.js";
 
 // Whether an object's outline can fuse: a line, or a shape that draws something (not a text box,
 // nor an area fill, which takes its area from its lines). fuse.fusable's twin
@@ -20,15 +21,15 @@ const inside = (g) => (g.clip && g.items.length > 1 ? g.items.slice(0, -1) : g.i
 export const canFuse = (g) => g?.type === "group" && !g.clip && fuseMembers(g.items).length > 1;
 // The Fuse outlines switch for the objects selected (`within`: the groups being edited inside,
 // outermost first): {on, mixed, groups (the ones it switches), loose (the objects aren't one group
-// yet: switching it on groups them), inside (the groups are ones being edited inside), top (the
-// object whose look the outline has)}, or null where there's nothing to fuse
+// yet: switching it on groups them), inside (the groups are ones being edited inside), look
+// (the object whose look the outline has)}, or null where there's nothing to fuse
 export function fuseSwitch(sel, within = []) {
   const parts = fuseMembers(sel), around = within.find(fusedIn);
-  if (around) return parts.length ? { on: true, groups: [around], loose: false, inside: true, top: fusedIn(around).at(-1) } : null;
-  if (sel.length === 1) return canFuse(sel[0]) ? { on: !!sel[0].fuse, groups: sel, loose: false, top: parts.at(-1) } : null;
+  if (around) return parts.length ? { on: true, groups: [around], loose: false, inside: true, look: fuseLeader(fusedIn(around)) } : null;
+  if (sel.length === 1) return canFuse(sel[0]) ? { on: !!sel[0].fuse, groups: sel, loose: false, look: fuseLeader(parts) } : null;
   if (parts.length < 2) return null;
   const fused = sel.filter((it) => canFuse(it) && it.fuse), on = fused.length === sel.length;
-  return { on, mixed: !on && fused.length > 0, groups: fused, loose: true, top: parts.at(-1) };
+  return { on, mixed: !on && fused.length > 0, groups: fused, loose: true, look: fuseLeader(parts) };
 }
 // The lines and shapes a group draws as one now, or null
 export function fusedIn(g) {
@@ -37,8 +38,15 @@ export function fusedIn(g) {
   return parts.length > 1 ? parts : null;
 }
 
+// The object whose look the merged outline has: the top shape, or line with an outline; the top
+// line where they're all plain lines. fuse.leader's twin
+const plainLine = (it) => (it.type === "line" || (!it.fill && !!it.stroke && (it.geom === "custom"
+  ? !(it.path?.subpaths || []).some((sp) => sp.stroke !== false && sp.cmds.some((c) => c[0] === "Z")) : !shapeCatalog.shapes[it.geom]?.closed)))
+  && !(it.outline && (it.outline.width ?? 1) > 0);
+export const fuseLeader = (parts) => parts.findLast((it) => !plainLine(it)) || parts.at(-1);
+
 export const FUSE_TIP = "Draws lines, arrows and shapes as one, with a single outline round them all, in the fill and line of the "
-  + "one on top. They stay separate objects; switched off, they overlap again. Objects not in a group yet are grouped";
+  + "top shape (or outlined line). They stay separate objects; switched off, they overlap again. Objects not in a group yet are grouped";
 
 export const fusedId = (g) => `fused-${g.id}`;
 // What each key of an object changes in the merged outline (fuse._LOOK): its name, text and links don't

@@ -206,9 +206,10 @@ export const inspector = {
     const box = checkField("Fuse outlines", now.on, (on) => this.app.fuseOutlines(on), { mixed: now.mixed });
     box.dataset.tipName = "Fuse outlines";
     box.dataset.tipDesc = FUSE_TIP;
-    const top = itemLabel(now.top, store.doc);
+    const look = itemLabel(now.look, store.doc);
     return h("div", { class: "insp-strip fuse-strip" }, box,
-      now.on ? h("p", { class: "hint" }, `Drawn as one, with the fill and line of the one on top: ${top}.`) : null);
+      now.on ? h("p", { class: "hint" }, `Drawn as one, with the fill and line of ${look}. `
+        + "For another's, bring it to the front inside the group.") : null);
   },
   // During drags only the numbers change
   refreshValues() {
