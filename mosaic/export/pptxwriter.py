@@ -2,8 +2,8 @@
 own wherever PowerPoint draws it the same way: shapes (its ready-made shapes with their
 adjustments, and freeforms), lines and arrows, text and text boxes, pictures (a placed PDF or SVG
 goes in as an SVG with a PNG copy, as PowerPoint itself stores them, cropped, turned and faded
-as placed) and groups. Corner rounding goes in built into a freeform outline, and an area fill
-as a freeform of its area now.
+as placed) and groups. Corner rounding goes in built into a freeform outline, an area fill
+as a freeform of its area now, and fused outlines as one freeform.
 
 Anything PowerPoint can't draw exactly goes in as an exact picture of itself, an SVG with a PNG
 copy drawn by mosaic's own engine: outlines, even dashes, the pathway and rounded
@@ -18,7 +18,7 @@ import io
 import math
 from xml.sax.saxutils import escape, quoteattr
 
-from .. import presets
+from .. import fuse, presets
 from ..assets import PDFIUM_LOCK, SourceResolver
 from ..geometry import Matrix, Path, dash_pattern, smooth_path
 from ..resolve import DrawGroup, DrawPath, Resolved, Resolver, flat_prims, shape_to_custom
@@ -252,6 +252,11 @@ class PptxWriter:
         why = self.why_picture(it)
         if why is None:
             kind = it.get("type")
+            if kind == "group" and it.get("fuse"):
+                # Its lines and shapes as one freeform, their outlines merged (fuse.py); on its own
+                # when that's all it draws
+                kids = [c for c in fuse.parts(it) if not c.get("hidden")]
+                return self.item(kids[0]) if len(kids) == 1 else [self.group({**it, "items": kids, "fuse": False})]
             if kind == "group":
                 return [self.group(it)]
             if kind == "picture":

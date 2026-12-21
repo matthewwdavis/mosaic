@@ -3,6 +3,7 @@
 
 import { assetUrl, rpc } from "./api.js";
 import { store } from "./store.js";
+import { fusable, fuseMembers, fusedDrawing, fusedId, fusedIn, fusedKey } from "./fuse.js";
 import { followGrids } from "./gridlayout.js";
 import { asLabel, followLabels, labelLetter, pageLabels, panelAt } from "./labels.js";
 import { finishEdits } from "./symbols.js";
@@ -321,7 +322,11 @@ export const canvas = {
         onclick: () => { store.exitGroup(); announce("Left the group"); } }, "Leave group"));
     } else if (!names.length) this.scopeNote.dataset.path = "";
   },
-  syncChildren(parent, items, seen) {
+  // `fused`: the ids drawn as one outline here (fuse.js), their own drawing hidden but for its
+  // text; `one`: the group whose outline that is, drawn just under the lowest of them
+  syncChildren(parent, items, seen, fused = null, one = null) {
+    const lead = one ? items.findIndex((it) => fuseMembers([it]).length) : -1;
+    if (lead >= 0) this.syncFused(parent, one, lead, seen);
     items.forEach((it, i) => {
       seen.add(it.id);
       let e = this.els.get(it.id);
@@ -329,12 +334,15 @@ export const canvas = {
         e = { g: s("g", { "data-id": it.id }), key: null };
         this.els.set(it.id, e);
       }
-      if (parent.children[i] !== e.g) parent.insertBefore(e.g, parent.children[i] || null);
+      const at = lead >= 0 && i >= lead ? i + 1 : i;
+      if (parent.children[at] !== e.g) parent.insertBefore(e.g, parent.children[at] || null);
       e.g.style.display = it.hidden ? "none" : "";
+      e.g.classList.toggle("fused-part", !!fused?.has(it.id));
       if (it.type === "group") {
         e.g.removeAttribute("transform");
-        this.syncChildren(e.g, it.items, seen);
-        while (e.g.children.length > it.items.length) e.g.lastChild.remove();
+        const parts = fused && !it.clip ? null : fusedIn(it);
+        this.syncChildren(e.g, it.items, seen, parts ? this.fusedIds(it, parts) : it.clip ? null : fused, parts ? it : null);
+        while (e.g.children.length > it.items.length + (parts ? 1 : 0)) e.g.lastChild.remove();
         // A clipping mask: the top part's shape clips the rest and isn't drawn itself
         const mask = it.clip && it.items.length > 1 ? it.items[it.items.length - 1] : null;
         if (mask) this.els.get(mask.id).g.style.display = "none";
@@ -346,6 +354,21 @@ export const canvas = {
       }
     });
   },
+  // The merged outline of a group's lines, arrows and shapes (Fuse outlines), from the engine as
+  // the rest is, among the group's own objects
+  syncFused(parent, group, at, seen) {
+    const drawing = fusedDrawing(group);
+    seen.add(drawing.id);
+    let e = this.els.get(drawing.id);
+    if (!e) {
+      e = { g: s("g", { class: "fused-outline" }), key: null };
+      this.els.set(drawing.id, e);
+    }
+    if (parent.children[at] !== e.g) parent.insertBefore(e.g, parent.children[at] || null);
+    this.renderVector(drawing, e);
+  },
+  // (their own drawings show until the merged one is there to take their place)
+  fusedIds(group, parts) { return new Set(this.els.get(fusedId(group))?.g.firstChild ? parts.map((p) => p.id) : []); },
   // Pictures are drawn here directly: the frame maps the cropped source box
   renderPicture(it, e) {
     const stored = store.doc.assets[it.asset];
@@ -544,6 +567,7 @@ export const canvas = {
   },
   // Shapes, lines and text come from the engine as SVG (same code as SVG export)
   geomKey(it) {
+    if (it.fused) return fusedKey(it);   // (a group's merged outline: fuse.js)
     const c = JSON.parse(JSON.stringify(it));
     if (c.geom === "region") {
       // An area fill follows its lines and shapes: drawn again whenever they change. Its frame
@@ -678,12 +702,14 @@ export const canvas = {
       if (store.selection.includes(it.id)) document.dispatchEvent(new CustomEvent("fa-labelgap"));   // (the Gap field shows it)
     }
     e.outline = r.outline ? { fill: r.outline.fill.map((d) => new Path2D(d)), line: r.outline.line.map((d) => new Path2D(d)),
-      evenOdd: r.outline.even_odd } : null;
+      evenOdd: r.outline.even_odd, reach: r.outline.reach || 0 } : null;
+    // (a merged outline just drawn takes the place of its objects' own drawings)
+    if (it.fused && r.svg) for (const c of it.items) this.els.get(c.id)?.g.classList.add("fused-part");
     const before = JSON.stringify(e.sites || null);
     e.sites = r.sites || null;
     // Changed again while the engine drew it: drawn again as it is now (7 Dec 2026: two quick
     // changes to a text, say Bold on and off, left the first one drawn until something else changed)
-    const now = this.pending.get(it.id) || findDeep(store.items(), it.id);
+    const now = this.pending.get(it.id) || (it.fused ? fusedDrawing(findDeep(store.items(), it.group)) : findDeep(store.items(), it.id));
     if (now && this.geomKey(now)[0] !== gk) this.pending.set(it.id, now);
     else this.pending.delete(it.id);
     // Exact connection points just arrived: attached lines take them up
@@ -993,6 +1019,11 @@ export const canvas = {
       }
       if (it.geom === "region" ? this.inArea(it, p) : this.hits(it, p, tol)) return it;
     }
+    // Inside a group with its outlines fused, an object with no fill of its own is drawn with the
+    // fused one: a click in there picks it too
+    if (parent?.fuse && this.hitsFused(parent, p, tol)) {
+      return items.findLast((it) => !it.locked && fusable(it) && it.type === "shape" && this.inside(it, p)) || null;
+    }
     return null;
   },
   // Whether a click at p picks an object: a shape by what's drawn of it, from the engine's outline
@@ -1001,7 +1032,7 @@ export const canvas = {
   // pictures and the rest by their frames (hitItem)
   hits(it, p, tol) {
     if (it.hidden) return false;
-    if (it.type === "group") return it.items.some((c) => this.hits(c, p, tol));
+    if (it.type === "group") return it.items.some((c) => this.hits(c, p, tol)) || this.hitsFused(it, p, tol);
     if (it.type !== "shape" || it.textbox || it.geom === "region") return hitItem(it, p, tol);
     const empty = emptyShape(it), reach = tol + edgeReach(it), at = this.drawnAt(it, p);
     if (!at) {   // (not drawn as it is yet: by its frame)
@@ -1016,6 +1047,13 @@ export const canvas = {
       const q = m ? new DOMPoint(x, y).matrixTransform(m.inverse()) : { x, y };
       return q.x >= b.x - tol && q.x <= b.x + b.width + tol && q.y >= b.y - tol && q.y <= b.y + b.height + tol;
     });
+  },
+  // Whether p is on a group's merged outline as drawn: in its fill, or on its line
+  hitsFused(g, p, tol) {
+    const drawing = fusedDrawing(g), at = drawing && this.drawnAt(drawing, p);
+    if (!at) return false;
+    HIT.lineWidth = 2 * (tol + at.o.reach);
+    return at.o.fill.some((path) => HIT.isPointInPath(path, at.x, at.y)) || at.o.line.some((path) => HIT.isPointInStroke(path, at.x, at.y));
   },
   // Whether p is inside a shape's area (its fill paths as drawn, else its frame), filled or not
   inside(it, p) {

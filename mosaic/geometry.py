@@ -155,6 +155,8 @@ class Path:
 
     @property
     def current_point(self) -> tuple[float, float]:
+        if self.segs and self.segs[-1][0] != "Z":
+            return self.segs[-1][-2:]
         start = (0.0, 0.0)
         cur = (0.0, 0.0)
         for s in self.segs:

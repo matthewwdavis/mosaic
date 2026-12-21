@@ -114,7 +114,9 @@ journal's line widths, resolution by picture kind and Export window flags, and `
 for the path, the name picked out and ⌘C, the right-click menu, several pictures, one stored in the
 document only), `--only groupnudge` a group holding every kind of object (an area fill with its lines, a zoom
 inset, a lifted text, a grid...) moved by arrow keys, dragging, typed X, Transform Again, copies, a
-turn and a resize, each part going the same way, `--only zoombox`
+turn and a resize, each part going the same way, `--only fuse` lines, arrows and shapes with their
+outlines fused (the switch, the one outline drawn, clicks, a drag inside the group, undo, copies, saving;
+`tests/test_fuse.py` has the engine side and the exports), `--only zoombox`
 the zoom percentage to type into and its ▾ list (labapp's zoombox.js), `--only resizefit` the page
 fitting the view again as its size changes (and the switch), `--only textcombo` the text size and
 font boxes' ▾ lists (labapp's zoombox.js as a combo box), `--only textmodel` the text model's

@@ -942,6 +942,30 @@ restyled like any shape. It takes the top shape's style (for Minus front, the bo
 its place in the stacking order. Text in the shapes isn't kept. An area fill can be combined once
 it's an ordinary shape (**Make an ordinary shape** in its Arrange tab).
 
+To keep the shapes as they are and only draw them joined, fuse their outlines instead.
+
+## Fusing outlines
+
+**Fuse outlines** draws lines, arrows and shapes as one: a single outline runs round them all, with
+no edges where they cross or touch. A box with arrows running into it becomes one silhouette.
+
+- **Switch it on:** select the lines, arrows and shapes and tick **Fuse outlines** in the
+  properties panel, above its tabs. They become a group (a group you have already gets the same
+  switch). It's in the right-click menu and command search (⌘/) too.
+- **Switch it off:** untick it, and they overlap again with their own looks. Ungrouping them does
+  the same.
+- **Its look** is the top shape's: its fill and its line, as thick as they are there. An arrow or a
+  line with an outline counts too: its colour is the fill and its outline goes round it all. (A plain
+  line gives its colour only when there's nothing but plain lines.) The panel names the object whose
+  look it is; to use another's, double-click the group and bring that object to the front.
+- **The objects stay separate.** Double-click the group to move, resize or change one, and the
+  outline follows as you drag. Text in the shapes stays on top.
+- **What takes part:** lines and arrows with their heads and ends, shapes, and those in groups
+  inside the group. A dashed line joins as its dashes. Pictures, text boxes, area fills, scale bars,
+  brackets, symbols and clipping masks in the group are drawn as they are.
+
+Every export and copy has the same outline, with its curves; in PowerPoint it's one freeform shape.
+
 ## Dashes
 
 Choose a dash in the **Line** section (round dot, short dash, dash, dash-dot, long dash…).
@@ -1093,6 +1117,7 @@ or right-click → **Elbow connector**) and it runs in level and upright stretch
   ![Plot a selected, Option held over plot b: the gap between them](images/distances.png)
 - **Group (⌘G), Ungroup (⌘⇧G)**; **Order**: bring to front (⌘⇧]), forward (⌘]), backward
   (⌘[), to back (⌘⇧[), or drag the object's row in the [Objects list](#the-objects-list).
+  A group's lines, arrows and shapes can be drawn as one: [fuse their outlines](#fusing-outlines).
 - **Clipping mask (⌘7)**, on the Combine tab: put a shape on top of the objects it
   should clip, select them all and click **Make mask**. Only what's inside the shape shows, and
   the shape itself isn't drawn. They stay together as a clipping mask: double-click it to move
@@ -1283,7 +1308,7 @@ Right-click (or Control-click on a Mac) for a menu of what you can do, with each
 shortcut beside it:
 
 - **An object:** Cut, Copy, Paste, Duplicate, Delete; Select same, Copy style, Paste style;
-  Group, Ungroup, Grid layout; the four Order commands; Lock position, Hide. A picture adds Crop,
+  Group, Ungroup, Fuse outlines, Grid layout; the four Order commands; Lock position, Hide. A picture adds Crop,
   Crop to aspect ratio, Replace and Show the picture's file, and Restore plot text once text has
   been lifted out of it in
   [dangerous mode](#dangerous-mode-editing-a-plots-own-text); a text box or shape adds Edit text,

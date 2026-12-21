@@ -73,6 +73,7 @@ class Resolved:
     label_gap: float | None = None              # a scale bar's gap between its bar and its letters
     label_w: float | None = None                # a scale bar's label beside it: its letters' width
     text_box: list | None = None                # a bracket's label's box, in frame coordinates
+    fused: dict | None = None                   # a fused group's merged shape, as drawn (fuse.py)
 
 
 def union_bbox(boxes):
@@ -779,7 +780,12 @@ class Resolver:
             kids = item.get("items", [])
             # A clipping mask: its top part's shape clips the rest, and isn't drawn itself
             area = item_area(kids[-1]) if item.get("clip") and len(kids) > 1 else None
-            for child in kids[:-1] if area else kids:
+            shown = kids[:-1] if area else kids
+            if item.get("fuse"):   # its lines and shapes drawn as one, their outlines merged
+                from .fuse import parts
+                was, shown = shown, parts(item, shown)
+                r.fused = next((c for c in shown if c.get("id") == item.get("id")), None) if shown is not was else None
+            for child in shown:
                 if child.get("hidden"):
                     continue
                 cr = self.resolve(child)

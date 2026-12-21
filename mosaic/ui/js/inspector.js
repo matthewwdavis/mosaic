@@ -18,6 +18,7 @@ import { colourTools, propOf } from "./colourtools.js";
 import { applyToLabel, applyToParagraph, differs, labelDiffers } from "./textstyles.js";
 import { UNIT_CHOICES, anchorFor, convert, convertLength, keepBar as keepScaleBar, measuredText, niceLength, pxPerPt, scaleText, setLabelSide } from "./scalebar.js";
 import { DEFAULT_GAP } from "./gridlayout.js";
+import { FUSE_TIP } from "./fuse.js";
 import { measureGaps } from "./gaps.js";
 import { copiesOf, scaleOf, symbolOf } from "./symbols.js";
 import { aspectWords, differs as looksDiffer, setsAll, takes } from "./objectstyles.js";
@@ -193,8 +194,22 @@ export const inspector = {
       entries.find((x) => x.key === active).tab.focus();
     });
     show(active);
-    const head = strip || entries.length > 1 ? h("div", { class: "insp-head labapp-pane-head" }, strip, entries.length > 1 ? list : null) : null;
+    const fuse = this.fuseField();
+    const head = strip || fuse || entries.length > 1 ? h("div", { class: "insp-head labapp-pane-head" }, strip, fuse, entries.length > 1 ? list : null) : null;
     return [h("p", { class: "insp-kind" }, title), head, ...entries.map((e) => e.panel)];
+  },
+  // Fuse outlines (fuse.js), above the tabs so it's in view whatever tab is open: for several lines,
+  // arrows and shapes, a group of them, or one of them in a group that has it on
+  fuseField() {
+    const now = this.app.fuseNow();
+    if (!now) return null;
+    const box = checkField("Fuse outlines", now.on, (on) => this.app.fuseOutlines(on), { mixed: now.mixed });
+    box.dataset.tipName = "Fuse outlines";
+    box.dataset.tipDesc = FUSE_TIP;
+    const look = itemLabel(now.look, store.doc);
+    return h("div", { class: "insp-strip fuse-strip" }, box,
+      now.on ? h("p", { class: "hint" }, `Drawn as one, with the fill and line of ${look}. `
+        + "For another's, bring it to the front inside the group.") : null);
   },
   // During drags only the numbers change
   refreshValues() {
