@@ -5,8 +5,8 @@ import { rpc } from "./api.js";
 // (a font field: type a name, or ▾ for every font; labapp's zoom box as a combo box)
 import { makeComboBox, sameFont } from "../../labapp/zoombox.js";
 import {
-  angleOf, canvas, detachMoved, findDeep, lineAngle, pageGuides, resizable, scaleTogether, shiftItem, sizeFactor,
-  withRegionLines,
+  angleOf, canvas, detachMoved, findDeep, groupTurn, lineAngle, pageGuides, resizable, scaleTogether, shiftItem, sizeFactor,
+  turnedFrame, withRegionLines,
 } from "./canvas.js";
 import { icon } from "./panels.js";
 import { contextMenu } from "./contextmenu.js";
@@ -230,8 +230,7 @@ export const inspector = {
     if (key === "gap") return it.gap == null ? undefined : fmt(it.gap, 2);
     if (it.frame && "xywh".includes(key)) return fmt(toUnit(it.frame["xywh".indexOf(key)], u), digits(u));
     if (it.type === "group" && "xywh".includes(key)) {
-      const b = itemsBBox(it.items);
-      return fmt(toUnit([b[0], b[1], b[2] - b[0], b[3] - b[1]]["xywh".indexOf(key)], u), digits(u));
+      return fmt(toUnit(groupFrame(it)["xywh".indexOf(key)], u), digits(u));
     }
     const m = it.points && /^p(\d+)([xy])$/.exec(key);
     if (m && it.points[Number(m[1])]) return fmt(toUnit(it.points[Number(m[1])][m[2] === "x" ? 0 : 1], u), digits(u));
@@ -712,11 +711,12 @@ export const inspector = {
   // handles resize them: text sizes and line widths too only with Scale text and lines on
   resizeTogether(ids, axis, want) {
     const looks = !!this.app.prefs.scale_text_lines, items = ids.map((id) => store.item(id)).filter(Boolean);
-    const k = sizeFactor(items, axis, want, looks);
+    const rot = store.selection.length === 1 ? groupTurn(items[0]) : 0, k = sizeFactor(items, axis, want, looks, rot);
     if (!k) { announce(`They have no ${axis ? "height" : "width"} to scale, or ${lengthText(want, this.units())} is less than their lines' widths`); return; }
     this.app.noteTransform?.({ kind: "resize", sx: k, sy: k, anchor: [0, 0], together: true, looks });
     store.update("Resize", (doc) => {
-      scaleTogether(items.map((o) => findDeep(doc.pages[store.pageIndex].items, o.id)).filter(Boolean), k, k, [0, 0], { looks });
+      const now = items.map((o) => findDeep(doc.pages[store.pageIndex].items, o.id)).filter(Boolean);
+      scaleTogether(now, k, k, [0, 0], { looks, turned: turnedFrame(now, rot, false) });
     });
   },
   // The Scale text and lines switch (also in the Arrange tab's Match size group, the View menu and
@@ -731,7 +731,8 @@ export const inspector = {
   },
   // Position, size and rotation, above the tabs so they're in view whatever tab is open, and while
   // a handle is dragged (refreshValues): X, Y, width, height and Rotation, typed to change them. A
-  // picture keeps its proportions; a group's are its outline's, and its width or height scales
+  // picture keeps its proportions; a group's are its outline's (a turned group's along its own
+  // sides, as a turned shape's are), and its width or height scales
   // everything in it from the top-left corner, keeping its proportions (text sizes and line widths
   // stay unless Scale text and lines is on: resizeTogether). A line has its Angle instead (lineStrip; its points are in Arrange); area fills and
   // scale bars have none
@@ -745,11 +746,7 @@ export const inspector = {
     const note = (t) => this.app.noteTransform?.(t);
     // Typed changes count as transforms too, for Transform Again (⌘⇧D), measured from the object
     // as it is now (the numbers here can be from before a drag)
-    const box = (x) => {
-      if (!isGroup) return x.frame;
-      const b = itemsBBox(x.items);
-      return [b[0], b[1], b[2] - b[0], b[3] - b[1]];
-    };
+    const box = (x) => (isGroup ? groupFrame(x) : x.frame);
     const lockAspect = isGroup || it.type === "picture" || !!it.zoom?.circle;
     const setPos = (i) => (v) => {
       const was = box(now());
@@ -1938,6 +1935,8 @@ function section(title, children) {
   return d;
 }
 function row(...children) { return h("div", { class: "row" }, ...children); }
+// A group's outline as a frame, as a shape's is before its turn: [x, y, width, height]
+const groupFrame = (g) => turnedFrame(g.items, groupTurn(g))?.frame || [0, 0, 0, 0];
 // The turn from angle `from` to angle `to`, the short way round (-180 to 180 degrees)
 function turnFrom(from, to) { return ((((to - from) % 360) + 540) % 360) - 180; }
 const sameAngle = (a, b) => Math.abs(turnFrom(a, b)) < 1e-6;

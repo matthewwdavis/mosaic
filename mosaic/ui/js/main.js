@@ -12,8 +12,8 @@ window.addEventListener("unhandledrejection", (e) => noteError(String(e.reason?.
 
 import { rpc } from "./api.js";
 import {
-  canvas, copyItems, detachMoved, detachRegion, findDeep, flipItem, resizedText, rotateItem, scaleItem, scaleTogether, shiftGuides,
-  idsWithin, noteFollowers, shiftItem, withRegionLines,
+  canvas, copyItems, detachMoved, detachRegion, findDeep, flipItem, groupTurn, resizedText, scaleItem, scaleTogether, shiftGuides,
+  idsWithin, noteFollowers, shiftItem, turnMiddle, turnable, turnedFrame, withRegionLines,
 } from "./canvas.js";
 import { contextMenu } from "./contextmenu.js";
 import { fuseSwitch } from "./fuse.js";
@@ -2041,24 +2041,16 @@ const app = {
   // lines) or a zoom inset's lines (its box). Scale bars turn but don't flip (a mirrored length
   // reads backwards)
   turnable(sel = store.selected(), flipping = false) {
-    return sel.filter((it) => !it.locked && it.geom !== "region" && !(flipping && it.type === "scalebar") && !it.zoomline);
+    return turnable(sel).filter((it) => !(flipping && it.type === "scalebar"));
   },
-  // Turn objects together by `angle` degrees clockwise about the middle of their outline, as one
-  // undo step that Transform Again (⌘⇧D) then repeats. A line among them stays attached to what
-  // turns with it and lets go of anything else (detachMoved); a line left out keeps its end where
-  // the objects still have a point of that kind (canvas.keepEnds)
+  // Turn objects together by `angle` degrees clockwise about the middle of their outline (a turned
+  // group's own: canvas.turnMiddle), as one undo step that Transform Again (⌘⇧D) then repeats
   turnItems(label, ids, angle) {
     if (!angle || !ids.length) return;
     this.noteTransform({ kind: "rotate", angle });
-    const q = ((angle % 360) + 360) % 360, r = (angle * Math.PI) / 180;
-    const [c, s] = { 90: [0, 1], 180: [-1, 0], 270: [0, -1] }[q] || [Math.cos(r), Math.sin(r)];
     store.update(label, (doc) => {
-      const page = doc.pages[store.pageIndex].items;
-      const items = ids.map((id) => findDeep(page, id)).filter(Boolean), b = itemsBBox(items);
-      if (!b) return;
-      detachMoved(items);
-      for (const it of items) rotateItem(it, angle, (b[0] + b[2]) / 2, (b[1] + b[3]) / 2);
-      canvas.keepEnds(page, idsWithin(items), ([x, y]) => [x * c - y * s, x * s + y * c]);
+      const page = doc.pages[store.pageIndex].items, items = ids.map((id) => findDeep(page, id)).filter(Boolean), mid = turnMiddle(items);
+      if (mid) canvas.turnTogether(page, items, angle, mid);
     });
   },
   // Mirror objects as a whole, left to right (axis 0) or top to bottom (1), across the middle of
@@ -2068,8 +2060,10 @@ const app = {
       const page = doc.pages[store.pageIndex].items;
       const items = ids.map((id) => findDeep(page, id)).filter(Boolean), b = itemsBBox(items);
       if (!b) return;
+      const at = axis ? (b[1] + b[3]) / 2 : (b[0] + b[2]) / 2;
+      canvas.carryFills(page, idsWithin(items), ([x, y]) => (axis ? [x, 2 * at - y] : [2 * at - x, y]));
       detachMoved(items);
-      for (const it of items) flipItem(it, axis, axis ? (b[1] + b[3]) / 2 : (b[0] + b[2]) / 2);
+      for (const it of items) flipItem(it, axis, at);
       canvas.keepEnds(page, idsWithin(items), ([x, y]) => (axis ? [x, -y] : [-x, y]));
     });
   },
@@ -2882,17 +2876,19 @@ const app = {
       return;
     }
     if (t.kind === "move") sel = withRegionLines(sel);
-    else sel = sel.filter((it) => it.geom !== "region");
-    const box = itemsBBox(sel);
+    else sel = t.kind === "rotate" ? this.turnable(sel) : sel.filter((it) => it.geom !== "region");
+    if (!sel.length) return;
     store.update("Transform again", (doc) => {
-      const items = sel.map((x) => findDeep(doc.pages[store.pageIndex].items, x.id));
+      const page = doc.pages[store.pageIndex].items, items = sel.map((x) => findDeep(page, x.id));
       if (t.kind === "move") {
         detachMoved(items);
         for (const it of items) shiftItem(it, clone(it), t.dx, t.dy);
       } else if (t.kind === "rotate") {
-        for (const it of items) rotateItem(it, t.angle, (box[0] + box[2]) / 2, (box[1] + box[3]) / 2);
+        const mid = turnMiddle(items);
+        if (mid) canvas.turnTogether(page, items, t.angle, mid);
       } else if (t.kind === "resize" && t.together) {   // (a group or several objects resized as one: as one again)
-        scaleTogether(items, t.sx, t.sy, t.anchor, { looks: t.looks });
+        scaleTogether(items, t.sx, t.sy, t.anchor, { looks: t.looks,
+          turned: turnedFrame(items, items.length === 1 ? groupTurn(items[0]) : 0, false) });
       } else if (t.kind === "resize") {
         for (const it of items) scaleItem(it, t.sx, t.sy, t.anchor);
       }

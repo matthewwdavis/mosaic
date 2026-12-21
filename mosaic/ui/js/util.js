@@ -182,7 +182,8 @@ export function nearestStretch(it, p) {
 export function itemCorners(it) {
   if (it.type === "line") return lineSamples(it);
   if (it.type === "group") return groupBBoxCorners(it);
-  const m = frameMatrix(it.frame, it.rot || 0, it.flip_h, it.flip_v);
+  // (an area fill's frame is its area's box on the page, never turned: its lines carry the turn)
+  const m = frameMatrix(it.frame, it.geom === "region" ? 0 : it.rot || 0, it.flip_h, it.flip_v);
   const [, , w, h] = it.frame;
   return [[0, 0], [w, 0], [w, h], [0, h]].map(([x, y]) => apply(m, x, y));
 }

@@ -155,6 +155,20 @@ pre-export check says so.
     scale bars' sizes). Several objects get their outline's X, Y, Width and Height; typed sizes
     come out exact (`sizeFactor`: lines' half widths don't grow). Transform Again repeats a
     together-resize about the next selection's outline (`together` in the note).
+  - *Groups and several objects turned together (asked 2026-12-21):* a round handle above their
+    outline (`canvas.boxHandles`, `startBoxTurn`, `boxTurnTo`), with one object's snapping, keys and
+    Escape. The handle, typed Rotation, Rotate 90° and Transform Again share
+    `canvas.turnTogether`, always worked out from the objects as they were when the drag began.
+    A group's angle is the `group.rot` it already kept; it now also sets its outline, handles and
+    X, Y, Width and Height (`turnedFrame`, `groupTurn`), worked out from its parts, so nothing new is
+    saved, nothing draws it, and older figures open as they were (one with a group turned before
+    shows its outline along the group's sides). It turns about that outline's middle, which stays
+    put, so back at 0 it's exactly where it was; a resize turns it level, scales it and turns it
+    again (`scaleTogether`'s `turned`). Several objects keep nothing: the drag shows how far
+    they've gone, then their outline is level again. Grid layouts keep a level outline, as their
+    parts are laid out level. An area fill keeps its place as its lines turn or flip: the point
+    it fills from goes with them (`carryFills`, `region.at`, dropped once the engine has found
+    the area again); before, a fill in one of two crossing circles jumped to the other's part.
   - *Dash spacing and dash pictures (2026-11-10, the author's choices):* `stroke.dash_spacing`
     scales a dash style's gaps (dash_pattern in geometry.py; the dashes keep their length), shown
     as a percentage in the Line section; PowerPoint gets a custDash. The Dash menu's pictures are

@@ -247,3 +247,17 @@ def test_a_failed_export_writes_its_whole_error_in_the_log(capsys, monkeypatch):
         Api().export({"pages": [], "assets": {}}, {"base": "/nowhere/x", "formats": ["pdf"]})
     err = capsys.readouterr().err
     assert "---- Export failed" in err and "Traceback" in err and "librsvg: value too large" in err
+
+
+def test_a_groups_angle_is_for_the_editor_only(cache, tmp_path):
+    # Its parts carry the turn, so a group's own rot changes nothing in any export
+    def slide(rot):
+        doc = model.new_document("turned")
+        doc["pages"][0]["items"] = [{"id": "g", "type": "group", "items": [
+            shape("a", "rect", [40, 40, 60, 30], rot=30), line("l", [[30, 90], [90, 120]]),
+            {"id": "n", "type": "group", "items": [shape("b", "ellipse", [120, 60, 40, 20], rot=30)], **rot}], **rot}]
+        out = tmp_path / ("turned" if rot else "level")
+        export_document(doc, str(out / "f"), ["svg", "png", "pptx"], cache=cache)
+        return ((out / "f.svg").read_text(), Image.open(out / "f.png").tobytes(),
+                zipfile.ZipFile(out / "f.pptx").read("ppt/slides/slide1.xml"))
+    assert slide({}) == slide({"rot": 30})

@@ -362,6 +362,9 @@ The author's choices are in brackets.
       History keeps the file as it was first
 - [x] Fuse outlines (asked 2026-12-21): a group's lines, arrows and shapes drawn as one merged
       outline by a switch in the properties panel; they stay separate, and overlap again with it off
+- [x] Groups and several objects turned together (asked 2026-12-21): a round handle above their
+      outline, with one object's snapping and keys; a group keeps its angle, its outline and size
+      along its own sides, and goes back to 0; area fills stay in place as their lines turn or flip
 - [ ] Release the above as the next version
 
 ## Acceptance test (test slide)

@@ -60,6 +60,22 @@ def test_it_follows_its_lines_and_opens_when_one_goes():
     assert regions.find(region, {it["id"]: it for it in items[:2]}) is None
 
 
+def test_a_fill_between_crossing_circles_stays_in_its_part_when_they_turn():
+    # Turned round, the seed's fractions point at the part across; the point itself (region.at) counts
+    circle = lambda i, x: {"id": i, "type": "shape", "geom": "ellipse", "frame": [x, 0, 100, 100], "rot": 0, "stroke": dict(ST), "fill": None}
+    before, turned = {"a": circle("a", 0), "b": circle("b", 60)}, {"a": circle("a", 60), "b": circle("b", 0)}   # (half way round)
+    found = regions.area_at(list(before.values()), [20, 50])
+    now = regions.find({"items": found["items"], "seed": found["seed"]}, before)
+    x, y = now["at"]
+    assert now["frame"][0] == 0 and now["frame"][0] < x < 60 and 0 < y < 100
+    after = regions.find({"items": found["items"], "seed": found["seed"], "at": [160 - x, 100 - y]}, turned)
+    assert [round(v, 1) for v in after["frame"]] == [80, 0, 80, 100]
+    # Found again from its new seed, it stays there; a point that isn't one is passed over
+    assert regions.find({"items": found["items"], "seed": after["seed"]}, turned)["frame"] == after["frame"]
+    for bad in ([], [1], "xy", [None, 2], [float("nan"), 0]):
+        assert regions.find({"items": found["items"], "seed": found["seed"], "at": bad}, before)["frame"] == now["frame"]
+
+
 def test_a_line_nudged_or_its_end_dragged_a_little_keeps_the_fill():
     items = triangle()
     found = regions.area_at(items, [100, 120])

@@ -2,13 +2,13 @@
 // Drives the real UI through pointer and keyboard events and reports through console.log.
 
 import { rpc } from "./api.js";
-import { canvas, copyItems, findDeep, resizeStep, visionMatrix } from "./canvas.js";
+import { canvas, copyItems, findDeep, resizeStep, turnedFrame, visionMatrix } from "./canvas.js";
 import { inspector } from "./inspector.js";
 import { panels, shownCopyNotes } from "./panels.js";
 import { rulers } from "./rulers.js";
 import { store } from "./store.js";
 import { convertLength, niceLength, pageScale, parseLength } from "./scalebar.js";
-import { apply, clone, fmt, frameMatrix, h, invert, isMac, itemBBox, itemsBBox, lengthText, lineMidpoints, luminance, parseHex, shapeCatalog, toUnit } from "./util.js";
+import { apply, clone, fmt, frameMatrix, h, invert, isMac, itemBBox, itemCorners, itemsBBox, lengthText, lineMidpoints, luminance, parseHex, shapeCatalog, toUnit } from "./util.js";
 import { restyle } from "./textstyles.js";
 import { sameCommand } from "./selectsame.js";
 import { glass, rgba } from "./glass.js";
@@ -3423,6 +3423,321 @@ async function groupResizeChecks(app) {
   check(same(fr(picId), [px, py, 2 * pw, 2 * ph]) && near(fr(barId)[2], 2 * bw, 0.05) && near(right(), gap, 0.05) && it(barId).thickness === 2,
     "a picture and its scale bar resized together: the bar keeps its real length, its thickness and its place by the corner",
     `${JSON.stringify(fr(picId))} bar ${fr(barId)[2]} (was ${bw}), ${right()} in (was ${gap})`);
+  store.select([]);
+}
+
+// A group, or several objects, turned together by the round handle above them (asked 21 Dec 2026):
+// everything in them goes round the middle of their outline and turns as much, pulled onto 45°
+// steps as one object is. A group keeps its angle, so its outline, handles and size stay along its
+// own sides, and it can be set back to 0; several objects keep none. Lines, nested groups, area
+// fills and lines left out all come out right; resized after, saved and opened, undone
+async function groupRotateChecks(app, out = null) {
+  store.setDoc(await rpc("new_document"));
+  canvas.fit();
+  await settle();
+  const page = store.pageIndex, its = () => store.items();
+  const lineAt = (id, pts, extra = {}) => ({ id, type: "line", points: pts, arrow_start: null, arrow_end: null,
+    stroke: { color: "#000000", width: 1, dash: "solid", cap: "flat", join: "miter", opacity: 1 }, ...extra });
+  const textBox = (id, x, y, w, hh) => ({ id, type: "shape", geom: "rect", textbox: true, frame: [x, y, w, hh], rot: 0, stroke: null, fill: null,
+    text: { paragraphs: [{ align: "l", runs: [{ t: "Label", font: "Helvetica", size: 6, bold: false, italic: false, color: "#000000" }] }],
+      insets: [2, 1, 2, 1], wrap: false, anchor: "t", autofit: "none" } });
+  const ring = (id, x, y) => ({ ...gRectFor(id, x, y, 60, 60), geom: "ellipse" });
+  store.update("Objects", (doc) => doc.pages[page].items.push(
+    { id: "grG", type: "group", items: [gRectFor("grA", 100, 100, 100, 50), textBox("grT", 100, 160, 60, 20),
+      { id: "grN", type: "group", rot: 10, items: [{ ...gRectFor("grB", 220, 100, 30, 20), rot: 10 }, lineAt("grL", [[200, 125], [240, 170]])] }] },
+    gRectFor("grM1", 100, 300, 60, 30), { ...gRectFor("grM2", 220, 340, 40, 20), rot: 20 }, lineAt("grM3", [[100, 380], [200, 400]]),
+    { ...gRectFor("grLock", 300, 300, 20, 20), locked: true },
+    { id: "grGrid", type: "group", grid: { cols: 2, gap: [10, 10], origin: [330, 100], order: ["grC1", "grC2"] },
+      items: [gRectFor("grC1", 330, 100, 40, 20), gRectFor("grC2", 380, 100, 40, 20)] },
+    ring("grR1", 100, 480), ring("grR2", 136, 480), gRectFor("grFree", 320, 500, 40, 30),
+    lineAt("grOut", [[360, 515], [420, 600]]), { ...gRectFor("grPal", 320, 560, 40, 30) }), { select: [] });
+  await settle();
+  // A line in the group attached to its rectangle, and one left out attached to a rectangle that turns
+  store.update("Attach", (doc) => {
+    findDeep(doc.pages[page].items, "grL").start_link = { item: "grA", site: "m1" };
+    findDeep(doc.pages[page].items, "grOut").start_link = { item: "grFree", site: "m1" };
+  });
+  await settle();
+  const it = (id) => findDeep(its(), id);
+  const steps = () => store.history.length, undo = async () => { store.undo(); await settle(); };
+  const said = async () => { await wait(120); return document.getElementById("live")?.textContent || ""; };
+  const corner = (o) => itemCorners(o).map((q) => q.slice());
+  const same = (a, b, tol = 1e-4) => !!a && !!b && a.length === b.length && a.every((v, i) => (Array.isArray(v) ? same(v, b[i], tol) : Math.abs(v - b[i]) < tol));
+  const round = (deg, [cx, cy]) => { const r = (deg * Math.PI) / 180; return ([x, y]) => [cx + (x - cx) * Math.cos(r) - (y - cy) * Math.sin(r), cy + (x - cx) * Math.sin(r) + (y - cy) * Math.cos(r)]; };
+  const leaves = (o) => (o.type === "group" ? o.items.flatMap(leaves) : [o]);
+  // Every part where a turn of `deg` about `mid` takes the corners (or points) it had, as many degrees on
+  const wentRound = (before, deg, mid, tol = 1e-3) => before.flatMap(leaves).every((o) => same(corner(it(o.id)), corner(o).map(round(deg, mid)), tol));
+  const handles = () => (store.selection.length > 1 ? canvas.boxHandles(store.selected().filter((o) => !o.locked)) : canvas.handlesFor(store.selected()[0]));
+  const turnHandle = () => handles().find((hd) => hd.kind === "rotate");
+  const knob = () => canvas.overlay.querySelectorAll("circle.handle.rot").length;
+  // The round handle dragged `deg` degrees round `mid`, as a person would
+  const turnBy = async (deg, mid, opts = {}, { finish = true } = {}) => {
+    const hd = turnHandle();
+    if (!hd) return false;
+    const r = canvas.stage.getBoundingClientRect(), c = canvas.toScreen(...mid);
+    const at = (d) => { const q = round(d, c)(hd.at); return [q[0] + r.left, q[1] + r.top]; };
+    pointer("pointerdown", at(0), opts);
+    for (let i = 1; i <= 6; i++) pointer("pointermove", at((deg * i) / 6), opts);
+    if (finish) pointer("pointerup", at(deg), opts);
+    await settle();
+    return true;
+  };
+  const middle = (b) => [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
+  const u = app.prefs.units || "cm", field = (k) => document.querySelector(`#inspector .insp-strip [data-bind="${k}"]`);
+  const type = async (f, v) => { f.value = String(v); f.dispatchEvent(new Event("change")); await settle(); inspector.render(); };
+  const shownLabel = () => canvas.overlay.querySelector(".guide-label")?.textContent;
+
+  // 1. A group by its handle
+  store.select(["grG"]);
+  await settle();
+  const g0 = clone(it("grG")), gm = middle(itemsBBox([it("grG")])), h0 = steps();
+  check(knob() === 1 && turnHandle() && turnHandle().at[1] < Math.min(...handles().filter((x) => x.kind === "resize").map((x) => x.at[1])),
+    "a selected group has a round handle above it", `${knob()}`);
+  await turnBy(31, gm, {}, { finish: false });
+  const mid1 = shownLabel();
+  pointer("pointerup", screenOf(0, 0));
+  await settle();
+  check(mid1 === "31°" && wentRound([g0], 31, gm) && near(it("grG").rot, 31, 1e-4) && near(it("grA").rot, 31, 1e-4) && near(it("grT").rot, 31, 1e-4),
+    "dragged round, everything in the group goes round its middle and turns with it, the angle beside the pointer",
+    `${mid1} ${it("grG").rot} ${JSON.stringify(corner(it("grA")))}`);
+  check(near(it("grN").rot, 41, 1e-4) && near(it("grB").rot, 41, 1e-4) && it("grL").start_link?.item === "grA",
+    "a group inside it turns on from its own angle, and a line inside stays attached to what turned with it", `${it("grN").rot} ${JSON.stringify(it("grL").start_link)}`);
+  check(steps() === h0 + 1 && store.history.at(-1).label === "Rotate" && /^Turned the group 31 degrees/.test(await said()),
+    "it's one undo step, and it's said", `${steps() - h0} ${await said()}`);
+  // Its outline and handles are along its own sides, and its size is as it was
+  inspector.render();
+  const poly = canvas.overlay.querySelector("polygon.sel-outline")?.getAttribute("points").split(" ").map((q) => q.split(",").map(Number));
+  const tilt = poly && (Math.atan2(poly[1][1] - poly[0][1], poly[1][0] - poly[0][0]) * 180) / Math.PI;
+  const dirs = Object.fromEntries(handles().map((x) => [x.dir || "rot", x.at]));
+  const across = (Math.atan2(dirs.e[1] - dirs.w[1], dirs.e[0] - dirs.w[0]) * 180) / Math.PI;
+  const gb = itemsBBox([g0]);
+  check(near(tilt, 31, 0.01) && near(across, 31, 0.01) && field("rot")?.value === "31"
+    && near(Number(field("w").value), toUnit(gb[2] - gb[0], u), 0.02) && near(Number(field("h").value), toUnit(gb[3] - gb[1], u), 0.02),
+    "a turned group's outline and handles stay along its own sides, and the panel shows its angle and its own size",
+    `${tilt} ${across} ${field("rot")?.value} ${field("w")?.value}`);
+  const turned = clone(it("grG"));
+  await undo();
+  check(same(corner(it("grA")), corner(leaves(g0)[0])) && !it("grG").rot, "one undo puts it back", `${it("grG").rot}`);
+  store.redo();
+  await settle();
+  check(near(it("grG").rot, 31, 1e-4) && same(corner(it("grA")), corner(leaves(turned)[0])), "and redo turns it again", `${it("grG").rot}`);
+  // Set back to 0, it's exactly where it was
+  store.select(["grG"]);
+  await settle();
+  inspector.render();
+  await type(field("rot"), 0);
+  check(leaves(g0).every((o) => same(corner(it(o.id)), corner(o), 1e-4)) && !it("grG").rot,
+    "its Rotation set back to 0 puts everything exactly where it was", JSON.stringify(corner(it("grA"))));
+  // 2. Snapping, its overrides and Escape
+  await turnBy(47, gm);
+  const snapped = it("grG").rot;
+  await undo();
+  store.select(["grG"]);
+  await turnBy(47, gm, { metaKey: true, ctrlKey: true });
+  const free = it("grG").rot;
+  await undo();
+  store.select(["grG"]);
+  await turnBy(58, gm, { shiftKey: true });
+  const byShift = it("grG").rot;
+  await undo();
+  check(near(snapped, 45, 1e-6) && near(free, 47, 0.01) && near(byShift, 60, 1e-6),
+    "the handle pulls onto 45° steps, turns freely with ⌘ held, and keeps to 15° steps with Shift", `${snapped} ${free} ${byShift}`);
+  store.select(["grG"]);
+  const h1 = steps();
+  await turnBy(80, gm, {}, { finish: false });
+  const during = it("grG").rot;
+  key("Escape");
+  pointer("pointerup", [0, 0]);
+  await settle();
+  check(during > 70 && !it("grG").rot && same(corner(it("grA")), corner(leaves(g0)[0])) && steps() === h1,
+    "Escape during the turn puts the group back, with no undo step", `${during} ${it("grG").rot}`);
+
+  // 3. Resized once turned: along its own sides, the other side staying put. Turned back, it's as
+  // the level group resized by as much
+  const resizeBy = async (dir, by, opts = {}) => {   // (by: points along the group's own sides)
+    const hd = handles().find((x) => x.dir === dir), r = canvas.stage.getBoundingClientRect(), v = round(it("grG").rot || 0, [0, 0])(by);
+    const a = [hd.at[0] + r.left, hd.at[1] + r.top], b = [a[0] + v[0] * canvas.k, a[1] + v[1] * canvas.k];
+    pointer("pointerdown", a, opts);
+    for (let i = 1; i <= 6; i++) pointer("pointermove", [a[0] + ((b[0] - a[0]) * i) / 6, a[1] + ((b[1] - a[1]) * i) / 6], opts);
+    pointer("pointerup", b, opts);
+    await settle();
+  };
+  const sizes = () => ["grA", "grT"].map((id) => it(id).frame.slice(2));
+  for (const [dir, by] of [["e", [60, 0]], ["se", [70, 35]], ["n", [0, -40]]]) {
+    store.select(["grG"]);
+    await settle();
+    await resizeBy(dir, by);
+    const level = sizes(), levelLine = clone(it("grL").points);
+    await undo();
+    store.select(["grG"]);
+    await settle();
+    inspector.render();
+    await type(field("rot"), 30);
+    const still = handles().find((x) => x.dir === { e: "w", se: "nw", n: "s" }[dir]).at.slice();
+    await resizeBy(dir, by);
+    const now = handles().find((x) => x.dir === { e: "w", se: "nw", n: "s" }[dir]).at;
+    const kept = near(it("grG").rot, 30, 1e-6) && near(it("grA").rot, 30, 1e-6);
+    const span = (pts) => Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]);
+    // (how far the other side went, along the group's own sides: a side handle moves its middle only along itself)
+    const went = round(-30, [0, 0])([now[0] - still[0], now[1] - still[1]]);
+    check(kept && same(sizes(), level, 0.02) && near(span(it("grL").points), span(levelLine), 0.02)
+      && (dir === "n" || near(went[0], 0, 0.1)) && (dir === "e" || near(went[1], 0, 0.1)),
+    `a turned group resized by its ${dir} handle stretches along its own sides, as the level one does, the other side staying put`,
+    `${JSON.stringify(sizes())} vs ${JSON.stringify(level)}; other side went ${went}; rot ${it("grG").rot}`);
+    await undo();
+    await undo();
+  }
+  // A typed width: exactly that along its own side
+  store.select(["grG"]);
+  await settle();
+  inspector.render();
+  await type(field("rot"), 30);
+  await type(field("w"), toUnit(300, u));
+  check(near(Number(field("w").value), toUnit(300, u), 0.01) && near(turnedFrame([it("grG")], 30).frame[2], 300, 0.02) && near(it("grG").rot, 30, 1e-6),
+    "a turned group's typed width comes out exactly, along its own side", `${field("w").value}`);
+  await undo();
+  await undo();
+
+  // 4. Rotate 90° four times comes back to where it was; Transform Again turns the next selection about its own middle
+  store.select(["grG"]);
+  await settle();
+  inspector.render();
+  await type(field("rot"), 20);
+  const g20 = clone(it("grG"));
+  for (let i = 0; i < 4; i++) { app.run("rotateRight90"); await settle(); }
+  check(near(it("grG").rot, 20, 1e-6) && leaves(g20).every((o) => same(corner(it(o.id)), corner(o), 1e-3)),
+    "a turned group rotated right 90° four times is back where it was", JSON.stringify(corner(it("grA"))));
+  for (let i = 0; i < 5; i++) await undo();
+  store.select(["grG"]);
+  await turnBy(35, gm);
+  store.select(["grFree", "grPal"]);
+  await settle();
+  const pair = [clone(it("grFree")), clone(it("grPal"))];
+  app.run("transformAgain");
+  await settle();
+  check(wentRound(pair, 35, middle(itemsBBox(pair)), 0.01), "Transform Again turns the next objects together by as much, about their own middle",
+    JSON.stringify(corner(it("grFree"))));
+  await undo();
+  // A copy keeps the angle, and aligning goes by what shows on the page
+  store.select(["grG"]);
+  app.duplicate();
+  await settle();
+  const copy = store.selected()[0];
+  check(copy.id !== "grG" && near(copy.rot, 35, 1e-4) && near(turnedFrame([copy], copy.rot).frame[2], gb[2] - gb[0], 0.02), "a copy of a turned group keeps its angle and its own size", `${copy.rot}`);
+  app.align("left");
+  await settle();
+  check(near(itemsBBox([store.selected()[0]])[0], 0, 1e-6) && near(store.selected()[0].rot, 35, 1e-4), "a turned group aligns by its edges on the page",
+    `${itemsBBox([store.selected()[0]])}`);
+  await undo();
+  await undo();
+  // Saved and opened again
+  if (out) {
+    const path = (await rpc("save_document", store.doc, `${out}/selftest-group-turn-${Date.now().toString(36)}`)).path;
+    const back = (await rpc("open_document", path)).doc.pages[page].items;
+    const g = findDeep(back, "grG");
+    check(near(g.rot, 35, 1e-4) && leaves(g).every((o) => same(corner(o), corner(it(o.id)), 1e-3)), "saved and opened again, a turned group is as it was", `${g.rot}`);
+  }
+  await undo();
+
+  // 5. Several objects: they go round together, a locked one stays, and nothing keeps the angle
+  store.select(["grM1", "grM2", "grM3", "grLock"]);
+  await settle();
+  const m0 = ["grM1", "grM2", "grM3"].map((id) => clone(it(id))), mm = middle(itemsBBox(m0)), lock = clone(it("grLock")), h2 = steps();
+  check(knob() === 1 && turnHandle(), "several selected objects have a round handle above them all", `${knob()}`);
+  await turnBy(-30, mm, {}, { finish: false });
+  const label = shownLabel(), leaning = canvas.overlay.querySelector("polygon.sel-outline:not(.thin)")?.getAttribute("points").split(" ").map((q) => q.split(",").map(Number));
+  pointer("pointerup", [0, 0]);
+  await settle();
+  check(label === "-30°" && near((Math.atan2(leaning[1][1] - leaning[0][1], leaning[1][0] - leaning[0][0]) * 180) / Math.PI, -30, 0.01),
+    "while they turn, their outline turns with them and how far shows beside the pointer", `${label}`);
+  check(wentRound(m0, -30, mm) && near(it("grM1").rot, 330, 1e-4) && near(it("grM2").rot, 350, 1e-4) && same(corner(it("grLock")), corner(lock)) && steps() === h2 + 1,
+    "several objects go round the middle of their outline together, each turned as much; a locked one stays put", `${it("grM1").rot} ${it("grM2").rot}`);
+  const box = canvas.overlay.querySelector("polygon.sel-outline:not(.thin)")?.getAttribute("points").split(" ").map((q) => q.split(",").map(Number));
+  check(box && near(box[0][1], box[1][1], 0.01), "let go of, their outline is level again", JSON.stringify(box));
+  await undo();
+  check(m0.every((o) => same(corner(it(o.id)), corner(o))), "one undo puts them all back");
+
+  // 6. A grid layout stays level, its outline and handles too
+  store.select(["grGrid"]);
+  await settle();
+  await turnBy(90, middle(itemsBBox([it("grGrid")])));
+  const [c1, c2] = [itemsBBox([it("grC1")]), itemsBBox([it("grC2")])], hs = handles().filter((x) => x.kind === "resize");
+  check(near(it("grGrid").rot, 90, 1e-6) && near(c1[1], c2[1], 1e-6) && near(c2[0] - c1[2], 10, 1e-6)
+    && near(hs.find((x) => x.dir === "ne").at[1], hs.find((x) => x.dir === "nw").at[1], 1e-6),
+    "a grid layout's parts turn in their cells, and its outline stays level", `${JSON.stringify(c1)} ${JSON.stringify(c2)}`);
+  await undo();
+
+  // 7. An area fill in one part of two crossing circles stays in that part when they turn, grouped or not
+  key("f");
+  pointer("pointerdown", screenOf(112, 510));
+  pointer("pointerup", screenOf(112, 510), { buttons: 0 });
+  await until(() => its().some((i) => i.geom === "region"), 4000);
+  await settle();
+  canvas.setTool("select");
+  const fill = () => findDeep(its(), its().flatMap(leaves).find((i) => i.geom === "region")?.id), f0 = fill()?.frame.slice();
+  check(f0 && near(f0[0], 100, 0.1) && near(f0[2], 48, 0.1), "(a fill in the left circle's own part)", JSON.stringify(f0));
+  store.select(["grR1", "grR2"]);
+  await settle();
+  await turnBy(180, middle(itemsBBox([it("grR1"), it("grR2")])));
+  await settle();
+  const f1 = fill()?.frame.slice();
+  await undo();
+  await settle();
+  const f2 = fill()?.frame.slice();
+  store.select(["grR1", "grR2", fill().id]);
+  app.run("group");
+  await settle();
+  app.run("rotateRight90");
+  await settle();
+  app.run("rotateRight90");
+  await settle();
+  const f3 = fill()?.frame.slice();
+  app.run("flipHorizontal");
+  await settle();
+  const f4 = fill()?.frame.slice();
+  check(near(f1?.[0], 148, 0.1) && near(f1[2], 48, 0.1) && same(f2, f0, 0.01) && same(f3, f1, 0.05) && same(f4, f0, 0.05) && !fill().rot && !fill().region.at,
+    "a fill in one part of two crossing circles stays in that part as they turn and flip", [f0, f1, f2, f3, f4].map((f) => JSON.stringify(f)).join(" "));
+
+  // 8. A line left out, attached to something that turns, goes with its point
+  store.select(["grFree", "grPal"]);
+  await settle();
+  const pm = middle(itemsBBox([it("grFree"), it("grPal")])), end = clone(it("grOut").points);
+  await turnBy(30, pm);
+  check(same(it("grOut").points[0], round(30, pm)([360, 515]), 0.01) && same(it("grOut").points[1], end[1]) && it("grOut").start_link?.site === "m1",
+    "a line left out keeps its end on what turned, its other end where it was", JSON.stringify(it("grOut").points));
+  await undo();
+
+  // 9. A picture with its scale bar and a zoom inset: dragged round, in several steps, all
+  // of it ends where a typed angle takes it at once (what follows the picture follows either way)
+  const plot = btoa('<svg xmlns="http://www.w3.org/2000/svg" width="120pt" height="80pt" viewBox="0 0 120 80"><rect width="120" height="80" fill="#223344"/></svg>');
+  store.setDoc(await rpc("new_document"));
+  canvas.fit();
+  await app.placeFiles([await rpc("selftest_scratch", "grouprotate_plot.svg", plot)], [200, 200], false);
+  const pic = its().find((x) => x.type === "picture");
+  if (!pic) return log(false, "a picture is placed for the group turn");
+  app.setPictureScale(pic.id, 0.5, "µm", "typed");
+  app.addScaleBar(pic.id);
+  await settle();
+  canvas.onZoomBox?.(pic.id, [pic.frame[0] + 20, pic.frame[1] + 20, 20, 15], "rect");
+  await settle();
+  const everything = its().map((o) => o.id), look = () => its().flatMap(leaves).map((o) => [o.type, +(o.rot || 0).toFixed(3), corner(o)]);
+  const sameLook = (a, b) => a.length === b.length && a.every((v, i) => v[0] === b[i][0] && near(v[1], b[i][1], 1e-3) && same(v[2], b[i][2], 0.01));
+  for (const [what, ids, group] of [["the picture and its bar, the inset left out", [pic.id, its().find((o) => o.type === "scalebar").id], false], ["all of it", everything, false], ["all of it, grouped", everything, true]]) {
+    store.select(ids);
+    if (group) app.run("group");
+    await settle();
+    const was = look(), moving = store.selected().filter((o) => !o.zoomline), one = moving.length === 1 && store.selection.length === 1;
+    await turnBy(25, middle(itemsBBox(moving)), { metaKey: true, ctrlKey: true });
+    await settle();
+    const dragged = look();
+    await undo();
+    app.turnItems("Rotate", moving.map((o) => o.id), 25);
+    await settle();
+    const typed = look();
+    await undo();
+    check(!sameLook(dragged, was) && sameLook(dragged, typed) && sameLook(look(), was), `a picture with its scale bar and zoom inset (${what}): dragged round, it's as a typed angle leaves it`,
+      q(JSON.stringify([one, dragged.find((v, i) => !sameLook([v], [typed[i]])), typed.find((v, i) => !sameLook([v], [dragged[i]]))])));
+  }
   store.select([]);
 }
 
@@ -8635,6 +8950,7 @@ export async function run(app, params) {
     if (params.get("only") === "arrangetab") { await arrangeTabChecks(app); throw ONLY; }
     if (params.get("only") === "sizestrip") { await sizeStripChecks(app); throw ONLY; }
     if (params.get("only") === "groupresize") { await groupResizeChecks(app); throw ONLY; }
+    if (params.get("only") === "grouprotate") { await groupRotateChecks(app, out); throw ONLY; }
     if (params.get("only") === "angles") { await angleChecks(app); throw ONLY; }
     if (params.get("only") === "editanchor") { await editAnchorChecks(); throw ONLY; }
     if (params.get("only") === "duptype") { await dupTypeChecks(app); throw ONLY; }
@@ -9964,6 +10280,7 @@ export async function run(app, params) {
     await arrangeTabChecks(app);
     await sizeStripChecks(app);
     await groupResizeChecks(app);
+    await groupRotateChecks(app, out);
     await angleChecks(app);
     await editAnchorChecks();
     await dupTypeChecks(app);

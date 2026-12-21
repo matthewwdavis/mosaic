@@ -1070,14 +1070,23 @@ or right-click → **Elbow connector**) and it runs in level and upright stretch
   small button beside **Width** and **Height** in the Arrange tab's Match size group, the box
   under Width and Height in the properties panel, View ▸ Scale Text and Lines with Groups, or
   Settings). With it on, text and lines grow or shrink with the objects, as if they were a
-  picture.
+  picture. A turned group resizes along its own sides, not the page's.
 - **Rotate:** drag the round handle above the object. With snapping on, it clicks onto 0°, 45°,
   90°, 135° and so on when it comes within 4° of one, and turns freely in between; the angle shows
   beside the pointer, with a dashed guide when it's on one of those. Hold ⌘ (Ctrl) to turn freely
-  for one drag, or Shift to keep to 15° steps.
+  for one drag, or Shift to keep to 15° steps. Escape during the drag puts it back.
+- **Rotate a group or several objects together:** they have a round handle too, above their
+  outline. Everything goes round the middle of the outline and turns by as much, so they keep their
+  places beside each other; snapping, ⌘, Shift and Escape work as for one object. A group remembers
+  its angle: its outline and handles stay along its own sides, and **Rotation** in the properties
+  panel shows the angle; type 0 there and it's level again. (Ungroup it and group it again to
+  count from 0 where it is.) Several selected objects have no angle of their own as a whole: the
+  number beside the pointer is how far they've turned in this drag, and their outline is level
+  again once you let go. Locked objects stay put; a grid layout's parts turn in their cells.
 - **Exact values:** X, Y, Width and Height at the top of the properties panel, whatever tab is
   open. They follow a drag as it happens; type a number and press Enter to set it. They're in
-  centimetres (change the unit in Settings). A group's are its outline's: typing its width or
+  centimetres (change the unit in Settings). A group's are its outline's (a turned group's along
+  its own sides, as a turned shape's are): typing its width or
   height scales everything in it from its top-left corner, keeping its proportions (text sizes
   and line widths stay as they are unless **Scale text and lines** is ticked). Several selected
   objects show their outline's X, Y, Width and Height the same way: X and Y move them together,
