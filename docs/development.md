@@ -167,7 +167,10 @@ event queue, with the hidden window put on screen unseen for them: one on the ti
 zoom), and one beside it that must zoom the window and another that puts it back (or whatever
 System Settings ▸ Desktop & Dock says a double-click does): `SMOKE title bar: 8 of 8 passed`
 (also with `titlecheck=1` in a self-test's
-`MOSAIC_SMOKE_QUERY`, without the real key presses). Then a window coming back on screen
+`MOSAIC_SMOKE_QUERY`, without the real key presses). The same in full screen is only checked when
+asked for, since it takes the screen for about 20 seconds: with `MOSAIC_SMOKE_SHOW=1` and
+`MOSAIC_SMOKE_QUERY="fullscreencheck=1"` the window goes into full screen and back twice, the name
+double-clicked and right-clicked each time: `SMOKE title bar in full screen: 22 of 22 passed`. Then a window coming back on screen
 (`_labapp/mac/redraw.py`: the page paints itself again, the log's line, the page's own picture, which
 the check once the window has settled compares it with): `SMOKE return redraw: 4 of 4 passed`; with
 `MOSAIC_SMOKE_QUERY="returncheck=1"` that runs on its own, without the real key presses (or after a

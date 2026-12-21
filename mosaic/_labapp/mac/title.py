@@ -7,7 +7,10 @@ double-click zooms, fills or minimises the window, as set in System Settings ▸
 
 A local event monitor sees each press before the window does and takes only those on the
 title's text. The title is the title bar's own text field (as wide as its text, centred), found
-by its text; full screen, which hides the title bar, has none. A double-click elsewhere on the
+by its text. In full screen AppKit moves the title bar, that field in it, into a window of its own
+(NSToolbarFullScreenWindow, shown when the pointer goes to the top of the screen): presses on the
+title come to that window, not to the editor's, so the title's place is always looked at in the
+window it is in now. A double-click elsewhere on the
 title bar is AppKit's own, except where the title bar lets it through to the window's content
 (a see-through title bar, as glass makes it, does unless AppKit is told otherwise: mac/glass.py):
 then the monitor does what System Settings says itself.
@@ -37,16 +40,26 @@ def install(api, path_of, menu_js, sample: tuple = ("Documents", "document_3.txt
 
 
 def _instance(nswindow):
-    """pywebview's (uid, BrowserView) for an editor's window, else None."""
+    """pywebview's (uid, BrowserView) for an editor's window, or for the window its title bar is in
+    (full screen gives the title bar one of its own), else None."""
     from webview.platforms.cocoa import BrowserView
     for uid, i in list(BrowserView.instances.items()):
-        if i.window == nswindow and i.webview is not None:
+        if i.webview is not None and (i.window == nswindow or titlebar_window(i.window) == nswindow):
             return uid, i
     return None
 
 
+def titlebar_window(nswindow):
+    """The window a window's title bar is in: itself, or in full screen the one AppKit moves the
+    title bar to; None without a title bar."""
+    import AppKit
+    close = nswindow.standardWindowButton_(AppKit.NSWindowCloseButton)
+    return close.window() if close is not None else None
+
+
 def title_field(nswindow):
-    """The title bar's text showing the window's title, or None (full screen hides it)."""
+    """The title bar's text showing the window's title, or None. (In full screen it is in
+    another window: titlebar_window.)"""
     import AppKit
     close = nswindow.standardWindowButton_(AppKit.NSWindowCloseButton)
     bar = close.superview() if close is not None else None
@@ -60,13 +73,18 @@ def title_field(nswindow):
 
 
 def title_rect(nswindow):
-    """Where the title's text is, in window coordinates ((x, y), (w, h)), or None."""
+    """Where the title's text is ((x, y), (w, h)), or None: in the coordinates of the window the
+    title bar is in (titlebar_window; the window itself except in full screen)."""
     field = title_field(nswindow)
     return field.convertRect_toView_(field.bounds(), None) if field is not None else None
 
 
-def on_title(nswindow, point) -> bool:
-    """Whether a point (window coordinates) is on the title's text (2 pt above and below too)."""
+def on_title(nswindow, point, pressed=None) -> bool:
+    """Whether a point is on the title's text (2 pt above and below too). pressed: the window whose
+    coordinates the point is in (nswindow itself if not given); a point in the editor's window is
+    never on a title that full screen has put in another."""
+    if titlebar_window(nswindow) != (pressed or nswindow):
+        return False
     r = title_rect(nswindow)
     return r is not None and (r.origin.x <= point.x <= r.origin.x + r.size.width
                               and r.origin.y - 2 <= point.y <= r.origin.y + r.size.height + 2)
@@ -123,23 +141,24 @@ def on_press(event):
     it was."""
     try:
         import AppKit
-        win = event.window()
-        found = _instance(win) if win is not None else None
+        pressed = event.window()   # (in full screen, a press on the title bar is in the title bar's own window)
+        found = _instance(pressed) if pressed is not None else None
         if found is None:
             return event
+        uid, inst = found
+        win = inst.window
         kind, flags = event.type(), event.modifierFlags()
         menu_keys = AppKit.NSEventModifierFlagControl | AppKit.NSEventModifierFlagCommand
         where = event.locationInWindow()
-        if not on_title(win, where):
+        if not on_title(win, where, pressed):
             if (kind == AppKit.NSEventTypeLeftMouseDown and event.clickCount() == 2 and not flags & menu_keys
                     and in_titlebar(win, where) and not titlebar_takes(win, where)):
                 from PyObjCTools import AppHelper
                 AppHelper.callAfter(double_click, win)
                 return None
             return event
-        uid, inst = found
         if kind == AppKit.NSEventTypeRightMouseDown or (kind == AppKit.NSEventTypeLeftMouseDown and flags & menu_keys):
-            at = win.convertPointToScreen_(event.locationInWindow())
+            at = pressed.convertPointToScreen_(where)
             from PyObjCTools import AppHelper
             AppHelper.callAfter(show_menu, uid, (at.x, at.y))   # (once this press has been taken)
             return None
@@ -410,5 +429,89 @@ def smoke(window, folder: str) -> dict:
     check([t for t, on, _ in items[:3] if on] == ["Rename…", "Show in Finder", "Copy File Path"] and items[3][2]
           and names[3] in (sample_file, os.path.splitext(sample_file)[0]) and names[4] == sample_folder and len(names) == 3 + len(path_chain(doc)),
           "a saved file's menu: Show in Finder and Copy File Path, then it and each folder it's in")
+    failed = [name for ok, name in results if not ok]
+    return {"passed": len(results) - len(failed), "total": len(results), "failed": failed}
+
+
+def smoke_full_screen(window, rounds: int = 2) -> dict:
+    """The title in full screen and back again, `rounds` times: real double-clicks through the app's
+    event queue open the Rename dialog each time, a right-click gives the menu, and the same place
+    in the editor's own window (its coordinates start at the other end of the screen) isn't the title.
+    It takes the screen while it runs (the window goes into a space of its own, a few seconds each
+    way), so it is only for a test that asks for it, with the window shown."""
+    import time
+
+    import AppKit
+    from webview.platforms.cocoa import BrowserView
+
+    from . import on_main
+    nswin, results = BrowserView.instances[window.uid].window, []
+    down, up, right = AppKit.NSEventTypeLeftMouseDown, AppKit.NSEventTypeLeftMouseUp, AppKit.NSEventTypeRightMouseDown
+
+    def wait_for(cond, seconds=10.0):
+        for _ in range(int(seconds * 10)):
+            if cond():
+                return True
+            time.sleep(0.1)
+        return False
+
+    def event(kind, point, clicks, target):
+        return AppKit.NSEvent.mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure_(
+            kind, point, 0, AppKit.NSProcessInfo.processInfo().systemUptime(), target.windowNumber(), None, 0, clicks,
+            0.0 if kind == up else 1.0)
+
+    def middle():
+        r = title_rect(nswin)
+        return AppKit.NSMakePoint(r.origin.x + r.size.width / 2, r.origin.y + r.size.height / 2)
+
+    def double_click_title():
+        for n in (1, 2):
+            for kind in (down, up):
+                AppKit.NSApp.postEvent_atStart_(event(kind, middle(), n, titlebar_window(nswin)), False)
+
+    def dialog_open():
+        return bool(window.evaluate_js("!!document.querySelector('dialog[open] #rename-input')"))
+
+    def full():
+        return bool(nswin.styleMask() & AppKit.NSWindowStyleMaskFullScreen)
+
+    def look(state):
+        found = on_main(lambda: title_field(nswin) is not None)
+        results.append((found, f"{state}: the title's text is found"))
+        if not found:
+            return
+        before = on_main(lambda: tuple(nswin.frame()))
+        on_main(double_click_title)
+        results.append((wait_for(dialog_open, 5.0), f"{state}: a double-click on the title opens the Rename dialog"))
+        window.evaluate_js("document.querySelector('dialog[open]')?.close()")
+        time.sleep(0.6)   # (a zoom would have started by now)
+        results.append((on_main(lambda: tuple(nswin.frame())) == before, f"{state}: and the window stays as it was"))
+        _state["shown"] = []
+        try:
+            took = on_main(lambda: on_press(event(right, middle(), 1, titlebar_window(nswin))) is None)
+            wait_for(lambda: _state["shown"], 3.0)
+            results.append((took and _state["shown"] and _state["shown"][0][0] == "Rename…",
+                            f"{state}: a right-click on the title gives its menu"))
+        finally:
+            _state.pop("shown", None)
+        if on_main(full):
+            results.append((on_main(lambda: on_press(event(down, middle(), 2, nswin)) is not None),
+                            f"{state}: the same place in the editor's window isn't the title"))
+
+    def switch(to):
+        on_main(lambda: nswin.toggleFullScreen_(None))
+        ok = wait_for(lambda: on_main(full) == to and on_main(lambda: titlebar_window(nswin) == nswin) != to)
+        time.sleep(1.5)   # (macOS's own animation done: a switch asked for during it is ignored)
+        return ok
+    try:
+        for n in range(1, rounds + 1):
+            for to, state in ((True, f"full screen {n}"), (False, f"back in a window {n}")):
+                ok = switch(to)
+                results.append((ok, f"{state}: the window switched"))
+                if ok:
+                    look(state)
+    finally:
+        if on_main(full):
+            switch(False)
     failed = [name for ok, name in results if not ok]
     return {"passed": len(results) - len(failed), "total": len(results), "failed": failed}

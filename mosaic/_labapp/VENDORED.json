@@ -1,8 +1,8 @@
 {
  "note": "A copy of labapp. Don't edit it here: change labapp and run its tools/vendor.py.",
  "version": "0.1.0",
- "commit": "8891757",
- "branch": "sr-integrate-ans",
+ "commit": "0543606",
+ "branch": "fullscreen-rename",
  "files": {
   "__init__.py": "31a5f079dced0670595cd1e2d977994f631cca696ddcd2e3eca56fa2aaf8b09a",
   "agentchat.py": "2923eb1e6110277a40c36da2079dc892c642db1f2aecf8b3d02012d748c04322",
@@ -93,7 +93,7 @@
   "mac/menu.py": "f5edc418c3cd152e0282aedf1bcf924a76ae6471bc5ea04b7669207ca8d7507d",
   "mac/redraw.py": "c71c71fd5846d8429e87ff4114ad730fd743691248c4b551b0573ca853b9d0ce",
   "mac/spelling.py": "7150a464fd44460182f0c2147fbdeae5dcc604853bbca7afe4e8596b41470b1a",
-  "mac/title.py": "fd9f752e754747bac194a1c92e166aa78fb4770c22fdd12a8a7ded24d1149602",
+  "mac/title.py": "28213e1448b9c291bd9a96f426f360e6d8f61ba38a3600a715bbaa9069956df7",
   "mac/urlopen.py": "11bf8db2a2db9497d9a2353b2ffdb6baac8b21bde963278875e8aac528c2141c",
   "mac/writinghelp.py": "2680656c36b3a511a44315434ff04c85cdf47750f9c01f335867540c4d8de6d6",
   "references/__init__.py": "7a6ead7c0bccb7004b8e465e26695c308d349b63ef70549ae777368046cc1ba1",

@@ -331,7 +331,9 @@ pre-export check says so.
     doesn't also zoom); a right-click, Control- or ⌘-click pops a native menu: Rename…, Show in
     Finder, Copy File Path, then the file and each folder up to its disk with Finder's icons and
     names, a folder shown with the next one down selected (as ⌘-click on a document title does).
-    Other presses on the title bar go on to macOS. Mac only: Windows renames through command
+    Other presses on the title bar go on to macOS. In full screen AppKit moves the title bar into
+    a window of its own, shown with the pointer at the top of the screen, and the monitor follows
+    it there. Mac only: Windows renames through command
     search. The dialog is mosaic's own (`panels.renameDialog`): the name selected without its
     extension, the folder (home as ~), and the reason a name is refused, shown there to fix.
     `api.rename_document` renames in place, keeping .mff (or an older .mosaic or .figasm), never over another file

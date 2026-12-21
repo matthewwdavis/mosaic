@@ -1557,7 +1557,7 @@ under one name. As with exporting, the window then closes and a note names the f
   under their own names. **Save as** offers the `.mff` name;
   the old file stays beside it, unchanged.
 - **Rename** the file while it's open: on a Mac, **double-click its name** in the window's title
-  bar, or use **File ▸ Rename…** (on Windows, find Rename in command search, Ctrl+Shift+P). Type the
+  bar (in full screen, move the pointer to the top of the screen to show it), or use **File ▸ Rename…** (on Windows, find Rename in command search, Ctrl+Shift+P). Type the
   new name (the `.mff`, or an older figure's `.mosaic`, stays) and press Rename. The file is renamed where it is, Open Recent
   follows, and linked pictures still link up. A name another file in that folder has, or one
   with `/`, `\` or `:`, is refused, and the dialog says why. Unsaved changes stay unsaved: the

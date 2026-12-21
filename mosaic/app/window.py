@@ -249,6 +249,13 @@ def run_app(document: str | None = None, browser: bool = False, port: int = 0) -
         print(f"SMOKE title bar: {got['passed']} of {got['total']} passed"
               + (f"; failed: {json.dumps(got['failed'])}" if got["failed"] else ""), flush=True)
 
+    def full_screen_smoke(window):
+        """The title bar's name in full screen and back again (it takes the screen: only when asked for)."""
+        from . import mactitle
+        got = mactitle.smoke_full_screen(window)
+        print(f"SMOKE title bar in full screen: {got['passed']} of {got['total']} passed"
+              + (f"; failed: {json.dumps(got['failed'])}" if got["failed"] else ""), flush=True)
+
     def return_smoke(window):
         """A window back on screen: the page paints itself again, the window is checked once it has
         settled (a hidden one isn't: it's off screen), the log's line, the page's own picture
@@ -290,9 +297,11 @@ def run_app(document: str | None = None, browser: bool = False, port: int = 0) -
                 return_smoke(window)
         elif ready and sys.platform == "darwin" and "returncheck" in (extra or ""):
             return_smoke(window)   # (on its own: no self-test, and none of the real key presses below)
+        elif ready and sys.platform == "darwin" and "fullscreencheck" in (extra or ""):
+            full_screen_smoke(window)   # (on its own too)
         errors = window.evaluate_js("JSON.stringify(window.__faErrors || [])") if ready is not None else "[]"
         print(f"SMOKE {'ready' if ready else 'NOT READY'} errors={errors}", flush=True)
-        if ready and "selftest" not in (extra or "") and "returncheck" not in (extra or ""):
+        if ready and not any(k in (extra or "") for k in ("selftest", "returncheck", "fullscreencheck")):
             # An edit must switch on the close confirmation (and saving would switch it off)
             before = window.confirm_close
             window.evaluate_js("window.FA.app.run('addPage')")
