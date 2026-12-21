@@ -20,8 +20,9 @@ from xml.sax.saxutils import escape, quoteattr
 
 from .. import fuse, presets
 from ..assets import PDFIUM_LOCK, SourceResolver
+from ..fillreach import line_box
 from ..geometry import Matrix, Path, dash_pattern, smooth_path
-from ..resolve import DrawGroup, DrawPath, Resolved, Resolver, flat_prims, shape_to_custom
+from ..resolve import DrawGroup, DrawPath, Resolved, Resolver, flat_prims, shape_to_custom, union_bbox
 from ..textlayout import clean_text
 from .run import _on_page
 
@@ -426,7 +427,7 @@ class PptxWriter:
         r = self.resolver.resolve(it)
         if not r.prims or not r.bbox:
             return None
-        x0, y0, x1, y1 = r.bbox
+        x0, y0, x1, y1 = union_bbox([r.bbox, *_sharp_corners(r.prims)])
         # A PDF page can't be under 3 pt a side (pikepdf refuses it), so a thin object (an upright
         # dashed line 1.5 pt across) sits centred in a picture at least that big; the margin is see-through
         w, h = max(x1 - x0, MIN_PICTURE_PT), max(y1 - y0, MIN_PICTURE_PT)
@@ -446,6 +447,22 @@ class PptxWriter:
         im.save(out, "PNG", optimize=True)
         kind = it.get("type", "object")
         return self._blip_pic(it, self._name(it, kind[:1].upper() + kind[1:]), [x0, y0, w, h], 0, False, False, out.getvalue(), svg)
+
+
+def _sharp_corners(prims: list):
+    """The boxes of lines with sharp corners, whose tips can be outside an object's own box (a turned
+    box's), so a picture of it doesn't cut them off."""
+    for p in prims:
+        if isinstance(p, DrawGroup):
+            if p.matrix is None:   # (within what it's clipped to)
+                clips = [c.bbox() for c, _ in p.clip]
+                for b in _sharp_corners(p.prims) if None not in clips else ():
+                    for c in clips:
+                        b = (max(b[0], c[0]), max(b[1], c[1]), min(b[2], c[2]), min(b[3], c[3]))
+                    if b[0] < b[2] and b[1] < b[3]:
+                        yield b
+        elif isinstance(p, DrawPath) and p.stroke is not None and p.stroke.join == "miter" and not p.path.is_empty:
+            yield line_box(p.path, p.stroke)
 
 
 def write_pptx(doc: dict, pages: list[dict], path: str, cache, doc_dir: str | None = None, fonts=None) -> list[str]:

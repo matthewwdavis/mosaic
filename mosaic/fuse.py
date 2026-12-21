@@ -27,7 +27,7 @@ import shapely
 from shapely.geometry import Polygon
 
 from .fillreach import _CAPS, _JOINS, from_skia
-from .geometry import DrawPath, Matrix, Path, Stroke, _bezier_point
+from .geometry import DrawPath, Matrix, Path, Stroke, _bezier_point, frame_matrix
 from .regions import _path as _face_path, custom_path
 
 # Traced large: skia's lines and curves are within a quarter of a unit, here 0.004 pt
@@ -125,16 +125,25 @@ def fused(fusing: list[dict]) -> dict | None:
 @functools.lru_cache(maxsize=256)
 def _fused(key: str) -> dict | None:
     fusing = json.loads(key)
-    look = look_of(leader(fusing))
+    top = leader(fusing)
+    look = look_of(top)
+    # Along the sides of the shape whose look it has: as the group turns or flips, its gradient and
+    # all of its outline go with it
+    turn = {"rot": 0.0, "flip_h": False, "flip_v": False}
+    if top.get("frame"):
+        turn = {"rot": float(top.get("rot") or 0.0), "flip_h": bool(top.get("flip_h")), "flip_v": bool(top.get("flip_v"))}
+    own = frame_matrix(top["frame"], **turn) if top.get("frame") else Matrix()
+    back = own.inverse()
     width = float((look.get("stroke") or {}).get("width", 0.0))
-    objects = [a for a in (_area(it, width) for it in fusing) if a]
+    objects = [a for a in (_area(it, width, back) for it in fusing) if a]
     path = union(objects)
     box = path.bbox()
     if not box or box[2] - box[0] <= 1e-6 or box[3] - box[1] <= 1e-6:
         return None
-    frame = [box[0], box[1], box[2] - box[0], box[3] - box[1]]
-    return {"type": "shape", "geom": "custom", "frame": frame, "rot": 0.0, "flip_h": False, "flip_v": False,
-            "path": custom_path(path, frame, stroke=True), **look}
+    w, h = box[2] - box[0], box[3] - box[1]
+    cx, cy = own.apply(box[0] + w / 2, box[1] + h / 2)
+    return {"type": "shape", "geom": "custom", "frame": [cx - w / 2, cy - h / 2, w, h], **turn,
+            "path": custom_path(path, [box[0], box[1], w, h], stroke=True), **look}
 
 
 def leader(fusing: list[dict]) -> dict:
@@ -187,8 +196,9 @@ def _line_like(item: dict) -> bool:
     return not encloses(item.get("geom", "rect"))
 
 
-def _area(item: dict, width: float) -> list:
-    """What an object covers inside a fused edge `width` wide: skia paths, to be joined."""
+def _area(item: dict, width: float, to: Matrix) -> list:
+    """What an object covers inside a fused edge `width` wide: skia paths, to be joined, in the
+    coordinates `to` takes the page's to (it only moves, turns or flips)."""
     from .resolve import Resolver, _contours, item_area, make_stroke
     stroke, half = item.get("stroke"), width / 2
     lines = []
@@ -199,10 +209,11 @@ def _area(item: dict, width: float) -> list:
         prims = Resolver({}).resolve(bare).prims
         lines = _contours(prims, {"width": half}) if half > 0 else prims
         if item["type"] == "line" or _line_like(item):
-            return [a for p in lines for a in _painted(p)]
+            return [a for p in lines for a in _painted(p, to)]
         lines = [p for p in lines if p.meta.get("role") in ("line-end", "outline")]
-    out = [a for p in lines for a in _painted(p)]
+    out = [a for p in lines for a in _painted(p, to)]
     for path, even_odd in item_area(item) or []:
+        path = path.transformed(to)
         out.append(_to_skia(path, even_odd))
         s = make_stroke(stroke)
         if s is None:
@@ -216,12 +227,12 @@ def _area(item: dict, width: float) -> list:
     return out
 
 
-def _painted(prim: DrawPath) -> list:
-    out = []
+def _painted(prim: DrawPath, to: Matrix) -> list:
+    out, path = [], prim.path.transformed(to)
     if prim.fill is not None:
-        out.append(_to_skia(prim.path, prim.fill.even_odd))
+        out.append(_to_skia(path, prim.fill.even_odd))
     if prim.stroke is not None:
-        out += _covered(prim.path, prim.stroke)
+        out += _covered(path, prim.stroke)
     return out
 
 

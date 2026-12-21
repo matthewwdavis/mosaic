@@ -3,10 +3,11 @@
 // objects of their own; switched off, they overlap again.
 // h: the self-test's helpers {check, until, wait, settle, out, drag, pointer, key, screenOf}
 import { rpc } from "./api.js";
-import { canvas, findDeep } from "./canvas.js";
+import { canvas, findDeep, turnMiddle, turnedFrame } from "./canvas.js";
 import { inspector } from "./inspector.js";
 import { fusedId } from "./fuse.js";
 import { store } from "./store.js";
+import { itemsBBox } from "./util.js";
 import { tipOf } from "../../labapp/tips.js";
 
 const stroke = (width, color = "#000000") => ({ color, width, dash: "solid", cap: "flat", join: "miter", opacity: 1 });
@@ -181,4 +182,116 @@ export async function fuseChecks(app, h) {
   await until(() => one(two)?.firstChild);
   check(!shown("fuB").includes("path"), "and the outline is back when the other shows again");
   store.select([]);
+  await turnedChecks(app, h);
+}
+
+// A fused group turned by its handle, a typed Rotation and Rotate 90°, flipped, and resized once turned
+// (21 Dec 2026): the merged outline goes with it, its gradient too, as every export draws it
+async function turnedChecks(app, h) {
+  const { until, settle, out, pointer, screenOf } = h;
+  const check = (ok, name, detail = "") => h.check(ok, name, String(detail).replace(/"/g, "'"));
+  const near = (a, b, tol) => Math.abs(a - b) < tol;
+  const across = { type: "linear", angle: 0, scaled: false, stops: [{ pos: 0, color: "#ff0000", opacity: 1 }, { pos: 1, color: "#0000ff", opacity: 1 }] };
+  store.setDoc(await rpc("new_document"));
+  canvas.fit();
+  store.update("Objects", (doc) => doc.pages[store.pageIndex].items.push({ id: "ftG", type: "group", name: "", fuse: true, items: [
+    line("ftL", [[100, 200], [170, 200]]), line("ftA", [[180, 200], [300, 200]], 6, { arrow_end: { type: "triangle", w: "med", len: "med" } }),
+    rect("ftB", 150, 175, 70, 50, { fill: { color: "#ff0000", opacity: 1, gradient: across }, text: words("Gene") })] }), { select: ["ftG"] });
+  await settle();
+  const g = () => findDeep(store.items(), "ftG"), one = () => canvas.els.get(fusedId(g()))?.g;
+  await until(() => one()?.firstChild);
+  // The outline as drawn on the page: its points in order, and where its gradient starts and ends
+  const drawn = () => {
+    const el = one(), path = el.querySelector("path"), shift = el.transform.baseVal.consolidate()?.matrix;
+    const [dx, dy] = shift ? [shift.e, shift.f] : [0, 0];
+    const v = path.getAttribute("d").match(/-?[\d.]+(?:e-?\d+)?/g).map(Number), pts = [];
+    for (let i = 0; i + 1 < v.length; i += 2) pts.push([v[i] + dx, v[i + 1] + dy]);
+    const grad = el.querySelector("linearGradient"), m = grad?.gradientTransform.baseVal.consolidate()?.matrix || new DOMMatrix();
+    const end = (k) => { const q = new DOMPoint(grad[`x${k}`].baseVal.value, grad[`y${k}`].baseVal.value).matrixTransform(DOMMatrix.fromMatrix(m)); return [q.x + dx, q.y + dy]; };
+    return { pts, ends: grad ? [end(1), end(2)] : [] };
+  };
+  const turn = (deg, [cx, cy]) => { const r = (deg * Math.PI) / 180, [c, s] = [Math.cos(r), Math.sin(r)]; return ([x, y]) => [cx + (x - cx) * c - (y - cy) * s, cy + (x - cx) * s + (y - cy) * c]; };
+  // Every point of one within `tol` of one of the other's, both ways (a mirrored outline can start elsewhere,
+  // and its small round corners have their points a little further along)
+  const covers = (a, b, tol) => a.every((p) => b.some((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < tol));
+  const same = (a, b, to = (p) => p, tol = 0.02) => { const A = a.pts.map(to); return covers(A, b.pts, tol) && covers(b.pts, A, tol)
+    && a.ends.length === 2 && b.ends.length === 2 && a.ends.map(to).every((p, i) => Math.hypot(p[0] - b.ends[i][0], p[1] - b.ends[i][1]) < 3 * tol); };
+  const engine = async () => (await rpc("resolve", {}, [g()], [], []))[0].svg.includes(one().querySelector("path").getAttribute("d"));
+  const strip = () => { inspector.render(); return document.querySelector("#inspector .fuse-strip input[type=checkbox]"); };
+  const level = drawn(), mid = turnMiddle([g()]);
+
+  // By the round handle: the outline follows during the drag, and ends where the turn takes it
+  const hd = canvas.handlesFor(g()).find((x) => x.kind === "rotate"), r = canvas.stage.getBoundingClientRect(), c = canvas.toScreen(...mid);
+  const at = (deg) => { const q = turn(deg, c)(hd.at); return [q[0] + r.left, q[1] + r.top]; };
+  pointer("pointerdown", at(0));
+  for (let i = 1; i <= 6; i++) pointer("pointermove", at(5 * i));
+  const followed = await until(() => same(level, drawn(), turn(g().rot || 0, mid)) && g().rot > 1, 4000);
+  pointer("pointerup", at(30));
+  await settle();
+  const by30 = drawn();
+  check(followed && near(g().rot, 30, 0.01) && same(level, by30, turn(30, mid)) && await engine(),
+    "a fused group turned by its round handle: the merged outline and its gradient go with it, during the drag too, as the exports draw them", `${followed} ${g().rot} ${JSON.stringify(by30.ends)}`);
+  // Its selection outline is along its own sides, close round the merged outline, with the Fuse switch and Rotation in the panel
+  const own = turnedFrame([g()], g().rot), back = by30.pts.map(turn(-30, mid)), [x, y, w, hh] = own.frame;
+  check(strip()?.checked && document.querySelector('#inspector .insp-strip [data-bind="rot"]')?.value === "30"
+    && back.every(([px, py]) => px > x - 4 && px < x + w + 4 && py > y - 4 && py < y + hh + 4), "turned, it has the Fuse outlines switch, ticked, and its angle in the panel, and its selection outline is round what's drawn",
+  `${strip()?.checked} ${document.querySelector('#inspector .insp-strip [data-bind="rot"]')?.value} ${own.frame}`);
+  const click = async (p) => { const s = screenOf(...p); pointer("pointerdown", s); pointer("pointerup", s); await settle(); };
+  store.select([]);
+  await click(turn(30, mid)([110, 200]));
+  const picked = store.selection.join();
+  store.select([]);
+  await click([110, 200]);
+  check(picked === "ftG" && !store.selection.length, "a click picks it where it's drawn now, not where it was", `${picked} | ${store.selection}`);
+
+  // A typed Rotation, Rotate 90° and a flip
+  store.select(["ftG"]);
+  inspector.render();
+  const rot = document.querySelector('#inspector .insp-strip [data-bind="rot"]');
+  rot.value = "75";
+  rot.dispatchEvent(new Event("change"));
+  await settle();
+  check(near(g().rot, 75, 1e-4) && same(level, drawn(), turn(75, mid)) && await engine(), "by a typed Rotation", `${g().rot}`);
+  app.run("rotateRight90");
+  await settle();
+  const by165 = drawn();
+  check(near(g().rot, 165, 1e-4) && same(level, by165, turn(165, mid)) && await engine(), "by Rotate right 90°", `${g().rot}`);
+  const b = itemsBBox([g()]), over = b[0] + b[2];
+  app.run("flipHorizontal");
+  await settle();
+  check(same(by165, drawn(), ([px, py]) => [over - px, py], 0.2) && await engine(), "and flipped, the outline and its gradient mirrored", JSON.stringify(drawn().ends));
+  for (let i = 0; i < 3; i++) { store.undo(); await settle(); }
+  check(near(g().rot, 30, 0.01) && same(by30, drawn()), "each undone, back to the first turn", `${g().rot}`);
+
+  // Resized along its own sides once turned, its outline is the level group's, resized as much and turned
+  const stretch = async () => {
+    const e = canvas.handlesFor(g()).find((q) => q.dir === "e"), v = turn(g().rot || 0, [0, 0])([60 * canvas.k, 0]), a = [e.at[0] + r.left, e.at[1] + r.top];
+    pointer("pointerdown", a);
+    for (let i = 1; i <= 6; i++) pointer("pointermove", [a[0] + (v[0] * i) / 6, a[1] + (v[1] * i) / 6]);
+    pointer("pointerup", [a[0] + v[0], a[1] + v[1]]);
+    await settle();
+  };
+  store.undo();
+  await settle();
+  store.select(["ftG"]);
+  await stretch();
+  const wide = drawn(), wideMid = turnMiddle([g()]);
+  store.undo();
+  await settle();
+  app.turnItems("Rotate", ["ftG"], 30);
+  await settle();
+  store.select(["ftG"]);
+  await stretch();
+  const turned = drawn(), now = turnMiddle([g()]);
+  const moved = (p) => { const [px, py] = turn(30, wideMid)(p); return [px + now[0] - wideMid[0], py + now[1] - wideMid[1]]; };
+  check(wideMid[0] > mid[0] + 20 && same(wide, turned, moved, 0.05) && await engine(), "resized once turned, along its own sides, its outline is the level one's resized as much, and turned",
+    `${mid} ${wideMid} ${now}`);
+  if (out) {
+    const path = (await rpc("save_document", store.doc, `${out}/selftest-fused-turned.mff`)).path;
+    store.setDoc((await rpc("open_document", path)).doc);
+    canvas.fit();
+    await until(() => one()?.firstChild);
+    await settle();
+    check(g().fuse === true && near(g().rot, 30, 0.01) && same(turned, drawn()), "saved and opened again, turned, it's as it was", `${g().rot}`);
+  }
 }

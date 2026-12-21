@@ -851,6 +851,9 @@ pre-export check says so.
   strokes and joins the areas at 64 times their size (its curves are within a quarter of a unit) and
   keeps curves; shapely checks each result, closes hairline gaps along edges that only touch,
   and stands in with 0.002 pt straight edges if skia fails. No corner is rounded where outlines meet.
+  The freeform's frame is along the sides of the shape whose look it has (its rotation and flips), and the
+  outline is worked out there, so turning or flipping the group turns all of it, its gradient and its
+  dashes too (with an upright frame, a gradient ran across the page however the group was turned).
   In the editor (fuse.js) the merged outline is a drawing of its own among the group's objects, from the
   engine, moved with the group without being drawn again; the objects' own drawings are hidden but
   for text, and still take the clicks inside the group.

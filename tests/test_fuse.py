@@ -9,7 +9,8 @@ import zipfile
 import pikepdf
 import pytest
 from lxml import etree
-from PIL import Image
+from PIL import Image, ImageChops
+from shapely import unary_union
 from shapely.geometry import LineString, Point, Polygon
 
 from mosaic import docfile, fuse, model
@@ -17,7 +18,9 @@ from mosaic.app.api import Api
 from mosaic.export.gvmlwriter import write_gvml
 from mosaic.export.preflight import preflight
 from mosaic.export.run import export_document
-from mosaic.geometry import DrawPath
+from mosaic.geometry import DrawPath, Matrix
+from mosaic.importers.pptx import import_pptx
+from mosaic.regions import painted_path
 from mosaic.resolve import DrawGroup, DrawText, Resolver, custom_paths
 
 A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
@@ -243,3 +246,80 @@ def test_a_see_through_outline_keeps_off_the_fill(cache):
     doc = page_with(group(box("b", 50, 45), arrow))
     data, _ = write_gvml(doc, doc["pages"][0], doc["pages"][0]["items"], cache)
     assert data
+
+
+def turned(items, deg, about=(85.0, 60.0), flip=False):
+    """Lines and shapes turned together (or mirrored left to right), as the editor turns a group's."""
+    m = Matrix.translate(*about) @ (Matrix.scale(-1.0, 1.0) if flip else Matrix.rotate(deg)) @ Matrix.translate(-about[0], -about[1])
+    out = copy.deepcopy(items)
+    for it in out:
+        if it.get("points"):
+            it["points"] = [list(m.apply(*p)) for p in it["points"]]
+        else:
+            x, y, w, h = it["frame"]
+            cx, cy = m.apply(x + w / 2, y + h / 2)
+            it["frame"] = [cx - w / 2, cy - h / 2, w, h]
+            if flip:
+                it.update(flip_h=not it.get("flip_h"), rot=-it["rot"] % 360)
+            else:
+                it["rot"] = (it["rot"] + deg) % 360
+    return out, m
+
+
+ACROSS = {"color": "#ff0000", "gradient": {"type": "linear", "angle": 0, "scaled": False,
+                                             "stops": [{"pos": 0, "color": "#ff0000"}, {"pos": 1, "color": "#0000ff"}]}}
+
+
+@pytest.mark.parametrize("deg", [31, 90, 200, "flip"])
+@pytest.mark.parametrize("look", [{}, {"fill": ACROSS}, {"geom": "ellipse", "stroke": stroke(1, dash="dash")}, {"rot": 20, "fill": ACROSS}])
+def test_turned_or_flipped_its_drawing_goes_with_it(deg, look):
+    """The outline, its dashes and its gradient are the level group's, turned: the gradient ran
+    across the page however the group was turned (21 Dec 2026)."""
+    items = [*mix()[:2], box("b", 50, 45, **look)]
+    now, m = turned(items, 0 if deg == "flip" else deg, flip=deg == "flip")
+    was, is_ = paths(group(*items)), paths(group(*now))
+    assert len(was) == len(is_)
+    for a, b in zip(was, is_):
+        if deg == "flip":   # (the same area, though skia puts its points elsewhere along the curves)
+            first, second = (unary_union([Polygon(r) for r in fuse._rings(painted_path([DrawPath(p, stroke=q.stroke, fill=q.fill)]))])
+                             for p, q in ((a.path.transformed(m), a), (b.path, b)))
+            assert first.symmetric_difference(second).area < 0.05 and first.area > 100
+        else:
+            assert [s[0] for s in a.path.segs] == [s[0] for s in b.path.segs]
+            for s, t in zip(a.path.transformed(m).segs, b.path.segs):
+                assert t[1:] == pytest.approx(s[1:], abs=1e-3)
+        if a.fill and a.fill.gradient:
+            for end in ("p0", "p1"):
+                g, h = a.fill.gradient, b.fill.gradient
+                assert h.matrix.apply(*getattr(h, end)) == pytest.approx((m @ g.matrix).apply(*getattr(g, end)), abs=1e-3)
+
+
+BLUE = {"color": "#0000ff", "width": 2}
+SEE_THROUGH = {
+    "fill": box("b", 50, 45, fill={"color": "#ffd700", "opacity": 0.5}),
+    "fill and line": box("b", 50, 45, fill={"color": "#ffd700", "opacity": 0.5}, stroke=stroke(3, "#cc0000", opacity=0.5)),
+    "outline": box("b", 50, 45, outline={**BLUE, "opacity": 0.5}),
+    "fill and outline": box("b", 50, 45, fill={"color": "#ffd700", "opacity": 0.5}, stroke=None, outline={**BLUE, "opacity": 0.5}),
+    "fill in a solid outline": box("b", 50, 45, fill={"color": "#ffd700", "opacity": 0.5}, outline=BLUE),
+    "arrow and its outline": line("a", (20, 60), (150, 60), arrow_end=HEAD, stroke=stroke(4, "#cc0000", opacity=0.5), outline={**BLUE, "opacity": 0.5}),
+    "gradient": box("b", 50, 45, fill={**ACROSS, "gradient": {**ACROSS["gradient"], "stops": [
+        {"pos": 0, "color": "#ff0000", "opacity": 0}, {"pos": 1, "color": "#0000ff"}]}}),
+}
+
+
+@pytest.mark.parametrize("deg", [0, 30])
+@pytest.mark.parametrize("look", SEE_THROUGH)
+def test_powerpoint_gets_a_see_through_look_as_it_is(look, deg, cache, tmp_path):
+    """Over another object, level and turned: PowerPoint's file, read back, looks like the page (as a
+    freeform, or an exact picture that doesn't cut the corners of a turned one off)."""
+    top = SEE_THROUGH[look]
+    items = turned([box("u", 60, 40, 30, 40) if top["type"] == "line" else mix()[1], top], deg)[0]
+    doc = page_with(box("under", 70, 10, 20, 100, fill={"color": "#00aa77"}, stroke=None), group(*items))
+    opts = {"dpi": 288, "transparent": False, "cache": cache}
+    assert not export_document(doc, str(tmp_path / "out"), formats=("png", "pptx"), **opts).get("errors")
+    back, _ = import_pptx(str(tmp_path / "out.pptx"), cache=cache, relink=False)
+    back["pages"][0]["background"] = "#ffffff"
+    export_document(back, str(tmp_path / "back"), formats=("png",), **opts)
+    with Image.open(tmp_path / "out.png") as a, Image.open(tmp_path / "back.png") as b:
+        off = ImageChops.difference(a.convert("RGB"), b.convert("RGB")).convert("L")
+    assert sum(off.histogram()[60:]) == 0

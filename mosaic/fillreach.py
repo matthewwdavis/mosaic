@@ -66,6 +66,14 @@ def _covered(path: Path, width: float, cap: str, join: str, miter_limit: float) 
     return out
 
 
+def line_box(path: Path, stroke) -> tuple[float, float, float, float]:
+    """The box round what a line paints, its sharp corners too, which reach past half its width."""
+    out = _raw(path)
+    out.stroke(stroke.width, _CAPS.get(stroke.cap, pathops.LineCap.BUTT_CAP), _JOINS.get(stroke.join, pathops.LineJoin.ROUND_JOIN),
+               max(stroke.miter_limit, 1.0))
+    return out.bounds
+
+
 def reach(area: list, lines: list, where: str | None) -> Path | None:
     """A fill's area [(path, even_odd)] stopping at its lines' inner edge (less what the lines
     cover), or reaching their outer edge (with what they cover beside it, not where a line runs on

@@ -949,6 +949,8 @@ To keep the shapes as they are and only draw them joined, fuse their outlines in
 **Fuse outlines** draws lines, arrows and shapes as one: a single outline runs round them all, with
 no edges where they cross or touch. A box with arrows running into it becomes one silhouette.
 
+![Two arrows and a box, overlapping; below, the same three as a selected group with Fuse outlines ticked in the properties panel, drawn with one outline](images/fuse.png)
+
 - **Switch it on:** select the lines, arrows and shapes and tick **Fuse outlines** in the
   properties panel, above its tabs. They become a group (a group you have already gets the same
   switch). It's in the right-click menu and command search (⌘/) too.
@@ -959,7 +961,8 @@ no edges where they cross or touch. A box with arrows running into it becomes on
   line gives its colour only when there's nothing but plain lines.) The panel names the object whose
   look it is; to use another's, double-click the group and bring that object to the front.
 - **The objects stay separate.** Double-click the group to move, resize or change one, and the
-  outline follows as you drag. Text in the shapes stays on top.
+  outline follows as you drag. Text in the shapes stays on top. The group moves, resizes, turns and
+  flips like any other, its outline and any gradient with it.
 - **What takes part:** lines and arrows with their heads and ends, shapes, and those in groups
   inside the group. A dashed line joins as its dashes. Pictures, text boxes, area fills, scale bars,
   brackets, symbols and clipping masks in the group are drawn as they are.
