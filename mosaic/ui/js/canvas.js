@@ -2561,7 +2561,8 @@ export const canvas = {
     return (fusedIn(g) || []).map((it) => ({ it, d: away(it) })).reduce((a, b) => (!a || b.d < a.d ? b : a), null)?.it || null;
   },
   // A link as it stands among `items` now, changed in place where objects were fused or unfused since
-  // (above); null where there's nothing left to attach to
+  // (above); null where there's nothing left to attach to, undefined while what it goes to hasn't been
+  // drawn yet (Make permanent's new shapes: main.js), whose points aren't known until then
   linkNow(items, line, key, p) {
     const link = line[key], held = link.on ? link : link.was;
     if (!held) return link;
@@ -2578,6 +2579,7 @@ export const canvas = {
       return (line[key] = { item: target.id, site: link.site, on: part.id, at: placeOn(part, p) });
     }
     const from = on ? pointOn(on, link.at) : p, near = there ? fuseMembers(target.items) : [on || target];
+    if (near.some((it) => it?.type === "shape" && it.geom !== "region" && !it.hidden && !this.sitesKnown(it))) return undefined;
     let best = null;
     for (const it of near) {
       if (!it || it === line || it.geom === "region" || (it.type === "line" && hangsOn(items, { type: "group", items: [it] }, line.id))) continue;
@@ -2605,7 +2607,10 @@ export const canvas = {
     return best;
   },
   linkedTo(id) {
-    return allLines(store.items()).some((l) => l.start_link?.item === id || l.end_link?.item === id);
+    const items = store.items();
+    // (an end waiting for what replaced its fused group, linkNow: any of its objects)
+    const waits = (k) => k.on && !findDeep(items, k.on) && !!findDeep(findDeep(items, k.item)?.items || [], id);
+    return allLines(items).some((l) => [l.start_link, l.end_link].some((k) => k && (k.item === id || k.on === id || waits(k))));
   },
   // Attached ends go where their connection points are now (after every change, in its undo step);
   // a link whose object has gone is dropped, and one whose dash has gone takes the nearest dash
@@ -2625,6 +2630,7 @@ export const canvas = {
       for (const line of lines) {
         for (const [key, idx] of [["start_link", 0], ["end_link", line.points.length - 1]]) {
           const link = line[key] && this.linkNow(items, line, key, line.points[idx]);
+          if (link === undefined) continue;   // (none, or waiting)
           if (!link) { delete line[key]; continue; }
           const target = findDeep(items, link.item);
           // (an end on an area fill, from before fills had no points, is let go where it is)
@@ -2769,7 +2775,7 @@ export const canvas = {
   },
   // The way out of the side of an object an end is attached to: [dx, dy], or null
   attachedSide(link, items, at) {
-    const target = link && findDeep(items, link.on || link.item);   // (on a fused outline: the object it's on there)
+    const target = link && ((link.on && findDeep(items, link.on)) || findDeep(items, link.item));   // (on a fused outline: the object it's on there)
     if (!target || (target.type === "line" && !link.on)) return null;
     const b = itemBBox(target), d = [at[0] - b[0], b[2] - at[0], at[1] - b[1], b[3] - at[1]];
     return [[-1, 0], [1, 0], [0, -1], [0, 1]][d.indexOf(Math.min(...d))];

@@ -26,7 +26,7 @@ def shape_sites(item: dict) -> list[tuple[str, float, float]]:
     path = _outline(item, w, h)
     if path is None:
         return []
-    pts = outline_sites(path, w, h)
+    pts = _round_joins_sites(item, path, w, h) if item.get("round_joins") else outline_sites(path, w, h)
     stroke = item.get("stroke") or {}
     if stroke and stroke.get("even_dashes", True) is not False:
         layout = dashes.layout(path, dash_array(stroke.get("dash", "solid"), float(stroke.get("width", 1.0)),
@@ -63,6 +63,26 @@ def outline_sites(path, w: float, h: float) -> list[tuple[str, float, float]]:
     for k, (a, b) in enumerate(spans):
         out.append((f"m{k}", *sub.point(((a + b) / 2) % sub.length if sub.closed else (a + b) / 2)))
     return out
+
+
+def _round_joins_sites(item: dict, path, w: float, h: float) -> list[tuple[str, float, float]]:
+    """The connection points of a freeform with its Round joins (its outline `path`), named as its sharp
+    outline's are: rounded, it starts somewhere else round, and an end on corner 4 has to stay on that
+    corner. Each takes the name of the nearest sharp one of its kind; one left over, a new number."""
+    sharp = _outline({**item, "round_joins": None}, w, h)
+    want = outline_sites(sharp, w, h) if sharp is not None else []
+    box = sharp.subpaths()[0].bbox() if want else None
+    subs = [s for s in path.subpaths() if s.bbox()]
+    if box and subs:   # (the same one of its closed curves as the sharp outline's points are on)
+        path = min(subs, key=lambda s: sum(abs(a - b) for a, b in zip(s.bbox(), box)))
+    found = outline_sites(path, w, h)
+    pairs = sorted((abs(x - u) + abs(y - v), i, key) for i, (k, x, y) in enumerate(found) for key, u, v in want if key[0] == k[0])
+    names: dict[int, str] = {}
+    for _d, i, key in pairs:
+        if i not in names and key not in names.values():
+            names[i] = key
+    count = len(found) + len(want)
+    return sorted(((names.get(i, f"{k[0]}{count + i}"), x, y) for i, (k, x, y) in enumerate(found)), key=lambda s: (s[0][0], int(s[0][1:] or 0)))
 
 
 def fused_sites(group: dict, prims=(), context: dict | None = None) -> list[tuple[str, float, float]]:

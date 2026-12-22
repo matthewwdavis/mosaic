@@ -2,7 +2,7 @@
  "note": "A copy of labapp. Don't edit it here: change labapp and run its tools/vendor.py.",
  "version": "0.1.0",
  "commit": "b9a6082",
- "branch": "selftest-floor",
+ "branch": "main",
  "files": {
   "__init__.py": "31a5f079dced0670595cd1e2d977994f631cca696ddcd2e3eca56fa2aaf8b09a",
   "agentchat.py": "2923eb1e6110277a40c36da2079dc892c642db1f2aecf8b3d02012d748c04322",

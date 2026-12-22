@@ -204,7 +204,7 @@ def outline(group: dict, context: dict | None = None) -> Path | None:
 def permanent(group: dict, context: dict | None = None) -> dict | None:
     """What a fused group is drawn as, as ordinary objects to take its place: one freeform, or a group
     of as few as make the same drawing (its fill, its lines, the shapes' texts, what couldn't fuse).
-    None if it draws nothing as one."""
+    A line it was attached to goes to the new outline (canvas.linkNow). None if it draws nothing as one."""
     gone = {m.get("id") for m in members(group.get("items", []))}
     context = context if context is not None else {m["id"]: m for m in members(group.get("items", [])) if m.get("id")}
     out = parts(group, context=context)
@@ -225,7 +225,7 @@ def permanent(group: dict, context: dict | None = None) -> dict | None:
                 yield {k: v for k, v in it.items() if k != "object_style"}
             else:
                 yield it
-    kept, whole = list(plain(out)), {k: v for k, v in group.items() if k not in (*_GROUP, "items")}
+    kept, whole = list(plain(out)), {k: v for k, v in group.items() if k not in (*_GROUP, "items", "pivot")}
     if len(kept) == 1:
         return {**{k: v for k, v in whole.items() if k not in ("type", "rot", "clip")}, **kept[0]}
     return {**whole, "items": kept}

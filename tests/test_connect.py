@@ -126,3 +126,18 @@ def test_the_editor_gets_a_fused_outlines_points_dashes_too():
 
 def test_nothing_drawn_as_one_has_no_points():
     assert connect.fused_sites(fused(part("a", [0, 0, 60, 40]))) == []
+
+
+@pytest.mark.parametrize("radius", [1, 6, 14])
+def test_round_joins_keep_the_corners_names(radius):
+    """An end on a freeform's corner stays on that corner as its Round joins are switched on and changed."""
+    cmds = [["M", 0, 0], ["L", 40, 0], ["L", 40, 60], ["L", 100, 60], ["L", 100, 100], ["L", 0, 100], ["Z"]]
+    hole = [["M", 60, 70], ["L", 60, 90], ["L", 90, 90], ["L", 90, 70], ["Z"]]
+    item = {"type": "shape", "geom": "custom", "frame": [10, 20, 100, 100], "fill": {"color": "#ffffff"}, "stroke": {"color": "#000000", "width": 1},
+            "path": {"subpaths": [{"w": 100, "h": 100, "cmds": cmds + hole, "fill": True, "stroke": True}]}}
+    sharp = {k: (x, y) for k, x, y in connect.shape_sites(item)}
+    soft = {k: (x, y) for k, x, y in connect.shape_sites({**item, "round_joins": radius})}
+    assert set(soft) == set(sharp)
+    for key, at in sharp.items():
+        far = math.dist(at, soft[key])
+        assert (0 < far < radius / 100) if key == "c2" else far < (radius / 100 if key[0] == "m" else 1e-6), key
