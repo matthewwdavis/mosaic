@@ -110,6 +110,16 @@ pre-export check says so.
   PowerPoint's spacing. Exports carry each dash as its own subpath with a solid stroke (dots are
   0.001 pt round-capped strokes; square caps become flat ones on lengthened dashes, which PDF and
   SVG draw alike); outlines re-cut the same dashes.
+  - *The missing dot (2026-12-22, the author's choice: fixed everywhere, so an older figure may
+    gain a dot):* a stretch ends on a dash, whose start the fit works out and whose end is the
+    stretch's. For a dot the two differed by what the fit was off by, some 1e-9 pt: too long to
+    count as a dot, too short for the curve's own pieces, so it came out as a move with nothing
+    drawn after it, at a line's end or on the middle of a bend (185 of 800 random dotted lines). A
+    dot now ends where it starts, and a dash under 1e-6 pt is a dot. The same check found bunched
+    dots and gaps up to 2.4 times too wide round hairpins, where the fit never settled (straight
+    across, a gap can jump a hairpin): it is now narrowed down, then tried with a repeat more or
+    fewer, then measured along the curve. `tests/test_dashes.py` counts and spaces the dots of
+    random lines, and counts them in the PDF, SVG and PowerPoint files.
 - **Window layout (2026-10-31, as the app grew crowded):** PowerPoint-style ribbon tabs (Home,
   Arrange, View) with labelled groups, and Snap, Check, Export, Settings and Help always in view at
   the right of the tab row; the drawing tools in a vertical bar beside the page (between the

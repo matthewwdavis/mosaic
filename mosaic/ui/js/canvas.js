@@ -2460,8 +2460,9 @@ export const canvas = {
       return site;
     }
     const was = link.at ? this.linkPage(target, link.at) : p, end = link.site.slice(-1);
-    const dashes = sites.filter((x) => isDashSite(x.key) && x.key.endsWith(end));
-    const site = nearest(dashes.length ? dashes : sites.filter((x) => !isDashSite(x.key)), was);
+    // (a dot has only its middle, so an end on a dash's start or end takes the nearest dot)
+    const all = sites.filter((x) => isDashSite(x.key)), dashes = all.filter((x) => x.key.endsWith(end));
+    const site = nearest(dashes.length ? dashes : all.length ? all : sites.filter((x) => !isDashSite(x.key)), was);
     if (!site) return null;
     link.site = site.key;
     if (isDashSite(site.key)) link.at = this.linkLocal(target, site.at);
