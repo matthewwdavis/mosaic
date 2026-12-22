@@ -22,7 +22,7 @@ import { canHold, copiesOf, editGroup, finishEdits, makeSymbol, placedItems, sym
 import { middle, panelAt } from "./labels.js";
 import { button, fileOf, inspector, journalOf, journalPreset, refreshGaps } from "./inspector.js";
 import { spacedStarts } from "./gaps.js";
-import { panels } from "./panels.js";
+import { copiedCopyNote, panels } from "./panels.js";
 import { citeDialog, copyText } from "./cite.js";
 import { textRibbon } from "./textribbon.js";
 import { colourTools } from "./colourtools.js";
@@ -2604,9 +2604,9 @@ const app = {
     const c = (name, opts) => this.menuEntry(name, opts);
     const sel = store.selected(), one = sel.length === 1 ? sel[0] : null;
     const locked = sel.length > 0 && sel.every((it) => it.locked);
-    const asset = one?.type === "picture" ? store.doc.assets[one.asset] : null;
+    const asset = one?.type === "picture" ? store.doc.assets[one.asset] : null, tip = this.copyNote(sel);
     return [
-      c("cut"), c("copy"), ...this.pasteEntries(clip, at), c("duplicate"), c("delete"),
+      c("cut", { tip }), c("copy", { tip }), ...this.pasteEntries(clip, at), c("duplicate"), c("delete"),
       "-",
       { label: "Select same", disabled: !sel.length, items: SAME.map(([what, name]) => c(sameCommand(what), { label: name })) },
       c("copyStyle", { disabled: !sel.length }), c("pasteStyle", { disabled: !this.styleClipboard || locked }),
@@ -2846,6 +2846,11 @@ const app = {
       : asText();
     this.copying = written.then((n) => { if (this.clipboard === packet) this.clipboardCount = n; }).catch(() => {});
   },
+  // What Copy says of plots other apps get from another copy than the page shows (none where other
+  // apps get nothing of a copy: Linux)
+  copyNote(items, opts) {
+    return this.info?.clipboard_writes ? copiedCopyNote(items, opts) : "";
+  },
   // Copied pages pasted: after the page showing, selected
   pastePages(clip) {
     this.addFigurePages(clip, { list: true, pageAt: store.pageIndex + 1 });
@@ -2886,11 +2891,25 @@ const app = {
     }
     announce(mode === "picture" ? "There's no picture on the clipboard" : "Nothing to paste");
   },
+  // A picture here already keeps its file as it is now: one copied before its plot was saved again
+  // (or in another document, at another version) comes in as a picture of its own, as copied, and
+  // if it's linked takes the new file as any linked picture does
   pasteObjects(clip) {
-    const items = copyItems(clip.items);
+    const items = copyItems(clip.items), assets = {}, renamed = {};
+    for (const [id, a] of Object.entries(clip.assets || {})) {
+      const here = store.doc.assets[id];
+      if (here && String(fileVersion(here)) === String(fileVersion(a))) continue;
+      if (here) renamed[id] = uid("as");
+      assets[renamed[id] || id] = clone(a);
+    }
+    const rename = (list) => list.forEach((it) => {
+      if (it.type === "group") rename(it.items);
+      else if (it.type === "picture" && renamed[it.asset]) it.asset = renamed[it.asset];
+    });
+    rename(items);
     const offset = clip.page === store.page().id ? 10 : 0;
     store.update("Paste", (doc) => {
-      Object.assign(doc.assets, clip.assets);
+      Object.assign(doc.assets, assets);
       for (const it of items) {
         if (offset) shiftItem(it, clone(it), offset, offset);
         store.container(doc).push(it);

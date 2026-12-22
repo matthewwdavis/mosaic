@@ -326,6 +326,15 @@ apps too.
 - **Another mosaic window** still pastes the objects themselves. **Edit ▸ Paste as Picture**
   pastes a picture of them instead.
 
+A plot saved as both PDF and SVG goes to other apps as the export of that kind draws it: the PDF
+and the PNG from its PDF copy, the SVG and PowerPoint's picture from its SVG copy, whichever of the
+two the page shows (see [What the page shows](#pictures), below). Where an app gets the other copy
+than the one on the page, resting the pointer on **Copy** (or **Cut**), in the ribbon or the
+right-click menu, says so.
+
+A copy is of the figure as it was when you copied. If a plot is saved again after that, copy again
+for the new one.
+
 Copying stays instant. The shapes and pictures are drawn when another app asks for them, or in the
 background a moment after you copy, so a whole figure page is usually ready before you've switched
 to the other app. If you paste straight away, the app waits a few seconds for it. On Linux, other
@@ -361,7 +370,8 @@ apps get nothing from a mosaic copy; mosaic windows still paste it.
   R lays out a plot's PDF and SVG copies slightly differently: an italic label can be a fraction
   of a point wider in one than in the other, enough to touch a line beside it in one copy only.
   The SVG and PowerPoint exports use the SVG copy, so the Export window notes it when you choose
-  them, and the Picture tab says which copy the page shows. **SVG copies**, in the View tab, the
+  them, the Picture tab says which copy the page shows, and **Copy** says when another app gets the
+  other one. **SVG copies**, in the View tab, the
   View menu and Settings, draws the SVG copies instead, to see what those exports will show; its
   button in the View tab stays pressed while it's on.
   A picture set to one copy with **Export from** shows that copy, which every export then uses.

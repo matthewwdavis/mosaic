@@ -2734,6 +2734,55 @@ async function previewExportChecks(app, params, out) {
   await until(() => !before.isConnected, 15000);
   check(kept && !before.isConnected && before.parentNode === null && shownImage().parentNode.querySelectorAll("image").length === 1,
     "zoomed, a rendered PDF's earlier drawing stays until the new one has loaded, then goes", `${kept} ${both.length}`);
+  // Copy says when other apps get the plot's other copy (panels.copiedCopyNote): in its callout, the
+  // right-click menu and the Picture tab, in each position of SVG copies, and nothing when there's none
+  const copyBtn = document.querySelector('#rpanel-home [data-cmd="copy"]');
+  const callout = () => { copyBtn.dispatchEvent(new PointerEvent("pointerenter")); return copyBtn.dataset.tipDesc; };
+  const inMenu = () => app.objectMenu().find((e) => e?.label === "Copy")?.tip;
+  store.select([pic().id]);
+  document.activeElement?.blur?.();
+  inspector.render();
+  await settle();
+  const offSays = [callout(), inMenu(), hint()];
+  await app.savePrefs({ plot_preview_svg: true });
+  inspector.render();
+  await settle();
+  const onSays = [callout(), inMenu(), hint()];
+  await app.savePrefs({ plot_preview_svg: false });
+  check(offSays.slice(0, 2).every((t) => /^PowerPoint, and apps that take an SVG, get species_labels\.svg from its SVG copy; the page shows the PDF/.test(t))
+    && /and a copy pasted into PowerPoint, use its SVG copy/.test(offSays[2])
+    && onSays.slice(0, 2).every((t) => /^Apps that take a PDF or PNG get species_labels\.svg from its PDF copy; the page shows the SVG/.test(t))
+    && /a PDF or PNG pasted into other apps, draw its PDF copy/.test(onSays[2]),
+  "Copy's callout and menu line, and the Picture tab, say which copy of the plot other apps get when it isn't the one shown",
+  q(JSON.stringify([offSays, onSays])));
+  store.update("Export from", (doc) => { findDeep(doc.pages[store.pageIndex].items, pic().id).source = "svg"; });
+  const oneCopy = callout();
+  store.update("Export from", (doc) => { findDeep(doc.pages[store.pageIndex].items, pic().id).source = "auto"; });
+  store.select([]);
+  check(oneCopy === "" && callout() === "" && !copyBtn.hasAttribute("aria-description"), "and nothing for a plot exported from one copy, or no plot", q(oneCopy));
+  // The plot saved again after a copy: pasting that copy leaves the plot on the page as its file is
+  // now, and the pasted one takes the new file too
+  store.select([pic().id]);
+  app.copy();
+  await app.copying;
+  const id0 = pic().asset, sha = (id) => store.doc.assets[id]?.variants.svg.sha256, oldSha = sha(id0);
+  const svgText = new TextDecoder().decode(Uint8Array.from(atob(await rpc("selftest_read", paths.svg)), (c) => c.charCodeAt(0)));
+  await rpc("selftest_scratch", "species_labels.svg", btoa(unescape(encodeURIComponent(svgText.replace("</svg>", "<!-- again --></svg>")))));
+  await app.refreshLinks();
+  const newSha = sha(id0);
+  await app.paste();
+  const pasted = store.selected()[0], ownAsset = pasted?.asset;
+  const kept0 = sha(id0) === newSha && newSha !== oldSha && ownAsset !== id0;
+  await app.refreshLinks();
+  check(kept0 && sha(ownAsset) === newSha && sha(id0) === newSha,
+    "a copy made before its plot was saved again never puts the old plot back in the picture on the page, and takes the new file itself",
+    q(JSON.stringify([oldSha, newSha, sha(id0), sha(ownAsset), ownAsset !== id0].map((v) => String(v).slice(0, 8)))));
+  // (again unchanged: a copy pasted shares the picture's file)
+  store.select([pic().id]);
+  app.copy();
+  await app.copying;
+  await app.paste();
+  check(store.selected()[0]?.asset === id0, "a copy of a plot unchanged since shares its file when pasted");
   console.log(`SELFTEST INFO previews and exports, points from label to line: ${q(JSON.stringify(info.previewGaps))}`);
   await app.savePrefs({ plot_preview_svg: prefsBefore });
 }

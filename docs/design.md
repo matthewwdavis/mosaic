@@ -1253,11 +1253,22 @@ pre-export check says so.
   read what it made): shapes, text and groups arrive editable; pictures keep their SVG;
   PowerPoint centres the set on the slide; a ready-made shape with only some of its adjustments
   pasted nothing (a star with `adj` but not `hf`/`vf`), so the pptx writer now writes all of a
-  shape's adjustments whenever one is set. The clipboard PDF leaves placed PDFs' fonts as their
-  files have them (embedding R's Helvetica took 11 s on one page). The author's choices: 600 dpi,
+  shape's adjustments whenever one is set. The author's choices: 600 dpi,
   see-through PNG; a lone picture is just the picture; groups stay editable. Since every copy
   now carries a picture, Edit ▸ Paste as Picture of a mosaic copy pastes that picture (it used to
   paste the objects again).
+  Which copy of a plot each kind draws (2026-12-22): the one its file export draws, whatever the
+  page shows (`plot_preview_svg`): PDF and PNG its PDF, SVG and the shapes' picture its SVG (that
+  picture's PNG stand-in, for apps that don't read the SVG, is drawn from the PDF, as in the
+  PowerPoint export). The copy's PDF now embeds the fonts placed PDFs lack, as the export does:
+  without them its PDF and PNG ended an italic label 0.12 pt off the page and the exported file.
+  It had been left out for taking 11 s; since `collect_codes` reads only text operators a figure
+  page's copy takes as long with it as without (0.7 s). Copy's callout and menu line say when other
+  apps get the other copy than the page shows (`panels.copiedCopyNote`). A copy stays as it was when
+  made: it holds the document as sent, files by SHA-256, so a plot saved again meanwhile changes
+  neither what was drawn ahead nor what's drawn later. Pasting objects back gives a picture whose
+  file has changed since an asset of its own (`pasteObjects`, as pasted pages do), where the old
+  asset used to replace the current one under the picture already on the page.
 - **A file back at another size resets its picture (2026-12-06, the author's request):** a picture
   used to keep its crop fractions and per-axis scale when its file came back at a new size, so a
   re-rendered plot stayed stretched or scaled and Check kept flagging it. Now (ui/js/reloadreset.js

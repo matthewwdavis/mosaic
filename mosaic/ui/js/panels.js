@@ -69,6 +69,27 @@ export function shownCopyNotes(opts) {
   return notes;
 }
 
+// Copy's callout where another app gets a plot from a different copy than the page shows: PowerPoint
+// and the SVG draw its SVG, the PDF and PNG its PDF, as those exports do (export/selection.py).
+// "" when what's pasted is what the page shows. pages: copied pages (a picture, no PowerPoint shapes)
+export function copiedCopyNote(items, { pages = false } = {}) {
+  const names = { pdf: new Set(), svg: new Set() };   // plots by the copy the page shows
+  const walk = (list) => list.forEach((it) => {
+    if (it.type === "group") return walk(it.items);
+    const d = it.hidden ? null : canvas.previewDiffers(it, "svg") || canvas.previewDiffers(it, "pdf");
+    if (d) names[d[1]].add(d[0].name);
+  });
+  walk(items);
+  const say = (who, shown, other) => {
+    const n = names[shown].size;
+    return n ? `${who} get ${n === 1 ? [...names[shown]][0] : `${n} plots`} from ${n === 1 ? "its" : "their"} ${other} `
+      + `cop${n === 1 ? "y" : "ies"}; the page shows the ${shown.toUpperCase()}, which R lays out slightly differently `
+      + "(text can be a fraction of a point wider or narrower)." : "";
+  };
+  return [say(pages ? "Apps that take an SVG" : "PowerPoint, and apps that take an SVG,", "pdf", "SVG"),
+    say("Apps that take a PDF or PNG", "svg", "PDF")].filter(Boolean).join(" ");
+}
+
 // 24 x 24 stroke icons, drawn for mosaic; a few follow Feather's and Lucide's designs (their
 // notices are in THIRD_PARTY_NOTICES.md)
 const ICONS = {
@@ -329,6 +350,18 @@ export const panels = {
       this.keepTab++;
       return Promise.resolve(this.app.run(cmd)).finally(() => { this.keepTab--; });
     });
+    return b;
+  },
+  // Cut and Copy: the callout says when other apps get a plot's other copy than the page shows, of
+  // what's selected as the pointer or the focus comes to the button (before the callout opens)
+  copyButton(cmd) {
+    const b = this.toolButton(cmd, cmd);
+    const say = () => {
+      b.dataset.tipDesc = this.app.copyNote(store.selected());
+      if (b.dataset.tipDesc) b.setAttribute("aria-description", b.dataset.tipDesc); else b.removeAttribute("aria-description");
+    };
+    b.addEventListener("pointerenter", say);
+    b.addEventListener("focus", say);
     return b;
   },
   // A button that switches a setting on and off and shows which (Rulers, Grid, Guides, Snap)
@@ -741,7 +774,7 @@ export const panels = {
         group("File", t("new", "new"), t("open", "open"), t("save", "save"), t("refreshAll", "refresh")),
         group("Edit", t("undo", "undo"), t("redo", "redo")),
         textRibbon.build(this.app, this),
-        group("Clipboard", t("cut", "cut"), t("copy", "copy"), t("paste", "paste"), this.painterButton()),
+        group("Clipboard", this.copyButton("cut"), this.copyButton("copy"), t("paste", "paste"), this.painterButton()),
         group("Objects", t("duplicate", "duplicate"), t("transformAgain", "again"), t("delete", "trash")),
         group("Page", t("addPage", "plus"), this.pageSizeButton(), t("fitPage", "fit")),
         group("Styles", t("swatches", "swatches"), t("textStyles", "textStyles"), t("objectStyles", "objectStyles"), t("fonts", "fonts")),
@@ -1232,11 +1265,13 @@ export const panels = {
     this.pageList.focus();   // (Copy, Cut and Paste are the pages')
     const c = (name, opts) => this.app.menuEntry(name, opts);
     const n = store.doc.pages.length, k = store.selectedPages().length, many = k > 1;
+    // (other apps get a picture of the first page copied)
+    const tip = this.app.copyNote(store.doc.pages[store.selectedPages()[0]].items, { pages: true });
     contextMenu.show([
       c("addPage"), c("duplicatePage", many ? { label: `Duplicate ${k} pages` } : {}), c("deletePage", many ? { label: `Delete ${k} pages` } : {}),
       "-",
-      c("cut", { label: many ? `Cut ${k} pages` : "Cut page", run: () => this.app.copyPages(true) }),
-      c("copy", { label: many ? `Copy ${k} pages` : "Copy page", run: () => this.app.copyPages() }),
+      c("cut", { label: many ? `Cut ${k} pages` : "Cut page", tip, run: () => this.app.copyPages(true) }),
+      c("copy", { label: many ? `Copy ${k} pages` : "Copy page", tip, run: () => this.app.copyPages() }),
       c("paste", { label: "Paste" }),   // (copied pages go after this one)
       "-",
       c("pageUp", { disabled: i === 0 || many }), c("pageDown", { disabled: i === n - 1 || many }),

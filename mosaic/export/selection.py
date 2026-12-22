@@ -8,9 +8,12 @@ starts at their top-left corner; nothing is cut at the page's edge. The PNG is 6
 resolution recorded (so it pastes at its true size) and see-through around the objects, its
 hidden colour filled from the visible pixels next to it (alphableed.py), as PowerPoint and
 PDFium otherwise show the black stored there as grey edges when they shrink it. A selection too
-big for 600 dpi (a poster) is drawn at the resolution that keeps it under MAX_PIXELS. The PDF
-leaves placed PDFs' fonts as their files have them (see _pdf), so the PNG drawn from it looks as
-mosaic's own previews of those plots do.
+big for 600 dpi (a poster) is drawn at the resolution that keeps it under MAX_PIXELS.
+
+Each kind draws a placed plot from the copy the file export of that kind uses (SourceResolver): the
+PDF and the PNG from its PDF copy, the SVG and PowerPoint's shapes from its SVG copy, whichever of
+the two the page shows. The document is taken as it was when copied, its files by their SHA-256, so
+a plot saved again afterwards doesn't change a copy already made, drawn yet or not.
 """
 from __future__ import annotations
 
@@ -131,10 +134,9 @@ class Selection:
         src = SourceResolver(doc, self.cache, self.doc_dir)
         w = PdfWriter(src, title=(doc.get("meta") or {}).get("title", ""))
         w.add_page(page, laid)
-        # Placed PDFs' fonts left as their files have them (R's pdf() leaves out Helvetica): a copy is
-        # pasted on this computer, which has them, and embedding them took 11 s on a whole figure
-        # page against under 1 s without (mosaic's own text is embedded either way)
-        w.finish(embed_fonts=False)
+        # The fonts placed PDFs lack (R's pdf() leaves out Helvetica) embedded, as the PDF export and
+        # the page's own drawing have them: left out, a stand-in ended an italic label 0.12 pt short
+        w.finish(embed_fonts=True)
         buf = io.BytesIO()
         w.pdf.save(buf, compress_streams=True, recompress_flate=False, deterministic_id=True)
         w.close_sources()
