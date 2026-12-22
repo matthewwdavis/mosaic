@@ -23,6 +23,8 @@ import { keyLabel, tipOf } from "../../labapp/tips.js";
 import { compareViews } from "./compare.js";
 import { RECENT, SETTLE_MS, colourTools } from "./colourtools.js";
 import { spellingChecks } from "./selftest_spelling.js";
+import { calloutChecks } from "./selftest_callout.js";
+import { newCallout } from "./callout.js";
 import { fuseChecks } from "./selftest_fuse.js";
 import { pivotChecks } from "./selftest_pivot.js";
 import { fusedEndChecks } from "./selftest_fusedends.js";
@@ -2481,7 +2483,13 @@ async function fitTextChecks(app) {
     return tops.length;
   };
   const name = (el) => `${el.className || el.tagName.toLowerCase()} ${el.textContent.trim().slice(0, 30)}`;
-  const kinds = [["page", []], ["shape", ["ftS"]], ["line", ["ftL"]], ["text", ["ftT"]], ["several", ["ftS", "ftL", "ftT"]], ["fused", fused]];   // (fused: with its Round joins and their radius in a row)
+  // (and a callout, its panel at its fullest: bent, marked, its frame filled, with a line of its own)
+  const co = newCallout({ from: { on: ["ftS"] }, to: { on: ["ftT"] } });
+  Object.assign(co.callout.from, { mark: "bracket" });
+  Object.assign(co.callout.lines, { shape: "bent", land: [0.2, null] });
+  Object.assign(co.callout.to, { fill: true, own: true });
+  store.update("Callout", (doc) => doc.pages[0].items.push(co));
+  const kinds = [["callout", [co.id]], ["page", []], ["shape", ["ftS"]], ["line", ["ftL"]], ["text", ["ftT"]], ["several", ["ftS", "ftL", "ftT"]], ["fused", fused]];   // (fused: with its Round joins and their radius in a row)
   const cutFused = new Set();   // (the fused group's own labels that end in "…")
   // Every label there is, by kind, tab and place in it: its size at a width
   const measure = async () => {
@@ -9246,6 +9254,7 @@ export async function run(app, params) {
     if (params.get("only") === "areagap") { await areaGapChecks(app); throw ONLY; }
     if (params.get("only") === "objectstyles") { await objectStyleChecks(app, out); throw ONLY; }
     if (params.get("only") === "fuse") { await fuseChecks(app, { check, until, settle, drag, pointer, screenOf, out }); throw ONLY; }
+    if (params.get("only") === "callout") { await calloutChecks(app, { check, until, settle, drag, pointer, key, screenOf, picture: params.get("svg") || params.getAll("path")[0] }); throw ONLY; }
     if (params.get("only") === "groupnudge") { await groupNudgeChecks(app); throw ONLY; }
     if (params.get("only") === "copyname") { await copyNameChecks(app); throw ONLY; }
     if (params.get("only") === "ribbonfit") { await ribbonFitChecks(app); throw ONLY; }
@@ -10584,6 +10593,7 @@ export async function run(app, params) {
     await part("areagap", areaGapChecks, app);
     await part("groupnudge", groupNudgeChecks, app);
     await part("fuse", fuseChecks, app, { check, until, settle, drag, pointer, screenOf, out });
+    await part("callout", calloutChecks, app, { check, until, settle, drag, pointer, key, screenOf, picture: params.get("svg") || params.getAll("path")[0] });
     await part("copyname", copyNameChecks, app);
     await part("previewexport", previewExportChecks, app, params, out);
     await part("objectstyles", objectStyleChecks, app, out);

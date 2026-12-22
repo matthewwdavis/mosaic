@@ -15,7 +15,7 @@ const SIDES = {
 // are left alone
 export const FIT = {
   labels: ".field > label, .radio-group > legend, .radio > span:last-child, .btn:not(.icon-btn), .pic-label, .insp-tab, .pane-tab, "
-    + ".insp-kind, .swatch-link, .panel-head h2, .panel-head .hint, .agents-pane button",
+    + ".insp-kind, .swatch-link, .panel-head h2, .panel-head .hint, .agents-pane button, .callout-part > legend",
   group: ".row, .radio-group, .insp-tabs, .pane-tabs, .panel-head",
   skip: ".agentchat-log",
 };

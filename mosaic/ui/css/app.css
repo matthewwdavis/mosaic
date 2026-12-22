@@ -204,7 +204,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .sidebar.left { --fit-usual: 13.5; }
 .sidebar.right { --fit-usual: 16; }
 .sidebar :is(.field > label, .radio-group > legend, .radio > span:last-child, .btn:not(.icon-btn), .pic-label, .insp-tab, .pane-tab, .insp-kind,
-  .swatch-link, .panel-head h2, .panel-head .hint, .section > summary) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .swatch-link, .panel-head h2, .panel-head .hint, .section > summary, .callout-part > legend) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .sidebar .btn { max-width: 100%; }
 .sidebar :is(.btn, .insp-tab, .pane-tab, .panel-head h2):focus-visible { outline-offset: -1px; }
 

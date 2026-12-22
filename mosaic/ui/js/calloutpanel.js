@@ -115,8 +115,8 @@ function lineFields(g, its, name, edit) {
   const each = (label, fn) => edit(label, (k, now) => { const walk = (list) => { for (const x of list) if (x.type === "group") walk(x.items); else if (ids.has(x.id)) fn(x); }; walk(now.items); });
   const out = [row(colorField(`${name} colour`, st.color || "#000000", (v, sw) => each(`${name} colour`, (x) => { x.stroke = linked({ ...x.stroke, color: v }, sw); }), st.swatch),
     tip(numField(`${name} width`, st.width ?? 1, "pt", (v) => each(`${name} width`, (x) => { x.stroke = { ...x.stroke, width: Math.max(v, 0) }; }), { min: 0, step: 0.25 }), `${name} width`, "How thick it is; the Style tab has everything else")),
-  pictureField(`${name} dash`, typeof st.dash === "string" ? st.dash : "solid", DASHES.map(([value, words]) => ({ value, label: words, picture: () => dashPicture(st, value) })),
-    (v) => each(`${name} dash`, (x) => { x.stroke = { ...x.stroke, dash: v }; }))];
+  tip(pictureField(`${name} dash`, typeof st.dash === "string" ? st.dash : "solid", DASHES.map(([value, words]) => ({ value, label: words, picture: () => dashPicture(st, value) })),
+    (v) => each(`${name} dash`, (x) => { x.stroke = { ...x.stroke, dash: v }; })), `${name} dash`, "Solid, dashed or dotted; how far apart the dashes are is in the Style tab")];
   out.push(tip(checkField("Double line", !!it.outline, (v) => each(v ? "Double line" : "Single line", (x) => {
     x.outline = v ? { color: luminance(parseHex(x.stroke.color) || "#000000") > 0.4 ? "#000000" : "#ffffff", width: 0.75, opacity: 1, ...(x.type === "shape" && x.geom !== "custom" ? { type: "both_filled" } : {}) } : null;
   })), "Double line", "A second colour along both sides of the line"));
