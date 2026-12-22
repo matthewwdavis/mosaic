@@ -27,7 +27,11 @@ Every item has an `id` and a `type`:
             connection point (connect.py), and the editor keeps the end there. A dash's point
             (site "d12m") also keeps `at`, where it is in the object's own terms (a shape's frame
             fractions, a line's offset from its first point): dash numbers change with the dashes,
-            so the editor holds it by place (canvas.linkSite)
+            so the editor holds it by place (canvas.linkSite). An end on a fused group's merged
+            outline is {item: the group, site, on, at}: `on` the line or shape in it that point is
+            on, `at` where on that (a shape's frame fractions; a line's fraction of the way from its
+            start to its end, and points to its right), what it's held by (canvas.linkNow). Unfused,
+            the end is on one of those objects, with was {site, on, at} for when they're fused again
 - scalebar {picture, length, unit, frame, rot, anchor {corner: tl|tr|bl|br, dx, dy, turn, mirror, seen}, thickness, size,
             label: above|below|left|right|none, color, swatch, font, bold, italic, text_style, gap,
             bar_w, label_w (left or right only: the bar's length and its letters' width as the

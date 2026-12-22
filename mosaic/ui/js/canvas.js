@@ -32,6 +32,7 @@ const GRID_MIN_PX = 6;        // grid lines closer than this on screen aren't dr
 const ROT_OFFSET = 24;        // rotation handle distance above the frame, CSS px
 const ROT_SNAP = 4;           // turning by the handle pulls onto 0°, 45°, 90°… within this many degrees
 const AUTOFIT_EXTRA = 9 / 128;   // points the engine adds under a box's text (textlayout.py)
+const KIND_PT = 6;            // an end on a fused outline goes to a point of another kind only this much nearer (pt)
 const PIVOT_R = 5;            // a pivot point's circle, and how near a press takes it, CSS px
 const PIVOT_ROOM = 44;        // a pivot in the middle shows only where the outline is this big, CSS px
 const SEL_GAP = 6;            // the selection box and its handles stand this far outside the object, CSS px
@@ -725,7 +726,7 @@ export const canvas = {
     if (now && this.geomKey(now)[0] !== gk) this.pending.set(it.id, now);
     else this.pending.delete(it.id);
     // Exact connection points just arrived: attached lines take them up
-    if (JSON.stringify(e.sites) !== before && this.linkedTo(it.id)) queueMicrotask(() => { store.silent(() => {}); store.emit("doc", {}); });
+    if (JSON.stringify(e.sites) !== before && this.linkedTo(it.fused ? it.group : it.id)) queueMicrotask(() => { store.silent(() => {}); store.emit("doc", {}); });
     return true;
   },
 
@@ -2485,19 +2486,109 @@ export const canvas = {
   siteNear(p, exceptId = null) {
     const reach = SITE_PX / this.k, same = 1 / this.k;
     let best = null;
-    const visit = (items) => items.forEach((it) => {
-      if (it.hidden || it.id === exceptId) return;
-      if (it.type === "group") visit(it.items);
-      for (const site of this.sitesOf(it)) {
+    this.eachAttachable(exceptId, (it, sites, fused) => {
+      for (const site of sites) {
         const d = Math.hypot(site.at[0] - p[0], site.at[1] - p[1]);
         if (d > reach) continue;
         const rank = isDashSite(site.key) ? 1 : 0, score = d + (it.type === "line" ? same : 0);
         if (!best || rank < best.rank || (rank === best.rank && score < best.score)) {
-          best = { item: it.id, site: site.key, at: site.at, d, rank, score };
+          best = { item: it.id, site: site.key, at: site.at, d, rank, score, fused };
         }
       }
     });
-    visit(store.items());
+    return best;
+  },
+  // Every object an end of a line (its id, null for a new one) can attach to, with its points on the
+  // page. A fused group counts as one thing, by its merged outline; while it's being edited inside, its
+  // lines and shapes count each on their own instead (an end can go on any of them there)
+  eachAttachable(lineId, fn) {
+    const all = store.items();
+    const visit = (items, drawn = null) => items.forEach((it) => {   // (drawn: what a fused group round these draws as one)
+      if (it.hidden || it.id === lineId || drawn?.has(it.id)) return;
+      if (it.type !== "group") return fn(it, this.sitesOf(it), false);
+      const parts = !drawn && fusedIn(it);
+      if (parts && !store.scope.includes(it.id) && !hangsOn(all, it, lineId)) {
+        fn(it, this.fusedSites(all, it) || [], true);
+        return visit(it.items, new Set([...parts, ...fusedAreas(it, parts)].map((x) => x.id)));
+      }
+      visit(it.items, parts ? new Set() : drawn);
+      if (!parts && !drawn) fn(it, this.sitesOf(it), false);
+    });
+    visit(all);
+  },
+  // Line ends on fused outlines --------------------------------------------------------
+  //
+  // An end attached to a fused group's merged outline follows that outline however it changes: the
+  // group moved, turned or resized, objects in it edited, Round joins, or the group fused into a
+  // bigger one. The outline's points are numbered afresh each time it's drawn, so the end is held by
+  // place: its link is {item: the group, site, on, at}, `on` the line or shape in the group that point
+  // of the outline belongs to and `at` where it is on that (placeOn). It takes the point nearest there,
+  // of its kind if there's one (fusedSite). Unfused, or ungrouped, the end goes to the nearest
+  // point of those objects, as a link to that one with `was`, what it had, for when they're fused again
+
+  // A fused group's connection points on the page as it is now, or null until the engine has drawn it
+  // so (only moved, they've moved with it)
+  fusedSites(items, g) {
+    const drawing = fusedDrawing(g, (id) => findDeep(items, id)), e = drawing && this.els.get(drawing.id);
+    if (!e?.sites || !e.origin) return null;
+    const [key, origin] = fusedKey(drawing), dx = origin[0] - e.origin[0], dy = origin[1] - e.origin[1];
+    return e.geomKey === key ? e.sites.map(([k, x, y]) => ({ key: k, at: [x + dx, y + dy] })) : null;
+  },
+  // Which object in a fused group a point of its outline belongs to: the nearest, a line rather than a
+  // shape where they meet (the corner there goes with the line)
+  fusedPartAt(g, p) {
+    const away = (it) => {
+      if (it.type === "line") {
+        const pts = lineSamples(it), d = Math.min(...pts.slice(1).map((b, i) => distToSegment(p, pts[i], b)));
+        return Math.max(d - (it.stroke?.width || 0) / 2, 0) - 0.5;
+      }
+      const c = itemCorners(it);
+      return Math.min(...c.map((a, i) => distToSegment(p, a, c[(i + 1) % c.length])), ...this.sitesOf(it).map((x) => Math.hypot(x.at[0] - p[0], x.at[1] - p[1])));
+    };
+    return (fusedIn(g) || []).map((it) => ({ it, d: away(it) })).reduce((a, b) => (!a || b.d < a.d ? b : a), null)?.it || null;
+  },
+  // A link as it stands among `items` now, changed in place where objects were fused or unfused since
+  // (above); null where there's nothing left to attach to
+  linkNow(items, line, key, p) {
+    const link = line[key], held = link.on ? link : link.was;
+    if (!held) return link;
+    const g = fusedRound(items, held.on, line.id);
+    if (g) {
+      if (link.on !== held.on || link.item !== g.id) line[key] = { item: g.id, site: held.site, on: held.on, at: held.at };
+      return line[key];
+    }
+    if (!link.on) return link;
+    const target = findDeep(items, link.item), on = findDeep(items, link.on), was = { site: link.site, on: link.on, at: link.at };
+    const there = target?.type === "group" && (!on || !!findDeep(target.items, link.on));   // (not taken out of the group)
+    if (there && fusedIn(target) && !hangsOn(items, target, line.id)) {   // (the object it was on is gone, or hidden: another's)
+      const part = this.fusedPartAt(target, p);
+      return (line[key] = { item: target.id, site: link.site, on: part.id, at: placeOn(part, p) });
+    }
+    const from = on ? pointOn(on, link.at) : p, near = there ? fuseMembers(target.items) : [on || target];
+    let best = null;
+    for (const it of near) {
+      if (!it || it === line || it.geom === "region" || (it.type === "line" && hangsOn(items, { type: "group", items: [it] }, line.id))) continue;
+      for (const site of this.sitesOf(it)) {
+        if (isDashSite(site.key)) continue;
+        const d = Math.hypot(site.at[0] - from[0], site.at[1] - from[1]);
+        if (!best || d < best.d - 1e-6) best = { d, item: it.id, site: site.key };
+      }
+    }
+    return (line[key] = best && { item: best.item, site: best.site, ...(on ? { was } : {}) });
+  },
+  // The point of a fused outline an end is held at: nearest its place, one of its kind (corner, side's
+  // middle, point round a curve, dash) unless another is much nearer. Until the outline is drawn as it
+  // is now, the place itself, so the end keeps up. The link takes up the point's own place, so it goes
+  // on with it as the outline changes again
+  fusedSite(items, link) {
+    const g = findDeep(items, link.item), on = findDeep(items, link.on), place = pointOn(on, link.at);
+    const sites = this.fusedSites(items, g);
+    if (!sites?.length) return { key: link.site, at: place };
+    const kind = (key) => key.replace(/\d+/, "");
+    const best = sites.map((x) => ({ x, d: Math.hypot(x.at[0] - place[0], x.at[1] - place[1]) + (kind(x.key) === kind(link.site) ? 0 : KIND_PT) }))
+      .reduce((a, b) => (b.d < a.d ? b : a)).x;
+    link.site = best.key;
+    if (Math.hypot(best.at[0] - place[0], best.at[1] - place[1]) > 1e-4) link.at = placeOn(on, best.at);
     return best;
   },
   linkedTo(id) {
@@ -2520,15 +2611,15 @@ export const canvas = {
       let moved = false;
       for (const line of lines) {
         for (const [key, idx] of [["start_link", 0], ["end_link", line.points.length - 1]]) {
-          const link = line[key];
-          if (!link) continue;
+          const link = line[key] && this.linkNow(items, line, key, line.points[idx]);
+          if (!link) { delete line[key]; continue; }
           const target = findDeep(items, link.item);
           // (an end on an area fill, from before fills had no points, is let go where it is)
           if (!target || target === line || target.geom === "region") { delete line[key]; continue; }
           // (until a shape's own points, or a line's dashes, are back from the engine, wait: the
           // stand-in frame points number a shape's corners differently)
           if (!this.sitesKnown(target, link.site)) continue;
-          const p = line.points[idx], site = this.linkSite(target, link, this.sitesOf(target), p);
+          const p = line.points[idx], site = link.on ? this.fusedSite(items, link) : this.linkSite(target, link, this.sitesOf(target), p);
           if (!site) { delete line[key]; continue; }
           if (Math.abs(p[0] - site.at[0]) > 1e-9 || Math.abs(p[1] - site.at[1]) > 1e-9) {
             line.points[idx] = [site.at[0], site.at[1]];
@@ -2587,6 +2678,10 @@ export const canvas = {
   },
   // A link to the connection point siteNear found; on a dash's point, with where it is (link.at)
   linkTo(near) {
+    if (near.fused) {
+      const on = this.fusedPartAt(findDeep(store.items(), near.item), near.at);
+      return { item: near.item, site: near.site, on: on.id, at: placeOn(on, near.at) };
+    }
     const link = { item: near.item, site: near.site }, target = isDashSite(near.site) && findDeep(store.items(), near.item);
     if (target) link.at = this.linkLocal(target, near.at);
     return link;
@@ -2615,6 +2710,9 @@ export const canvas = {
     for (const line of allLines(items)) {
       for (const [key, idx] of [["start_link", 0], ["end_link", line.points.length - 1]]) {
         const link = line[key], target = link && moved.has(link.item) && findDeep(items, link.item);
+        // (mirrored, a place beside a line in a fused group is on its other side: placeOn)
+        const [a, b] = [linear([1, 0]), linear([0, 1])], held = link && (link.on ? link : link.was);
+        if (held && moved.has(held.on) && a[0] * b[1] - a[1] * b[0] < 0 && findDeep(items, held.on)?.type === "line") held.at = [held.at[0], -held.at[1]];
         if (!target || target.type === "group") continue;
         if (target.type === "line" && link.at) link.at = linear(link.at);
         if (moved.has(line.id) || !this.sitesKnown(target, link.site)) continue;
@@ -2658,8 +2756,8 @@ export const canvas = {
   },
   // The way out of the side of an object an end is attached to: [dx, dy], or null
   attachedSide(link, items, at) {
-    const target = link && findDeep(items, link.item);
-    if (!target || target.type === "line") return null;
+    const target = link && findDeep(items, link.on || link.item);   // (on a fused outline: the object it's on there)
+    if (!target || (target.type === "line" && !link.on)) return null;
     const b = itemBBox(target), d = [at[0] - b[0], b[2] - at[0], at[1] - b[1], b[3] - at[1]];
     return [[-1, 0], [1, 0], [0, -1], [0, 1]][d.indexOf(Math.min(...d))];
   },
@@ -2668,19 +2766,16 @@ export const canvas = {
     const p = this.sitePointer;
     if (!p) return;
     const pad = 24 / this.k;
-    const visit = (items) => items.forEach((it) => {
-      if (it.hidden || (this.op?.type === "end" && it.id === store.selection[0])) return;
-      if (it.type === "group") visit(it.items);
+    this.eachAttachable(this.op?.type === "end" ? store.selection[0] : null, (it, sites) => {
       const b = itemBBox(it);
       if (p[0] < b[0] - pad || p[0] > b[2] + pad || p[1] < b[1] - pad || p[1] > b[3] + pad) return;
-      for (const site of this.sitesOf(it)) {
+      for (const site of sites) {
         const dash = site.key[0] === "d";
         if (dash && Math.hypot(site.at[0] - p[0], site.at[1] - p[1]) > 4 * pad) continue;   // dashes only nearby
         const [x, y] = this.toScreen(...site.at);
         o.append(s("circle", { class: `site${dash ? " dash" : ""}`, cx: x, cy: y, r: dash ? 2.5 : 3.5 }));
       }
     });
-    visit(store.items());
     if (this.siteActive) {
       const [x, y] = this.toScreen(...this.siteActive.at);
       o.append(s("circle", { class: "site active", cx: x, cy: y, r: 5.5 }));
@@ -2689,6 +2784,7 @@ export const canvas = {
   // "corner 2 of Rectangle", for announcements and the properties panel
   siteLabel(link) {
     const target = findDeep(store.items(), link.item);
+    if (link.on && target) return `${siteName(link.site)} of ${target.name ? `“${target.name}”, fused` : "a fused outline"}`;
     return `${siteName(link.site)} of ${target ? describeItem(target, store.doc).split(",")[0] : "an object"}`;
   },
 
@@ -3951,6 +4047,14 @@ export function reid(it, ids = null) {
   if (it.type === "group") it.items.forEach((c) => reid(c, ids));
   return it;
 }
+// A link to an object that was copied too (ids: old id to new); and to the object it's on in a fused
+// group, or was (linkNow), if that was copied
+export function copyLink(link, ids) {
+  const out = { ...link, item: ids.get(link.item) };
+  if (out.on) out.on = ids.get(out.on) || out.on;
+  if (out.was) { if (ids.has(out.was.on)) out.was = { ...out.was, on: ids.get(out.was.on) }; else delete out.was; }
+  return out;
+}
 // Copies of items with new ids; a copied line stays attached only to objects copied with it
 export function copyItems(items) {
   const ids = new Map();
@@ -3963,7 +4067,7 @@ export function copyItems(items) {
   for (const line of allLines(copies)) {
     for (const key of ["start_link", "end_link"]) {
       if (!line[key]) continue;
-      if (ids.has(line[key].item)) line[key] = { ...line[key], item: ids.get(line[key].item) };
+      if (ids.has(line[key].item)) line[key] = copyLink(line[key], ids);
       else delete line[key];
     }
   }
@@ -4044,6 +4148,49 @@ export function detachMoved(items) {
   for (const line of allLines(items)) {
     for (const key of ["start_link", "end_link"]) if (line[key] && !moving.has(line[key].item)) delete line[key];
   }
+}
+// The outermost fused group an object is drawn in as part of one outline, for a line's end to attach to;
+// null if there's none, or the line is in it itself or in its way (hangsOn)
+export function fusedRound(items, id, lineId = null) {
+  for (const g of items) {
+    if (g.type !== "group" || !findDeep(g.items, id)) continue;
+    const parts = fusedIn(g);
+    if (parts?.some((x) => x.id === id)) return hangsOn(items, g, lineId) ? null : g;
+    return fusedRound(g.items, id, lineId);
+  }
+  return null;
+}
+// Whether a group's outline depends on a line: it's in the group, or a line in the group is attached to
+// it, or to something that is. Its end on that outline would go round in a loop, each moving the other
+export function hangsOn(items, g, lineId) {
+  if (!lineId) return false;
+  const seen = new Set(), look = (it) => {
+    if (!it || seen.has(it)) return false;
+    seen.add(it);
+    if (it.id === lineId) return true;
+    if (it.type === "group") return it.items.some(look);
+    if (it.geom === "region") return (it.region?.items || []).some((id) => look(findDeep(items, id)));
+    return it.type === "line" && [it.start_link, it.end_link].some((k) => k && look(findDeep(items, k.item)));
+  };
+  return look(g);
+}
+// A place in the terms of a line or shape in a fused group, so it goes with that: a shape's as fractions
+// of its frame (before turning and flipping), a line's as how far along the way from its start to its
+// end (a fraction) and how far to its right (points). pointOn: back on the page
+function lineWay(it) {
+  const a = it.points[0], b = it.points[it.points.length - 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  return l > 1e-6 ? { a, l, u: [(b[0] - a[0]) / l, (b[1] - a[1]) / l] } : { a, l: 1, u: [1, 0] };
+}
+function placeOn(it, p) {
+  if (it.type !== "line") return canvas.linkLocal(it, p);
+  const { a, l, u } = lineWay(it), d = [p[0] - a[0], p[1] - a[1]], r = (v) => Math.round(v * 1e6) / 1e6;
+  return [r((d[0] * u[0] + d[1] * u[1]) / l), r(d[1] * u[0] - d[0] * u[1])];
+}
+function pointOn(it, at) {
+  const [s, t] = Array.isArray(at) ? at : [0.5, 0];
+  if (it.type !== "line") return canvas.linkPage(it, [s, t]);
+  const { a, l, u } = lineWay(it);
+  return [a[0] + u[0] * s * l - u[1] * t, a[1] + u[1] * s * l + u[0] * t];
 }
 // An elbow connector's points, a to b in level and upright stretches: leaving a along da and
 // reaching b against db (the ways out of the sides they're attached to; null when free, which

@@ -7,7 +7,7 @@
 //   symbol's own size where the copy is (group.editing_symbol: {symbol, copy}), worked on inside
 //   it like any group; leaving the group puts them back in the symbol (commitEdit).
 // - Break link: a copy becomes its own objects, scaled, turned and flipped as it was.
-import { rotateItem, shiftItem } from "./canvas.js";
+import { copyLink, rotateItem, shiftItem } from "./canvas.js";
 import { itemsBBox, uid } from "./util.js";
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -100,7 +100,7 @@ export function placedItems(copy, sym) {
   items.forEach(reid);
   const fix = (it) => {
     if (it.type === "group") it.items.forEach(fix);
-    for (const k of ["start_link", "end_link"]) if (it[k]) { if (ids.has(it[k].item)) it[k].item = ids.get(it[k].item); else delete it[k]; }
+    for (const k of ["start_link", "end_link"]) if (it[k]) { if (ids.has(it[k].item)) it[k] = copyLink(it[k], ids); else delete it[k]; }
     if (it.region?.items) it.region = { ...it.region, items: it.region.items.map((id) => ids.get(id) || id) };
   };
   items.forEach(fix);

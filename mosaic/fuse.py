@@ -147,6 +147,22 @@ def parts(group: dict, items: list[dict] | None = None, context: dict | None = N
     return out
 
 
+def outline(group: dict, context: dict | None = None) -> Path | None:
+    """The edge of everything a fused group draws as one, on the page: closed curves (holes too), along
+    the middle of its line, or round what its lines paint where they join the shapes' as lines. For
+    what goes by where it ends, such as a connector's end on it. None if it draws nothing as one."""
+    if not group.get("fuse"):
+        return None
+    one = next((p for p in parts(group, context=context) if p.get("id") == group.get("id") and p is not group), None)
+    pieces = [p for p in (one or {}).get("items", [one] if one else []) if p.get("geom") == "custom"]
+    from .resolve import custom_paths
+    areas = []
+    for p in pieces:
+        m = frame_matrix(p["frame"], float(p.get("rot") or 0.0), bool(p.get("flip_h")), bool(p.get("flip_v")))
+        areas += [[_to_skia(sp.path.transformed(m))] for sp in custom_paths(p.get("path") or {}, *p["frame"][2:]) if not sp.path.is_empty]
+    return union(areas) if areas else None
+
+
 def _filled_area(item: dict, context: dict) -> dict | None:
     """An area fill's area now as a shape to fuse; None if its lines no longer enclose one."""
     from .regions import find

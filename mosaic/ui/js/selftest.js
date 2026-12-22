@@ -25,6 +25,7 @@ import { RECENT, SETTLE_MS, colourTools } from "./colourtools.js";
 import { spellingChecks } from "./selftest_spelling.js";
 import { fuseChecks } from "./selftest_fuse.js";
 import { pivotChecks } from "./selftest_pivot.js";
+import { fusedEndChecks } from "./selftest_fusedends.js";
 import { lift, textAt } from "./liftedtext.js";
 
 const MMPT = 72 / 25.4;
@@ -7367,7 +7368,7 @@ async function turnFlipChecks(app) {
 // takes the dash point nearest where it was (with no dashes, the nearest main point), old links
 // without a place included. Until a shape's own points are back from the engine, ends wait rather
 // than going to its frame's corners
-async function linkChecks(app) {
+async function linkChecks(app, out = null) {
   store.setDoc(await rpc("new_document"));
   canvas.zoom = 1;
   canvas.panX = 40;
@@ -7470,6 +7471,8 @@ async function linkChecks(app) {
   check(dist(atOnce, apex) < 1e-6 && dist(endOf("lkF"), apex) < 1e-6 && store.item("lkF").end_link?.site === "c0",
     "a change before a shape's points are back leaves its ends where they are", `${JSON.stringify(apex)} → ${JSON.stringify(atOnce)}`);
   store.select([]);
+  // 6. Ends on fused outlines (selftest_fusedends.js)
+  await fusedEndChecks(app, { check, settle, wait, out, drag, pointer, screenOf });
 }
 
 // Colour vision side by side: the page five ways at once, each view through its own filter over a
@@ -9087,7 +9090,7 @@ export async function run(app, params) {
     if (params.get("only") === "editanchor") { await editAnchorChecks(); throw ONLY; }
     if (params.get("only") === "duptype") { await dupTypeChecks(app); throw ONLY; }
     if (params.get("only") === "crops") { await cropChecks(app); throw ONLY; }
-    if (params.get("only") === "attach") { await linkChecks(app); throw ONLY; }
+    if (params.get("only") === "attach") { await linkChecks(app, out); throw ONLY; }
     if (params.get("only") === "turnflip") { await turnFlipChecks(app); throw ONLY; }
     if (params.get("only") === "dashspacing") { await dashSpacingChecks(app); throw ONLY; }
     if (params.get("only") === "multilook") { await multiLookChecks(app); throw ONLY; }
@@ -10419,7 +10422,7 @@ export async function run(app, params) {
     await editAnchorChecks();
     await dupTypeChecks(app);
     await cropChecks(app);
-    await linkChecks(app);
+    await linkChecks(app, out);
     await turnFlipChecks(app);
     await dashSpacingChecks(app);
     await multiLookChecks(app);
