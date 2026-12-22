@@ -2260,7 +2260,9 @@ async function groupNudgeChecks(app) {
 // get smaller together (21 Dec 2026; no smaller than 9 px at the usual interface size), then the groups
 // from the last give way to icons alone, their names still in their callouts and for screen readers;
 // widened again, every name back at its size, and the ribbon as tall as it was all along. The ribbon as narrow as such a window's: its width set, as a window
-// resize gives it (panels.js fitRibbon follows the ribbon's size)
+// resize gives it (panels.js fitRibbon follows the ribbon's size). How wide the names are is the computer's own
+// font's doing (on Windows all of them fit in 1100 px, a little smaller; 22 Dec 2026), so when they get smaller
+// and when groups give way is looked for a pixel at a time, not expected at a width
 async function ribbonFitChecks(app) {
   const ribbon = document.getElementById("ribbon");
   const tabPanels = () => [...document.querySelectorAll(".ribbon-panels > .ribbon-panel")];
@@ -2274,11 +2276,6 @@ async function ribbonFitChecks(app) {
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize), tall = ribbon.offsetHeight;
   const nameSize = () => parseFloat(getComputedStyle(document.querySelector('#rpanel-home [data-cmd="copy"] .tool-label')).fontSize);
   const usual = nameSize();
-  // (its words all on one line, and one size for a tab's buttons)
-  const evenly = () => tabPanels().every((p) => {
-    const names = [...p.querySelectorAll(".tool:not(.mini) .tool-label")].filter((l) => !l.closest(".gave-way"));
-    return names.every((l) => l.getBoundingClientRect().height < rem * 1.1) && new Set(names.map((l) => getComputedStyle(l).fontSize)).size <= 1;
-  });
   // (as the window's own width has it, before: a laptop's window may need some groups to give way
   // already; widened back to it, the same again)
   const before = sizeKey();
@@ -2294,7 +2291,6 @@ async function ribbonFitChecks(app) {
   out.view = {};
   // (at the app's own width, 1440 px, no View group gives way: every button keeps its name)
   if (ribbon.offsetWidth >= 1440) out.view.own = viewFits() && !gave(viewPanel).some(Boolean);
-  out.size = {};
   for (const w of [1291, 1280, 1240, 1100]) {
     ribbon.style.width = `${w}px`;
     window.dispatchEvent(new Event("resize"));   // (as a window made narrower sends)
@@ -2304,21 +2300,68 @@ async function ribbonFitChecks(app) {
     out[w] = tabPanels().map((p) => `${p.id.replace("rpanel-", "")} ${rows(p)}`).filter((s) => !s.endsWith(" 1"));
     out[`order${w}`] = tabPanels().every((p) => { const g = gave(p), i = g.indexOf(true); return i < 0 || g.slice(i).every(Boolean); });
     out.view[w] = viewFits();
-    out.size[w] = evenly() && ribbon.offsetHeight === tall ? nameSize() : `uneven, ${ribbon.offsetHeight} px tall for ${tall}`;
   }
-  const someGave = document.querySelectorAll(".ribbon-panels .rgroup.gave-way").length > 0;
-  const names = named();
+  // Narrower a pixel at a time, from the app's own width until the Home, Arrange and View tabs have each had a
+  // group give way: what's wrong at any width, by tab. Then the same with letters that don't get narrower
+  // as they get smaller, but a whole pixel at a time, as where a system draws them on whole pixels (Linux,
+  // 22 Dec 2026: at 1100 px the View tab took two lines, no group giving way)
+  const { LEAST, LEAST_SMALL } = await import("../../labapp/fittext.js");
+  const sweep = async () => {
+    const wrong = [], smaller = {}, gives = {}, last = {}, sizes = { most: 0, least: Infinity };
+    const wide = ["home", "arrange", "view"];
+    let w = 1440;
+    for (; w >= 700 && !wide.every((k) => gives[k]); w--) {   // (narrower than the app's window goes, 960 px, if the font's a narrow one)
+      ribbon.style.width = `${w}px`;
+      panels.fitRibbon();
+      const say = (k, ...what) => wrong.push(`${w} px ${k}: ${what.join(" ")}`);
+      for (const p of tabPanels()) {
+        const k = p.id.replace("rpanel-", ""), g = gave(p), first = g.indexOf(true);
+        const fit = parseFloat((p.style.getPropertyValue("--fit") || "calc(1").slice(5));
+        const labels = [...p.querySelectorAll(".tool:not(.mini) .tool-label")].filter((l) => !l.closest(".gave-way"));
+        const px = [...new Set(labels.map((l) => parseFloat(getComputedStyle(l).fontSize)))];
+        const box = p.getBoundingClientRect(), right = Math.max(...[...p.children].filter((c) => c.getClientRects().length).map((c) => c.getBoundingClientRect().right));
+        if (rows(p) > 1) say(k, rows(p), "rows at", fit, "with", g.filter(Boolean).length, "of", g.length, "groups giving way");
+        if (right > box.right + 0.5) say(k, Math.round(right - box.right), "px too wide");
+        if (first >= 0 && !g.slice(first).every(Boolean)) say(k, "groups give way out of order");
+        if (first >= 0 && fit > LEAST) say(k, "a group gives way at", fit);
+        const two = labels.filter((l) => l.getBoundingClientRect().height >= rem * 1.1).map((l) => l.textContent);
+        if (two.length) say(k, "not on one line:", ...two);
+        if (px.length > 1) say(k, "names of several sizes:", ...px);
+        if (px.some((s) => s > usual + 0.01 || s < LEAST_SMALL * usual - 0.05)) say(k, "names of", ...px, "px, usually", usual);
+        if (px.length && px[0] > (last[k] ?? usual) + 0.01) say(k, "names grew from", last[k], "to", px[0]);
+        if (px.length) { last[k] = px[0]; sizes.most = Math.max(sizes.most, px[0]); sizes.least = Math.min(sizes.least, px[0]); }
+        if (fit < 1) smaller[k] ??= w;
+        if (first >= 0) gives[k] ??= w;
+      }
+      if (ribbon.offsetHeight !== tall) say("ribbon", ribbon.offsetHeight, "px tall for", tall);
+      // (a breath now and then, for the page's own timers)
+      if (w % 40 === 0) await wait(0);
+    }
+    for (const k of wide) {
+      if (!gives[k]) wrong.push(`${k}: no group gives way down to ${w + 1} px`);
+      else if (!(smaller[k] > gives[k])) wrong.push(`${k}: its names aren't smaller before a group gives way`);
+    }
+    return { wrong, smaller, gives, sizes, names: named() };
+  };
+  const plain = await sweep();
+  const whole = document.createElement("style");
+  whole.textContent = "#ribbon .tool-label, #ribbon .rgroup-label { letter-spacing: calc(round(0.5em, 1px) - 0.5em); }";
+  document.head.append(whole);
+  let uneven;
+  try { uneven = await sweep(); } finally { whole.remove(); }
   ribbon.style.width = "";
   window.dispatchEvent(new Event("resize"));
   await until(() => sizeKey() === before, 3000);
   const back = sizeKey() === before && tabPanels().every((p) => rows(p) === 1);
   const widths = [1291, 1280, 1240, 1100];
-  check(widths.every((w) => !out[w].length && out[`order${w}`] && out.view[w]) && out.view.own !== false && someGave && names && back,
+  check(widths.every((w) => !out[w].length && out[`order${w}`] && out.view[w]) && out.view.own !== false && plain.names && back,
     "in a narrower window (1291 px, 1280 px, 1240 px, 1100 px) every ribbon tab stays one row, the View tab with every button (SVG copies too): groups from the last show icons alone, their names in the callouts; wider again, the names come back",
-    JSON.stringify({ ...out, someGave, names, back, before, width: ribbon.offsetWidth }).replace(/"/g, "'"));   // (no double quotes: the headless runner reads the line between them)
-  check(widths.every((w, i) => out.size[w] < usual && out.size[w] >= 0.9 * usual - 0.05 && (!i || out.size[w] <= out.size[widths[i - 1]] + 0.01)) && nameSize() === usual,
-    "a ribbon tab too wide for the window: its words get smaller together, on one line, no smaller than still reads, before any gives way; the ribbon stays as tall; wider again, their usual size",
-    JSON.stringify({ ...out.size, usual, back: nameSize() }).replace(/"/g, "'"));
+    JSON.stringify({ ...out, names: plain.names, back, before, width: ribbon.offsetWidth }).replace(/"/g, "'"));   // (no double quotes: the headless runner reads the line between them)
+  const told = (s) => q(JSON.stringify({ wrong: s.wrong.slice(0, 8), of: s.wrong.length, smaller: s.smaller, gives: s.gives, sizes: s.sizes, usual, back: nameSize() }));
+  check(!plain.wrong.length && plain.sizes.most === usual && nameSize() === usual,
+    "a ribbon tab too wide for the window: its words get smaller together, on one line, no smaller than still reads, before any gives way; the ribbon stays as tall; wider again, their usual size (at every width)",
+    told(plain));
+  check(!uneven.wrong.length, "the same where letters are drawn on whole pixels, so names don't get narrower as evenly as they get smaller", told(uneven));
   // The Grid group's Settings button, moved out of the View tab to make room: View ▸ Grid Settings…
   // (and command search) opens Settings at the grid's part
   const viewMenu = app.menuSpec().find((m) => m.title === "View").items.map((i) => i?.title || i);

@@ -834,9 +834,9 @@ export const panels = {
     if (!this.ribbonPanelsEl) return;
     const tabs = [...this.ribbonPanelsEl.children];
     for (const g of this.ribbonPanelsEl.querySelectorAll(".gave-way")) g.classList.remove("gave-way");
-    const fitted = fitRows([...tabs, this.ribbonTabRow.parentElement]);
-    for (const [i, panel] of tabs.entries()) {
-      if (fitted[i].fits) continue;
+    fitRows([...tabs, this.ribbonTabRow.parentElement]);
+    // (one that fits is one row now, so none of its groups gives way)
+    for (const panel of tabs) {
       const groups = [...panel.children].filter((g) => g.classList.contains("rgroup"));
       const rows = () => new Set([...panel.children].filter((g) => g.offsetParent !== null || g.getClientRects().length)
         .map((g) => Math.round(g.getBoundingClientRect().top))).size;

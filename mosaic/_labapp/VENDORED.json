@@ -1,8 +1,8 @@
 {
  "note": "A copy of labapp. Don't edit it here: change labapp and run its tools/vendor.py.",
  "version": "0.1.0",
- "commit": "b9501b2",
- "branch": "lo2-integrate",
+ "commit": "1715777",
+ "branch": "ci-fix",
  "files": {
   "__init__.py": "31a5f079dced0670595cd1e2d977994f631cca696ddcd2e3eca56fa2aaf8b09a",
   "agentchat.py": "2923eb1e6110277a40c36da2079dc892c642db1f2aecf8b3d02012d748c04322",
@@ -125,7 +125,7 @@
   "web/cmdsearch.css": "ad5992afe03888395ba139e4721720da49116691b04b9c4402417a7adcc1ccf9",
   "web/cmdsearch.js": "77209e3dd77ae06c89e93fc6e7542235af420e237fcf3a2f2b623237044f53f1",
   "web/fittext.css": "bb2e72bb1e9ed7a645effa44477276f6ea223fc6266a8b2ef155fd913163d1b9",
-  "web/fittext.js": "dc831e542b80da7d36923cac735ecba62c40fc1498f4a9fd8352bbaa01d59e45",
+  "web/fittext.js": "ed3579a280b9b4529cf847d1704b8586f5cbeb0643d47d811c91c13ee469e153",
   "web/history.css": "9c6ba5fc198d4112b8367d68de010f8e27a381e7f792b741c6ba049f9e53f6b8",
   "web/history.js": "d3fa23c177b7165894e94725ae647660eee4ef1cd53b278346d08793af707817",
   "web/i18n.js": "3074b4d7f6d54a4cff156970a6cef1f61eef2d0d0347fd13ecc71d43fecce7d2",

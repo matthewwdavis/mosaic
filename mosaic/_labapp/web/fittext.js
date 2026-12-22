@@ -9,7 +9,7 @@
 //        off, never made smaller (a folder's own name, in a list of them); skip: parts whose changes
 //        don't matter (a chat's messages)
 //   fitRow(row), fitRows(rows)       one scale for a row that must stay a row (a ribbon's tab):
-//        --fit and --fit-small set on it; whether it fits at that. A few measurements at most, none
+//        --fit and --fit-small set on it; whether it fits at that. A few measurements as a rule, none
 //        but the first when it fits
 //   fitScale(need1, needLeast, room, least), shrunk(...): the sums, for tests
 //
@@ -62,25 +62,34 @@ export function rowNeed(row) {
   return need + px(cs.columnGap) * Math.max(0, n - 1);
 }
 
+// How much wider than its room a row may be and still fit: nothing for one that wraps, as the browser
+// puts its last child on a second line for a sixty-fourth of a pixel (22 Dec 2026: half a pixel was
+// let through, and at a few widths a ribbon's tab took two lines); half a pixel, too little to
+// see, for one that doesn't
+const spare = (row) => (getComputedStyle(row).flexWrap === "nowrap" ? 0.5 : 0.001);
+const STEPS = 200;   // the scales tried when the sums' own is too large: 1/200 apart
+
 // Rows fitted, together (a ribbon's tabs, the hidden ones too): [{scale, fits}]. need(row): what it
 // needs at its scale now; room(row): what it has. All are measured at once at each step, so it's the
 // same few layouts for one row or ten. A row whose app has it give way further when it doesn't fit
 // (icons alone) keeps the least scale while it does, so its words don't grow and shrink again as the
-// window narrows
+// window narrows. A row said to fit was measured at its scale, and does
 export function fitRows(rows, { need = rowNeed, room = (r) => r.getBoundingClientRect().width } = {}) {
   const its = [...rows].map((row) => ({ row, scale: 1, fits: true }));
   for (const it of its) scaleRow(it.row, 1);
-  for (const it of its) { it.has = room(it.row); it.need1 = need(it.row); }
-  let left = its.filter((it) => it.has && it.need1 > it.has + 0.5);
+  for (const it of its) { it.has = room(it.row) + spare(it.row); it.need1 = need(it.row); }
+  let left = its.filter((it) => it.has >= 1 && it.need1 > it.has);
   for (const it of left) scaleRow(it.row, it.scale = LEAST);
-  for (const it of left) { it.least = need(it.row); it.fits = it.least <= it.has + 0.5; }
+  for (const it of left) { it.least = need(it.row); it.fits = it.least <= it.has; }
   left = left.filter((it) => it.fits);
-  for (const it of left) scaleRow(it.row, it.scale = fitScale(it.need1, it.least, it.has + 0.25));
-  // (the system's own font spaces its letters out a little as it gets smaller, so a row can need a
-  // hair more than the sums say: a step smaller then)
-  for (let i = 0; i < 4 && left.length; i++) {
-    left = left.filter((it) => it.scale > LEAST && need(it.row) > it.has + 0.5);
-    for (const it of left) scaleRow(it.row, it.scale = Math.max(LEAST, round(it.scale - 0.01)));
+  for (const it of left) scaleRow(it.row, it.scale = Math.max(LEAST, Math.floor(fitScale(it.need1, it.least, it.has) * STEPS) / STEPS));
+  // (letters don't get narrower exactly as they get smaller: the Mac's own font spaces small ones out a
+  // little, and Linux draws each on whole pixels, so a row can need as much at one size as at a larger
+  // one. So a scale is measured, and one still too large goes down the steps to the first that fits, the
+  // least at worst, which was measured above. The steps are the same at every width, so a row made
+  // narrower never has its words grow)
+  while ((left = left.filter((it) => it.scale > LEAST && need(it.row) > it.has)).length) {
+    for (const it of left) scaleRow(it.row, it.scale = Math.max(LEAST, Math.round(it.scale * STEPS - 1) / STEPS));
   }
   return its.map(({ scale, fits }) => ({ scale, fits }));
 }
