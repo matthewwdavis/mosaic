@@ -36,10 +36,20 @@ Versions are x.y.z: a patch (z) corrects, a minor (y) adds, a major (x) would ch
 already written. A document keeps the major version it was written with ("journal_version") until
 the person updates it; patches and minors arrive by themselves.
 
-The core: the journals each app ships (builtin_journals/index.json, "core": true). SHIP_ALL is the
-switch: True (today) ships every built-in journal; False ships only the core, and the rest are
-fetched from the library on first use like any other (journalfile.builtin() then also lists the
-fetched ones). Moving a journal out of the core is then a change to index.json, not to code.
+The small core: the journals an app's download always holds (builtin_journals/index.json, "core":
+true). Which of the others a copy of an app ships is for its own release to say (prose's
+.gitattributes leaves them out of its ZIP; mosaic and archive ship them all), so what's asked here
+is whether the journal's file is in this copy (is_shipped). One that isn't is fetched from the library
+the first time it's used, like any other, and journalfile.builtin() then lists it in its usual
+place. An app that leaves journals out says where it keeps the ones that come in documents
+(configure's "carried"):
+
+    keep_shipped(folder)       before an update: every journal the installed copy ships and the new
+                               one doesn't, kept in the cache, so nobody has to fetch one they had
+    carry_out(id)              a journal's file as it is here, for a document to take with it
+    take_carried(data)         a journal's file from a document, for a computer that doesn't have it:
+                               kept apart from the library's (never in the cache the apps share), used
+                               only while there's no other copy, and only as data (_only_data)
 """
 from __future__ import annotations
 
@@ -77,7 +87,6 @@ SNAPSHOT = os.path.join(journalfile.BUILTIN_DIR, "library_index.json")   # the l
 READ_THROUGH_GH = False  # True: a GitHub library is read through gh first (for a private one); False: from
                          # raw.githubusercontent.com (public), with gh only when the file isn't there (a private one)
 RAW_GITHUB = "https://raw.githubusercontent.com"   # (LABAPP_GITHUB_RAW: a folder laid out the same way, for tests)
-SHIP_ALL = True          # every built-in journal is shipped; False: only the core ("core": true in builtin_journals/index.json)
 DAY = 24 * 3600
 MAX_FILE = 256 * 1024    # (the library's own limit for a journal file)
 INDEX_FORMAT = 2
@@ -106,11 +115,26 @@ def current_id(ident: str) -> str:
 
 # The core ----------------------------------------------------------------------------------------------
 
-def ship_all() -> bool:
-    """Whether every built-in journal is shipped (SHIP_ALL; LABAPP_CORE_ONLY=1 tries the small core)."""
-    if os.environ.get("LABAPP_CORE_ONLY", "").lower() in ("1", "true", "yes"):
-        return False
-    return SHIP_ALL
+_APP: dict = {"cache": None, "carried": None}
+
+
+def configure(cache=None, carried=None) -> None:
+    """An app's own folders, each a function giving one: cache (None, or one that gives None: the
+    cache every app shares, cache_root) and carried (journals that came in documents; without it
+    take_carried keeps nothing and none are looked for)."""
+    _APP.update(cache=cache, carried=carried)
+
+
+def core_only() -> bool:
+    """LABAPP_CORE_ONLY=1: act as a copy that ships only the core, whatever files are here (tests, and
+    trying the small core from a source folder)."""
+    return os.environ.get("LABAPP_CORE_ONLY", "").lower() in ("1", "true", "yes")
+
+
+def is_shipped(item: dict) -> bool:
+    """Whether this copy of the app has a built-in journal's file (item: its entry in
+    builtin_journals/index.json)."""
+    return bool(item.get("core")) or (not core_only() and os.path.isfile(os.path.join(journalfile.BUILTIN_DIR, item["file"])))
 
 
 def core_ids() -> list[str]:
@@ -120,8 +144,19 @@ def core_ids() -> list[str]:
 
 def shipped_ids() -> list[str]:
     """The built-in journals this copy of the app ships: all of them, or only the core."""
-    items = journalfile.builtin_index()["journals"]
-    return [j["id"] for j in items if ship_all() or j.get("core")]
+    return [j["id"] for j in journalfile.builtin_index()["journals"] if is_shipped(j)]
+
+
+def built_in_item(ident: str) -> dict | None:
+    """builtin_journals/index.json's entry for a journal, whether or not its file is in this copy."""
+    ident = current_id(ident)
+    return next((j for j in journalfile.builtin_index()["journals"] if j["id"] == ident), None)
+
+
+def left_out(ident: str) -> bool:
+    """A built-in journal this copy of the app was made without."""
+    item = built_in_item(ident)
+    return item is not None and not is_shipped(item)
 
 
 # Where the library is ----------------------------------------------------------------------------------
@@ -251,7 +286,8 @@ def read(source: str, rel: str, limit: int = 20_000_000) -> bytes:
         except FileNotFoundError:
             # (not there, or the repository is private: raw.githubusercontent.com answers 404 for both;
             # gh, signed in, can read a private one the person was given access to)
-            if not gh_path():
+            # (the public library is never read as someone: gh would sign the request)
+            if repo == github_of(DEFAULT_SOURCE)[0] or not gh_path():
                 raise
             return _read_through_gh(repo, ref, rel, limit)
     if k == "web":
@@ -267,7 +303,7 @@ def _raw(repo: str, ref: str | None, rel: str, limit: int) -> bytes:
     """A public GitHub repository's file, from raw.githubusercontent.com (or LABAPP_GITHUB_RAW's folder)."""
     base = os.environ.get("LABAPP_GITHUB_RAW") or RAW_GITHUB
     where = "/".join([repo, ref or "HEAD", rel])
-    if not base.startswith("https://"):   # (a folder: the tests' stand-in for raw.githubusercontent.com)
+    if not base.startswith(("https://", "http://127.0.0.1:")):   # (a folder: the tests' stand-in for raw.githubusercontent.com; or one served on this computer)
         with open(os.path.join(folder_of(base), *where.split("/")), "rb") as fh:
             return fh.read(limit + 1)
     return _http(f"{base.rstrip('/')}/{where}", limit)
@@ -386,8 +422,11 @@ def write_index(journals: list[dict]) -> bytes:
 # The cache both apps share ------------------------------------------------------------------------------
 
 def cache_root() -> str:
-    """The shared cache: LABAPP_LIBRARY_CACHE (tests), else "library" beside the list of your own
-    journals (so prose and mosaic share it)."""
+    """The shared cache: the app's own when it says one (configure), LABAPP_LIBRARY_CACHE (tests),
+    else "library" beside the list of your own journals (so prose and mosaic share it)."""
+    own = _APP["cache"]() if _APP["cache"] else None
+    if own:
+        return own
     if os.environ.get("LABAPP_LIBRARY_CACHE"):
         return os.environ["LABAPP_LIBRARY_CACHE"]
     from . import journals
@@ -467,17 +506,25 @@ def refresh(source: str = DEFAULT_SOURCE, cache: str | None = None, force: bool 
     _write_atomic(os.path.join(_root(cache), "index.json"),
                   json.dumps({"source": source, "read": _now().strftime("%Y-%m-%dT%H:%M:%SZ"), "index": index},
                              indent=1, ensure_ascii=False).encode("utf-8"))
-    updated = []
-    if update:
-        for ident, versions in cached_versions_all(cache).items():
-            entry = next((e for e in index["journals"] if e["id"] == ident), None)
-            if entry and newer(entry["version"], versions[-1]):
-                try:
-                    _download(entry, source, cache)
-                    updated.append(ident)
-                except LibraryError:
-                    pass
+    updated = update_kept(index, source, cache) if update else []
     return {"read": True, "offline": False, "message": "", "updated": updated}
+
+
+def update_kept(index: dict, source: str, cache: str | None = None) -> list[str]:
+    """The journals on this computer that the library's list (index) has a newer version of, fetched;
+    one that came in a document gets the library's own copy. The ids updated."""
+    kept = cached_versions_all(cache)
+    kept.update({ident: ["0.0.0"] for ident in carried_versions_all() if ident not in kept})
+    updated = []
+    for ident, versions in kept.items():
+        entry = next((e for e in index["journals"] if e["id"] == ident), None)
+        if entry and newer(entry["version"], versions[-1]):
+            try:
+                _download(entry, source, cache)
+                updated.append(ident)
+            except LibraryError:
+                pass
+    return updated
 
 
 # Versions ----------------------------------------------------------------------------------------------
@@ -511,21 +558,15 @@ def _cached_name(ident: str, version: str) -> str:
 
 
 def cached_versions(ident: str, cache: str | None = None) -> list[str]:
-    ident = current_id(ident)
-    folder = os.path.join(_root(cache), "journals")
-    out = []
-    try:
-        for name in os.listdir(folder):
-            m = re.fullmatch(r"([a-z0-9_]{1,40})@(\d+\.\d+\.\d+)\.json", name)
-            if m and m.group(1) == ident:
-                out.append(m.group(2))
-    except OSError:
-        pass
-    return sorted(out, key=parse_version)
+    return cached_versions_all(cache).get(current_id(ident), [])
 
 
 def cached_versions_all(cache: str | None = None) -> dict[str, list[str]]:
-    folder = os.path.join(_root(cache), "journals")
+    return _versions_in(os.path.join(_root(cache), "journals"))
+
+
+def _versions_in(folder: str) -> dict[str, list[str]]:
+    """{id: its versions, oldest first} of the journal files (<id>@<version>.json) in a folder."""
     out: dict[str, list[str]] = {}
     try:
         names = os.listdir(folder)
@@ -596,6 +637,142 @@ def prune(cache: str | None = None, days: int = 90) -> list[str]:
     return removed
 
 
+# The built-in journals a copy is made without, and journals in documents ------------------------------------
+
+def _carried_root() -> str | None:
+    return _APP["carried"]() if _APP["carried"] else None
+
+
+def carried_versions_all() -> dict[str, list[str]]:
+    """The journals kept from documents: {id: versions}."""
+    root = _carried_root()
+    return _versions_in(root) if root else {}
+
+
+def load_carried(ident: str, version: str) -> dict:
+    """A journal kept from a document, checked again, and only as data."""
+    path = os.path.join(_carried_root() or "", _cached_name(ident, version))
+    with open(path, encoding="utf-8") as fh:
+        return _only_data(journalfile.check(json.load(fh), path))
+
+
+def _only_data(journal: dict) -> dict:
+    """A journal file from a document as it's used: without its "latex" (a LaTeX wrapper is code, and
+    "fetch" names files to download), and with nobody's word for it that it was checked."""
+    j = {k: v for k, v in journal.items() if k != "latex"}
+    j["verified"] = {"status": "unverified"}
+    return j
+
+
+def left_out_file(item: dict, cache: str | None = None) -> tuple[str, str] | None:
+    """(path, "kept" or "carried") of a built-in journal this copy is made without, as it's on this
+    computer: the newest one kept of the major version the app knows, else one from a document; None
+    when it has to be fetched. A file that can't be used is passed over."""
+    ident, want = item["id"], item.get("version")
+    for folder, versions, where in ((os.path.join(_root(cache), "journals"), cached_versions(ident, cache), "kept"),
+                                    (_carried_root() or "", carried_versions_all().get(ident, []), "carried")):
+        for v in sorted((v for v in versions if major(v) == major(want)), key=parse_version, reverse=True):
+            path = os.path.join(folder, _cached_name(ident, v))
+            try:
+                with open(path, encoding="utf-8") as fh:
+                    if journalfile.check(json.load(fh), path).get("id") == ident:
+                        return path, where
+            except (OSError, ValueError):
+                continue
+    return None
+
+
+def left_out_state(cache: str | None = None) -> tuple:
+    """The journals this copy is made without, and the files of them on this computer: a change (one fetched,
+    updated or come in a document) is journalfile.reload()'s to take in."""
+    ids = {item["id"] for item in journalfile.builtin_index()["journals"] if not is_shipped(item)}
+    out = []
+    for folder in (os.path.join(_root(cache), "journals"), _carried_root() or "") if ids else ():
+        for ident, versions in _versions_in(folder).items() if folder else ():
+            for v in versions if ident in ids else ():
+                try:
+                    st = os.stat(os.path.join(folder, _cached_name(ident, v)))
+                    out.append((folder, ident, v, st.st_mtime_ns, st.st_size))
+                except OSError:
+                    continue
+    return tuple(sorted(ids)), tuple(out)
+
+
+def carry_out(ident: str, version=None, cache: str | None = None) -> tuple[str, bytes] | None:
+    """(version, its file's bytes) of a journal a document should take with it, as it's on this
+    computer; None for a core journal (every copy has it) and for one that isn't here."""
+    ident = current_id(ident)
+    item = built_in_item(ident)
+    if item and item.get("core"):
+        return None
+    if item and is_shipped(item):
+        path = os.path.join(journalfile.BUILTIN_DIR, item["file"])
+    elif item:
+        got = left_out_file(item, cache)
+        path = got[0] if got else None
+    else:
+        v = pick(cached_versions(ident, cache), version)
+        path = os.path.join(_root(cache), "journals", _cached_name(ident, v)) if v else None
+        if not v and _carried_root():
+            v = pick(carried_versions_all().get(ident, []), version)
+            path = os.path.join(_carried_root(), _cached_name(ident, v)) if v else None
+    if not path:
+        return None
+    try:
+        with open(path, "rb") as fh:
+            data = fh.read(MAX_FILE + 1)
+        return _version(json.loads(data.decode("utf-8")).get("version")), data
+    except (OSError, ValueError):
+        return None
+
+
+def take_carried(data: bytes, cache: str | None = None) -> str | None:
+    """A journal's file from a document (carry_out's bytes): kept for this computer when it has no copy
+    of that journal. Its id when it was kept, else None (it's here already, it's one the app ships, or
+    the file can't be used: too large, damaged, or from a newer app)."""
+    root = _carried_root()
+    if not root or len(data) > MAX_FILE:
+        return None
+    try:
+        journal = journalfile.check(json.loads(data.decode("utf-8")))
+    except (ValueError, UnicodeDecodeError, RecursionError):
+        return None
+    ident, version = journal["id"], _version(journal.get("version"))
+    if current_id(ident) != ident or journal.get("kind", "journal") != "journal":
+        return None
+    item = built_in_item(ident)
+    if item:
+        if is_shipped(item) or major(version) != major(item.get("version")) or left_out_file(item, cache):
+            return None
+    elif pick(cached_versions(ident, cache), version) or pick(carried_versions_all().get(ident, []), version):
+        return None
+    _write_atomic(os.path.join(root, _cached_name(ident, version)), data)
+    return ident
+
+
+def keep_shipped(folder: str, cache: str | None = None) -> list[str]:
+    """The journals another copy of the app ships (folder: its builtin_journals) and this one doesn't,
+    kept in the cache unless they're there: run before an update replaces that copy, so every journal
+    it had goes on working with no connection. The ids kept."""
+    out = []
+    for item in journalfile.builtin_index()["journals"]:
+        if is_shipped(item):
+            continue
+        try:
+            with open(os.path.join(folder, item["file"]), "rb") as fh:
+                data = fh.read(MAX_FILE + 1)
+            journal = journalfile.check(json.loads(data.decode("utf-8")))
+        except (OSError, ValueError):
+            continue
+        version = _version(journal.get("version"))
+        got = left_out_file(item, cache)
+        if journal["id"] != item["id"] or (got and got[1] == "kept"):
+            continue
+        _write_atomic(os.path.join(_root(cache), "journals", _cached_name(item["id"], version)), data)
+        out.append(item["id"])
+    return out
+
+
 # Fetching ----------------------------------------------------------------------------------------------
 
 def _download(entry: dict, source: str, cache: str | None) -> dict:
@@ -645,7 +822,10 @@ def fetch(ident: str, version=None, source: str = DEFAULT_SOURCE, cache: str | N
     ident = current_id(ident)
     got = pick(cached_versions(ident, cache), version)
     if got:
-        return load_cached(ident, got, cache)
+        try:
+            return load_cached(ident, got, cache)
+        except (OSError, ValueError):
+            pass   # (a kept file that can't be read: fetched again)
     entries = library_entries(cache, source)
     entry = _entry(ident, entries, version)
     known = next((e for e in entries if e["id"] == ident), None)
@@ -664,7 +844,17 @@ def fetch(ident: str, version=None, source: str = DEFAULT_SOURCE, cache: str | N
                 raise LibraryError(_("The library no longer has version {major} of {name}, only {version}.",
                                      major=str(major(version)), name=newest["name"], version=newest["version"]))
             raise LibraryError(_("The library has no journal “{id}”.", id=ident))
-        return _download(entry, source, cache)
+        try:
+            return _download(entry, source, cache)
+        except OfflineError:
+            raise
+        except LibraryError:
+            # (the library changed since its list was read, or since this app was made: read the list
+            # again, once, and take the file it describes now)
+            now = _entry(ident, read_index(source)["journals"], version)
+            if now is None or now.get("sha256") == entry.get("sha256"):
+                raise
+            return _download(now, source, cache)
     except OfflineError:
         raise OfflineError(_("{name} isn't on this computer yet, and the library can't be reached: "
                              "it needs a connection the first time it's used.", name=name)) from None
@@ -678,7 +868,12 @@ def resolve(ident: str, version=None, source: str = DEFAULT_SOURCE, cache: str |
     out = {"journal": None, "version": None, "update": None, "missing": None}
     have = pick(cached_versions(ident, cache), version)
     if have:
-        out["journal"], out["version"] = load_cached(ident, have, cache), have
+        try:
+            out["journal"], out["version"] = load_cached(ident, have, cache), have
+        except (OSError, ValueError):
+            pass   # (a kept file that can't be read: fetched again)
+    if out["journal"]:
+        pass
     elif online:
         try:
             j = fetch(ident, version, source, cache)

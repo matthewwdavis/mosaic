@@ -447,7 +447,12 @@ pre-export check says so.
     one-time size notice (HistoryService's `notify`, each window asked to fetch its notices). Off,
     the panel still looks back, restores and opens copies (`keep_current` keeps what was there).
     Thumbnails: page 1 of a checkpoint at 96 px, drawn lazily from only that page's pictures and
-    kept in `history-thumbs/<id>/<checkpoint>.png`. The status bar names an open draft that
+    kept in `history-thumbs/<id>/<what page 1 is drawn from>.png`. *(2026-12-22:)* these and Compare's
+    pages (below) go with their checkpoints (`_labapp/historypictures.py`, the service's
+    `pictures`): a checkpoint deleted or cleaned up takes its own at once, unless one that's left has
+    the same; mosaic's start removes any left over; Settings ▸ History ▸ Show a picture of each
+    checkpoint, off, removes them all and draws none (Compare then draws its pages for as long as
+    it's open, in memory, as it always does the figure as it is in the editor). The status bar names an open draft that
     isn't the figure's first (`history_draft`).
     *(2026-12-07, phases 4-6, app side; branch history-phase36):* `figurediff.py` matches objects
     (in groups too) and pages by id and says how each changed; `figuresides.py` holds states of a

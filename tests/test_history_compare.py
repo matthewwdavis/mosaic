@@ -4,17 +4,19 @@ Api's held states: a checkpoint beside the figure as it is, their pages drawn, t
 objects, the objects named, with History off too, and a closed comparison refused."""
 import json
 import copy
+import io
 import os
 import time
 import urllib.error
 import urllib.request
 
 import pytest
+from PIL import Image
 
 pytest.importorskip("dulwich")
 
 from mosaic import model
-from mosaic.app import figurediff, figuresides
+from mosaic.app import figurediff, figurehistory, figuresides
 from mosaic.app.api import Api
 
 
@@ -234,8 +236,12 @@ def test_a_checkpoint_beside_the_figure_as_it_is(api, tmp_path):
     looks = api.history_side_looks(token, "left", [a, b])
     assert looks["items"][a]["text"]["paragraphs"][0]["runs"][0]["t"] == "hello"
     png = api.history_side_png(token, "left", 0, 300)
-    assert png and png.endswith("-480.png") and os.path.isfile(png)
+    with Image.open(io.BytesIO(png)) as im:
+        assert im.width == 480
+    pages = os.path.join(figurehistory.thumbs_root(), "pages")
+    assert len(os.listdir(pages)) == 1
     assert api.history_side_png(token, "left", 0, 470) == png   # (the same width: drawn once)
+    assert api.history_side_png(token, "right", 0, 300) and len(os.listdir(pages)) == 1, "the figure as it is: not kept on disk"
     assert api.history_side_png(token, "left", 3, 300) is None
     # Closed: refused, as the editor is told
     assert api.history_sides_close(token) is True

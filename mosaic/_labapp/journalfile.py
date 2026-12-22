@@ -348,26 +348,24 @@ def builtin_index() -> dict:
 
 
 def builtin() -> list[dict]:
-    """The built-in journals' files, in the index's order (each checked). When the apps ship only
-    the core (journallibrary.ship_all() False), the other journals the index lists are the ones
-    fetched from the library (the newest kept version of each), in the same place in the order;
-    one not fetched yet is left out until it is (reload())."""
+    """The built-in journals' files, in the index's order (each checked). One this copy of the app is made
+    without (journallibrary.is_shipped) is the copy fetched from the library, kept from an earlier
+    version of the app or come in a document, in the same place in the order; one not on this computer
+    yet is left out until it is (reload())."""
     global _BUILTIN
     if _BUILTIN is None:
         from . import journallibrary
         out = []
-        everything = journallibrary.ship_all()
         for item in builtin_index()["journals"]:
-            if everything or item.get("core"):
-                with open(os.path.join(BUILTIN_DIR, item["file"]), encoding="utf-8") as fh:
-                    out.append(check(json.load(fh), item["file"]))
-                continue
-            versions = journallibrary.cached_versions(item["id"])
-            if versions:
-                try:
-                    out.append(journallibrary.load_cached(item["id"], versions[-1]))
-                except (OSError, ValueError):
-                    pass
+            path, where = os.path.join(BUILTIN_DIR, item["file"]), "shipped"
+            if not journallibrary.is_shipped(item):
+                got = journallibrary.left_out_file(item)
+                if not got:
+                    continue
+                path, where = got
+            with open(path, encoding="utf-8") as fh:
+                j = check(json.load(fh), item["file"])
+            out.append(journallibrary._only_data(j) if where == "carried" else j)
         _BUILTIN = out
     return copy.deepcopy(_BUILTIN)
 

@@ -5650,6 +5650,12 @@ async function historyChecks(app, out) {
     check(thumbs.every((img) => img && /^data:image\/png/.test(img.src) && img.naturalWidth > 0 && img.naturalWidth <= 96),
       "each checkpoint in the panel has a small picture of its page 1",
       `${thumbs.map((img) => img?.naturalWidth).join()} ${rows().map((r) => r.querySelector(".labapp-history-thumb") ? "box" : "no box").join()} asked: ${String(asked).slice(0, 40)}`);
+    await app.historyCall("set_settings", { changes: { pictures: false } });
+    const off = await rpc("history_thumbnail", ident, rows()[0].dataset.id);
+    await app.historyCall("set_settings", { changes: { pictures: true } });
+    const on = await rpc("history_thumbnail", ident, rows()[0].dataset.id);
+    check(off === null && /^data:image\/png/.test(on || ""),
+      "Settings ▸ History ▸ Show a picture of each checkpoint: off, none is drawn; on again, drawn when asked for", `${String(off).slice(0, 30)} ${String(on).slice(0, 30)}`);
     rows()[1].click();
     dlg.querySelector("[data-act=restore]").click();
     await until(() => store.items().length === 1 && !store.dirty && rows().length >= 3, 8000);

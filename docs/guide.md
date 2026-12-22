@@ -1756,7 +1756,9 @@ turned it off, it stays off, and the notice says so.
   folder in your home folder, outside the figure's file: a `.mff` you send to someone holds the
   figure only. A picture used by many checkpoints, or by several figures, is kept once.
 - **File ▸ History…** (⌘⇧H) lists the figure's checkpoints, newest first, under each day, with
-  a small picture of each one's page 1 and the ones that have a name in bold. Choose one, then:
+  a small picture of each one's page 1 and the ones that have a name in bold. (The pictures are
+  drawn as you look at the list and go when their checkpoints do; Settings ▸ History ▸ **Show a
+  picture of each checkpoint** turns them off.) Choose one, then:
   - **Restore** makes it the figure again and saves it. What was there stays in History (as the
     checkpoint before): **Undo Restore**, in the panel and in the status bar at the foot of the
     window, puts it back in one click; Undo (⌘Z) also puts the figure back. A restored figure's
@@ -1833,7 +1835,8 @@ turned it off, it stays off, and the notice says so.
   the versions brought in from before History thin out too (they're kept as they were unless you
   tick it); copies made outside mosaic; a notice when all history together passes a size (2 GB;
   0 never; said once, in the status bar: nothing is deleted to stay under it, and thinning keeps
-  each figure's history from growing without end); and **Clean Up Now**, which thins every
+  each figure's history from growing without end); **Show a picture of each checkpoint** (on; off,
+  none is drawn or kept, and those there are removed); and **Clean Up Now**, which thins every
   figure's checkpoints by those rules and frees the room nothing uses any more.
 - **File ▸ Export with History…** saves the figure, then writes a copy of its file that carries
   its whole History (every draft, checkpoint and name), to send to someone or move to another

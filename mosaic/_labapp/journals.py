@@ -72,8 +72,12 @@ from .i18n import _   # noqa: E402
 
 # The table, made from the built-in journal files (builtin_journals/: each journal's "figures"), sorted
 # by name; RULES: each journal's rules by its name (the same dicts as in its entry)
-JOURNALS = sorted([e for e in (_files.figure_entry(j) for j in _files.builtin() if (j.get("figures") or {}).get("listed", True)) if e],
+def _table() -> list[dict]:
+    return sorted([e for e in (_files.figure_entry(j) for j in _files.builtin() if (j.get("figures") or {}).get("listed", True)) if e],
                   key=lambda j: j["name"].lower())
+
+
+JOURNALS = _table()
 RULES = {j["name"]: {k: j[k] for k in _files.RULE_KEYS if k in j} for j in JOURNALS}
 
 
@@ -84,7 +88,26 @@ RULES = {j["name"]: {k: j[k] for k in _files.RULE_KEYS if k in j} for j in JOURN
 PUBLISHERS = {j["name"]: j["publisher"] for j in JOURNALS}
 
 
-BUILT_IN = [j["name"] for j in JOURNALS]
+def _names() -> list[str]:
+    """Every built-in journal's name: the table's, and those this copy of the app is made without and
+    this computer doesn't have yet (so one of your own can't take a name that's fetched later)."""
+    here = [j["name"] for j in JOURNALS]
+    from . import journallibrary
+    return here + [i["name"] for i in _files.builtin_index()["journals"] if not journallibrary.is_shipped(i) and i["name"] not in here]
+
+
+BUILT_IN = _names()
+
+
+def reload() -> None:
+    """The table read again after a built-in journal this copy is made without came to this computer
+    (journalfile.reload()); your own journals in JOURNALS stay. Changed in place: apps hold these."""
+    own = [j for j in JOURNALS if j.get("user") or j.get("library")]
+    table = _table()
+    RULES.update({j["name"]: {k: j[k] for k in _files.RULE_KEYS if k in j} for j in table})
+    PUBLISHERS.update({j["name"]: j["publisher"] for j in table})
+    JOURNALS[:] = sorted(table + own, key=lambda j: j["name"].lower())
+    BUILT_IN[:] = _names()
 
 
 def widest(journal: dict) -> float:
