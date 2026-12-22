@@ -37,6 +37,8 @@ PREFS_DEFAULTS = {
     # Positions and sizes of objects in centimetres, page sizes in millimetres; font sizes and
     # line widths are always points
     "units": "cm", "page_units": "mm", "ui_scale": 1.0, "show_tool_labels": True,
+    # How small a narrow panel's or ribbon's words may get, percent of their usual size (100: never smaller): labapp's fittext.js
+    "pane_text_least": 75,
     # Interface theme (themes.py): one theme, or "system" for the day and night themes by the system's mode
     "theme": "system", "theme_day": "light", "theme_night": "dark",
     # Liquid Glass (View > Glass): "off", "subtle", "standard" or "clear"

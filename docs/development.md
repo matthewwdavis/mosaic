@@ -72,7 +72,7 @@ deck and a copy of it, and what PowerPoint put on the clipboard for a copied sli
 shapes (`.gvml`). `tools/ui_selftest.py ... --only slides` runs just the PowerPoint part, and
 `--only links` just linked files updating (a test figure re-saved while placed), `--only
 reloadreset` a picture reset to 100% when its file comes back at another size (Restore previous
-adjustments, undo, saving and opening, Refresh All, Replace…), `--only fittext` the side panels' words in a narrow panel (one line, smaller, back again),
+adjustments, undo, saving and opening, Refresh All, Replace…), `--only fittext` the side panels' words in a narrow panel (one line, smaller, back again, and Settings ▸ Smallest pane text),
 `--only ribbonfit` the ribbon in a narrow window, `--only
 updates` the update screens (with the updater saying what each case needs), `--only
 selection` selecting several objects and Select Same, `--only windows` New and Open with

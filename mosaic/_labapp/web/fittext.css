@@ -13,9 +13,15 @@
      .labapp-fit            the pane (a container: its children take the scale)
      .labapp-one-line       a label kept to one line, cut off with "…" when even the smallest is too
                             wide (an app may give its own labels these three rules instead)
-     --fit                  the unit for sizes in it: 1rem (or 1px) at the usual width, 75% of that at
-                            the narrowest: font-size: calc(0.92 * var(--fit))
+     --fit                  the unit for sizes in it: 1rem (or 1px) at the usual width, --fit-least of
+                            that at the narrowest: font-size: calc(0.92 * var(--fit))
      --fit-small            the same for small words, which stop at 85%: font-size: calc(0.82 * var(--fit-small))
+     --fit-least-px         what no word is made smaller than: font-size: max(var(--fit-least-px), calc(11 * var(--fit)))
+   Set by the person, in each app's settings ("Smallest pane text": setFitLeast() in fittext.js puts it
+   on :root, and everything here and there follows at once):
+     --fit-least            the least there is of the usual size: 0.75 unless set; 1 is never smaller (a
+                            label too wide goes straight to "…"). From 0.75 up no word is under 9 px;
+                            a smaller choice takes that down with it (0.6: 7.2 px)
    Set by the app:
      --fit-unit             (on :root) what the unit is, for a page laid out in pixels: 1px (else 1rem)
      --fit-usual            (on the pane) the width of its content, in those units (a plain number),
@@ -23,11 +29,11 @@
    Outside a pane --fit is the plain unit, so a rule shared with a dialog is as it was there. In a row
    that fitRow() (fittext.js) fits, such as a ribbon's tab, --fit and --fit-small come from the row. */
 
-:root { --fit-unit: 1rem; --fit: var(--fit-unit); --fit-small: var(--fit-unit); }
+:root { --fit-unit: 1rem; --fit: var(--fit-unit); --fit-small: var(--fit-unit); --fit-least: 0.75; --fit-least-px: min(9px, 12px * var(--fit-least)); }
 @supports (width: 1cqw) {
   .labapp-fit { container-type: inline-size; }
   .labapp-fit > * {
-    --fit: clamp(0.75 * var(--fit-unit), 100cqw / var(--fit-usual, 1), var(--fit-unit));
-    --fit-small: max(0.85 * var(--fit-unit), var(--fit)); }
+    --fit: clamp(var(--fit-least) * var(--fit-unit), 100cqw / var(--fit-usual, 1), var(--fit-unit));
+    --fit-small: max(max(var(--fit-least), min(0.85, 0.85 / 0.75 * var(--fit-least))) * var(--fit-unit), var(--fit)); }
 }
 .labapp-one-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }

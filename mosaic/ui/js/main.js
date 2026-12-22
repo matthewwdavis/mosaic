@@ -33,6 +33,7 @@ import { updates } from "./updates.js";
 import { spelling } from "./spelling.js";   // (spelling while typing and Check Spelling, shared with prose: labapp's web/spelling.js)
 import { rulers } from "./rulers.js";
 import { splitters } from "./splitters.js";
+import { setFitLeast } from "../../labapp/fittext.js";   // (Preferences ▸ Smallest pane text, for the panels and the ribbon)
 import { findItem, store } from "./store.js";
 import { applyStyle, styleOf } from "./styles.js";
 import { SAME, sameAs, sameCommand } from "./selectsame.js";
@@ -3741,6 +3742,7 @@ function applyPrefs(p) {
   display.units = p.units || "cm";
   const root = document.documentElement;
   root.style.setProperty("--ui-scale", p.ui_scale || 1);
+  setFitLeast(p.pane_text_least);   // (Smallest pane text: the panels and the ribbon fitted again at once)
   root.dataset.theme = p.theme || "system";
   applyTheme(p);
   document.body.classList.toggle("no-tool-labels", p.show_tool_labels === false);

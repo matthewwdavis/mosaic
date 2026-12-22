@@ -116,7 +116,10 @@ remembers the widths. In a narrow panel the labels, buttons and headings get sma
 each stays on one line, and go back to their usual size when there's room; a label still too long
 ends in "…", with all of it in its callout. Descriptions still wrap, and what you type keeps its
 size. The ribbon does the same in a narrow window: a tab's words get smaller first, and only then do
-its last groups show icons alone.
+its last groups show icons alone. How small they may get is yours to set: Settings ▸ Interface ▸
+**Smallest pane text**, a percentage of their usual size (75% unless you change it). At 100% they
+never get smaller, and what doesn't fit ends in "…" straight away; under 75% some words are smaller
+than 9 pixels.
 
 **Selection:** the box around a selected object, and its handles, stand a few pixels outside the
 object, so you can see the object's own edges while you move and resize it.
@@ -1970,7 +1973,7 @@ The gear button (⌘,):
   properties panel's size and tabs) are solid, so nothing scrolled shows through them.
 - **Measurements:** the unit for positions and sizes (cm by default; mm, points or inches) and for
   page sizes (mm). Font sizes and line widths are always in points.
-- **Interface:** text size, labels under toolbar buttons, the ribbon's tab following what you
+- **Interface:** text size, how small the words of a narrow panel may get (Smallest pane text), labels under toolbar buttons, the ribbon's tab following what you
   select (the selected object's tab, Home for text, Arrange for several objects: each on unless
   you turn it off), button callouts, reduced motion. With button callouts on (the default), resting
   the pointer on a button for ¾ second shows its name, its keyboard shortcut and what it does;

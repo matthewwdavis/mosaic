@@ -1,6 +1,6 @@
 // Toolbar, pages and objects lists, status bar and dialogs.
 
-import { fitRows } from "../../labapp/fittext.js";   // (a tab's words smaller in a narrow window, shared by the suite)
+import { FIT_CHOICES, fitPercent, fitRows, onFitLeast } from "../../labapp/fittext.js";   // (a tab's words smaller in a narrow window, shared by the suite)
 import { rpc } from "./api.js";
 import { ZOOM_MAX, ZOOM_MIN, canvas, visionMatrix } from "./canvas.js";
 import { makeZoomBox } from "../../labapp/zoombox.js";   // (the zoom percentage to type into, shared with prose: labapp's web/zoombox.js)
@@ -821,6 +821,7 @@ export const panels = {
     const refit = () => { clearTimeout(timer); timer = setTimeout(() => this.fitRibbon(), 0); };
     if (typeof ResizeObserver === "function") new ResizeObserver(refit).observe(this.ribbonPanelsEl);
     window.addEventListener("resize", refit);
+    onFitLeast(() => this.fitRibbon());   // (Preferences ▸ Smallest pane text)
     this.fitRibbon();
   },
   // A tab wider than the window: first its words, buttons and fields get smaller together, on one
@@ -2063,6 +2064,10 @@ export const panels = {
       h("fieldset", {}, h("legend", {}, "Theme"), this.themeGallery()),
       h("fieldset", {}, h("legend", {}, "Interface"),
         h("div", { class: "field" }, h("label", { for: "pref-scale" }, "Interface text size"), scale),
+        selectField("Smallest pane text", String(fitPercent(p.pane_text_least)), FIT_CHOICES.map((v) => [String(v),
+          v === 100 ? "100% (never smaller)" : v === 75 ? "75% (usual)" : `${v}%`]), (v) => this.app.savePrefs({ pane_text_least: Number(v) })),
+        h("p", { class: "hint" }, "In a narrow panel or window, words get smaller to stay on one line, down to this much of their "
+          + "usual size; one still too long ends in “…”. Under 75%, some are smaller than 9 pixels."),
         chk("show_tool_labels", "Show labels under toolbar buttons"),
         chk("object_tabs", "Show the selected object's tab (Figure for pictures, scale bars and brackets, Arrange for a group), "
           + "and Home when you click the empty page"),
