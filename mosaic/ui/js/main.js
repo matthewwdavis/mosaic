@@ -16,7 +16,7 @@ import {
   allLines, allRegions, idsWithin, noteFollowers, shiftItem, turnable, turnedFrame, withRegionLines,
 } from "./canvas.js";
 import { calloutActions } from "./calloutapp.js";
-import { isCallout } from "./callout.js";
+import { followCallouts, isCallout } from "./callout.js";
 import { contextMenu } from "./contextmenu.js";
 import { ROUND_MAX, ROUND_START, areasWith, fusePlace, fuseSwitch, fusedIn, roundOf } from "./fuse.js";
 import { gridFor } from "./gridlayout.js";
@@ -576,6 +576,7 @@ const app = {
     store.update(label, (doc) => {
       for (const k of Object.keys(doc)) delete doc[k];
       Object.assign(doc, finishEdits(res.doc));
+      for (const p of doc.pages) followCallouts(p.items);   // (each goes where what it joins is now)
       doc.meta = { ...(doc.meta || {}), document_id: ident };
       if (autosave === undefined) delete doc.meta.autosave;
       else doc.meta.autosave = autosave;

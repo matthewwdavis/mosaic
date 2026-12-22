@@ -265,6 +265,15 @@ class PptxWriter:
             if kind == "line":
                 return [self.line(it)]
             return [self.shape(it)]
+        # A callout's lines and opened frame, one open line (ui/js/callout.js): what it paints as shapes, as a
+        # fused group's lines are, so it stays editable with a second line round it or evenly spaced dashes
+        if why in ("an outline", "even dashes") and it.get("part") == "open" and not (it.get("arrow_start") or it.get("arrow_end")):
+            one = fuse.fused([it])
+            if one:
+                one = {**one, "id": it.get("id"), "name": it.get("name") or "Lines and frame"}
+                for i, piece in enumerate(one.get("items", [])):
+                    piece["id"] = f"{it.get('id')}-{i + 1}"
+                return self.item(one)
         self.pictured[why] = self.pictured.get(why, 0) + 1
         pic = self.exact_picture(it)
         return [pic] if pic else []

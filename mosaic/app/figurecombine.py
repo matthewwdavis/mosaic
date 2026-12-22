@@ -542,11 +542,55 @@ def let_go(doc: dict) -> None:
                 del it["attach"]
 
 
+# Where a callout's objects are follows from what it joins (ui/js/callout.js draws them again after a
+# combine), so it isn't a change of its own: each side moving another panel of one isn't a conflict
+_PLACE = ("type", "geom", "frame", "points", "path", "adj", "curve", "rot", "flip_h", "flip_v")
+
+
+def _settled(base: dict, mine: dict, theirs: dict) -> tuple[dict, dict]:
+    """`base` and `theirs` with their callouts' objects where this figure has them (or the base, for those
+    it hasn't got): copies, as they are where there's no callout."""
+    if not any(w["item"].get("callout") for doc in (base, theirs) for w in figurediff.index(doc).values()):
+        return base, theirs
+    base, theirs = copy.deepcopy(base), copy.deepcopy(theirs)
+    ib, im, it = (figurediff.index(d) for d in (base, mine, theirs))
+
+    def put(to: dict, at: dict, keys) -> None:
+        for k in keys:
+            if k in at:
+                to[k] = copy.deepcopy(at[k])
+            else:
+                to.pop(k, None)
+
+    def fade(item: dict) -> dict:
+        return (item.get("fill") or {}).get("gradient") or {}
+
+    for side, others in ((it, (im, ib)), (ib, (im,))):
+        for iid, w in side.items():
+            item, at = w["item"], next((o[iid]["item"] for o in others if iid in o), None)
+            if at is None:
+                continue
+            if item.get("part") and at.get("part") == item["part"] and item.get("type") != "group":
+                put(item, at, _PLACE)
+                if fade(item) and fade(at):
+                    put(fade(item), fade(at), ("angle",))
+            c, a = item.get("callout"), at.get("callout")
+            if not (isinstance(c, dict) and isinstance(a, dict)):
+                continue
+            put(item, at, ("rot",))
+            put(c, a, ("side",))
+            for k, keys in (("from", ("seen",)), ("area", ("angle",)), ("to", () if (c.get("to") or {}).get("hand") else ("frame", "rot"))):
+                if isinstance(c.get(k), dict) and isinstance(a.get(k), dict):
+                    put(c[k], a[k], keys)
+    return base, theirs
+
+
 def merge(base: dict | None, mine: dict, theirs: dict, choices: dict | None = None) -> dict:
     """The other side's changes since `base` brought into `mine` (see the module's notes):
     {"doc", "conflicts", "summary", "pictures"}."""
     if base is None:
         raise CombineError(NO_PAST)
+    base, theirs = _settled(base, mine, theirs)
     mg = _Merge(base, mine, theirs, choices)
     mg.pages()
     mg.objects()

@@ -1,10 +1,13 @@
 """The callout tool (mosaic/ui/js/callout.js and calloutgeom.js): its geometry on random callouts, checked
 with shapely, and what a callout is to the rest of mosaic (an ordinary group). The editor's side of it is
 in the self-test (selftest_callout.js)."""
+import copy
 import json
 import os
 import pathlib
+import re
 import subprocess
+import zipfile
 
 import pytest
 from shapely import affinity
@@ -97,3 +100,154 @@ def test_a_callout_follows_what_it_joins():
     got = json.loads(_run("checks"))
     failed = {k: v for k, v in got.items() if v is not True}
     assert len(got) >= 30 and not failed, failed
+
+
+# Drawn by mosaic's engine ----------------------------------------------------------------------------
+
+def _doc(*pages, width=360.0, height=200.0):
+    from mosaic import model
+    doc = model.new_document("Callouts")
+    base = doc["pages"][0]
+    doc["pages"] = [{**copy.deepcopy(base), "id": f"p{i}", "name": f"P{i}", "width": width, "height": height, "items": items} for i, items in enumerate(pages)]
+    return doc
+
+
+def _pngs(tmp_path, name, *pages, dpi=300):
+    from PIL import Image
+    from mosaic.export.run import export_document
+    got = export_document(_doc(*pages), str(tmp_path / name), formats=("png",), dpi=dpi, transparent=False)
+    assert not got.get("errors"), got
+    return [Image.open(f).convert("RGB") for f in got["files"]]
+
+
+def _differ(a, b, over=96):
+    from PIL import ImageChops
+    assert a.size == b.size
+    return sum(ImageChops.difference(a, b).convert("L").histogram()[over + 1:])
+
+
+def test_make_callout_takes_over_callouts_drawn_by_hand(tmp_path):
+    """Lines, a frame, white shapes hiding a side of it, ticks and brackets as people draw them: one live callout
+    each, that looks the same (a pixel or two along edges, at 300 dpi)."""
+    from PIL import Image
+    *cases, nothing = json.loads(_run("drawn"))
+    assert nothing["found"] == 0
+    by = {c["name"]: c for c in cases}
+    before, after = (_pngs(tmp_path, k, *[c[k] for c in cases]) for k in ("before", "after"))
+    for c, a, b in zip(cases, before, after):
+        assert c["still"], c["name"]   # (following again changes nothing)
+        ink = _differ(a, Image.new("RGB", a.size, "#ffffff"), 40)
+        dashed = "dashed" in c["name"]   # (its dashes are spaced along the whole opened frame, so not where they were)
+        assert _differ(a, b) < (0.35 if dashed else 0.012) * ink, (c["name"], _differ(a, b), ink)
+    c = by["a bent flare into a frame opened with a white shape"]
+    [m] = c["made"]
+    assert m["from"]["on"] == [] and m["from"]["seen"]["k"] == "point" and m["to"]["on"] == ["p1", "p2"] and m["to"]["open"] and m["lines"]["shape"] == "bent"
+    assert m["parts"] == ["fill", "area", "join", "open"] and {"cover", "fill", "frame", "a1", "a2", "b1", "b2"} == set(c["gone"])
+    [m] = by["a flare from two ticks to a frame drawn twice"]["made"]
+    assert m["from"]["on"] == ["t1", "t2"] and m["to"]["on"] == ["p1"] and m["to"]["margin"] == [10, 10, 10, 10]
+    [m] = by["a flare from a bracket into a dashed frame with its end hidden"]["made"]
+    assert m["from"]["on"] == ["br"] and m["to"]["open"] and m["to"]["frame"] == [130, 20, 180, 150] and m["lines"]["land"] == [0, 1]
+    assert [(m["from"]["on"], m["to"]["on"]) for m in by["two flares to frames side by side"]["made"]] in ([(["b1"], ["p1"]), (["b2"], ["p2"])], [(["b2"], ["p2"]), (["b1"], ["p1"])])
+    [m] = by["lines from a photo to a bracket"]["made"]
+    assert m["from"]["on"] == ["photo"] and m["to"]["on"] == ["br"] and m["to"]["show"] is False and m["parts"] == ["join", "line1", "line2"]
+
+
+def _plain(items):
+    """A callout's objects as a version of mosaic without callouts reads them: keys it doesn't know left out."""
+    out = []
+    for it in copy.deepcopy(items):
+        for k in ("callout", "part", "callout_of"):
+            it.pop(k, None)
+        if it.get("items"):
+            it["items"] = _plain(it["items"])
+        out.append(it)
+    return out
+
+
+def test_an_older_mosaic_draws_the_same(tmp_path):
+    looks = json.loads(_run("looks"))
+    a, b = (_pngs(tmp_path, n, *pages, dpi=150) for n, pages in (("with", [c["items"] for c in looks]), ("without", [_plain(c["items"]) for c in looks])))
+    assert len(a) == 16 and all(x.tobytes() == y.tobytes() for x, y in zip(a, b))
+
+
+def test_the_key_is_kept_in_the_file(tmp_path):
+    from mosaic import docfile
+    from mosaic.assets import AssetCache
+    doc, cache = _doc(json.loads(_run("looks"))[-1]["items"]), AssetCache(str(tmp_path / "cache"))
+    docfile.save(doc, str(tmp_path / "f.mff"), cache)
+    assert docfile.load(str(tmp_path / "f.mff"), cache)["pages"][0]["items"] == doc["pages"][0]["items"]
+
+
+def test_powerpoint_gets_shapes(tmp_path):
+    """Every look goes in as shapes PowerPoint can edit, an opened frame with a second line or dashes too, which
+    are drawn as they are here."""
+    from mosaic import fuse
+    from mosaic.export.run import export_document
+    looks = json.loads(_run("looks"))
+    got = export_document(_doc(*[c["items"] for c in looks]), str(tmp_path / "deck"), formats=("pptx",))
+    assert not got.get("errors") and not [w for w in got.get("warnings", []) if "exact picture" in w], got.get("warnings")
+    with zipfile.ZipFile(got["files"][0]) as z:
+        for i, c in enumerate(looks):
+            xml = z.read(f"ppt/slides/slide{i + 1}.xml").decode()
+            assert "<p:pic" not in xml and 'name="Lines and frame"' in xml and 'name="Between the lines"' in xml, c
+            assert ('name="Frame fill"' in xml) == c["fill"] and len(re.findall(r"<p:sp[ >]", xml)) >= 4
+    opened = [next(k for g in c["items"] for it in g.get("items", []) for k in it.get("items", []) if k.get("part") == "open") for c in looks if c["open"] and not c["fill"]]
+    drawn = []
+    for it in opened:
+        one = {**fuse.fused([it]), "id": "o"}
+        for i, k in enumerate(one.get("items", [])):
+            k["id"] = f"o{i}"
+        drawn.append([one])
+    a, b = _pngs(tmp_path, "open", *[[it] for it in opened]), _pngs(tmp_path, "shapes", *drawn)
+    assert len(a) == 4 and all(_differ(x, y, 64) == 0 for x, y in zip(a, b))
+
+
+def test_check_measures_its_lines():
+    from mosaic.export.preflight import preflight
+
+    def thinnest(width):
+        items = json.loads(_run("looks"))[0]["items"]
+        for g in items:
+            for it in g.get("items", []):
+                for k in it.get("items", []):
+                    k["stroke"]["width"] = width
+        got = preflight(_doc(items), {})
+        return got["summary"]["thinnest_line_pt"], any("thinnest line is" in f["message"] for f in got["items"])
+    assert thinnest(0.75) == (0.75, False) and thinnest(0.1) == (0.1, True)
+
+
+def test_combine_brings_in_both_sides_changes():
+    """A panel moved here and another there, with the lines restyled there: no conflict, as where a callout's
+    objects are follows from what it joins; its settings combine like any object's."""
+    from mosaic.app.figurecombine import merge
+    items = json.loads(_run("looks"))[1]["items"]
+    base = _doc(items)
+    base["pages"][0]["items"].append({**copy.deepcopy(items[-1]), "id": "p2", "frame": [180, 170, 100, 20]})
+
+    def part(doc, name):
+        return next(k for g in doc["pages"][0]["items"] for it in g.get("items", []) for k in [it, *it.get("items", [])] if k.get("part") == name)
+
+    def callout(doc):
+        return next(g for g in doc["pages"][0]["items"] if g.get("callout"))
+    mine, theirs = copy.deepcopy(base), copy.deepcopy(base)
+    for doc, dx in ((mine, 10), (theirs, 20)):   # (each draws its own callout again, elsewhere)
+        for name in ("frame", "line1", "line2", "area"):
+            it = part(doc, name)
+            if "points" in it:
+                it["points"] = [[x + dx, y] for x, y in it["points"]]
+            else:
+                it["frame"][0] += dx
+        callout(doc)["callout"]["to"]["frame"][0] += dx
+    for name in ("line1", "line2", "frame"):
+        part(theirs, name)["stroke"]["color"] = "#ff0000"
+    callout(theirs)["callout"]["lines"]["shape"] = "curved"
+    callout(mine)["callout"]["to"]["r"] = 9
+    got = merge(base, mine, theirs)
+    assert got["conflicts"] == [], got["conflicts"]
+    c = callout(got["doc"])["callout"]
+    assert part(got["doc"], "line1")["stroke"]["color"] == "#ff0000" and c["lines"]["shape"] == "curved" and c["to"]["r"] == 9
+    assert c["to"]["frame"] == callout(mine)["callout"]["to"]["frame"]
+    # A frame put by hand there is a change like any other
+    callout(theirs)["callout"]["to"]["hand"] = True
+    got = merge(base, mine, theirs)
+    assert got["conflicts"] == [] and callout(got["doc"])["callout"]["to"]["frame"] == callout(theirs)["callout"]["to"]["frame"]

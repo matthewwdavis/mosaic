@@ -3,6 +3,9 @@
 //   node callout_checks.mjs <calloutgeom.js url> cases <how many> <seed>   random callouts, one JSON a line,
 //                                                                          for shapely to check
 //   node callout_checks.mjs <calloutgeom.js url> checks                    {check name: true or what's wrong}
+//   node callout_checks.mjs <calloutgeom.js url> drawn                     callouts drawn by hand, each {name, before, after:
+//                                                                          a page's objects, made} once Make Callout took it over
+//   node callout_checks.mjs <calloutgeom.js url> looks                     pages of callouts in every look, for the exports
 const [, , moduleUrl, mode, count, seed] = process.argv;   // (checks: calloutgeom.js is beside callout.js)
 const g = await import(moduleUrl);
 
@@ -165,6 +168,70 @@ if (mode === "checks") {
   for (const shape of ["bent", "curved"]) {
     const { g, part } = start(undefined, undefined, { ...co.PLAIN, lines: { shape, run: "near", bend: 0.5, opening: 10 } });
     check(`${shape} lines are lines, ending at the frame`, part("line1").type === "line" && part("line1").points.length > 2 && near(part("line1").points.at(-1)[0], g.callout.to.frame[0], 4), part("line1").points);
+  }
+  process.stdout.write(JSON.stringify(out));
+}
+
+const shape = (id, geom, frame, more = {}) => ({ id, type: "shape", geom, frame, rot: 0, flip_h: false, flip_v: false, fill: null, stroke: null, ...more });
+const stroke = (width = 0.75, more = {}) => ({ color: "#000000", width, dash: "solid", cap: "round", join: "round", opacity: 1, ...more });
+const line = (id, points, more = {}) => ({ id, type: "line", points, arrow_start: null, arrow_end: null, stroke: stroke(), ...more });
+const plain = (color) => ({ color, opacity: 1 });
+const fade = (angle, ...stops) => ({ color: stops[0][1], opacity: 1, gradient: { type: "linear", angle, scaled: false, stops: stops.map(([pos, color, opacity = 1]) => ({ pos, color, opacity })) } });
+const group = (id, items, more = {}) => ({ id, type: "group", name: "", items, ...more });
+
+// Callouts as people draw them from lines and shapes: what Make Callout takes over
+if (mode === "drawn") {
+  const co = await import(new URL("callout.js", moduleUrl).href), { takeOver, adoptFlares } = await import(new URL("calloutadopt.js", moduleUrl).href), out = [];
+  const panel = (id, x, y, w, h) => shape(id, "rect", [x, y, w, h], { fill: plain("#cfe3f5") });
+  const take = (name, items, ids) => {
+    const before = JSON.parse(JSON.stringify(items)), { made, gone } = takeOver(items, new Set(ids));
+    co.followCallouts(items);
+    const was = JSON.stringify(items);
+    co.followCallouts(items);
+    out.push({ name, before, after: items, gone: [...gone], still: JSON.stringify(items) === was,
+      made: made.map((g) => ({ from: g.callout.from, to: g.callout.to, lines: g.callout.lines, parts: g.items.flatMap((it) => [it.part, ...(it.items || []).map((k) => k.part)]) })) });
+  };
+  const edge = { outline: { color: "#8899aa", width: 0.75, opacity: 1, type: "both_filled" } }, cased = { outline: { color: "#8899aa", width: 0.75, opacity: 1 } };
+  // From a point, bent, open into a fused frame whose near side a white shape hides
+  take("a bent flare into a frame opened with a white shape", [panel("photo", 10, 60, 90, 90),
+    group("g", [shape("frame", "roundRect", [130, 10, 200, 180], { adj: { adj: 0.02 }, stroke: stroke(), fill: plain("#ffffff"), ...edge }),
+      shape("fill", "region", [101, 11, 30, 178], { fill: fade(0, [0, "#cccccc"], [1, "#ffffff"]), region: { items: ["cover", "a2", "b2", "a1", "b1"], seed: [0.6, 0.5] } }),
+      group("inner", [line("a1", [[126, 112], [130, 188]], cased), line("a2", [[100, 105], [126, 112]], cased), line("b2", [[130, 12], [126, 98]], cased), line("b1", [[100, 105], [126, 98]], cased)], { fuse: true })], { fuse: true }),
+    shape("cover", "rect", [131.6, 12, 8, 176], { fill: plain("#ffffff") }), panel("p1", 145, 20, 170, 70), panel("p2", 145, 100, 170, 80)], ["g", "cover"]);
+  // From two ticks, to a frame drawn twice, with a grey fade under
+  take("a flare from two ticks to a frame drawn twice", [shape("grey", "custom", [40, 60, 270, 20], { fill: fade(90, [0, "#ffffff"], [0.9, "#cccccc"]),
+    path: { subpaths: [{ w: 270, h: 20, cmds: [["M", 95, 0], ["L", 155, 0], ["L", 155, 8], ["L", 268, 20], ["L", 2, 20], ["L", 95, 8], ["Z"]], fill: true, stroke: false }] } }),
+  line("t1", [[135, 60], [135, 68]]), line("t2", [[195, 60], [195, 68]]), line("a", [[135, 68], [45, 80]]), line("b", [[195, 68], [305, 80]]),
+  shape("f1", "roundRect", [40, 80, 270, 100], { adj: { adj: 0.04 }, stroke: stroke(1), fill: plain("#ffffff") }), panel("p1", 50, 90, 250, 80), shape("f2", "roundRect", [40, 80, 270, 100], { adj: { adj: 0.04 }, stroke: stroke(0.75) })],
+  ["grey", "t1", "t2", "a", "b", "f1", "f2"]);
+  // From a bracket into a dashed frame, its left end hidden with white shapes back to where the lines land
+  take("a flare from a bracket into a dashed frame with its end hidden", [group("g", [shape("frame", "roundRect", [90, 20, 220, 150], { adj: { adj: 0.05 }, stroke: stroke(0.75, { dash: "dash" }) }),
+    shape("w1", "rect", [86, 16, 44, 158], { fill: plain("#ffffff") }), line("a", [[130, 20], [102, 60]], { stroke: stroke(0.75, { dash: "dash" }) }), line("b", [[130, 170], [102, 130]], { stroke: stroke(0.75, { dash: "dash" }) }),
+    shape("br", "rightBracket", [98, 60, 4, 70], { stroke: stroke() })]), panel("p", 140, 30, 160, 130)], ["g"]);
+  // Two at once, to frames one above the other
+  take("two flares to frames side by side", [shape("b1", "rightBracket", [60, 20, 3, 60], { stroke: stroke() }), shape("b2", "rightBracket", [40, 110, 3, 70], { stroke: stroke() }),
+    shape("f1", "rect", [100, 10, 150, 85], { stroke: stroke() }), shape("f2", "rect", [100, 97, 150, 95], { stroke: stroke() }),
+    line("a1", [[63, 20], [100, 10]]), line("a2", [[63, 80], [100, 95]]), line("c1", [[43, 110], [100, 97]]), line("c2", [[43, 180], [100, 192]]), panel("p1", 105, 15, 140, 75), panel("p2", 105, 102, 140, 85)],
+  ["b1", "b2", "f1", "f2", "a1", "a2", "c1", "c2"]);
+  // Two short lines from a photo's corners to a bracket: no frame at all
+  take("lines from a photo to a bracket", [panel("photo", 20, 40, 80, 100), shape("br", "leftBracket", [115, 50, 3, 80], { stroke: stroke() }), line("a", [[100, 40], [115, 50]]), line("b", [[100, 140], [115, 130]])], ["photo", "br", "a", "b"]);
+  const loose = [panel("p", 10, 10, 60, 60), shape("f", "rect", [100, 10, 60, 60], { stroke: stroke() }), line("a", [[70, 40], [100, 40]]), line("x", [[10, 90], [90, 90]])];
+  out.push({ name: "nothing", found: adoptFlares(loose, new Set(loose.map((it) => it.id))).length });
+  process.stdout.write(JSON.stringify(out));
+}
+
+if (mode === "looks") {
+  const co = await import(new URL("callout.js", moduleUrl).href), out = [];
+  for (const open of [false, true]) for (const dash of ["solid", "sysDash"]) for (const cased of [false, true]) for (const fill of [false, true]) {
+    const items = [shape("s", "rect", [40, 90, 30, 40], { fill: plain("#56b4e9") }), shape("p", "rect", [180, 40, 100, 120], { fill: plain("#e69f00") })], look = JSON.parse(JSON.stringify(co.PLAIN));
+    const l = { stroke: stroke(0.75, { dash }), ...(cased ? { outline: { color: "#8899aa", width: 0.75, opacity: 1 } } : {}) };
+    look.parts = { line1: l, line2: l };
+    look.join = { fuse: true, fuse_round: 2 };
+    Object.assign(look.to, open ? { open } : {}, fill ? { fill } : {});
+    const g = co.newCallout({ from: { on: ["s"] }, to: { on: ["p"] } }, look);
+    co.placeCallout(items, g);
+    co.followCallouts(items);
+    out.push({ open, dash, cased, fill, items });
   }
   process.stdout.write(JSON.stringify(out));
 }
