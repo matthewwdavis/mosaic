@@ -2768,12 +2768,21 @@ async function previewExportChecks(app, params, out) {
   const id0 = pic().asset, sha = (id) => store.doc.assets[id]?.variants.svg.sha256, oldSha = sha(id0);
   const svgText = new TextDecoder().decode(Uint8Array.from(atob(await rpc("selftest_read", paths.svg)), (c) => c.charCodeAt(0)));
   await rpc("selftest_scratch", "species_labels.svg", btoa(unescape(encodeURIComponent(svgText.replace("</svg>", "<!-- again --></svg>")))));
-  await app.refreshLinks();
-  const newSha = sha(id0);
-  await app.paste();
-  const pasted = store.selected()[0], ownAsset = pasted?.asset;
-  const kept0 = sha(id0) === newSha && newSha !== oldSha && ownAsset !== id0;
-  await app.refreshLinks();
+  let newSha, ownAsset, kept0;
+  // (as if the window showed: mosaic looks at the files only then, and in the app's window this one is hidden)
+  const looks = watchLooks(app);
+  Object.defineProperty(document, "hidden", { get: () => false, configurable: true });
+  try {
+    await looks.taken(() => sha(id0) !== oldSha);
+    newSha = sha(id0);
+    await app.paste();
+    ownAsset = store.selected()[0]?.asset;
+    kept0 = sha(id0) === newSha && newSha !== oldSha && ownAsset !== id0;
+    await looks.taken(() => sha(ownAsset) === newSha);
+  } finally {
+    looks.stop();
+    delete document.hidden;   // the browser's own again
+  }
   check(kept0 && sha(ownAsset) === newSha && sha(id0) === newSha,
     "a copy made before its plot was saved again never puts the old plot back in the picture on the page, and takes the new file itself",
     q(JSON.stringify([oldSha, newSha, sha(id0), sha(ownAsset), ownAsset !== id0].map((v) => String(v).slice(0, 8)))));

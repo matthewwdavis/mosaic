@@ -54,7 +54,8 @@ def _run_one(part: str, limit: int) -> dict:
     tmp = tempfile.mkdtemp(prefix="mosaic-part-")
     try:
         env = {**os.environ, "PYTHONPATH": ROOT, "MOSAIC_HOME": os.path.join(tmp, "home"), "MOSAIC_NO_UPDATES": "1", "MOSAIC_SMOKETEST": "1",
-               "MOSAIC_SMOKE_QUERY": f"selftest=1&only={part}&files={','.join(files(tmp))}&out={os.path.join(tmp, 'out')}"}
+               "MOSAIC_SMOKE_QUERY": (f"selftest=1&only={part}&files={','.join(files(tmp))}&out={os.path.join(tmp, 'out')}"
+                                      f"&previewfix={os.path.join(ROOT, 'tests', 'data', 'preview_export')}")}   # (previewexport's plot)
         try:
             out = subprocess.run([sys.executable, "-m", "mosaic"], cwd=ROOT, env=env, capture_output=True, text=True, timeout=limit).stdout
         except subprocess.TimeoutExpired as exc:
