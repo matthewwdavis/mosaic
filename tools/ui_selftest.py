@@ -123,8 +123,10 @@ def main() -> int:
     if not args.chrome:
         print("Chrome not found; pass --chrome PATH")
         return 1
-    res = run_selftest(args.files, args.chrome, args.shot, args.out, args.budget, args.only,
-                       args.perffiles.split(",") if args.perffiles else None)
+    from mosaic._labapp import selftestqueue
+    with selftestqueue.wait_turn("mosaic", only=args.only or ""):   # (its turn among this computer's self-tests)
+        res = run_selftest(args.files, args.chrome, args.shot, args.out, args.budget, args.only,
+                           args.perffiles.split(",") if args.perffiles else None)
     for line in res["lines"]:
         print(line)
     for e in res["errors"]:

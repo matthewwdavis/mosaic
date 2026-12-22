@@ -24,6 +24,8 @@ import tempfile
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+from mosaic._labapp import selftestqueue   # noqa: E402
 SELFTEST = os.path.join(ROOT, "mosaic", "ui", "js", "selftest.js")
 
 
@@ -42,6 +44,12 @@ def files(tmp: str) -> list[str]:
 
 
 def run_one(part: str, limit: int = 600) -> dict:
+    """One part alone, once it's its turn among this computer's self-tests"""
+    with selftestqueue.wait_turn("mosaic", only=part):
+        return _run_one(part, limit)
+
+
+def _run_one(part: str, limit: int) -> dict:
     started = time.monotonic()
     tmp = tempfile.mkdtemp(prefix="mosaic-part-")
     try:
