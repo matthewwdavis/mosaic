@@ -58,7 +58,7 @@
   paper, slides and posters. Any other journal can be added from its author guidelines in a minute.
 - **Linked files.** Re-run your R code and the panel updates by itself. A copy is kept in the
   document too, so it opens complete on a colleague's computer.
-- **Figure tools.** Panel labels, scale bars, zoom insets, significance brackets, arrows that stay
+- **Figure tools.** Panel labels, scale bars, zoom insets, callouts, significance brackets, arrows that stay
   attached, shapes, equations, crop to shape, colour-blind-safe palettes and a colour vision
   preview.
 - **Works with PowerPoint.** Open a `.pptx` or paste slides: pictures, text and shapes come in as

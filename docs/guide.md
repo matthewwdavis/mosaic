@@ -12,6 +12,7 @@ Shortcuts are written for a Mac; on Windows use **Ctrl** for **⌘**, **Shift** 
 - [Shapes](#shapes)
 - [The pen and editing points](#the-pen-and-editing-points)
 - [Area fills](#area-fills)
+- [Callouts](#callouts)
 - [Dashes](#dashes)
 - [Connecting lines to objects](#connecting-lines-to-objects)
 - [Moving, sizing and arranging](#moving-sizing-and-arranging)
@@ -1029,6 +1030,81 @@ no edges where they cross or touch. A box with arrows running into it becomes on
 Every export and copy has the same outline, with its curves. In PowerPoint it's one freeform shape; where
 outlined lines join an outlined frame it's a group of them: the fill, the outline and the line.
 
+## Callouts
+
+A callout joins something on the page to the panels that show more of it: two lines flare from the
+one to a frame round the others, with a fade between them. It's one object, and it follows what it
+joins.
+
+![A growth curve with a callout from one point on it to a frame round two more plots, opened towards the point, selected, with the Callout panel in the properties](images/callout.png)
+
+**Draw one.** Choose **Callout** (C) in the tools on the left, press on what it starts from, and let go
+on the panel it goes to. (Or click one, then the other.) An outline shows what you'd get as you go.
+
+- **Where it starts:** a press on a picture starts from that point of it, so it can come from one dot
+  on a plot. Press near the picture's edge, or hold **Option** (Alt on Windows), to start from the
+  whole picture. Anything else, such as a bracket or a photo's label, is taken whole. Select several
+  things first (two ticks, say) and press on one of them to start from all of them. Hold **⌘** (Ctrl) to
+  start from that place on the page instead.
+- **Where it goes:** let go on a panel and the frame goes round it, and round a letter attached to it. Select
+  several panels first and it goes round them all. Let go on an empty frame and that becomes the
+  callout's, as it looks. Let go on the empty page and you get an empty frame there. A bracket or a
+  line gets no frame: the lines run right up to it.
+- **From an area of a picture:** **▾** beside **Callout** on the Figure tab starts with a box or a circle that
+  you drag on the picture.
+- **From what's selected:** select what it starts from and its panels, and choose **Make callout**
+  (Figure tab, the right-click menu, or command search). It goes from the smallest to the rest.
+
+A new callout looks like the last one you made or changed. The first is plain: thin black lines, a
+closed frame and a grey fade.
+
+![Four callouts: plain, from a square to a frame round two panels; with a bend, a double line and an open frame; dashed, from two ticks; and to a bracket, with no frame](images/calloutlooks.png)
+
+**It follows.** Move, turn or resize what it starts from and the lines go with it. A point on a picture
+stays on that point when the picture is resized or cropped. The frame stays round its panels as they
+move or change size, until you move or resize the frame yourself. Then it stays where you put it. To have it
+follow again, tick **Follow what's in it**, which puts it back round its panels, or press **Frame what's
+inside**, which keeps the frame where it is and follows everything in it from now on.
+
+**Its handles** on the page:
+
+- The round one is where it starts. Drag it to another point, or onto another object.
+- The diamonds are where the lines leave, bend and land. Pale ones are where mosaic put them. Drag one
+  to choose the place yourself, and double-click it to give it back.
+- The squares resize the frame, and the round one above turns it. Drag the callout itself to move the
+  frame.
+
+**The Callout panel**, below the properties' tabs, has the rest:
+
+- **Starts from:** all of the object or a point, box or circle on it; a **Mark** there (a dot or a
+  ring on a point; an outline, a bracket or ticks round anything else); a **Gap** before the lines; and
+  **Swap ends**.
+- **Frame:** shown or not, its margin, corners and shape, and **Open between the lines**, which leaves out the
+  side the lines come to. The lines and the rest of the frame are then one line, so dashes run evenly
+  all the way round. **Fill** puts a colour behind the panels. **Line of its own** lets the frame's line differ
+  from the others.
+- **Lines:** straight, with a bend, or curved; to the side that faces or to the outside edges; where
+  each one leaves and lands; colour, width, dashes, and a **Double line**.
+- **Between the lines:** nothing, a fade or a plain colour. **Darkest** says at which end.
+- **Fuse outlines** and **Round joins** decide how the lines meet the frame, as in the [Fuse
+  panel](#fusing-outlines).
+
+**In front and behind.** The callout goes just in front of what it starts from, so its lines show over a
+picture, and behind anything already in front of that. The frame's fill always goes behind the panels it
+frames, even when the callout is in front of them, so it never hides them. Change the order as for any
+object.
+
+**A callout you drew yourself**, from lines and a frame, can become one of these. Select its pieces and
+choose **Make callout**. It looks the same and takes the pieces' place, including white shapes used to hide a side
+of the frame, and from then on it follows what it joins. mosaic never does this without being asked.
+
+**Taking it apart:** **Ungroup** gives you ordinary objects that look the same. The lines and frame stay
+fused, so nothing shifts. **Make permanent** merges those into one shape.
+
+Everything else works as for other objects: copy a callout with what it joins and the copy joins the copies;
+**Copy style** and **Paste style** give one callout another's look. In PowerPoint it arrives as shapes
+you can edit.
+
 ## Dashes
 
 Choose a dash in the **Line** section (round dot, short dash, dash, dash-dot, long dash…).
@@ -1279,7 +1355,7 @@ text formatting (font, size, bold, italic, colour, alignment and spacing). "No f
 are copied too, except that a line never loses its own line. A line's style gives a shape its line
 and outline and leaves the shape's fill alone; a picture's style is its transparency. The style of a group
 with [its outlines fused](#fusing-outlines) is the look it's drawn in, and goes to other groups with its
-fuse settings.
+fuse settings. A [callout](#callouts)'s goes whole to other callouts, and its line to anything else.
 
 ## Object styles
 
@@ -2150,6 +2226,7 @@ Press **?** in mosaic for this list.
 | Rectangle, Rounded rectangle, Ellipse | R, U, O | R, U, O |
 | Shapes menu | S | S |
 | Fill an enclosed area | F | F |
+| Callout | C | C |
 | Insert picture | I | I |
 | Eyedropper: pick a colour from the page (Escape cancels) | ⇧I | Shift+I |
 | Add page | ⌘⇧N | Ctrl+Shift+N |

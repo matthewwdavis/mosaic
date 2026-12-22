@@ -375,6 +375,13 @@ The author's choices are in brackets.
 - [x] Line ends attached to a fused group's outline (asked 2026-12-22), staying on it as the group or
       its objects change, and on the objects themselves with Fuse outlines off
 - [x] Dotted lines draw every dot (2026-12-22): one at a corner or a join could be missing
+- [x] Callouts, first kind (asked 2026-12-22): lines flaring from a point, an area or an object to a frame round
+      panels, drawn with a tool (C) or made from a selection; following what they join; the frame opened between
+      the lines as one line; a callout drawn by hand taken over on request; a Callout panel; PowerPoint shapes
+- [ ] Callouts, more kinds, one at a time: a zoom box and circle (an empty frame unless a panel is clicked),
+      then a line to a label (a white curved arrow), then a bracket or brace to a panel
+- [ ] The Zoom inset button replaced by the zoom callouts, once they've been tried
+- [ ] Title tabs joined to a frame
 - [ ] Release the above as the next version
 
 ## Acceptance test (test slide)

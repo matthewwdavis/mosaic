@@ -73,7 +73,12 @@ Every item has an `id` and a `type`:
             fuse_round: the radius (points) of the corners where they meet; absent, sharp.
             fuse_line, fuse_fill: the ids of the objects in it whose line and fill it has instead
             (ignored for one that isn't there or has none). fuse_colors true: its lines keep
-            their own colours
+            their own colours. callout: {kind, from, to, lines, area, side, kept}, a callout: where it
+            starts, what its frame goes round and how its lines run, which the editor draws its items
+            from again when what it joins moves (ui/js/callout.js has the keys); its items are
+            as they were last drawn, so nothing else needs it
+part    what an object of a callout is (area, line1, line2, frame, open, mark, fill, join);
+        callout_of: the callout whose frame's fill a shape beside it is, under the panels
 
 adj     {name: value}: a preset's adjust values as fractions, or degrees for angles (presets.py)
 rounding 0..1: corner rounding of a shape's straight-edged corners (1 = as round as fits)

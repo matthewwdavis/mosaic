@@ -95,6 +95,43 @@ export async function run(app, params) {
     return finish();
   }
 
+  if (scene === "callout") {
+    // From a point on a plot to a frame round two others, opened towards it, with its panel
+    await app.placeFiles(["growth_curves", "dose_response", "expression_bars"].map((n) => `${dir}/${n}.svg`), [20, 20], false);
+    await settle();
+    const [from, a, b] = store.items(), size = (it, x, y, w) => { it.frame = [x, y, w, (w * it.frame[3]) / it.frame[2]]; };
+    store.update("Arrange", () => { size(from, 12, 42, 88); size(a, 142, 24, 88); size(b, 142, 54, 88); });
+    app.prefs.callout_looks = {};
+    app.addCallout({ from: { on: [from.id], at: { k: "point", p: [0.93, 0.32] } }, to: { on: [a.id, b.id] } });
+    app.editCallout("Open", (k) => { k.to.open = true; k.from.mark = "dot"; });
+    app.prefs.callout_looks = {};
+    await settle();
+    centreOn(104, 92, 2.2);
+    inspector.render();
+    document.getElementById("itab-arrange")?.click();
+    inspector.showCallout();
+    return finish();
+  }
+
+  if (scene === "calloutlooks") {
+    // Four callouts, as they look with other settings
+    const line = (color, width, dash = "solid") => ({ color, width, dash, cap: "round", join: "round", opacity: 1 });
+    const box = (id, frame, color, more = {}) => ({ id, type: "shape", geom: "rect", frame, rot: 0, flip_h: false, flip_v: false, fill: color ? { color, opacity: 1 } : null, stroke: null, ...more });
+    const tick = (id, x) => ({ id, type: "line", points: [[x, 170], [x, 176]], arrow_start: null, arrow_end: null, stroke: line("#1b1b1b", 1) });
+    store.update("Panels", (doc) => doc.pages[0].items.push(box("a", [20, 50, 34, 34], "#56b4e9"), box("a1", [100, 28, 70, 34], "#cfe3f5"), box("a2", [100, 70, 70, 34], "#f5ddcf"),
+      box("b", [200, 50, 34, 34], "#009e73"), box("b1", [280, 28, 70, 76], "#d3ecdf"), box("c", [20, 150, 150, 12], "#cccccc"), tick("c1", 80), tick("c2", 100), box("c3", [28, 200, 134, 40], "#f5ddcf"),
+      box("d", [200, 165, 50, 70], "#e69f00"), box("d1", [282, 175, 3, 50], null, { geom: "rightBracket", stroke: line("#1b1b1b", 1) }), box("d2", [296, 165, 54, 70], "#f7e3bd")), { select: [] });
+    const add = (from, to, change) => { app.prefs.callout_looks = {}; app.addCallout({ from: { on: from }, to }); app.editCallout("Look", (k, g) => change(k, (fn) => { const go = (l) => l.forEach((it) => (it.items ? go(it.items) : it.stroke && fn(it))); go(g.items); })); };
+    add(["a"], { on: ["a1", "a2"] }, () => {});
+    add(["b"], { on: ["b1"] }, (k, each) => { k.to.open = true; k.lines.shape = "bent"; k.lines.opening = 26; each((it) => { it.stroke = line("#e5e4e2", 1.5); it.outline = { color: "#1b1b1b", width: 0.75, opacity: 1 }; }); });
+    add(["c1", "c2"], { on: ["c3"] }, (k, each) => each((it) => { it.stroke = line("#1b1b1b", 0.75, "sysDash"); }));
+    add(["d"], { on: ["d1"], bare: true }, () => {});
+    app.prefs.callout_looks = {};
+    store.select([]);
+    centreOn(185, 134, 1.7);
+    return finish();
+  }
+
   if (scene === "pivot") {
     // A group turned about its pivot, dragged onto a corner of its outline
     const line = (color, width) => ({ color, width, dash: "solid", cap: "round", join: "round", opacity: 1 });

@@ -954,6 +954,35 @@ pre-export check says so.
   In the editor (fuse.js) the merged outline is a drawing of its own among the group's objects, from the
   engine, moved with the group without being drawn again; the objects' own drawings are hidden but
   for text, and still take the clicks inside the group.
+- **Callouts (2026-12-22, the author's choices):** lines from a detail to a frame round the panels that show it. A
+  callout is a group with a `callout` key: the key holds where it goes, its objects how it looks (model.py). After every
+  change `followCallouts` (callout.js, from `canvas.followLinks`) draws the objects again from the key and from where what
+  it joins is now. So an older mosaic opens, draws and exports it as the group it is, and exports, Check and History need to know
+  almost nothing about it. An object changed by hand inside it (the frame resized, a part deleted) is taken into the key
+  first, unless the change came from the key (`set`).
+  *Geometry* (calloutgeom.js, no page or document in it): two ends, each a point, a box with round corners or an oval, turned or
+  not; the lines between them, which never cross and never run through an end; the area between; and the opened frame as one path.
+  `tests/test_callout.py` checks all of that on thousands of random callouts. The side of the frame the lines come to is kept
+  until another is clearly nearer, so it doesn't flicker as something is dragged.
+  *Opened frames:* the lines and what's left of the frame are one path with one line, not a frame with a white shape over its
+  side. So nothing is hidden, dashes run evenly through the corners, and Round joins is the freeform's own.
+  *Closed frames* are joined to the lines by the ordinary fuse, on a group inside the callout (`part: "join"`), whose switch and Round
+  joins the Fuse panel shows as the callout's.
+  *Stacking:* the callout has to be over what it starts from (its lines cross the picture) and its frame's fill under the
+  panels, which may be under the callout. One group has one place, so the fill is an object of its own: inside the callout
+  when that is under all its panels, else beside it, just under the lowest of them, locked, with `callout_of`. It moves between the
+  two as the order changes, is copied and deleted with the callout, and Ungroup makes it a shape like any other.
+  *Following:* the frame goes round its panels' outlines by a margin on each side (turned with them when they're all turned
+  alike). Moved or resized by hand it stays (`hand`), unless its panels moved with it.
+  *Taking over one drawn by hand* (calloutadopt.js, only when asked): lines that reach a frame, or two objects, in pairs; ticks, a
+  bracket or a photo they start from stay as they are and are followed; frames drawn twice, white shapes over a side, blank helper
+  lines and the fill between are recognised, and become settings. Where it can't tell, it takes nothing.
+  *PowerPoint:* closed, it's shapes through the fuse. An opened frame with a double line or even dashes, which PowerPoint has no
+  line for, goes in as what it paints (`fuse.fused` on the one path): filled shapes, not a picture.
+  *Combine:* where a callout's objects are isn't a change of its own (`figurecombine._settled`), so a panel moved on each
+  side is no conflict; the figure put together is followed once.
+  *More kinds* go in the same key: `kind` picks how the target end and the lines are made; ends, marks, look, area, following and
+  the panel's parts are shared, so switching kind keeps what both have.
 - **Clicking through empty shapes (2026-11-03, the author's choices):** a shape with no fill, or a
   fully clear one, is picked only by its line (and its text: the author's choice), so a click inside it
   reaches what's underneath; a fill you can see catches clicks (the author's choice over faint fills too).

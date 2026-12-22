@@ -34,7 +34,7 @@ Open mosaic. Here's the window with a finished figure in it:
    current page, front to back, with buttons to hide or lock each one. Drag a row up or down to
    put that object in front of or behind the others.
 5. **Drawing tools:** Select, Text, panel Label, Line, Arrow, shapes, the **Shapes** menu of
-   ready-made shapes, **Fill area** (fills a space lines enclose) and Picture.
+   ready-made shapes, **Callout** (lines from a detail to the panels that show it), **Fill area** (fills a space lines enclose) and Picture.
 6. **The page**, with rulers along the top and left.
 7. **Properties** of whatever is selected, in tabs (Arrange, Style, Text, Picture). With nothing
    selected, it shows the page. Click a section's heading to fold it away.
