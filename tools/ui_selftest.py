@@ -129,7 +129,7 @@ def main() -> int:
     ap.add_argument("--chrome", default=find_chrome())
     ap.add_argument("--shot", default="tools/output/ui_selftest.png")
     ap.add_argument("--out", default="tools/output/selftest")
-    ap.add_argument("--budget", type=int, default=1200000, help="virtual time budget, ms")
+    ap.add_argument("--budget", type=int, default=1200000, help="virtual time budget, ms (spent only as the page asks for it)")
     ap.add_argument("--only", help="run one part on its own, while working on it (objects: the Objects and Pages lists; slides: "
                     "PowerPoint slides; links: linked files updating; updates: updating mosaic; selection: selecting "
                     "several objects and Select Same; windows: New and Open in windows of their own, a mosaic document "

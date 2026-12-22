@@ -66,7 +66,7 @@ python tools/ui_selftest.py plot.svg plot.pdf  # the editor self-test on your ow
 The **editor self-test** (`mosaic/ui/js/selftest.js`) drives the real editor with pointer
 and keyboard events: drawing, snapping, guides, align, connectors, dashes, right-click menus,
 export, PowerPoint slides, updates, windows, page sizes, colour vision, the Home tab's Text section, journal
-checks and more, about 550 checks. `tests/test_ui.py` runs it in headless
+checks and more, about 1,300 checks. `tests/test_ui.py` runs it in headless
 Chrome. Besides a plot's SVG and PDF it takes PowerPoint's files from `tests/data/powerpoint`: a
 deck and a copy of it, and what PowerPoint put on the clipboard for a copied slide (`.slides`) and
 shapes (`.gvml`). `tools/ui_selftest.py ... --only slides` runs just the PowerPoint part, and
@@ -148,8 +148,18 @@ MOSAIC_HOME=$(mktemp -d) MOSAIC_SMOKETEST=1 \
 ```
 
 It prints `SELFTEST {...}` with every result, then `SMOKE ready errors=[]`. The figures it saves
-and its exports go in a temporary folder, unless the query gives one (`&out=/path`). A hidden window's
-timers run slowly, so this takes about 16 minutes (it waits up to 30). Without
+and its exports go in a temporary folder, unless the query gives one (`&out=/path`). As each part
+ends it says so: `SELFTEST PART links: 4/4 passed in 12.1 s (40 s so far)`; `tools/ui_selftest.py`
+prints the same as Chrome goes. The whole run takes about 4 to 5 minutes. It waits up to 90
+(`MOSAIC_SMOKE_LIMIT`, in seconds, for another limit), then says which part it was in.
+
+macOS runs a hidden window's page in the background class, and after a minute or two the app too (App
+Nap), so until 22 December 2026 the whole run took about 28 minutes, and a busy Mac could all but stop
+it. The smoke tests now ask for full speed (`_labapp/mac/fullspeed.py`). With the display off and the screen locked nothing breaks or
+waits: 1319 of 1319 passed in 256 s that way, at a load over 120. A Mac that goes to sleep does stop
+the run until it wakes: start a long one with `caffeinate -i`.
+
+Without
 `MOSAIC_SMOKE_QUERY` (keep `MOSAIC_HOME`, so it can't meet your own recovery copies
 and preferences) it checks that
 the editor starts and that an edit switches on the close confirmation. On a Mac it then presses

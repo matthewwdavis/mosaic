@@ -290,9 +290,8 @@ def run_app(document: str | None = None, browser: bool = False, port: int = 0) -
         # (a self-test on a busy Mac: longer than the 30 s an installer's check gives it)
         ready = wait_ready(window, 1500 if "selftest" in (extra or "") else 150)
         if ready and "selftest" in (extra or ""):
-            # A hidden window's timers run slowly, and the self-test has many short waits: it took 400 s in
-            # November 2026, 28 minutes on 22 December. Up to 90 minutes (MOSAIC_SMOKE_LIMIT, in seconds),
-            # each part's line printed as it ends (selftest.js: window.__selftestParts)
+            # 4 to 5 minutes at full speed (22 December 2026; 28 before it, as a hidden window's page is run).
+            # Up to 90 minutes, for a slow machine (MOSAIC_SMOKE_LIMIT, in seconds), each part's line printed as it ends (selftest.js: window.__selftestParts)
             limit = float(os.environ.get("MOSAIC_SMOKE_LIMIT") or 5400)
             started, told, done = time.monotonic(), 0, False
             while not done and time.monotonic() - started < limit:
