@@ -550,7 +550,8 @@ pre-export check says so.
     engine has drawn the change, then takes the outline's nearest point, one of the same kind unless
     another is 6 pt nearer (`canvas.fusedSite`). Fused into a bigger group, the end is on the outermost outline
     (`fusedRound`). Unfused or ungrouped, it takes the nearest point of the objects and keeps what it
-    had as `was`, for when they're fused again (`linkNow`). A line the group's outline depends on, by being in it or by one of its
+    had as `was`, for when they're fused again (`linkNow`). Made permanent, it takes the nearest point of the new
+    shape or shapes, waiting until the engine has drawn them, as only then are their points known. A line the group's outline depends on, by being in it or by one of its
     lines being attached to it, isn't attached to it (`hangsOn`): each would move the other for ever.
     History's Compare counts such a link as changed only when it's on another object.
 - **Recovery copies (2026-10-31):** kept per unsaved document in the settings folder's
@@ -941,7 +942,9 @@ pre-export check says so.
   *Round joins on a freeform (2026-12-22):* `round_joins`, a radius in points, applied where a shape's paths are made
   (`resolve.own_paths`, the one place for drawing, clipping, connecting and picking), by the same `fuse.rounded`. The
   path itself doesn't change, so its points can still be edited. Contours that cross are joined first; ones that
-  don't close stay. PowerPoint gets the rounded outline.
+  don't close stay. PowerPoint gets the rounded outline. Rounded, the outline starts somewhere else round, so its
+  connection points take the names of the sharp one's nearest them (`connect._round_joins_sites`): a line's end on a corner
+  stays on that corner.
   `fuse.outline(group)` gives the merged outline as one path on the page, for connectors and callouts to go by.
   In the editor (fuse.js) the merged outline is a drawing of its own among the group's objects, from the
   engine, moved with the group without being drawn again; the objects' own drawings are hidden but

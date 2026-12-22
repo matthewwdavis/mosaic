@@ -1062,7 +1062,8 @@ the object when it moves, resizes or rotates.
 - **An end on a fused outline** stays on it as the group moves, turns, resizes or flips, as you change
   the objects in it, and as you switch Round joins on or change its radius. Switch Fuse outlines off,
   or ungroup it, and the end goes to the nearest point of the objects themselves; switch it on again
-  and the end is back where it was. To attach an end to one object in the group rather than to the
+  and the end is back where it was. Make permanent, and it's on the nearest point of the shape that
+  takes the group's place. To attach an end to one object in the group rather than to the
   outline, double-click the group first, and drop the end on that object's own points. An end the
   group itself depends on (one of its lines is attached to that line) can't attach to its outline.
 - An attached end is a **green** dot. The arrow's Arrange tab lists what each end is attached to,
