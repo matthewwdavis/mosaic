@@ -18,7 +18,8 @@ import { colourTools, propOf } from "./colourtools.js";
 import { applyToLabel, applyToParagraph, differs, labelDiffers } from "./textstyles.js";
 import { UNIT_CHOICES, anchorFor, convert, convertLength, keepBar as keepScaleBar, measuredText, niceLength, pxPerPt, scaleText, setLabelSide } from "./scalebar.js";
 import { DEFAULT_GAP } from "./gridlayout.js";
-import { FUSE_TIP, ROUND_MAX, ROUND_START, ROUND_TIP, roundOf } from "./fuse.js";
+import { COLOURS_TIP, FILL_TIP, FUSE_TIP, LINE_TIP, PERMANENT_TIP, ROUND_MAX, ROUND_SHAPE_TIP, ROUND_START, ROUND_TIP, fuseLook, fuseMembers, fusePicks,
+  givesFill, givesLine, isLine, roundOf } from "./fuse.js";
 import { measureGaps } from "./gaps.js";
 import { copiesOf, scaleOf, symbolOf } from "./symbols.js";
 import { aspectWords, differs as looksDiffer, setsAll, takes } from "./objectstyles.js";
@@ -159,7 +160,10 @@ export const inspector = {
     if (sel.length === 0) parts = this.pageSections();
     else if (sel.length === 1) parts = this.tabbed(kindKey(sel[0]), kindName(sel[0]), this.itemTabs(sel[0]), this.sizeStrip(sel[0]));
     else parts = this.tabbed("multi", `${sel.length} objects`, this.multiTabs(sel), this.multiStrip(sel));
+    const at = this.root.scrollTop;
     this.root.replaceChildren(...parts.filter(Boolean));
+    if (at && this.root.scrollTop !== at) this.root.scrollTop = at;   // (WebKit goes to the top as it's drawn again)
+    if (this.toFuse && this.root.querySelector(".fuse-section .fuse-round")) this.showFuse();
   },
   // Tabs (Arrange, Style, Text...) over folding sections, like PowerPoint's Format pane; the tab
   // last used for each kind of object opens next time. Above the tabs (strip), kept in view as
@@ -194,38 +198,95 @@ export const inspector = {
       entries.find((x) => x.key === active).tab.focus();
     });
     show(active);
-    const fuse = this.fuseField();
+    const now = this.app.fuseNow(), fuse = this.fuseField(now);
     const head = strip || fuse || entries.length > 1 ? h("div", { class: "insp-head labapp-pane-head" }, strip, fuse, entries.length > 1 ? list : null) : null;
-    return [h("p", { class: "insp-kind" }, title), head, ...entries.map((e) => e.panel)];
+    return [h("p", { class: "insp-kind" }, title), head, ...entries.map((e) => e.panel), this.fuseSection(now)];
   },
   // Fuse outlines (fuse.js), above the tabs so it's in view whatever tab is open: for several lines,
-  // arrows and shapes, a group of them, or one of them in a group that has it on
-  fuseField() {
-    const now = this.app.fuseNow();
+  // arrows and shapes, a group of them, or one of them in a group that has it on. Ticked, it opens
+  // the Fuse panel under the tabs' and goes to it
+  fuseField(now) {
     if (!now) return null;
-    const box = checkField("Fuse outlines", now.on, (on) => this.app.fuseOutlines(on), { mixed: now.mixed });
-    box.dataset.tipName = "Fuse outlines";
-    box.dataset.tipDesc = FUSE_TIP;
-    const { edge, fill, open, solid } = now.look, name = (it) => itemLabel(it, store.doc);
+    const box = checkField("Fuse outlines", now.on, (on) => { this.toFuse = on; this.app.fuseOutlines(on); }, { mixed: now.mixed });
+    tip(box, "Fuse outlines", FUSE_TIP);
+    return h("div", { class: "insp-strip fuse-strip" }, box);
+  },
+  showFuse() {
+    this.toFuse = false;
+    const panel = this.root.querySelector(".fuse-section"), head = this.root.querySelector(".insp-head");
+    panel.open = true;
+    const folded = this.app.prefs.inspector_closed || [];   // (remembered so now: drawn again before it says it opened, it would fold)
+    if (folded.includes("Fuse")) this.app.rememberUi({ inspector_closed: folded.filter((t) => t !== "Fuse") });
+    panel.style.scrollMarginTop = `${head?.offsetHeight || 0}px`;
+    panel.scrollIntoView({ block: "start" });
+  },
+  // The Fuse panel, under whichever tab is open: whose look the merged outline has, the lines'
+  // colours, the corners where they meet, and what to do with it
+  fuseSection(now) {
+    if (!now) return null;
+    const kids = now.on ? this.fuseSettings(now) : [h("p", { class: "hint" }, `Tick Fuse outlines, above, to draw ${now.mixed ? "all of them" : "these"} as one, `
+      + "with a single outline round them. They stay separate objects, and the settings for it come here.")];
+    if (this.app.styleClipboard?.fuse?.on && (now.on || !now.loose)) kids.push(h("div", { class: "button-row" }, this.pasteFuseButton()));
+    const panel = section("Fuse", kids);
+    panel.classList.add("fuse-section");
+    return panel;
+  },
+  pasteFuseButton() {
+    return tip(button("Paste look", () => this.app.pasteFuse(), "Paste look"), "Paste look",
+      "Gives the group the fused look and settings last copied. Paste style does it too");
+  },
+  fuseSettings(now) {
+    const app = this.app, { groups } = now, one = groups.length === 1 ? groups[0] : null, kids = [];
+    const { edge, fill, open, solid } = now.look, colours = groups.map((g) => !!g.fuse_colors), own = colours.every(Boolean);
+    const name = (it) => itemLabel(it, store.doc);
     const look = !edge ? `the fill of ${name(fill)}` : edge === fill ? `the fill and line of ${name(edge)}`
       : fill ? `the line of ${name(edge)} and the fill of ${name(fill)}` : `the look of ${name(edge)}`;
-    // The corners where they meet, sharp unless this is ticked, with its radius beside it
-    let round = null;
-    if (now.on) {
-      const radii = now.groups.map(roundOf), all = radii.every(Boolean), some = radii.some(Boolean), mixed = new Set(radii).size > 1;
-      const tick = checkField("Round joins", all, (on) => this.app.roundJoins(on), { mixed: some && !all });
-      const radius = numField("Radius", radii.find(Boolean) || this.app.prefs.fuse_round || ROUND_START, "pt", (v) => this.app.roundJoins(true, v),
-        { min: 0.1, max: ROUND_MAX, step: 0.5, mixed: some && mixed });
-      radius.classList.add("fuse-radius");
-      radius.querySelector("label").remove();   // (the tick box's words name it too, so both fit a narrow panel whole)
-      radius.querySelector("input").setAttribute("aria-label", "Radius of the round joins");
-      for (const el of [tick, radius]) { el.dataset.tipName = "Round joins"; el.dataset.tipDesc = ROUND_TIP; }
-      if (!some) radius.querySelector("input").disabled = true;
-      round = h("div", { class: "fuse-round" }, tick, radius);
+    kids.push(h("p", { class: "hint fuse-look" }, `${one ? `Drawn as one, with ${look}.` : `${groups.length} groups, each drawn as one.`} `
+      + `${!one ? "" : open ? "Shapes with no fill stay open. " : solid && !own ? "Lines stay solid, in its line's colour. " : ""}`));
+    // Whose look: one group's at a time, as the objects to choose from are its own
+    if (one) kids.push(...this.fuseLookFields(one));
+    const lines = groups.some((g) => fuseMembers(g.items).some(isLine));
+    if (lines) {
+      kids.push(tip(checkField("Keep each line's colour", own, (on) => app.fuseColours(on), { mixed: !own && colours.some(Boolean) }),
+        "Keep each line's colour", COLOURS_TIP));
     }
-    return h("div", { class: "insp-strip fuse-strip" }, box, round,
-      now.on ? h("p", { class: "hint" }, `Drawn as one, with ${look}. ${open ? "Shapes with no fill stay open. " : solid ? "Lines stay solid, in its line's colour. " : ""}`
-        + "For another's, bring it to the front inside the group.") : null);
+    // The corners where they meet, sharp unless this is ticked, with its radius beside it
+    kids.push(this.roundField(groups.map(roundOf), (on, r) => app.roundJoins(on, r), ROUND_TIP));
+    kids.push(h("div", { class: "button-row" },
+      tip(button("Copy look", () => app.copyFuse(), "Copy look"), "Copy look",
+        "Copies this group's fused look and settings: its line and fill, its lines' look, whether they keep their colours, and Round joins. "
+        + "Paste look, or Paste style, gives them to other groups"),
+      tip(button("Paint look", () => app.copyFuse(true), "Paint look"), "Paint look",
+        "Copies this group's fused look and settings, then gives them to the next group clicked on the page. Escape stops")));
+    kids.push(h("div", { class: "button-row" }, tip(button("Make permanent", () => app.run("fusePermanent"), "Make permanent"), "Make permanent", PERMANENT_TIP)));
+    return kids;
+  },
+  // Line from and Fill from: the group's objects, front first; pointed at, each is shown on the page
+  fuseLookFields(g) {
+    const all = fuseMembers(g.items), parts = [...all].reverse(), auto = fuseLook(all), picks = fusePicks(g, all);
+    const names = parts.map((it) => itemLabel(it, store.doc));
+    const named = (i) => (names.filter((n) => n === names[i]).length > 1 ? `${names[i]} (${names.slice(0, i + 1).filter((n) => n === names[i]).length})` : names[i]);
+    const field = (label, what, gives, now, usual, tipText) => {
+      const seen = (it) => () => canvas.peek(it?.id || null);
+      const options = [{ value: "", label: "Automatic", picture: () => (usual ? stylePicture(usual, null) : null), over: seen(usual) },
+        ...parts.map((it, i) => ({ value: it.id, label: named(i), picture: () => stylePicture(it, null), over: seen(it),
+          disabled: gives(it) ? null : what === "fill" && isLine(it) ? "a line has no fill to give" : `no ${what}` }))];
+      return tip(pictureField(label, now?.id || "", options, (id) => this.app.fuseLookFrom(what, id), { closed: () => canvas.peek(null) }), label, tipText);
+    };
+    return [field("Line from", "line", givesLine, picks.line, auto.edge, LINE_TIP),
+      ...(auto.fill ? [field("Fill from", "fill", givesFill, picks.fill, auto.fill, FILL_TIP)] : [])];
+  },
+  // Round joins and its radius, on one row. radii: the objects' now (0: off); set(on, radius)
+  roundField(radii, set, tipText) {
+    const all = radii.every(Boolean), some = radii.some(Boolean);
+    const tick = checkField("Round joins", all, (on) => set(on), { mixed: some && !all });
+    const radius = numField("Radius", radii.find(Boolean) || this.app.prefs.fuse_round || ROUND_START, "pt", (v) => set(true, v),
+      { min: 0.1, max: ROUND_MAX, step: 0.5, mixed: some && new Set(radii).size > 1 });
+    radius.classList.add("fuse-radius");
+    radius.querySelector("label").remove();   // (the tick box's words name it too, so both fit a narrow panel whole)
+    radius.querySelector("input").setAttribute("aria-label", "Radius of the round joins");
+    if (!some) radius.querySelector("input").disabled = true;
+    return h("div", { class: "fuse-round" }, tip(tick, "Round joins", tipText), tip(radius, "Round joins", tipText));
   },
   // During drags only the numbers change
   refreshValues() {
@@ -1295,6 +1356,7 @@ export const inspector = {
     }), { min: 0, max: 100, step: 5 }));
     for (let i = 0; i < fields.length; i += 2) kids.push(fields[i + 1] ? row(fields[i], fields[i + 1]) : fields[i]);
     if (it.geom === "custom") {
+      kids.push(this.roundField([it.round_joins || 0], (on, r) => this.app.roundShape(it.id, on, r), ROUND_SHAPE_TIP));
       kids.push(button("Edit this shape's points and curves on the page", () => canvas.startPointEdit(it.id), "Edit points"));
     } else if (it.geom !== "arc") {
       kids.push(button("Make this a freeform shape of the same outline, whose points you can move", () => this.app.run("makeEditable"),
@@ -1308,7 +1370,7 @@ export const inspector = {
     if (info?.adjust?.length) hints.push("Drag the yellow handles on the page to adjust the shape.");
     if (/^star\d+$/.test(it.geom)) hints.push("Inner radius is a percentage of the outer radius.");
     if (roundable) hints.push("Corner rounding: 0% keeps the corners sharp; 100% is as round as the shape allows.");
-    if (it.geom === "custom") hints.push("Or double-click it to edit its points.");
+    if (it.geom === "custom") hints.push("Round joins rounds only those that turn inwards. Double-click the shape to edit its points, which stay where they are.");
     if (hints.length) kids.push(h("p", { class: "hint" }, hints.join(" ")));
     return section("Shape", kids);
   },
@@ -1951,6 +2013,12 @@ function section(title, children) {
   });
   return d;
 }
+// A control with what it does in its callout (labapp's tips.js)
+function tip(el, name, desc) {
+  el.dataset.tipName = name;
+  el.dataset.tipDesc = desc;
+  return el;
+}
 function row(...children) { return h("div", { class: "row" }, ...children); }
 // A group's outline as a frame, as a shape's is before its turn: [x, y, width, height]
 const groupFrame = (g) => turnedFrame(g.items, groupTurn(g))?.frame || [0, 0, 0, 0];
@@ -2034,8 +2102,8 @@ export function pictureField(text, value, options, onChange, opts = {}) {
     if (why) return;
     const r = btn.getBoundingClientRect();
     contextMenu.show(options.map((o) => (o.heading ? o : { label: o.label, value: o.value, picture: o.picture?.(),
-      checked: !mixed && o.value === value, disabled: !!o.disabled, note: o.disabled || null,
-      run: () => { if (mixed || o.value !== value) onChange(o.value); } })), r.left, r.bottom + 2, btn, { label: text, focusChecked: true });
+      checked: !mixed && o.value === value, disabled: !!o.disabled, note: o.disabled || null, over: o.over,
+      run: () => { if (mixed || o.value !== value) onChange(o.value); } })), r.left, r.bottom + 2, btn, { label: text, focusChecked: true, closed: opts.closed });
   };
   btn.addEventListener("click", open);
   btn.addEventListener("keydown", (e) => {

@@ -10,6 +10,7 @@ let sub = null;        // a submenu open beside the menu: {el, item: its line in
 let subTimer = null;   // pointing at another line closes the submenu after a moment
 let back = null;
 let anchor = [0, 0];
+let closed = null;     // called once the menu is gone
 
 // At the pointer, opening upwards or leftwards where it would run off the window, and kept inside it
 function place() {
@@ -70,6 +71,7 @@ function fill(el, entries) {
       e.note ? h("span", { class: "menu-note" }, `: ${e.note}`) : null),
     e.items ? chevron() : e.keys ? h("kbd", {}, e.keys) : h("span"));
     item.addEventListener("click", () => contextMenu.choose(e, item));
+    if (e.over) item.addEventListener("focus", () => e.over());
     item.addEventListener("pointermove", () => {
       if (document.activeElement !== item) item.focus({ preventScroll: true });
       contextMenu.hover(e, item);
@@ -101,11 +103,14 @@ export const contextMenu = {
   get open() { return !!menu; },
   // entries: { label, keys, run, disabled, checked, swatch (a colour chip), picture (an element
   // before the label), note (why it's greyed out, after it), value, items (a submenu's entries,
-  // instead of run) }, "-" for a line between groups or { heading } over a group.
-  // opts: label (the menu's name), focusChecked (start on the ticked line: a picture menu)
+  // instead of run), over (called as it's pointed at, or come to with the keys) }, "-" for a line
+  // between groups or { heading } over a group.
+  // opts: label (the menu's name), focusChecked (start on the ticked line: a picture menu), closed
+  // (called when the menu goes, before a chosen command runs)
   show(entries, x, y, returnFocus = document.activeElement, opts = {}) {
     this.close(false);
     back = returnFocus;
+    closed = opts.closed || null;
     menu = h("div", { class: "popup-menu context-menu", role: "menu", "aria-label": opts.label || "Commands" });
     fill(menu, entries);
     document.body.append(menu);
@@ -164,6 +169,8 @@ export const contextMenu = {
     this.closeSub(false);
     menu.remove();
     menu = null;
+    closed?.();
+    closed = null;
     if (refocus && back?.isConnected) back.focus({ preventScroll: true });
     back = null;
   },

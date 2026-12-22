@@ -4,7 +4,10 @@
 // they have in common: a line's colour and width (a scale bar's colour and thickness), the
 // outline, and a label's font, size, bold and italic (from a text box's text too). Pictures copy
 // their transparency, border and its outline to pictures.
+// A fused group (fuse.js) has the look it's drawn with, and how its outlines are fused goes with it to
+// other groups that can fuse.
 import { clone, shapeCatalog } from "./util.js";
+import { canFuse, filled, fuseLook, fuseMembers, fusedIn, isLine, roundOf } from "./fuse.js";
 import { bracketStroke, keepBar, setLabelKey, upgradeItems } from "./brackets.js";
 
 const RUN_KEYS = ["font", "size", "bold", "italic", "color", "swatch", "underline"];
@@ -22,9 +25,19 @@ const lineOutline = (o) => {
   return rest;
 };
 
-// An object's style; a group's is its first part's that has one
+// An object's style; a group's is its first part's that has one, or a fused group's the look it's drawn
+// with: {fuse: whether it's fused, its Round joins, whether its lines keep their colours, and their
+// look (null: it has none)} beside that, for other groups
 export function styleOf(it) {
-  if (it.type === "group") return it.items.map(styleOf).find(Boolean) || null;
+  if (it.type === "group") {
+    const parts = fusedIn(it), first = it.items.map(styleOf).find(Boolean) || null;
+    if (!parts) return first && canFuse(it) ? { ...first, fuse: { on: false } } : first;
+    const { edge, fill } = fuseLook(parts, it), line = parts.findLast(isLine), words = parts.map(styleOf).find((st) => st.text);
+    return { object_style: null, stroke: clone(edge?.stroke ?? null), outline: clone(edge?.outline ?? null), fill: clone(fill?.fill ?? null),
+      ...(words ? { text: words.text } : {}),
+      fuse: { on: true, round: roundOf(it), colors: !!it.fuse_colors,
+        lines: line ? { stroke: pick(line.stroke, LINE_KEYS), outline: clone(line.outline ?? null) } : null } };
+  }
   if (it.type === "scalebar") {
     return { kind: "scalebar", bar: pick(it, BAR_KEYS), label: pick(it, LABEL_KEYS), outline: clone(it.outline ?? null),
       stroke: { color: it.color || "#ffffff", width: it.thickness ?? 2, ...(it.swatch ? { swatch: it.swatch } : {}) }, partial: true };
@@ -39,6 +52,7 @@ export function styleOf(it) {
   if (it.type === "shape") {
     st.fill = clone(it.fill ?? null);
     if (it.geom !== "region") st.rounding = it.rounding || 0;
+    if (it.geom === "custom") st.round_joins = it.round_joins || 0;
     const para = it.text?.paragraphs?.find((p) => p.runs?.length);
     if (para) st.text = { run: pick(para.runs[0], RUN_KEYS), para: pick(para, PARA_KEYS) };
   }
@@ -54,7 +68,9 @@ export function applyStyle(it, st) {
   if (it.type === "scalebar") return onScaleBar(it, st);
   if (it.type === "bracket") return onBracket(it, st);
   if (it.type === "group") {
+    if (st.fuse?.on && canFuse(it)) return fuseLike(it, st);
     it.items.forEach((k) => applyStyle(k, st));
+    if (st.fuse && canFuse(it)) delete it.fuse;
     return;
   }
   if (it.type === "picture") {
@@ -86,6 +102,10 @@ export function applyStyle(it, st) {
       if (st.rounding) it.rounding = st.rounding;
       else delete it.rounding;
     }
+    if (st.round_joins !== undefined && it.geom === "custom") {
+      if (st.round_joins) it.round_joins = st.round_joins;
+      else delete it.round_joins;
+    }
     if (st.text) {
       for (const p of it.text?.paragraphs || []) {
         for (const k of PARA_KEYS) {
@@ -104,6 +124,36 @@ export function applyStyle(it, st) {
   if (st.arrow_start !== undefined && takesEnds(it)) {
     it.arrow_start = clone(st.arrow_start);
     it.arrow_end = clone(st.arrow_end);
+  }
+}
+
+// A group fused as another is, with its look: its shapes take the line round that one and its fill,
+// one with no fill staying open unless none has any, and its lines that one's lines' outline and,
+// unless they keep their own, colour (with none there, a line in the old line's colour has the new
+// one's). Each line keeps its thickness, dashes and arrowheads, and a shape with nothing else its
+// line. Whose look it has is Automatic again
+const LINE_KEYS = ["color", "swatch", "opacity"];
+function fuseLike(g, st) {
+  const { round, colors, lines } = st.fuse;
+  g.fuse = true;
+  put(g, "fuse_round", round || null);
+  put(g, "fuse_colors", colors || null);
+  delete g.fuse_line;
+  delete g.fuse_fill;
+  const parts = fuseMembers(g.items), shapes = parts.filter((it) => !isLine(it)), before = fuseLook(parts).edge?.stroke?.color;
+  const open = !shapes.some(filled), now = lines?.stroke || (st.stroke && pick(st.stroke, LINE_KEYS));
+  for (const it of shapes) {
+    delete it.object_style;
+    if (!st.fill || filled(it) || (open && it === shapes.at(-1))) it.fill = clone(st.fill);
+    if (st.stroke || filled(it)) it.stroke = clone(st.stroke);
+    it.outline = clone(st.outline);
+  }
+  for (const it of parts.filter(isLine)) {
+    delete it.object_style;
+    if (lines) it.outline = clone(lines.outline);
+    if (!now || colors || (!lines && it.stroke.color !== before)) continue;
+    const { swatch, ...rest } = it.stroke;   // eslint-disable-line no-unused-vars
+    it.stroke = { ...rest, ...clone(now) };
   }
 }
 
