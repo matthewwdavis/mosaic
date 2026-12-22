@@ -202,6 +202,18 @@ def test_powerpoint_gets_shapes(tmp_path):
     assert len(a) == 4 and all(_differ(x, y, 64) == 0 for x, y in zip(a, b))
 
 
+def test_copied_to_powerpoint_as_shapes(tmp_path):
+    import io
+    from mosaic.assets import AssetCache
+    from mosaic.export.gvmlwriter import write_gvml
+    for c in json.loads(_run("looks")):
+        doc = _doc(c["items"])
+        data, notes = write_gvml(doc, doc["pages"][0], doc["pages"][0]["items"], AssetCache(str(tmp_path / "cache")))
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            xml = "".join(z.read(n).decode() for n in z.namelist() if "/drawing" in n and n.endswith(".xml"))
+        assert "Lines and frame" in xml and "<a:pic" not in xml and not [n for n in notes if "picture" in n], (c, notes)
+
+
 def test_check_measures_its_lines():
     from mosaic.export.preflight import preflight
 
