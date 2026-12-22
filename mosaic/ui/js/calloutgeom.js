@@ -163,6 +163,8 @@ export function placeAt(e, side, share, m, mirror, sharp = false) {
   const c = ps[near].c, off = clamp((d < e.r ? e.r - d : d - (long - e.r)) / e.r, 0, 1), up = Math.sqrt(1 - off * off);
   return spot(ps[near], add(add(c, dir, (d < e.r ? -1 : 1) * off * e.r), n, up * e.r));
 }
+// Which way the side the lines leave from faces (an end with no side facing: across the gap)
+export const sideOut = (e, side, m) => (e.k === "box" && side !== null ? normal(e, side) : m);
 // The share along its side a page point is nearest to (for a handle being dragged)
 export function shareAt(e, side, p, m, mirror) {
   if (e.k === "point") return 0.5;
@@ -322,12 +324,6 @@ function back(p, way) {
   }
   return out;
 }
-// The two lines as paths of their own; meeting at a point, as one, so they turn there with one join
-export function linePaths(g) {
-  const [a, b] = g.lines;
-  if (len(sub(a.from.p, b.from.p)) < 0.02) return [[["M", ...a.to.p], ...back(a.from.p, a.way), ...b.way]];
-  return [a, b].map((l) => [["M", ...l.from.p], ...l.way]);
-}
 // The area between: down one line, along the target's near edge, back up the other and along the source
 export function areaPath(g, s, t) {
   const [a, b] = g.lines;
@@ -339,9 +335,6 @@ export function openPath(g, t) {
   const [a, b] = g.lines, one = len(sub(a.from.p, b.from.p)) < 0.02;
   return [["M", ...a.from.p], ...a.way, ...walk(t, a.to, b.to, true), ...back(b.from.p, b.way), ...(one ? [["Z"]] : [])];
 }
-// The place on an end's outline as mosaic would put a line, as a share along its side (for a handle)
-export const shareOf = (e, side, q, m, mirror) => shareAt(e, side, q.p, m, mirror);
-
 // Points along path commands, for tests and hit tests
 export function samples(cmds, per = 12) {
   const out = [];

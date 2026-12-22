@@ -10,6 +10,7 @@ import { finishEdits } from "./symbols.js";
 import { fitFreehand, moveHandle, moveNode, nearestOn, ringsOf, segments, splitAt, toLocal, toPageOf, toggleSmooth, writeRings } from "./pen.js";
 import { barPreview, beside, followScaleBars, gapEdge, gapHandleAt, keepBar, measuredText, sourceToPage } from "./scalebar.js";
 import { ZOOM_ROUNDING, followZooms, noteZooms } from "./zoom.js";
+import { calloutsIn, carryCallout, followCallouts } from "./callout.js";
 import { followLifted, isLifted, isPlot, lift, noteLifted, plotTexts, plotTextsNow, quadOnPage, remapCopies, shownVariants, textAt } from "./liftedtext.js";
 import { across, bracketGapEdge, bracketStroke, keepBar as keepBracketBar, labelLook, labelRoom, plainOf, setPlainLabel, syncLabels, trimRuns,
   upgradeItems } from "./brackets.js";
@@ -17,7 +18,7 @@ import { applyTextStyle } from "./textstyles.js";
 import { collapsed, formatText, insertText, ordered, paraLength, plainParagraphs, removeRange, sliceText } from "./textformat.js";
 import { SUBSCRIPT, SUPERSCRIPT, canonical, caretElement, fillEditor, lookAt, placeMarker, readEditor, restyle, toPoint, toPosition } from "./richtext.js";
 import {
-  PX_PER_PT, announce, apply, clamp, describeItem, distToSegment, edgeReach, emptyShape, frameMatrix, h, hitItem, invert, isMac,
+  PX_PER_PT, announce, apply, clamp, clone, describeItem, distToSegment, edgeReach, emptyShape, frameMatrix, h, hitItem, invert, isMac,
   itemBBox, itemLabel, itemCorners, itemsBBox, keepFieldKeys, lengthText, lineMidpoints, lineSamples, mul, nearestStretch,
   fmt, pointInPoly, rotate, roundStep, s, shapeCatalog, svgMatrix, translate, uid,
 } from "./util.js";
@@ -2624,6 +2625,8 @@ export const canvas = {
     followScaleBars(items, doc.assets);   // scale bars keep their length and place on their pictures
     syncLabels(items);                    // brackets' labels as their letters; quick-sets changed by hand let go
     followLabels(items);                  // panel labels go with their panels
+    followCallouts(items);                // callouts go from their source to round their panels (callout.js)
+    for (const p of doc.pages) if (p.items !== items && calloutsIn(p.items).some((g) => g.callout.moved)) followCallouts(p.items);   // (a page moved while it wasn't shown)
     const lines = allLines(items).filter((l) => l.start_link || l.end_link);
     for (let pass = 0; pass < 3 && lines.length; pass++) {   // a few rounds for lines attached to lines
       let moved = false;
@@ -3767,6 +3770,10 @@ function resizeCursor(dir, it) {
 }
 
 export function shiftItem(it, orig, dx, dy) {
+  if (orig.callout) {   // (it may be drawn with other objects by now: from those it had)
+    Object.assign(it, { items: clone(orig.items), callout: clone(orig.callout) });
+    carryCallout(it, (f) => shiftItem(f, f, dx, dy));
+  }
   if (it.type === "group") {
     if (it.grid?.origin && orig.grid?.origin) it.grid.origin = [orig.grid.origin[0] + dx, orig.grid.origin[1] + dy];
     it.items.forEach((c, i) => shiftItem(c, orig.items[i], dx, dy));
@@ -3787,6 +3794,7 @@ export function shiftItem(it, orig, dx, dy) {
 export function rotateItem(it, angle, cx, cy) {
   const q = ((angle % 360) + 360) % 360, turn = turner(angle, cx, cy);
   if (it.type === "group") {
+    if (it.callout) carryCallout(it, (f) => rotateItem(f, angle, cx, cy));
     it.items.forEach((k) => rotateItem(k, angle, cx, cy));
     it.rot = turnedBy(it.rot, angle);
     if (it.grid) regrid(it);
@@ -3910,6 +3918,7 @@ function turnBracket(it, quarters, turn) {
 // its order, each part mirrored in its cell
 export function flipItem(it, axis, at) {
   if (it.type === "group") {
+    if (it.callout) carryCallout(it, (f) => flipItem(f, axis, at), { mirror: axis });
     it.items.forEach((k) => flipItem(k, axis, at));
     if (it.rot) it.rot = turnedBy(-it.rot, 0);
     if (it.pivot) it.pivot = it.pivot.map((v, i) => (i === axis ? 1 - v : v));   // (it mirrors with what it's on)
@@ -3980,6 +3989,7 @@ export function scaleItem(it, sx, sy, [fx, fy]) {
 // grid layout's start and gaps scale too, so it comes out the size dragged
 function scaleAbout(it, sx, sy, ax, ay) {
   if (it.type === "group") {
+    if (it.callout) carryCallout(it, (f) => scaleAbout(f, sx, sy, ax, ay), { stretch: [sx, sy] });
     it.items.forEach((k) => scaleAbout(k, sx, sy, ax, ay));
     if (it.grid?.origin) it.grid.origin = [ax + (it.grid.origin[0] - ax) * sx, ay + (it.grid.origin[1] - ay) * sy];
     if (it.grid?.gap) it.grid.gap = [it.grid.gap[0] * sx, it.grid.gap[1] * sy];
@@ -4043,6 +4053,7 @@ export function scaleLooks(it, k) {
   if (it.type === "group") {
     it.items.forEach((c) => scaleLooks(c, k));
     if (it.fuse_round) it.fuse_round = by(it.fuse_round);   // (the corners of its fused outline)
+    for (const key of ["gap", "legs"]) if (it.callout?.from[key]) it.callout.from[key] = by(it.callout.from[key]);
     return;
   }
   const times = (o, key) => { if (o && typeof o[key] === "number") o[key] = by(o[key]); };
@@ -4103,6 +4114,8 @@ export function copyItems(items) {
     remap(it.zoomline, "box");
     remap(it.zoomline, "inset");
     remap(it.attach, "to");   // a label copied with its panel goes with the copy
+    remap(it, "callout_of");   // a callout goes from the copy of what it starts from to those of its panels
+    for (const end of it.callout ? [it.callout.from, it.callout.to] : []) end.on = end.on.map((id) => ids.get(id) || id);
   });
   walk(copies);
   remapCopies(copies, ids, store.doc);   // text lifted out of plots (liftedtext.js)

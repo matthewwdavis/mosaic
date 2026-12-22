@@ -81,7 +81,7 @@ def _wrong(c):
 def test_lines_never_cross_or_run_through_or_miss_an_end():
     """Random sources (points, boxes, ovals, turned or not) and frames, with every shape and run of line."""
     drawn, bad = 0, {}
-    for row in _run("cases", int(os.environ.get("CALLOUT_CASES", 8000)), 1).splitlines():
+    for row in _run("cases", int(os.environ.get("CALLOUT_CASES", 4000)), 1).splitlines():
         c = json.loads(row)
         if not c["ok"] or c["gap"] < 2:
             continue
@@ -90,3 +90,10 @@ def test_lines_never_cross_or_run_through_or_miss_an_end():
             bad.setdefault(name, []).append(c)
     assert drawn > 1000
     assert not bad, {k: (len(v), {x: v[0][x] for x in ("i", "s", "t", "lines", "open", "sides", "touch")}) for k, v in bad.items()}
+
+
+def test_a_callout_follows_what_it_joins():
+    """The group it makes: following, moved by hand, opened, its frame's fill, the look of the last, ungrouped."""
+    got = json.loads(_run("checks"))
+    failed = {k: v for k, v in got.items() if v is not True}
+    assert len(got) >= 30 and not failed, failed

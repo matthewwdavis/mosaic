@@ -1,0 +1,426 @@
+// Callouts: lines that flare from something on the page to a frame round panels, and what's between them.
+//
+// A callout is an ordinary group with a `callout` key. The key holds where it goes, the group's objects
+// how it looks; mosaic redraws the objects from the key after every change (followCallouts, from
+// canvas.followLinks), so a version of mosaic without callouts opens, draws and exports it as the group
+// it is. The key:
+//
+//   kind    "flare": lines flaring to a frame
+//   from    where it starts. on: ids of the objects (none: a place on the page); at: where on them, {k:
+//           point, p: [u, v]} or {k: box or oval, b: [u0, v0, u1, v1]}, in fractions of the object (of a
+//           picture's whole source, so cropping it changes nothing), or null for the whole object; seen:
+//           the end on the page when last drawn (a calloutgeom end), used when nothing's there to start
+//           from; gap: points left between it and the lines; mark (none, dot, ring, outline, bracket, ticks),
+//           legs: how long a bracket's or ticks' ends are
+//   to      where it goes. on: ids of the panels; frame [x, y, w, h], rot, r (its corners' radius, pt),
+//           shape (box or oval); margin [left, top, right, bottom]: how far outside the panels the frame
+//           is; hand: moved by hand, so it no longer follows them; show: whether the frame is drawn;
+//           open: opened between the lines; fill: whether it has a fill
+//   lines   shape, run, bend, opening, shift, leave, land: calloutgeom.between
+//   area    show; angle: the fade's angle as last set, and turn: how far the user turned it from the way
+//           the lines go
+//   side    the frame's side the lines come to (so it only changes when another is clearly nearer)
+//   kept    the looks of objects not drawn now, by what they are
+//
+// Its objects say what they are in `part`: area (the fill between the lines), line1 and line2, frame, open
+// (the lines and the opened frame, one path), mark, fill (the frame's fill, an object of its own: a frame
+// with a fill would swallow the lines when they fuse) and join, a group of the ones that join up, whose
+// Fuse outlines draws them as one. When the callout is over a panel its frame goes round, the fill can't be
+// in it (it would hide the panel): it's then an object beside it, under the lowest of those panels, locked
+// so clicks go through it, with callout_of: the callout's id.
+import { apply, clone, frameMatrix, invert, itemCorners, mul, rotate, scale, smoothSegments, translate, uid } from "./util.js";
+import * as geo from "./calloutgeom.js";
+
+export const KINDS = [["flare", "Flaring lines to a frame"]];   // (zooms, leaders and brackets join these)
+export const LINE = { color: "#000000", width: 0.75, dash: "solid", cap: "round", join: "round", opacity: 1 };
+export const FADE = { color: "#d1d1d1", opacity: 1, gradient: { type: "linear", angle: 0, scaled: false,
+  stops: [{ pos: 0, color: "#d1d1d1", opacity: 0.85 }, { pos: 1, color: "#ffffff", opacity: 0 }] } };
+export const MARGIN = 4, RADIUS = 3;          // a new frame's: how far outside its panels, and its corners (pt)
+export const LEGS = 3;                         // how long a bracket's ends and ticks are (pt)
+const DOT = 1.6, RING = 2.4;                    // the marks' radius on a point (pt)
+const NAMES = { mark2: "Mark", area: "Between the lines", line1: "Line", line2: "Line", frame: "Frame", open: "Lines and frame", mark: "Mark", fill: "Frame fill", join: "Lines and frame" };
+
+const round = (v) => Math.round(v * 1e4) / 1e4 || 0, near = (a, b, tol = 2e-3) => Math.abs(a - b) <= tol;
+const same = (a, b, tol) => !!a && !!b && a.length === b.length && a.every((v, i) => near(v, b[i], tol));
+export const isCallout = (it) => it?.type === "group" && !!it.callout;
+// Every object with the list it's in: [object, list], groups' objects too
+function* listed(items) {
+  for (const it of items) {
+    yield [it, items];
+    if (it.type === "group") yield* listed(it.items);
+  }
+}
+export const calloutsIn = (items) => [...listed(items)].filter(([it]) => isCallout(it)).map(([it]) => it);
+
+// Its objects -----------------------------------------------------------------------------------------
+
+// A callout's object by what it is; `items`: the page's, to find a fill kept beside it
+export function partOf(g, part, items = null) {
+  const inside = [...listed(g.items)].find(([it]) => it.part === part && !it.callout_of)?.[0];
+  return inside || (items && [...listed(items)].find(([it]) => it.callout_of === g.id && it.part === part)?.[0]) || null;
+}
+export const joinOf = (g) => (g.items || []).find((it) => it.part === "join") || null;
+// What an object of it looks like, without where it is
+const LOOKS = ["stroke", "outline", "fill", "arrow_start", "arrow_end", "shadow", "object_style"];
+const looks = (it) => Object.fromEntries(LOOKS.filter((k) => it[k] !== undefined && it[k] !== null).map((k) => [k, clone(it[k])]));
+// A line's look on a closed shape and the other way about: a shape's outline runs on both sides of its line
+const onShape = (look) => (look?.outline && !look.outline.type ? { ...look, outline: { ...look.outline, type: "both_filled" } } : look);
+const onLine = (look) => { if (!look?.outline?.type) return look; const { type, ...outline } = look.outline; return { ...look, outline }; };
+const lineLook = (look) => ({ ...(look?.stroke ? { stroke: clone(look.stroke) } : {}), ...(look?.outline ? { outline: clone(look.outline) } : {}) });
+
+const alike = (a, b) => { const order = (o) => (o && typeof o === "object" ? Object.keys(o).sort().map((k) => [k, order(o[k])]) : o); return JSON.stringify(order(a)) === JSON.stringify(order(b)); };
+
+// The ends --------------------------------------------------------------------------------------------
+
+const level = (rot) => near(((rot || 0) % 90 + 90) % 90, 0, 1e-6) || near(((rot || 0) % 90 + 90) % 90, 90, 1e-6);
+// The box round objects, their lines' own points without their widths, along axes turned by rot: a geometry end
+function boxRound(items, rot = 0) {
+  const back = rotate(-rot);
+  let b = null;
+  const add = (it) => {
+    if (it.hidden) return;
+    if (it.type === "group") { it.items.forEach(add); return; }
+    for (const q of itemCorners(it)) { const [x, y] = apply(back, ...q); b = b ? [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)] : [x, y, x, y]; }
+  };
+  items.forEach(add);
+  if (!b) return null;
+  const e = geo.box([b[0], b[1], b[2] - b[0], b[3] - b[1]], 0, rot);
+  e.c = apply(rotate(rot), ...e.c);
+  return e;
+}
+// An object's rounded corners' radius in points, as the engine draws them
+export function radiusOf(it) {
+  const [, , w, h] = it.frame, m = Math.min(w, h);
+  if (it.type === "picture") return it.mask?.geom === "rect" ? ((it.mask.rounding || 0) * m) / 2 : 0;
+  if (it.geom === "roundRect") return Math.min(it.adj?.adj ?? 0.16667, 0.5) * m;
+  return it.geom === "rect" || !it.geom ? ((it.rounding || 0) * m) / 2 : 0;
+}
+// The outline callout lines start from on a whole object (null: nothing of it shows)
+export function endOf(it) {
+  if (it.type === "group") return boxRound([it], (!it.grid && it.rot) || 0);
+  if (it.type === "line") return boxRound([it]);
+  const rot = it.type === "bracket" || it.geom === "region" ? 0 : it.rot || 0, oval = it.geom === "ellipse" || it.mask?.geom === "ellipse";
+  return oval ? geo.oval(it.frame, rot) : geo.box(it.frame, radiusOf(it), rot);
+}
+// Several objects as one end: along their own sides where they're all turned the same, else level
+function endRound(items) {
+  if (items.length === 1) return endOf(items[0]);
+  const rots = items.map((it) => (it.type === "line" ? null : (!it.grid && it.rot) || 0)).filter((r) => r !== null);
+  const one = rots.length && rots.every((r) => near(r, rots[0], 1e-6)) && !level(rots[0]) ? rots[0] : 0;
+  return boxRound(items, one);
+}
+// From fractions of an object to the page (a picture's: of its whole source, cropped or not)
+export function ownMatrix(it) {
+  if (it.type === "group" || it.type === "line") {
+    const e = endOf(it), [x, y, w, h] = geo.frameOf(e);
+    return mul(frameMatrix([x, y, w, h], e.rot || 0), scale(w || 1, h || 1));
+  }
+  const [, , w, h] = it.frame, [l, t, r, b] = it.type === "picture" ? it.crop || [0, 0, 0, 0] : [0, 0, 0, 0];
+  const [fw, fh] = [w / Math.max(1 - l - r, 1e-6), h / Math.max(1 - t - b, 1e-6)];
+  return mul(mul(frameMatrix(it.frame, it.geom === "region" ? 0 : it.rot || 0, it.flip_h, it.flip_v), translate(-l * fw, -t * fh)), scale(fw || 1, fh || 1));
+}
+// A place on an object for the page point p, and the page's for a place
+export const placeOnItem = (it, p) => ({ k: "point", p: apply(invert(ownMatrix(it)), ...p).map((v) => Math.round(v * 1e6) / 1e6) });
+function areaOnPage(m, { k, b }) {
+  const [p, q, r] = [apply(m, b[0], b[1]), apply(m, b[2], b[1]), apply(m, b[2], b[3])];
+  const mid = [(p[0] + r[0]) / 2, (p[1] + r[1]) / 2], w = Math.hypot(q[0] - p[0], q[1] - p[1]), h = Math.hypot(r[0] - q[0], r[1] - q[1]);
+  let rot = (Math.atan2(q[1] - p[1], q[0] - p[0]) * 180) / Math.PI;
+  if (rot > 90) rot -= 180; else if (rot <= -90) rot += 180;   // (mirrored, it's the same box)
+  return (k === "oval" ? geo.oval : (f, t) => geo.box(f, 0, t))([mid[0] - w / 2, mid[1] - h / 2, w, h], near(rot, Math.round(rot), 1e-7) ? Math.round(rot) : rot);
+}
+// The source's end now, with its mark's room; missing: the objects it was on have gone
+function sourceEnd(from, find) {
+  const on = (from.on || []).map(find).filter(Boolean);
+  if (!on.length) return { end: from.seen || geo.point(0, 0), missing: (from.on || []).length > 0 };
+  if (!from.at || on.length > 1) return { end: endRound(on) || from.seen || geo.point(0, 0) };
+  const m = ownMatrix(on[0]);
+  return { end: from.at.k === "point" ? geo.point(...apply(m, ...from.at.p)) : areaOnPage(m, from.at) };
+}
+const marked = (from, end) => geo.grown(end, Math.max((end.k === "point" ? { dot: DOT, ring: RING }[from.mark] || 0 : 0), from.gap || 0));
+
+// Where a frame following its panels goes: {frame, rot}
+export function fitFrame(items, margin) {
+  const e = endRound(items);
+  if (!e) return null;
+  const [l, t, r, b] = margin, [x, y, w, h] = geo.frameOf(e), rot = level(e.rot) ? 0 : e.rot;
+  const box = rot || !e.rot ? [x, y, w, h] : geo.frameOf(boxRound(items, 0));   // (a quarter turn: level, its margins the page's)
+  const c = apply(rotate(rot), (r - l) / 2, (b - t) / 2), [w1, h1] = [box[2] + l + r, box[3] + t + b];
+  return { frame: [box[0] + box[2] / 2 + c[0] - w1 / 2, box[1] + box[3] / 2 + c[1] - h1 / 2, w1, h1].map(round), rot: round(rot) };
+}
+export const targetEnd = (to) => (to.shape === "oval" ? geo.oval(to.frame, to.rot || 0) : geo.box(to.frame, to.r || 0, to.rot || 0));
+
+// Carried along ---------------------------------------------------------------------------------------
+
+// What moves, turns, mirrors or stretches a callout's group does the same to where it goes: `fn` does it
+// to an object. The frame moved so is the user's (moved: followCallouts sees whether it still goes round
+// its panels, as it does when they were moved with it)
+export function carryCallout(g, fn, { mirror = false, stretch = null } = {}) {
+  const c = g.callout, to = c.to, f = { type: "shape", geom: "rect", frame: [...to.frame], rot: to.rot || 0 };
+  fn(f);
+  c.moved ||= { margin: [...to.margin] };
+  to.frame = f.frame.map(round);
+  to.rot = round(f.rot || 0);
+  const seen = c.from.seen;
+  if (seen) {
+    const s = { type: "shape", geom: "rect", frame: geo.frameOf(seen), rot: seen.rot || 0 };
+    fn(s);
+    const [x, y, w, h] = s.frame, mid = [x + w / 2, y + h / 2];
+    c.from.seen = seen.k === "point" ? geo.point(...mid) : { ...seen, c: mid, w, h, rot: s.rot || 0, ...(seen.r ? { r: Math.min(seen.r, w / 2, h / 2) } : {}) };
+  }
+  if (stretch) {   // (its panels stretched with it: as far outside them as before, in proportion)
+    const [sx, sy] = stretch;
+    to.margin = to.margin.map((v, i) => round(v * (i % 2 ? sy : sx)));
+  }
+  if (mirror !== false) {
+    const [l, t, r, b] = to.margin;
+    to.margin = mirror ? [l, b, r, t] : [r, t, l, b];
+    const swap = (list) => list && [1, 0].map((k) => (Number.isFinite(list[k]) ? 1 - list[k] : null));
+    c.lines = { ...c.lines, ...(c.lines.leave ? { leave: swap(c.lines.leave) } : {}), ...(c.lines.land ? { land: swap(c.lines.land) } : {}),
+      ...(c.lines.shift ? { shift: -c.lines.shift } : {}) };
+    if (c.area.turn) c.area.turn = -c.area.turn;
+    if (Number.isInteger(c.side) && !mirror) c.side = [0, 3, 2, 1][c.side]; else if (Number.isInteger(c.side)) c.side = [2, 1, 0, 3][c.side];
+  }
+}
+
+// Drawing it ------------------------------------------------------------------------------------------
+
+// Page path commands as a freeform's frame and path
+function asPath(cmds, { fill = false, stroke = true } = {}) {
+  const xs = [], ys = [];
+  for (const [, ...v] of cmds) for (let i = 0; i < v.length; i += 2) { xs.push(v[i]); ys.push(v[i + 1]); }
+  const x = round(Math.min(...xs)), y = round(Math.min(...ys)), w = Math.max(round(Math.max(...xs) - x), 1e-3), h = Math.max(round(Math.max(...ys) - y), 1e-3);
+  return { frame: [x, y, w, h], path: { subpaths: [{ w, h, cmds: cmds.map(([op, ...v]) => [op, ...v.map((q, i) => round(q - (i % 2 ? y : x)))]), fill, stroke }] } };
+}
+// A line's points, and the way as path commands for what runs along it. A curved one is a smooth line
+// through a few points of its curve, so it's a line like any other (dashes, arrowheads, PowerPoint)
+function linePoints(l) {
+  if (!l.way.some((c) => c[0] === "C")) return { points: [l.from.p, ...l.way.map((c) => c.slice(-2))], way: l.way };
+  const pts = [l.from.p];
+  for (const c of l.way) {
+    const p = pts[pts.length - 1];
+    if (c[0] === "L") pts.push([(p[0] + c[1]) / 2, (p[1] + c[2]) / 2], c.slice(-2));
+    else for (const q of geo.samples([["M", ...p], c], 10).slice(1)) pts.push(q);
+  }
+  const points = pts.map((p) => p.map(round)).filter((p, i, a) => !i || Math.hypot(p[0] - a[i - 1][0], p[1] - a[i - 1][1]) > 1e-3);
+  return { points, curve: "smooth", way: smoothSegments(points).map(([, b, c, d]) => ["C", ...b, ...c, ...d]) };
+}
+const angleOf = (m) => { const a = (Math.atan2(m[1], m[0]) * 180) / Math.PI; return round(((near(a, Math.round(a), 1e-6) ? Math.round(a) : a) + 360) % 360); };
+// The fade runs the way the lines go, turned from that by as much as the user turned it (area: the key's)
+function fadeAlong(area, it, m) {
+  const g = it.fill?.gradient;
+  if (!g || g.type === "radial") return;
+  if (Number.isFinite(area.angle) && !near(g.angle || 0, area.angle)) area.turn = round((((area.turn || 0) + (g.angle || 0) - area.angle) % 360 + 360) % 360);
+  if (!area.turn) delete area.turn;
+  area.angle = round((angleOf(m) + (area.turn || 0)) % 360);
+  g.angle = area.angle;
+  g.scaled = false;
+}
+// The frame as a shape: its place, turn and corners
+function frameShape(to) {
+  const m = Math.max(Math.min(to.frame[2], to.frame[3]), 1e-6), at = { frame: [...to.frame], rot: to.rot || 0, flip_h: false, flip_v: false };
+  if (to.shape === "oval") return { ...at, geom: "ellipse" };
+  return to.r > 0 ? { ...at, geom: "roundRect", adj: { adj: Math.round(Math.min(to.r / m, 0.5) * 1e6) / 1e6 } } : { ...at, geom: "rect" };
+}
+// The mark on the source, by itself: [[part, type, place, look, whether it's on top of the lines]]
+function markOf(from, end, b, line) {
+  const e = geo.grown(end, from.gap || 0), point = end.k === "point", flat = { rot: 0, flip_h: false, flip_v: false };
+  const circle = (r) => ({ geom: "ellipse", ...flat, frame: [end.c[0] - r, end.c[1] - r, 2 * r, 2 * r].map(round) });
+  if (point) {
+    if (from.mark === "dot") return [["mark", "shape", circle(DOT), { fill: { color: line.stroke.color, opacity: 1 } }, true]];
+    return from.mark === "ring" ? [["mark", "shape", circle(RING), onShape(line)]] : [];
+  }
+  if (from.mark === "outline") {
+    return [["mark", "shape", frameShape({ frame: geo.frameOf(e).map(round), rot: round(e.rot || 0), r: e.r || 0, shape: e.k === "oval" ? "oval" : "box" }), onShape(line)]];
+  }
+  if ((from.mark !== "bracket" && from.mark !== "ticks") || !b.ok) return [];
+  // A bracket along the side that faces the frame, its ends turned back over the source; or just the ends
+  const sides = [0, 1].map((k) => geo.placeAt(e, b.sides.s, k, b.m, false).p), n = geo.sideOut(e, b.sides.s, b.m), legs = from.legs || LEGS;
+  const [p, q] = sides, back = (v) => [v[0] - n[0] * legs, v[1] - n[1] * legs];
+  const pts = (list) => ({ points: list.map((v) => v.map(round)) });
+  return from.mark === "bracket" ? [["mark", "line", pts([back(p), p, q, back(q)]), onLine(line)]]
+    : [["mark", "line", pts([back(p), p]), onLine(line)], ["mark2", "line", pts([back(q), q]), onLine(line)]];
+}
+
+// What the user did to its objects themselves, put in the key: a frame moved, resized or reshaped while
+// editing inside the callout, a fill given to it, an object deleted
+function adoptEdits(c, parts, empty) {
+  const { to, area } = c, frame = parts.get("frame"), kept = c.kept || {};
+  if (empty) return;
+  if (frame && !c.moved) {   // (moved: both went together)
+    if (!same(frame.frame, to.frame) || !near(frame.rot || 0, to.rot || 0)) {
+      Object.assign(to, { frame: frame.frame.map(round), rot: round(frame.rot || 0) });
+      c.moved = { margin: [...to.margin] };
+    } else {
+      if (frame.geom === "ellipse") to.shape = "oval";
+      else if (["rect", "roundRect"].includes(frame.geom)) { delete to.shape; if (!near(radiusOf(frame), to.r || 0, 0.02)) to.r = round(radiusOf(frame)); }
+    }
+  } else if (!frame && to.show !== false && !parts.has("open") && !kept.frame) to.show = false;
+  if (area.show !== false && !parts.has("area") && !kept.area) area.show = false;
+  for (const name of ["frame", "open"]) {
+    const it = parts.get(name);
+    if (!it?.fill) continue;
+    if (parts.has("fill")) parts.get("fill").fill = it.fill; else (c.kept ||= {}).fill = { fill: it.fill };
+    Object.assign(to, { fill: true });
+    it.fill = null;
+  }
+}
+
+// Redraw one callout's objects from its key. find: an object of the page by id; beside: its frame's fill,
+// where it's an object beside it. Gives {fill: the frame's fill, if it has one, to go in it or beside it;
+// under: the panels that has to be under}
+function draw(g, find, beside) {
+  const c = g.callout, { from, to } = c, parts = new Map();
+  for (const [it] of listed(g.items)) if (it.part) parts.set(it.part, it);
+  if (beside) parts.set("fill", beside);
+  if (!c.set) adoptEdits(c, parts, !g.items.length);
+  delete c.set;
+  const kept = (c.kept ||= {});
+
+  // Where it starts and goes
+  const end = sourceEnd(from, find).end;
+  from.seen = { ...end, c: end.c.map(round), ...(end.k === "point" ? {} : { w: round(end.w), h: round(end.h), rot: round(end.rot || 0) }) };
+  const framed = (to.on || []).map(find).filter((it) => it && !it.hidden), moved = c.moved;
+  delete c.moved;
+  if (moved) {   // (moved with its panels, it still goes round them)
+    const fit = framed.length && !to.hand && fitFrame(framed, to.margin);
+    if (!fit || !same(fit.frame, to.frame, 0.02) || !near(fit.rot, to.rot || 0, 0.01)) { if (framed.length) to.hand = true; to.margin = moved.margin; }
+  }
+  if (framed.length && !to.hand) Object.assign(to, fitFrame(framed, to.margin));
+  const s = marked(from, from.seen), t = targetEnd(to), wantOpen = to.show !== false && !!to.open;
+  const b = geo.between(s, t, c.lines, { open: wantOpen, was: c.side }), opened = wantOpen && b.ok;
+  if (b.ok && b.sides.t !== null) c.side = b.sides.t;
+  if (to.rot) g.rot = to.rot; else delete g.rot;
+
+  // Its looks: the lines', and the frame's where it has one of its own (opened, it has the lines')
+  const line = { stroke: clone(LINE), ...lineLook(parts.get("line1") || parts.get("open") || kept.line1) };
+  const frameLook = parts.has("frame") ? lineLook(parts.get("frame")) : kept.frame || null, own = !!frameLook?.stroke && !alike(onLine(frameLook), onLine(line));
+  const join = parts.get("join") || { id: `${g.id}-join`, type: "group", part: "join", name: NAMES.join, fuse: true, ...clone(kept.join || {}), items: [] };
+  const radius = (parts.get("open") ? parts.get("open").round_joins : join.fuse_round) || 0;
+  const used = new Map();
+  // One of its objects, in its place: the one there now, which keeps its id and look, or a new one
+  const part = (name, type, place, look) => {
+    let it = parts.get(name);
+    if (it?.type !== type) it = { id: it?.id || `${g.id}-${name}`, type, part: name, name: NAMES[name], ...clone(kept[name] || look) };
+    for (const k of ["adj", "rounding", "curve", "round_joins"]) if (place[k] === undefined) delete it[k];
+    used.set(name, Object.assign(it, type === "shape" ? { stroke: it.stroke || null, fill: it.fill || null } : { arrow_start: it.arrow_start || null, arrow_end: it.arrow_end || null }, place));
+    return it;
+  };
+  const flat = { geom: "custom", rot: 0, flip_h: false, flip_v: false };
+  const ways = b.ok ? b.lines.map(linePoints) : [], drawn = b.ok ? { ...b, lines: b.lines.map((l, i) => ({ ...l, way: ways[i].way })) } : null;
+  if (b.ok && c.area.show !== false) {
+    fadeAlong(c.area, part("area", "shape", { ...flat, ...asPath(geo.areaPath(drawn, s, t), { fill: true, stroke: false }) }, { fill: FADE }), b.m);
+  }
+  if (to.show !== false && to.fill) part("fill", "shape", { ...frameShape(to), stroke: null }, { fill: { color: "#ffffff", opacity: 1 } });
+  const joined = [], over = [];
+  if (opened) {
+    joined.push(part("open", "shape", { ...flat, ...asPath(geo.openPath(drawn, t)), ...(radius ? { round_joins: radius } : {}) }, line));
+  } else {
+    if (to.show !== false) joined.push(part("frame", "shape", frameShape(to), onShape(line)));
+    for (const k of b.ok ? [0, 1] : []) {
+      joined.push(part(`line${k + 1}`, "line", { points: ways[k].points.map((p) => p.map(round)), ...(ways[k].curve ? { curve: ways[k].curve } : {}) }, onLine(line)));
+    }
+  }
+  for (const [name, type, place, look, top] of markOf(from, from.seen, b, line)) (top ? over : joined).push(part(name, type, place, look));
+  if (radius) join.fuse_round = radius; else delete join.fuse_round;
+
+  // What isn't drawn now keeps its look for when it is; the fill's too, for a copy to make its own
+  for (const name of Object.keys(kept)) if (used.has(name) || name === "join") delete kept[name];
+  for (const [name, it] of parts) if (!used.has(name) && !["join", "open"].includes(name)) kept[name] = looks(it);
+  if (opened) for (const k of ["line1", "line2", ...(own ? [] : ["frame"])]) delete kept[k];   // (closed again, they have the look it has then)
+  if (used.has("fill")) kept.fill = looks(used.get("fill"));
+  // (anything the user put in the callout stays, on top)
+  const extra = g.items.filter((it) => !it.part && it !== join), inside = join.items.filter((it) => !it.part);
+  join.items = [...joined, ...inside];
+  if (!join.items.length) kept.join = Object.fromEntries(["fuse", "fuse_round", "fuse_colors"].filter((k) => join[k] !== undefined).map((k) => [k, join[k]]));
+  if (!Object.keys(kept).length) delete c.kept;
+  g.items = [used.get("area"), join.items.length ? join : null, ...over, ...extra].filter(Boolean);
+  return { fill: used.get("fill") || null, under: framed.map((it) => it.id) };
+}
+
+// Every callout among a page's objects goes where its source and panels are now (canvas.followLinks)
+export function followCallouts(items) {
+  const all = [...listed(items)], beside = new Map(), gone = [];
+  for (const [it, list] of all) if (it.callout_of) { if (beside.has(it.callout_of)) gone.push([it, list]); else beside.set(it.callout_of, [it, list]); }
+  const callouts = all.filter(([it]) => isCallout(it));
+  if (!callouts.length && !beside.size) return;
+  const byId = new Map(all.map(([it]) => [it.id, it])), take = ([it, list]) => { const i = list.indexOf(it); if (i >= 0) list.splice(i, 1); };
+  for (const [g, list] of callouts) {
+    const own = new Set([...listed(g.items)].map(([it]) => it.id)), mine = beside.get(g.id);
+    beside.delete(g.id);
+    own.add(g.id);
+    if (mine) own.add(mine[0].id);
+    const { fill, under } = draw(g, (id) => (own.has(id) ? null : byId.get(id)), mine?.[0]);
+    if (mine) take(mine);
+    if (!fill) continue;
+    // Under the lowest panel it frames, if that's under the callout: else in the callout, under its lines
+    const holds = (it, id) => it.id === id || (it.type === "group" && it.items.some((k) => holds(k, id)));
+    const low = list.findIndex((it) => it !== g && under.some((id) => holds(it, id))), at = list.indexOf(g);
+    if (low >= 0 && low < at) list.splice(low, 0, Object.assign(fill, { locked: true, callout_of: g.id, ...(g.hidden ? { hidden: true } : {}) }));
+    else {
+      for (const k of ["locked", "callout_of", "hidden"]) delete fill[k];
+      g.items.unshift(fill);
+    }
+    if (fill.callout_of && !g.hidden) delete fill.hidden;
+  }
+  [...gone, ...beside.values()].forEach(take);   // (of callouts that have gone)
+}
+
+// What the panel says about one: whether its ends leave room for the lines, and what it started from has gone
+export function calloutState(g, find) {
+  const { from, to, lines, side } = g.callout, src = sourceEnd(from, find);
+  const s = marked(from, src.end), t = targetEnd(to), b = geo.between(s, t, lines, { open: to.show !== false && !!to.open, was: side });
+  return { ok: b.ok, missing: !!src.missing, s, t, b, end: src.end };
+}
+
+// Making one ------------------------------------------------------------------------------------------
+
+// What a new callout copies of one: everything about its look, nothing about where it goes
+export function lookOf(g) {
+  const { from, to, lines, area, kept = {} } = g.callout, join = joinOf(g), parts = {};
+  for (const [name, look] of Object.entries(kept)) if (name !== "join") parts[name] = clone(look);
+  for (const [it] of listed(g.items)) if (it.part && it.part !== "join" && it.part !== "open") parts[it.part] = looks(it);
+  const open = partOf(g, "open"), radius = (open ? open.round_joins : join?.fuse_round) || 0;
+  if (open) parts.line1 = parts.line2 = looks(open);
+  const even = to.margin.every((v) => near(v, to.margin[0], 0.05));
+  return {
+    from: { mark: from.mark || "none", ...(from.legs ? { legs: from.legs } : {}), ...(from.gap ? { gap: from.gap } : {}) },
+    to: { r: to.r || 0, margin: even ? to.margin[0] : MARGIN, ...(to.open ? { open: true } : {}), ...(to.fill ? { fill: true } : {}), ...(to.shape ? { shape: to.shape } : {}) },
+    lines: { shape: lines.shape || "straight", run: lines.run || "near", ...Object.fromEntries(["bend", "opening"].filter((k) => Number.isFinite(lines[k])).map((k) => [k, lines[k]])) },
+    area: { ...(area.show === false ? { show: false } : {}), ...(area.turn ? { turn: area.turn } : {}) },
+    parts, join: { fuse: join ? !!join.fuse : (kept.join?.fuse ?? true), ...(radius ? { fuse_round: radius } : {}) },
+  };
+}
+// The very first: a plain line, a closed frame and a grey fade
+export const PLAIN = { from: { mark: "none" }, to: { r: RADIUS, margin: MARGIN }, lines: { shape: "straight", run: "near" }, area: {}, parts: {}, join: { fuse: true } };
+// The marks an end can have
+export const marksFor = (end) => (end?.k === "point" ? ["none", "dot", "ring"] : ["none", "outline", "bracket", "ticks"]);
+
+// A new callout, for followCallouts to draw. from: {on, at} (or {on: [], seen: an end on the page}); to:
+// {on} (it follows them) or {frame, rot}; look: lookOf another
+export function newCallout({ from, to, kind = "flare" }, look = PLAIN) {
+  const l = { ...PLAIN, ...clone(look) }, point = from.at ? from.at.k === "point" : from.on?.length ? false : from.seen?.k === "point";
+  const marks = marksFor({ k: point ? "point" : "box" });
+  return { id: uid("it"), type: "group", name: "Callout", items: [], callout: {
+    kind,
+    from: { on: from.on || [], at: from.at || null, ...l.from, mark: marks.includes(l.from.mark) ? l.from.mark : "none", ...(from.seen ? { seen: from.seen } : {}) },
+    to: { on: to.on || [], ...l.to, margin: Array(4).fill(l.to.margin ?? MARGIN), frame: to.frame || [0, 0, 1, 1], rot: to.rot || 0, ...(to.on?.length && to.frame ? { hand: true } : {}) },
+    lines: l.lines, area: l.area, kept: { ...l.parts, join: l.join } } };
+}
+
+// Taking one apart ------------------------------------------------------------------------------------
+
+// The plain objects a callout is, to take its place: its lines and frame stay one fused group, so they
+// look the same. `list`: the list it's in (its frame's fill, if that's beside it, becomes an object there)
+export function dissolve(g, list) {
+  const plain = (it) => { for (const k of ["part", "callout_of"]) delete it[k]; if (it.type === "group") it.items.forEach(plain); return it; };
+  const beside = list.find((it) => it.callout_of === g.id);
+  if (beside) delete plain(beside).locked;
+  const out = g.items.flatMap((it) => {
+    const joined = it.part === "join";
+    plain(it);
+    return joined && (!it.fuse || it.items.length < 2) ? it.items : [it];
+  });
+  const i = list.indexOf(g);
+  if (i >= 0) list.splice(i, 1, ...out);
+  return { out, beside: beside || null };
+}
