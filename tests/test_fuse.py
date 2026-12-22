@@ -830,3 +830,249 @@ def test_any_mix_fuses_to_what_its_objects_make(seed):
     for ring in (r for piece in one.get("items", [one]) for sp in custom_paths(piece["path"], *piece["frame"][2:]) for r in fuse._rings(sp.path)):
         assert len(ring) >= 3 and abs(Polygon(ring).area) > 0.001 * Polygon(ring).length > 0.00003
     assert paths({**whole, "fuse_round": 2})
+
+
+# Whose look, each line's colour, Make permanent, and round joins on a freeform -----------------
+
+
+def coloured():
+    """A line and an arrow in colours of their own that run into a box, under it."""
+    (l, a, b) = mix()
+    l["stroke"]["color"], a["stroke"]["color"] = "#d55e00", "#0072b2"
+    return [l, a, b]
+
+
+def painted_in(prims, color):
+    return ink([p for p in prims if isinstance(p, DrawPath) and (p.fill or p.stroke).color == color])
+
+
+def same(a, b, tol=0.01):
+    return a.symmetric_difference(b).buffer(-tol).is_empty
+
+
+def test_the_look_of_the_ones_named():
+    low = box("low", 30, 40, 40, 40, fill={"color": "#56b4e9"}, stroke=stroke(2, "#009e73"))
+    items = [*mix()[:2], low, mix()[2]]
+    auto = paths(group(*items))
+    assert fused_look(auto)[1:] == ("#ffd700", ("#000000", 0.5))
+    assert fused_look(paths(group(*items, fuse_line="low")))[1:] == ("#ffd700", ("#009e73", 2.0))
+    assert fused_look(paths(group(*items, fuse_fill="low")))[1:] == ("#56b4e9", ("#000000", 0.5))
+    # The one it has anyway, one that's gone, and one with none to give change nothing
+    for pick in ({"fuse_line": "b", "fuse_fill": "b"}, {"fuse_line": "gone", "fuse_fill": "gone"}, {"fuse_fill": "l"}, {"fuse_line": ["b"]}):
+        assert repr(paths(group(*items, **pick))) == repr(auto), pick
+    # It stays with the object, wherever that is among them, or in a group of its own
+    for order in ([low, *items[:2], items[3]], [items[0], {"id": "in", "type": "group", "items": [low, items[1]]}, items[3]]):
+        assert fused_look(paths(group(*order, fuse_line="low", fuse_fill="low")))[1:] == ("#56b4e9", ("#009e73", 2.0))
+
+
+def test_a_lines_look_round_shapes_if_its_the_one_named():
+    line_ = line("l", (20, 60), (70, 60), width=3, outline={"color": "#d55e00", "width": 1})
+    drawn = paths(group(line_, box("b", 50, 45), fuse_line="l"))   # (its line, and its outline round that)
+    assert painted_in(drawn, "#ffd700").area > 1000 and painted_in(drawn, "#000000").buffer(-1.9).is_empty
+    assert painted_in(drawn, "#d55e00").bounds == pytest.approx((19, 42.5, 92.5, 77.5), abs=0.01)
+    assert not painted_in(paths(group(line_, box("b", 50, 45))), "#d55e00").area
+
+
+@pytest.mark.parametrize("radius", [0, 5])
+def test_each_line_in_its_own_colour_inside_the_same_outline(radius):
+    how = {"fuse_round": radius} if radius else {}
+    plain, own = paths(group(*coloured(), **how)), paths(group(*coloured(), fuse_colors=True, **how))
+    assert same(ink(plain), ink(own)) and plain[-1].path.to_svg(3) == own[-1].path.to_svg(3)   # (the line round it all)
+    left, right, middle = (painted_in(own, c) for c in ("#d55e00", "#0072b2", "#ffd700"))
+    assert left.covers(shapely_box(21, 58.5, 49, 61.5)) and right.covers(shapely_box(91, 58.5, 140, 61.5))
+    # The box is whole, over them: they stop at its edge, corners rounded by Round joins theirs
+    order = [p.fill.color for p in own if p.fill]
+    assert same(middle, shapely_box(50, 45, 90, 75)) and order.index("#ffd700") == 2
+    if radius:
+        assert left.covers(Point(49.5, 57)) and not ink([own[0]]).covers(Point(45, 45))
+
+
+def test_lines_already_in_that_colour_are_drawn_as_without():
+    items = mix()
+    for it in items[:2]:
+        it["stroke"]["color"] = "#FFD700"
+    assert repr(paths(group(*items, fuse_colors=True))) == repr(paths(group(*items)))
+    lines = [line("a", (10, 10), (60, 60)), line("b", (60, 10), (10, 60))]
+    assert repr(paths(group(*lines, fuse_colors=True))) == repr(paths(group(*lines)))
+
+
+def test_where_lines_in_their_own_colours_meet():
+    def two(p, q, w=4, z=4, **kw):
+        a, b = line("a", *p, width=w), line("b", *q, width=z)
+        a["stroke"].update(color="#d55e00", **kw)
+        b["stroke"].update(color="#0072b2")
+        return [a, b]
+    # At one point: along the middle of the angle, whichever is on top
+    for flip in (False, True):
+        pair = two(((10, 60), (40, 20)), ((40, 20), (70, 60)))
+        own = paths(group(*(pair[::-1] if flip else pair), fuse_colors=True))
+        over = [painted_in([p], p.fill.color) for p in own]
+        seen = {own[1].fill.color: over[1], own[0].fill.color: over[0].difference(over[1])}
+        assert seen["#d55e00"].intersection(shapely_box(40.02, 0, 80, 80)).area < 0.05
+        assert seen["#0072b2"].intersection(shapely_box(0, 0, 39.98, 80)).area < 0.05
+    # On another's side: up to its edge. Crossing: the top one's over the other
+    own = paths(group(*two(((10, 40), (90, 40)), ((50, 80), (50, 40)), 6, 4), fuse_colors=True))
+    assert same(painted_in(own, "#0072b2"), shapely_box(48, 43, 52, 80)) and same(painted_in(own, "#d55e00"), shapely_box(10, 37, 90, 43))
+    own = paths(group(*two(((10, 40), (90, 40)), ((50, 80), (50, 10))), fuse_colors=True))
+    assert same(painted_in(own, "#0072b2"), shapely_box(48, 10, 52, 80)) and own[-1].fill.color == "#0072b2"
+    # See-through, one is cut off where another is, so neither shows through it
+    own = paths(group(*two(((10, 40), (90, 40)), ((50, 80), (50, 10)), opacity=0.5), fuse_colors=True))
+    assert painted_in(own, "#d55e00").intersection(painted_in(own, "#0072b2")).area < 0.01
+
+
+def test_a_callouts_lines_in_their_own_colours_still_join_its_frame():
+    rim = {"color": "#000000", "width": 1}
+    items = [box("f", 60, 20, 60, 80, fill={"color": "#ffffff"}, stroke=stroke(2, "#cccccc"), outline={**rim, "type": "both_filled"}),
+             line("a", (10, 60), (61, 21), width=2, outline=rim), line("b", (10, 62), (61, 99), width=2, outline=rim)]
+    items[1]["stroke"]["color"], items[2]["stroke"]["color"] = "#d55e00", "#009e73"
+    plain, own = paths(group(*items)), paths(group(*items, fuse_colors=True))
+    assert same(ink(plain), ink(own), 0.02)
+    assert [p.fill.color for p in own] == ["#ffffff", "#000000", "#d55e00", "#009e73", "#cccccc"]
+    assert [p.path.to_svg(3) for p in own[:2]] == [p.path.to_svg(3) for p in plain[:2]]
+    # Each is measured as a line by Check
+    found = next(p for p in fuse.parts(group(*items, fuse_colors=True)) if p["id"] == "g")["items"]
+    assert [p.get("lines") for p in found] == [None, [1.0], [2.0], [2.0], [2.0]]
+
+
+def test_the_edge_of_it_all():
+    got = fuse.outline(group(*mix()))
+    area = unary_union([Polygon(r) for r in fuse._rings(got)])
+    # (the edge its one freeform has, and as far out as Round joins makes it)
+    assert same(area, unary_union(rings(fuse.parts(group(*mix()))[0])))
+    assert same(unary_union([Polygon(r) for r in fuse._rings(fuse.outline(group(*mix(), fuse_round=4)))]), unary_union(rings(fuse.parts(group(*mix(), fuse_round=4))[0])))
+    # A callout's: the middle of its frame's line, and round the lines that join it
+    frame = box("f", 60, 20, 60, 80, fill={"color": "#ffffff"}, stroke=stroke(2), outline={"color": "#000000", "width": 1, "type": "both_filled"})
+    flared = fuse.outline(group(frame, line("a", (10, 60), (80, 60), width=4, outline={"color": "#000000", "width": 1})))
+    assert same(unary_union([Polygon(r) for r in fuse._rings(flared)]), unary_union([shapely_box(60, 20, 120, 100), shapely_box(10, 58, 60, 62)]))
+    # Round the box half its line's width in from what's painted, and as far round the lines (the arrow's sharp tip aside)
+    assert same(area.buffer(0.25, join_style="mitre").intersection(shapely_box(0, 0, 130, 100)), ink(paths(group(*mix()))).intersection(shapely_box(0, 0, 130, 100)), 0.02)
+    assert fuse.outline({**group(*mix()), "fuse": False}) is None and fuse.outline(group(box("b", 0, 0))) is None
+    turned = fuse.outline(group(*[{**it, "rot": 30} if it["type"] == "shape" else it for it in mix()]))
+    assert turned and got.to_svg(2) != turned.to_svg(2)
+
+
+@pytest.mark.parametrize("how", [{}, {"fuse_round": 4}, {"fuse_colors": True}, {"fuse_line": "l", "fuse_colors": True, "fuse_round": 2}])
+def test_made_permanent_it_draws_the_same(how):
+    label = {"paragraphs": [{"align": "ctr", "runs": [{"t": "Gene", "font": "Helvetica", "size": 8, "color": "#000000"}]}]}
+    text = {"id": "t", "type": "shape", "geom": "rect", "textbox": True, "frame": [0, 0, 40, 12], "rot": 0, "text": label}
+    for items in (coloured(), [*coloured()[:2], {**coloured()[2], "text": label}, text], [{"id": "in", "type": "group", "rot": 0, "items": coloured()[:2]}, coloured()[2]]):
+        g = group(*items, name="Mine", rot=20, **how)
+        before = copy.deepcopy(g)
+        plain = fuse.permanent(g)
+        assert g == before and "fuse" not in json.dumps(plain) and '"lines"' not in json.dumps(plain)
+        assert repr(paths(plain)) == repr(paths(g)) and plain["name"] == "Mine"
+        assert Api().fuse_permanent(g) == plain
+        ids = [it.get("id") for it in plain.get("items", [])]
+        assert "g" not in ids and len({i for i in ids if i}) == len([i for i in ids if i])   # (the new ones get theirs in the editor)
+        if plain["type"] == "shape":
+            assert plain["geom"] == "custom" and plain["rot"] == 0 and text not in items and not how.get("fuse_colors")
+        else:
+            assert plain["rot"] == 20 and all(it["type"] == "shape" for it in plain["items"])
+
+
+def test_made_permanent_with_what_doesnt_fuse_and_an_area_fill():
+    fill = {"id": "r", "type": "shape", "geom": "region", "frame": [10, 20, 60, 80], "rot": 0, "stroke": None, "fill": {"color": "#88ccee"},
+            "region": {"items": ["a", "b", "f"], "seed": [0.8, 0.5]}}
+    bar = {"id": "bar", "type": "scalebar", "frame": [0, 0, 20, 2], "length": 1, "unit": "mm"}
+    frame = box("f", 60, 20, 60, 80, fill={"color": "#ffffff"}, stroke=stroke(2))
+    g = group(frame, fill, line("a", (10, 60), (61, 21), width=2), line("b", (10, 60), (61, 99), width=2), bar)
+    plain = fuse.permanent(g)
+
+    def drawn(it):
+        resolver = Resolver({"assets": {}})
+        resolver.use_page([it])
+        return [q for p in resolver.resolve(it).prims for q in (p.prims if isinstance(p, DrawGroup) else [p]) if isinstance(q, DrawPath)]
+    assert [(p.path.to_svg(3), p.stroke, p.fill and p.fill.color) for p in drawn(plain)] == [(p.path.to_svg(3), p.stroke, p.fill and p.fill.color) for p in drawn(g)]
+    assert [it["type"] for it in plain["items"]].count("scalebar") == 1
+    assert "region" not in json.dumps(plain) and plain["items"][-1] == bar
+    assert fuse.permanent({**g, "fuse": False}) is None and fuse.permanent(group(box("b", 0, 0), bar)) is None
+
+
+def freeform(points, **kw):
+    cmds = [["M" if i == 0 else "L", *p] for i, p in enumerate(points)] + [["Z"]]
+    return {"id": "p", "type": "shape", "geom": "custom", "frame": [20, 20, 100, 100], "rot": 0, "fill": {"color": "#ffd700"}, "stroke": stroke(1),
+            "path": {"subpaths": [{"w": 100, "h": 100, "cmds": cmds, "fill": True, "stroke": True}]}, **kw}
+
+
+ELL = [(0, 0), (40, 0), (40, 60), (100, 60), (100, 100), (0, 100)]
+
+
+def test_a_freeforms_inward_corners_rounded():
+    sharp, soft = paths(freeform(ELL)), paths(freeform(ELL, round_joins=10))
+    added = ink(soft).difference(ink(sharp))
+    # One corner filled, the rest as they were: what a 10 pt arc leaves of a 10 pt square, at the line's middle
+    assert soft[0].path.to_svg(3).count("C") in (1, 2) and ink(sharp).difference(ink(soft)).area < 1e-3
+    area = Polygon(fuse._rings(soft[0].path)[0]).area - Polygon(fuse._rings(sharp[0].path)[0]).area
+    assert area == pytest.approx(100 * (1 - math.pi / 4), abs=0.05) and added.centroid.distance(Point(62, 78)) < 3
+    assert all(r in (None, 0) or repr(paths(freeform(ELL, round_joins=r))) != repr(sharp) for r in (0, None, 1))
+    for r in (0, -3, None, "x", float("nan")):
+        assert repr(paths(freeform(ELL, round_joins=r))) == repr(sharp), r
+    # Too large for the corner it's as round as it can be, and nothing breaks
+    assert ink(paths(freeform(ELL, round_joins=500))).area > ink(soft).area
+    # Only a freeform has it: a ready-made shape's own drawing doesn't change
+    assert repr(paths(box("b", 0, 0, geom="star5", round_joins=5))) == repr(paths(box("b", 0, 0, geom="star5")))
+
+
+def test_a_freeform_is_rounded_as_what_it_was_made_of_would_be():
+    from mosaic.pathfinder import combine
+    a, b = box("a", 20, 40, 100, 30, stroke=stroke(1)), box("b", 55, 10, 30, 100, stroke=stroke(1))
+    one, live = {**combine([a, b], "unite"), "round_joins": 6}, group(a, b, fuse_round=6)
+    assert same(ink(paths(one)), ink(paths(live)), 0.005)
+    # So are a hole's corners, all inward ones, and one drawn as two shapes that cross
+    hole = freeform([(0, 0), (100, 0), (100, 100), (0, 100)])
+    hole["path"]["subpaths"][0]["cmds"] += [["M", 30, 30], ["L", 30, 70], ["L", 70, 70], ["L", 70, 30], ["Z"]]
+    d = paths({**hole, "round_joins": 5})[0].path
+    assert [s.to_svg(1).count("C") > 0 for s in d.subpaths()] == [False, True]
+    # A line in it that doesn't close stays
+    hole["path"]["subpaths"][0]["cmds"] += [["M", 0, 50], ["L", 20, 50], ["L", 20, 80]]
+    assert "M20 70L40 70L40 100" in paths({**hole, "round_joins": 5})[0].path.to_svg(1)
+
+
+def test_a_rounded_freeform_everywhere(cache, tmp_path):
+    from mosaic import connect
+    from mosaic.resolve import item_area, shape_outline
+    it = freeform(ELL, round_joins=12, rot=25, flip_h=True)
+    want = [p.path.to_svg(2) for p in paths(it)]
+    assert item_area(it)[0][0].to_svg(2) == want[0] and shape_outline(it)["fill"][0].count("C") in (1, 2)
+    assert connect.shape_sites(it)
+    # PowerPoint gets it as drawn, and so does a fused group it's in
+    doc = page_with(it)
+    export_document(doc, str(tmp_path / "f"), formats=("pptx", "pdf", "svg"), cache=cache)
+    with zipfile.ZipFile(tmp_path / "f.pptx") as z:
+        xml = etree.fromstring(z.read("ppt/slides/slide1.xml"))
+    assert len(xml.findall(f".//{A}custGeom")) == 1 and xml.findall(f".//{A}cubicBezTo")
+    back, _ = import_pptx(str(tmp_path / "f.pptx"))[:2]
+    assert same(ink(paths(back["pages"][0]["items"][0])), ink(paths(it)), 0.05)
+    assert (tmp_path / "f.svg").read_text().count("C") >= 1
+    fused_ = group(it, line("l", (0, 100), (30, 100)))
+    assert ink(paths(fused_)).covers(ink(paths(it)).buffer(-0.05))
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_any_mix_keeps_its_outline_whatever_its_colours(seed):
+    R = random.Random(seed)
+    items = []
+    for i in range(R.randint(2, 5)):
+        x, y = R.uniform(0, 80), R.uniform(0, 80)
+        if R.random() < 0.6:
+            items.append(line(f"m{i}", (x, y), (R.uniform(0, 120), R.uniform(0, 120)), width=R.choice([1, 2, 5]), arrow_end=R.choice([None, HEAD])))
+            items[-1]["stroke"].update(color=R.choice(["#d55e00", "#0072b2", "#009e73"]), opacity=R.choice([1, 1, 0.5]))
+        else:
+            items.append(box(f"m{i}", x, y, geom=R.choice(["rect", "ellipse", "triangle"]), rot=R.choice([0, 30]), fill=R.choice([{"color": "#ffd700"}, None])))
+    how = {"fuse_round": R.choice([0, 0, 3]), "fuse_line": R.choice([None, "m0"])}
+    g = group(*items, **how)
+    assert same(ink(paths(g)), ink(paths({**g, "fuse_colors": True})), 0.02)
+    plain = fuse.permanent({**g, "fuse_colors": True})
+    assert plain and repr(paths(plain)) == repr(paths({**g, "fuse_colors": True}))
+
+
+def test_round_joins_keep_what_meets_at_a_point():
+    # Two diamonds corner to corner, in one outline that touches itself there, and a bar on the first
+    diamonds = Path([("M", 0, 20), ("L", 20, 0), ("L", 40, 20), ("L", 60, 0), ("L", 80, 20), ("L", 60, 40), ("L", 40, 20), ("L", 20, 40), ("Z",)])
+    bar = Path([("M", 0, 15), ("L", 40, 15), ("L", 40, 10), ("L", 0, 10), ("Z",)])
+    each = [make_valid(Polygon(fuse._rings(p)[0])) for p in (diamonds, bar)]
+    whole = Path([("M", 0, 20), ("L", 5, 15), ("L", 0, 15), ("L", 0, 10), ("L", 10, 10), ("L", 20, 0), ("L", 30, 10), ("L", 40, 10), ("L", 40, 15),
+                  ("L", 35, 15), ("L", 40, 20), ("L", 60, 0), ("L", 80, 20), ("L", 60, 40), ("L", 40, 20), ("L", 20, 40), ("Z",)])
+    got = unary_union([make_valid(Polygon(r)) for r in fuse._rings(fuse.rounded(whole, each, 1.0))])
+    assert unary_union(each).difference(got).area < 0.01 and got.area > unary_union(each).area + 0.3
+    assert got.contains(Point(60, 20))

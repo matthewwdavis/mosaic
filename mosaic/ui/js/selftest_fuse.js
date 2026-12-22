@@ -5,7 +5,7 @@
 import { rpc } from "./api.js";
 import { canvas, findDeep, turnMiddle, turnedFrame } from "./canvas.js";
 import { inspector } from "./inspector.js";
-import { fusedId } from "./fuse.js";
+import { fusedId, roundOf } from "./fuse.js";
 import { store } from "./store.js";
 import { itemsBBox } from "./util.js";
 import { tipOf } from "../../labapp/tips.js";
@@ -55,8 +55,8 @@ export async function fuseChecks(app, h) {
   const g = store.selected()[0];
   check(g?.type === "group" && g.fuse === true && g.items.map((x) => x.id).join() === "fuL,fuA,fuB" && box()?.checked,
     "switched on, they're a group with its outlines fused, still three objects, the switch ticked", JSON.stringify(g?.items?.map((x) => x.id)));
-  check(/fill and line of (“Gene”|Rectangle)/.test(document.querySelector("#inspector .fuse-strip .hint")?.textContent || ""), "the properties name the object whose look it has",
-    document.querySelector("#inspector .fuse-strip .hint")?.textContent);
+  check(/fill and line of (“Gene”|Rectangle)/.test(document.querySelector("#inspector .fuse-section .fuse-look")?.textContent || ""), "the properties name the object whose look it has",
+    document.querySelector("#inspector .fuse-section .fuse-look")?.textContent);
   // 3. One outline is drawn, in the look of the one on top, where its objects were; their own drawings don't show, their text does
   const paths = [...one(g).querySelectorAll("path")];
   check(paths.length === 2 && new Set(paths.map((p) => p.getAttribute("d"))).size === 1 && (paths[0].getAttribute("d").match(/M/g) || []).length === 1
@@ -117,7 +117,7 @@ export async function fuseChecks(app, h) {
   const outlined = colour(), open = one(g).querySelectorAll("path").length;
   store.select(["fuL"]);
   box();   // (the panel as it is now)
-  const says = document.querySelector("#inspector .fuse-strip .hint")?.textContent || "";
+  const says = document.querySelector("#inspector .fuse-section .fuse-look")?.textContent || "";
   store.select([]);
   await click([122, 107]);
   check(/fill:#ffd700/.test(plain) && /fill:#000000/.test(outlined) && /stroke:none|^(?!.*stroke:)/.test(outlined) && open === 1 && !store.selection.length,
@@ -190,6 +190,238 @@ export async function fuseChecks(app, h) {
   store.select([]);
   await turnedChecks(app, h);
   await calloutChecks(app, h);
+  await panelChecks(app, h);
+  await roundShapeChecks(app, h);
+}
+
+// The Fuse panel, under whichever tab is open: ticking Fuse outlines opens it and goes to it; whose
+// look the outline has, the lines' own colours, the look copied to other groups, and Make permanent
+async function panelChecks(app, h) {
+  const { until, settle, out, pointer, screenOf } = h;
+  const check = (ok, name, detail = "") => h.check(ok, name, String(detail).replace(/"/g, "'"));
+  const head = { type: "triangle", w: "med", len: "med" }, side = inspector.root, pane = document.getElementById("inspector");
+  store.setDoc(await rpc("new_document"));
+  canvas.fit();
+  store.update("Objects", (doc) => doc.pages[store.pageIndex].items.push(
+    line("fpL", [[60, 120], [130, 120]], 6, { stroke: stroke(6, "#d55e00") }),
+    line("fpA", [[160, 120], [260, 120]], 6, { stroke: stroke(6, "#0072b2"), arrow_end: head }),
+    rect("fpU", 90, 100, 40, 40, { fill: { color: "#56b4e9", opacity: 1 }, stroke: stroke(2, "#009e73") }), rect("fpB", 120, 95, 60, 50),
+    { id: "fpG2", type: "group", name: "", items: [line("fpL2", [[60, 300], [130, 300]], 3), rect("fpB2", 120, 280, 60, 40, { fill: { color: "#ffffff", opacity: 1 } })] },
+    rect("fpFar", 300, 300, 40, 30)), { select: ["fpL", "fpA", "fpU", "fpB"] });
+  await settle();
+  const it = (id) => findDeep(store.items(), id), one = (g) => canvas.els.get(fusedId(g))?.g, g = () => it(gid);
+  const draw = () => { inspector.render(); return side.querySelector(".fuse-section"); };
+  const styles = (x = g()) => [...one(x).querySelectorAll("path")].map((p) => p.getAttribute("style"));
+  const fills = (x) => styles(x).map((v) => v.match(/fill:([^;]+)/)?.[1]).filter((v) => v !== "none"), lines = (x) => styles(x).map((v) => v.match(/stroke:([^;]+)/)?.[1]).filter((v) => v && v !== "none");
+  const engine = async (x = g()) => (await rpc("resolve", {}, [x], [], []))[0].svg.includes(one(x).querySelector("path").getAttribute("d"));
+  const choose = (field) => [...draw().querySelectorAll(".field")].find((f) => f.querySelector("label")?.textContent === field);
+  const press = (name) => [...draw().querySelectorAll("button")].find((b) => b.textContent === name).click();
+  const menu = () => document.querySelector(".context-menu"), entries = () => [...menu().querySelectorAll(".menu-item")];
+  let gid = null;
+
+  // 1. For what could be fused: last in the panel, under the open tab, saying how; the strip above the tabs is the tick alone
+  await app.savePrefs({ inspector_closed: ["Fuse"] });
+  const idle = draw();
+  check(idle && !side.querySelector(".fuse-section ~ *") && idle.previousElementSibling.matches(".insp-panel") && idle.querySelector(".hint")
+    && !idle.querySelector("input, button") && !idle.open, "what could be fused has a Fuse panel, the last one, folded as it was left, saying where the switch is", idle?.textContent);
+  const strip = side.querySelector(".fuse-strip");
+  check(strip.children.length === 1 && !strip.querySelector(".hint") && strip.getBoundingClientRect().height < 45, "the switch above the tabs is one line", strip.getBoundingClientRect().height);
+  store.select(["fpFar"]);
+  check(!draw(), "one shape on its own has no Fuse panel");
+
+  // 2. Ticked: fused, the panel open and in view
+  store.select(["fpL", "fpA", "fpU", "fpB"]);
+  draw();
+  pane.style.maxHeight = "340px";   // (too little for it all)
+  side.scrollTop = 0;
+  side.querySelector(".fuse-strip input").click();
+  inspector.render();
+  await until(() => one(store.selected()[0] || { id: "" })?.firstChild);
+  gid = store.selection[0];
+  const now = side.querySelector(".fuse-section"), top = now.getBoundingClientRect().top, under = side.querySelector(".insp-head").getBoundingClientRect().bottom;
+  const end = side.scrollTop + side.clientHeight >= side.scrollHeight - 2;
+  check(g()?.fuse && now.open && side.scrollTop > 0 && top > under - 2 && (end || top < under + 12) && !(app.prefs.inspector_closed || []).includes("Fuse"),
+    "ticking Fuse outlines opens the Fuse panel and brings it into view", `${now.open} ${side.scrollTop} ${top} ${under} ${end}`);
+  const at = side.scrollTop;
+  inspector.render();
+  check(Math.abs(side.scrollTop - at) < 2, "and it stays put when the panel's drawn again", `${at} ${side.scrollTop}`);
+  side.querySelector(".fuse-section .fuse-round input").click();
+  inspector.render();
+  const [rounded, held] = [roundOf(g()), Math.abs(side.scrollTop - at) < 2];
+  side.querySelector(".fuse-section .fuse-round input").click();
+  inspector.render();
+  check(rounded > 0 && !roundOf(g()) && held && Math.abs(side.scrollTop - at) < 2, "and when a setting in it is changed", `${rounded} ${at} ${side.scrollTop}`);
+  pane.style.maxHeight = "";
+  const bare = [...draw().querySelectorAll(".field, button.btn")].filter((el) => !tipOf(el)?.desc).map((el) => el.textContent);
+  check(!bare.length, "every control in it has a callout", bare.join(" | "));
+
+  // 3. Whose look: the group's objects by name, front first, Automatic to start
+  const auto = one(g()).innerHTML, lineFrom = choose("Line from").querySelector("button");
+  check(lineFrom.textContent.includes("Automatic") && choose("Fill from").querySelector("button").textContent.includes("Automatic"), "Line from and Fill from start as Automatic");
+  lineFrom.click();
+  const said = entries().map((b) => b.querySelector(".menu-label").textContent);
+  check(said.join("|") === "Automatic|Rectangle (1)|Rectangle (2)|Arrow|Line", "Line from lists the group's objects, front first", said.join("|"));
+  entries()[2].focus();
+  const peek = canvas.overlay.querySelector(".peek")?.getBoundingClientRect(), [px, py] = screenOf(90, 100);
+  entries()[4].focus();
+  const peekLine = !!canvas.overlay.querySelector(".peek-line") && !canvas.overlay.querySelector(".peek");
+  check(peek && Math.abs(peek.left - px) < 8 && Math.abs(peek.top - py) < 8 && peekLine, "each is shown on the page as it's pointed at", `${JSON.stringify(peek)} ${px},${py} ${peekLine}`);
+  entries()[2].click();
+  await settle();
+  check(!canvas.overlay.querySelector(".peek, .peek-line") && g().fuse_line === "fpU" && lines().join() === "#009e73" && /stroke-width:2;/.test(styles().at(-1)) && fills().join() === "#ffd700" && await engine(),
+    "chosen, its line goes round them all, the fill staying the top one's, as the exports draw it", styles().join(" | "));
+  choose("Fill from").querySelector("button").click();
+  const off = entries().filter((b) => b.getAttribute("aria-disabled")).map((b) => b.textContent.replace(/^✓/, ""));
+  entries()[2].click();
+  await settle();
+  check(off.length === 2 && off.every((t) => /a line has no fill to give/.test(t)) && g().fuse_fill === "fpU" && fills().join() === "#56b4e9", "Fill from has the fill; a line has none to give, and says so", `${off} ${fills()}`);
+  check(/fill and line of Rectangle/.test(draw().querySelector(".fuse-look").textContent), "the panel says whose it is", draw().querySelector(".fuse-look").textContent);
+  // It stays with the object as it's reordered, and goes back to Automatic while the object isn't there
+  const kids = () => findDeep(store.doc.pages[store.pageIndex].items, gid).items;
+  store.update("To the front", () => { const k = kids(); k.push(...k.splice(2, 1)); });
+  await settle();
+  const moved = fills().join();
+  store.update("Out", () => { const k = kids(); k.splice(k.findIndex((x) => x.id === "fpU"), 1); });
+  await settle();
+  const gone = `${fills()} ${lines()} ${choose("Line from").querySelector("button").textContent}`;
+  store.undo();
+  store.undo();
+  await settle();
+  check(moved === "#56b4e9" && /^#ffd700 #000000/.test(gone) && /Automatic/.test(gone) && fills().join() === "#56b4e9", "it's the same object's look wherever it is among them, Automatic if it leaves, and its own again after undo", `${moved} | ${gone}`);
+  store.select([gid]);
+  app.run("duplicate");
+  await settle();
+  const twin = store.selected()[0];
+  check(twin.fuse_line === twin.items[2].id && twin.fuse_line !== "fpU" && twin.fuse_fill === twin.items[2].id, "a duplicate has its own copy of that object's look", `${twin.fuse_line} ${twin.items.map((x) => x.id)}`);
+  store.undo();
+  await settle();
+  store.select([gid]);
+  for (const what of ["Line from", "Fill from"]) { choose(what).querySelector("button").click(); entries()[0].click(); await settle(); }
+  check(!("fuse_line" in g()) && !("fuse_fill" in g()) && one(g()).innerHTML === auto, "Automatic again, it's as it was");
+
+  // 4. Each line in its own colour
+  const keep = () => [...draw().querySelectorAll(".field.check")].find((f) => /Keep each/.test(f.textContent)).querySelector("input");
+  const edge = styles().length && [...one(g()).querySelectorAll("path")].at(-1).getAttribute("d");
+  check(!keep().checked, "Keep each line's colour is off to start");
+  keep().click();
+  await settle();
+  check(g().fuse_colors === true && keep().checked && ["#d55e00", "#0072b2", "#ffd700"].every((c) => fills().includes(c)) && [...one(g()).querySelectorAll("path")].at(-1).getAttribute("d") === edge && await engine(),
+    "ticked, the line and the arrow keep their colours, inside the same outline", styles().join(" | "));
+
+  // 5. Copied to another group: fused, in this one's look, its line keeping its thickness
+  app.roundJoins(true, 4);
+  await settle();
+  press("Copy look");
+  store.select(["fpG2"]);
+  press("Paste look");
+  await until(() => one({ id: "fpG2" })?.firstChild);
+  await settle();
+  const two = it("fpG2");
+  check(two.fuse && two.fuse_round === 4 && two.fuse_colors && two.items[1].fill.color === "#ffd700" && two.items[1].stroke.color === "#000000" && two.items[0].stroke.width === 3 && await engine(two),
+    "Copy look, then Paste look on another group, fuses it with the same settings, line and fill", JSON.stringify(two));
+  store.undo();
+  await settle();
+  check(!it("fpG2").fuse && it("fpG2").items[1].fill.color === "#ffffff", "one undo takes it back");
+  store.select([gid]);
+  press("Paint look");
+  const p = screenOf(150, 300);
+  pointer("pointerdown", p);
+  pointer("pointerup", p);
+  await settle();
+  check(it("fpG2").fuse && it("fpG2").fuse_round === 4 && canvas.tool === "select", "Paint look gives it to the next group clicked", `${it("fpG2").fuse} ${canvas.tool}`);
+  store.undo();
+  await settle();
+
+  // 6. Made permanent: ordinary objects, drawn just the same, in one undo step; saved with all its settings before that
+  if (out) {
+    const path = (await rpc("save_document", store.doc, `${out}/selftest-fused-panel.mff`)).path, back = (await rpc("open_document", path)).doc;
+    check(JSON.stringify(findDeep(back.pages[0].items, gid)) === JSON.stringify(g()), "saved and opened again, the settings are as they were");
+  }
+  store.select([gid]);
+  const live = JSON.stringify(g()), was = styles().join(), ds = [...one(g()).querySelectorAll("path")].map((q) => q.getAttribute("d")).join();
+  const listed = app.objectMenu().find((x) => x && /^Make fused outlines permanent/.test(x.label));
+  press("Make permanent");
+  await until(() => g() && !g().fuse);
+  await settle();
+  const plain = g(), drawn = plain?.items?.flatMap((x) => [...canvas.els.get(x.id).g.querySelectorAll("path")]) || [];
+  check(!!listed && plain?.type === "group" && !/fuse/.test(JSON.stringify(plain)) && plain.items.every((x) => x.geom === "custom" && x.id) && store.selection.join() === gid,
+    "Make permanent, in the right-click menu too, leaves ordinary shapes in a group", JSON.stringify(plain).slice(0, 300));
+  check(drawn.map((q) => q.getAttribute("d")).join() === ds && drawn.map((q) => q.getAttribute("style")).join() === was, "they're drawn just as it was", `${drawn.length} ${was}`);
+  store.undo();
+  await until(() => one(g())?.firstChild);
+  check(JSON.stringify(g()) === live, "one undo brings the live group back");
+  // With one colour it's one shape; from inside the group too, by the command
+  keep().click();
+  await settle();
+  canvas.enterGroup(gid);
+  store.select(["fpB"]);
+  const n = store.doc.pages[store.pageIndex].items.length;
+  app.run("fusePermanent");
+  await until(() => !it(gid));
+  await settle();
+  const shape = store.selected()[0];
+  check(shape?.type === "shape" && shape.geom === "custom" && !store.scope.length && store.doc.pages[store.pageIndex].items.length === n && canvas.els.get(shape.id)?.g.querySelector("path"),
+    "in one colour it's one freeform shape, out of the group", JSON.stringify(shape)?.slice(0, 200));
+  store.undo();
+  await settle();
+  store.setScope([]);
+  store.select([]);
+}
+
+// Round joins on a freeform shape by itself: its inward corners, its points staying where they are
+async function roundShapeChecks(app, h) {
+  const { until, settle, screenOf, pointer } = h;
+  const check = (ok, name, detail = "") => h.check(ok, name, String(detail).replace(/"/g, "'"));
+  store.setDoc(await rpc("new_document"));
+  canvas.fit();
+  const cmds = [["M", 0, 0], ["L", 40, 0], ["L", 40, 60], ["L", 100, 60], ["L", 100, 100], ["L", 0, 100], ["Z"]];
+  await app.savePrefs({ fuse_round: 6 });
+  store.update("Objects", (doc) => doc.pages[store.pageIndex].items.push({ ...rect("frL", 60, 60, 100, 100), geom: "custom",
+    path: { subpaths: [{ w: 100, h: 100, cmds, fill: true, stroke: true }] } }, rect("frR", 200, 60, 60, 60), rect("frS", 230, 90, 60, 60)), { select: ["frL"] });
+  await settle();
+  const it = (id) => findDeep(store.items(), id), d = (id) => canvas.els.get(id).g.querySelector("path").getAttribute("d"), curves = (id) => (d(id).match(/C/g) || []).length;
+  const field = () => { inspector.render(); document.getElementById("itab-style").click(); return document.querySelector("#inspector .insp-panel .fuse-round"); };
+  const sharp = d("frL"), raw = JSON.stringify(it("frL").path), row = field();
+  check(row && !row.querySelector("input[type=checkbox]").checked && row.getBoundingClientRect().height > 0 && tipOf(row.querySelector(".field"))?.desc, "a freeform shape has Round joins among its Shape settings, off to start");
+  row.querySelector("input[type=checkbox]").click();
+  await settle();
+  check(it("frL").round_joins === 6 && curves("frL") > 0 && curves("frL") <= 2 && JSON.stringify(it("frL").path) === raw, "ticked, its one inward corner is an arc, its points as they were", `${it("frL").round_joins} ${d("frL")}`);
+  const radius = field().querySelector("input[type=number]"), soft = d("frL");
+  radius.value = "12";
+  radius.dispatchEvent(new Event("change"));
+  await settle();
+  check(it("frL").round_joins === 12 && d("frL") !== soft, "a typed radius changes it");
+  store.select([]);
+  const click = async (p) => { const s = screenOf(...p); pointer("pointerdown", s); pointer("pointerup", s); await settle(); };
+  await click([102.5, 117.5]);
+  check(store.selection.join() === "frL", "a click in the rounded corner picks it", store.selection.join());
+  // Its points are edited where they are: the corner still a corner, the rounding following it
+  store.select(["frL"]);
+  canvas.startPointEdit("frL");
+  await settle();
+  const [cx, cy] = screenOf(100, 120), dots = [...canvas.overlay.querySelectorAll("circle, rect")].map((e) => e.getBoundingClientRect());
+  const dot = dots.some((r) => Math.hypot(r.left + r.width / 2 - cx, r.top + r.height / 2 - cy) < 2);
+  pointer("pointerdown", [cx, cy], { metaKey: true });
+  for (let i = 1; i <= 5; i++) pointer("pointermove", [cx + 3 * i, cy], { metaKey: true });
+  pointer("pointerup", [cx + 15, cy], { metaKey: true });
+  await settle();
+  check(dot && canvas.pointEdit && JSON.stringify(it("frL").path) !== raw && it("frL").round_joins === 12 && curves("frL") > 0, "Edit points has the corner itself to move, and it stays round", `${dot} ${JSON.stringify(it("frL").path)}`);
+  store.undo();
+  canvas.pointEdit = null;
+  store.select(["frL"]);
+  field().querySelector("input[type=checkbox]").click();
+  await settle();
+  check(!("round_joins" in it("frL")) && d("frL") === sharp, "unticked, it's sharp as before");
+  // A Pathfinder result has it too
+  store.select(["frR", "frS"]);
+  await app.pathfinder("unite");
+  await settle();
+  const made = store.selection[0], flat = curves(made);
+  field().querySelector("input[type=checkbox]").click();
+  await settle();
+  check(it(made).geom === "custom" && it(made).round_joins === 12 && curves(made) > flat && curves(made) <= flat + 4, "and so has what Pathfinder makes: the two corners where the shapes met", `${flat} ${curves(made)}`);
+  await app.savePrefs({ fuse_round: 2 });
+  store.select([]);
 }
 
 // Fused lines fused again, with a box (21 Dec 2026, a callout: two fused pairs of outlined
@@ -232,7 +464,7 @@ async function calloutChecks(app, h) {
   check(["coBox", "coU1", "coD2", "coArea"].every((id) => ![...canvas.els.get(id).g.children].some((c) => getComputedStyle(c).display !== "none")),
     "their own drawings are hidden");
   box();   // (the panel as it is now: a hidden window's waits to be drawn again)
-  const hint = document.querySelector("#inspector .fuse-strip .hint")?.textContent || "";
+  const hint = document.querySelector("#inspector .fuse-section .fuse-look")?.textContent || "";
   check(/fill and line of Rounded rectangle/i.test(hint), "the properties say it's the box's look", hint);
   // The same drawing as the lines and the box fused in one go, not in groups
   const flatG = { ...g(), items: g().items.flatMap((x) => (x.items ? x.items : [x])) }, ctx = [top().find((x) => x.id === "coCover")];
@@ -290,14 +522,14 @@ async function turnedChecks(app, h) {
   const strip = () => { inspector.render(); return document.querySelector("#inspector .fuse-strip input[type=checkbox]"); };
   const level = drawn(), mid = turnMiddle([g()]);
 
-  // Round joins: a tick box and a radius under the switch, sharp to start; the last radius is remembered
+  // Round joins: a tick box and a radius in the Fuse panel, sharp to start; the last radius is remembered
   const round = () => { inspector.render(); const el = document.querySelector("#inspector .fuse-round"); return el && { tick: el.querySelector("input[type=checkbox]"), radius: el.querySelector("input[type=number]") }; };
   const curves = () => (one().querySelector("path").getAttribute("d").match(/C/g) || []).length;
   await app.savePrefs({ fuse_round: 2 });
   store.select(["ftG"]);
   const c0 = curves(), off = round();
   check(off && !off.tick.checked && off.radius.disabled && off.radius.value === "2" && off.tick.getBoundingClientRect().height > 0
-    && !!tipOf(off.tick.closest(".field"))?.desc, "Round joins is under Fuse outlines, off to start, a 2 pt radius beside it", `${off?.radius.value}`);
+    && !!tipOf(off.tick.closest(".field"))?.desc, "Round joins is in the Fuse panel, off to start, a 2 pt radius beside it", `${off?.radius.value}`);
   off.tick.click();
   await settle();
   const c2 = curves(), on = round();

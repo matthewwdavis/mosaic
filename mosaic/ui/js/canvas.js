@@ -420,7 +420,7 @@ export const canvas = {
   // mask's shape on the page. Asked for again only when the shape changes
   clipTo(e, id, source, local, target = e.g) {
     const key = source ? JSON.stringify([local, source.type, source.geom, source.frame, source.rot, source.flip_h, source.flip_v,
-      source.adj, source.rounding, source.path, source.mask, source.fill?.even_odd]) : null;
+      source.adj, source.rounding, source.round_joins, source.path, source.mask, source.fill?.even_odd]) : null;
     const cid = `fa-area-${id}`;
     if (e.clipKey === key) {   // the same clip, put back on a redrawn picture
       if (key && e.clipD) {
@@ -801,6 +801,19 @@ export const canvas = {
     if (this.cropping) this.drawCropHandles();
     if (this.altDown && !this.op && sel.length) this.drawDistances(o, sel);
     if (this.dangerous && !this.op) this.drawPlotTexts(o);
+    this.drawPeek(o);
+  },
+  // An object pointed at in a menu, shown on the page while it is (Fuse's Line from and Fill from)
+  peek(id = null) {
+    if ((this.peeked || null) === id) return;
+    this.peeked = id;
+    this.drawOverlay();
+  },
+  drawPeek(o) {
+    const it = this.peeked && findDeep(store.items(), this.peeked);
+    if (!it) return;
+    o.append(it.type === "line" ? s("polyline", { class: "peek-line", points: lineSamples(it).map((p) => this.toScreen(...p).join(",")).join(" ") })
+      : this.outlineAround(itemCorners(it), "peek"));
   },
   // An area fill whose lines don't enclose an area any more: its last outline, dashed
   drawLostArea(o, it) {
@@ -3785,6 +3798,7 @@ export function scaleLooks(it, k) {
     return;
   }
   const times = (o, key) => { if (o && typeof o[key] === "number") o[key] = by(o[key]); };
+  times(it, "round_joins");
   for (const part of ["stroke", "outline", "border"]) if (it[part]?.width) it[part] = { ...it[part], width: by(it[part].width) };
   if (it.text) {
     for (const p of it.text.paragraphs || []) {
@@ -3826,6 +3840,7 @@ export function copyItems(items) {
   const remap = (o, key) => { if (o && ids.has(o[key])) o[key] = ids.get(o[key]); };
   const walk = (its) => its.forEach((it) => {
     if (it.type === "group") walk(it.items);
+    for (const key of ["fuse_line", "fuse_fill"]) remap(it, key);   // (whose look its fused outline has)
     if (it.type === "scalebar") remap(it, "picture");
     remap(it.zoom, "picture");
     remap(it.inset, "box");

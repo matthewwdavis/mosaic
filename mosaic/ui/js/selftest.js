@@ -2457,7 +2457,7 @@ async function fitTextChecks(app) {
     { id: "ftL", type: "line", points: [[40, 120], [200, 150]], arrow_start: null, arrow_end: { type: "triangle", w: "med", len: "med" }, stroke, outline: null },
     { id: "ftT", type: "shape", geom: "rect", textbox: true, frame: [40, 180, 80, 20], rot: 0, stroke: null, fill: null, text: { paragraphs: [{ align: "l",
       runs: [{ t: "A label", font: "Helvetica", size: 8, bold: false, italic: false, color: "#000000" }] }], insets: [0, 0, 0, 0], wrap: false, anchor: "t", autofit: "shape" } }), { select: [] });
-  // (and two more fused into one outline, its corners rounded: the strip above the tabs at its fullest)
+  // (and two more fused into one outline, its corners rounded: the Fuse panel at its fullest)
   store.update("Two to fuse", (doc) => doc.pages[0].items.push(gRectFor("ftF", 40, 240, 60, 40), gRectFor("ftG", 80, 260, 60, 40)), { select: ["ftF", "ftG"] });
   app.fuseOutlines(true);
   app.roundJoins(true, 12.5);
@@ -2488,7 +2488,7 @@ async function fitTextChecks(app) {
         for (const d of right.querySelectorAll("details")) d.open = true;
         const radius = right.querySelector(".fuse-round input[type=number]"), join = right.querySelector(".fuse-round label");
         if (kind === "fused" && (!radius || join.hasAttribute("data-cut") || radius.scrollWidth > radius.clientWidth
-          || radius.closest(".with-unit").getBoundingClientRect().right > right.querySelector(".fuse-strip").getBoundingClientRect().right + 0.6)) bad.push("Round joins or its radius cut off");
+          || radius.closest(".with-unit").getBoundingClientRect().right > right.querySelector(".fuse-section").getBoundingClientRect().right + 0.6)) bad.push("Round joins or its radius cut off");
         for (const f of splitters.fits) f.now();   // (as the panel's change makes it, waited for elsewhere: a hidden window draws no frames)
         shown(right).forEach((el, i) => {
           got.set(`${kind} ${tab} ${i}`, size(el));

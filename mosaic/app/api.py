@@ -2183,6 +2183,15 @@ class Api(SpellingApi, agentchat.AgentChatApi):
         from ..pathfinder import combine
         return combine(items, how)
 
+    def fuse_permanent(self, group: dict, around: list[dict] | None = None) -> dict | None:
+        """A group with its outlines fused as the ordinary objects it's drawn as (fuse.permanent), or
+        None if nothing of it is drawn as one. `around`: the lines and shapes outside it that area
+        fills in it follow."""
+        from ..fuse import permanent
+        resolver = Resolver({})
+        resolver.use_page([*(around or []), group])
+        return permanent(group, resolver.context)
+
     def drag_handle(self, item: dict, index: int, point: list[float]) -> dict:
         """Adjust values that put a shape's handle `index` nearest a frame point."""
         return presets.drag_handle(item["geom"], item["frame"][2], item["frame"][3], item.get("adj"),

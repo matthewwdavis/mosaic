@@ -949,6 +949,11 @@ restyled like any shape. It takes the top shape's style (for Minus front, the bo
 its place in the stacking order. Text in the shapes isn't kept. An area fill can be combined once
 it's an ordinary shape (**Make an ordinary shape** in its Arrange tab).
 
+A freeform shape, these included, has **Round joins** in its Style tab's Shape settings: it rounds only
+the corners that turn inwards, by the radius beside it in points. Its points stay where they are, so you
+can still edit them, and unticking it makes the corners sharp again. Lines in it that aren't closed stay
+as they are.
+
 To keep the shapes as they are and only draw them joined, fuse their outlines instead.
 
 ## Fusing outlines
@@ -956,20 +961,30 @@ To keep the shapes as they are and only draw them joined, fuse their outlines in
 **Fuse outlines** draws lines, arrows and shapes as one: a single outline runs round them all, with
 no edges where they cross or touch. A box with arrows running into it becomes one silhouette.
 
-![Two arrows and a box, three times: overlapping, fused with sharp joins, and fused with round joins, selected, with Fuse outlines and Round joins ticked in the properties panel](images/fuse.png)
+![Two arrows and a box, three times: overlapping, fused in the box's look, and fused with round joins and the arrows' own colours, selected, with Fuse outlines ticked and the Fuse panel open in the properties](images/fuse.png)
 
 - **Switch it on:** select the lines, arrows and shapes and tick **Fuse outlines** in the
   properties panel, above its tabs. They become a group (a group you have already gets the same
-  switch). It's in the right-click menu and command search (⌘/) too.
+  switch). It's in the right-click menu and command search (⌘/) too. Ticking it opens the **Fuse**
+  panel, below the open tab's settings, and scrolls to it: everything else here is set there.
 - **Switch it off:** untick it, and they overlap again with their own looks. Ungrouping them does
   the same.
 - **Its look** is the top shape's: its line, as thick as it is there, and its fill. If that shape has
   no fill or no line, that part comes from the next one down that has it. A line or an arrow gives its
-  own look only when none of the shapes has one to give. The panel names the objects whose look
-  it is; to use another's, double-click the group and bring that object to the front.
+  own look only when none of the shapes has one to give. The Fuse panel names the objects whose look
+  it is.
+- **Line from** and **Fill from** use another object's instead. Each lists the group's objects, front
+  first, and shows the one you point at on the page. The choice stays with that object when you reorder
+  the group or add to it. If it leaves the group, the look is **Automatic** again, as above. A line can
+  give its line, with its outline, but it has no fill to give.
+- **Keep each line's colour** leaves lines and arrows in their own colours. Only colours change: the
+  outline is the same as without it. A line's colour stops at the edge of a shape it runs into. Where
+  two lines cross, the front one's colour is on top; where two of the same thickness end at one point,
+  they meet along the middle of the angle; and a line that ends on a thicker one stops at its edge. With
+  round joins, the rounded corner has the line's colour.
 - **Shapes with no fill stay open.** Fuse an empty frame with a filled box and only the box is filled.
 - **Lines stay solid when no shape has a fill.** An arrow fused with an empty box runs into the box's
-  line. It takes that line's colour, and keeps its own thickness, dashes and head. Its part inside the
+  line. It takes that line's colour (unless lines keep their own), and keeps its own thickness, dashes and head. Its part inside the
   box goes. With a filled box, the arrow becomes part of its inside instead, filled and outlined like it.
 - **Lines with an outline** join a shape whose line has an outline too as lines, filled or not: the callout
   lines of an inset run into its frame, with one outline round them all. (If the shape has a fill, a line
@@ -978,11 +993,20 @@ no edges where they cross or touch. A box with arrows running into it becomes on
   outline runs round it, so the frame opens onto it.
 - **Fuse a fused group again** with more objects and you get what you'd get by fusing them all at once.
   Untick it and the groups you had are fused as before.
-- **Round joins**, under the switch, rounds the inward corners where the objects meet, by the radius
+- **Round joins** rounds the inward corners where the objects meet, by the radius
   beside it in points (2 to start, then the last one you used). Untick it and they're sharp again. The
   objects' own corners stay as they are, arrowheads included, and objects that don't touch aren't
   joined. An open space between two objects fills in where it's narrower than twice the radius; a gap
   they enclose always stays, with smaller corners if it's too small for the radius.
+- **Give other groups the same look:** **Copy look** copies the group's line and fill, its lines' look,
+  and whether they keep their colours and have round joins. Select another group and press **Paste look**
+  in its Fuse panel, or **Paint look** and click the group on the page. Copy style and Paste style
+  (⌘⇧C, ⌘⇧V) do the same, and copying a group that isn't fused stops the fusing. The other group's lines
+  keep their thickness, dashes and heads, and its Line from and Fill from go back to Automatic.
+- **Make permanent** replaces the group with ordinary objects that look exactly the same: one freeform
+  shape, or a few in a group if there's text, an outlined line, or more than one colour. Pictures and
+  other things that don't fuse stay as they were. Undo brings the live group back. It's in the
+  right-click menu and command search too.
 - **The objects stay separate.** The group goes where it covers least of what was between its
   objects: a frame behind some panels stays behind them. Double-click the group to move, resize or
   change one, and the
@@ -1217,7 +1241,9 @@ A style is everything the object it's pasted onto can take: the line (colour, th
 ends and corners), the fill (gradients included), the outline, arrowheads, corner rounding and
 text formatting (font, size, bold, italic, colour, alignment and spacing). "No fill" and "no line"
 are copied too, except that a line never loses its own line. A line's style gives a shape its line
-and outline and leaves the shape's fill alone; a picture's style is its transparency.
+and outline and leaves the shape's fill alone; a picture's style is its transparency. The style of a group
+with [its outlines fused](#fusing-outlines) is the look it's drawn in, and goes to other groups with its
+fuse settings.
 
 ## Object styles
 
@@ -1346,7 +1372,8 @@ Right-click (or Control-click on a Mac) for a menu of what you can do, with each
 shortcut beside it:
 
 - **An object:** Cut, Copy, Paste, Duplicate, Delete; Select same, Copy style, Paste style;
-  Group, Ungroup, Fuse outlines, Grid layout; the four Order commands; Lock position, Hide. A picture adds Crop,
+  Group, Ungroup, Fuse outlines (and Make fused outlines permanent once they are), Grid layout; the four Order
+  commands; Lock position, Hide. A picture adds Crop,
   Crop to aspect ratio, Replace and Show the picture's file, and Restore plot text once text has
   been lifted out of it in
   [dangerous mode](#dangerous-mode-editing-a-plots-own-text); a text box or shape adds Edit text,

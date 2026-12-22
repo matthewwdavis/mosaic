@@ -13,10 +13,10 @@ window.addEventListener("unhandledrejection", (e) => noteError(String(e.reason?.
 import { rpc } from "./api.js";
 import {
   canvas, copyItems, detachMoved, detachRegion, findDeep, flipItem, groupTurn, resizedText, scaleItem, scaleTogether, shiftGuides,
-  idsWithin, noteFollowers, shiftItem, turnMiddle, turnable, turnedFrame, withRegionLines,
+  allLines, allRegions, idsWithin, noteFollowers, shiftItem, turnMiddle, turnable, turnedFrame, withRegionLines,
 } from "./canvas.js";
 import { contextMenu } from "./contextmenu.js";
-import { ROUND_MAX, ROUND_START, areasWith, fusePlace, fuseSwitch, roundOf } from "./fuse.js";
+import { ROUND_MAX, ROUND_START, areasWith, fusePlace, fuseSwitch, fusedIn, roundOf } from "./fuse.js";
 import { gridFor } from "./gridlayout.js";
 import { canHold, copiesOf, editGroup, finishEdits, makeSymbol, placedItems, symbolOf } from "./symbols.js";
 import { middle, panelAt } from "./labels.js";
@@ -60,6 +60,16 @@ import {
 // the app's, the same in every window
 const WINDOW_PREFS = ["show_rulers", "show_grid", "show_guides", "snap", "show_page_edge", "dim_off_page", "fit_on_resize", "ribbon_tab", "inspector_tabs",
   "inspector_closed", "panel_widths"];
+
+// The list an object is in: the page's, or a group's
+const listWith = (items, id) => (items.some((it) => it.id === id) ? items
+  : items.map((it) => (it.type === "group" ? listWith(it.items, id) : null)).find(Boolean) || null);
+// What a fused group became (fusePermanent), its new objects given ids; one in the group's place is another object
+function withIds(it) {
+  if (it.type !== "group") { it.id = uid("it"); return; }
+  const walk = (list) => list.forEach((x) => { x.id = x.id || uid("it"); if (x.type === "group") walk(x.items); });
+  walk(it.items);
+}
 
 const app = {
   prefs: {},
@@ -2231,17 +2241,22 @@ const app = {
     return `behind ${x ? itemLabel(x, store.doc) : "the object above"}${g ? `, in ${name}` : ""}`;
   },
   // (`fuse`: with their outlines fused, from the switch in the properties. Then the area fills
-  // between them come too, Round joins stays as it was for ones fused already, and the group goes
-  // where it hides least: fuse.js)
+  // between them come too, the Fuse settings stay as they were for ones fused already, and the
+  // group goes where it hides least: fuse.js)
   group(fuse = false) {
     const ids = new Set(store.selection);
     if (ids.size < 2) return announce("Select two or more objects to group");
     const asked = ids.size, all = store.scopeItems(), sel = store.selected();
     const areas = fuse ? areasWith(all, sel, (id) => findDeep(store.items(), id)) : [];
     for (const a of areas) ids.add(a.id);
-    const round = fuse ? Math.max(0, ...sel.filter((it) => it.fuse).map(roundOf)) : 0;
+    const were = fuse ? sel.filter((it) => fusedIn(it)) : [], round = Math.max(0, ...were.map(roundOf));
+    const how = { ...(round ? { fuse_round: round } : {}), ...(were.some((it) => it.fuse_colors) ? { fuse_colors: true } : {}) };
+    for (const k of ["fuse_line", "fuse_fill"]) {   // (whose look they had, if they had one object's)
+      const named = new Set(were.map((it) => it[k]).filter(Boolean));
+      if (named.size === 1) [how[k]] = named;
+    }
     const under = fuse ? fusePlace(all, ids, (it, p) => (it.geom === "region" ? canvas.inArea(it, p) : canvas.inside(it, p))) : null;
-    const g = { id: uid("it"), type: "group", name: "", items: [], ...(fuse ? { fuse: true } : {}), ...(round ? { fuse_round: round } : {}) };
+    const g = { id: uid("it"), type: "group", name: "", items: [], ...(fuse ? { fuse: true } : {}), ...how };
     store.update(fuse ? "Fuse outlines" : "Group", (doc) => {
       const items = store.container(doc);
       const top = Math.max(...items.map((it, i) => (ids.has(it.id) ? i : -1)));
@@ -2284,6 +2299,80 @@ const app = {
     });
     if (on && r !== this.prefs.fuse_round) this.savePrefs({ fuse_round: r }).catch(() => {});
     announce(on ? `Corners where they meet rounded, ${fmt(r, 2)} points` : "Corners where they meet sharp");
+  },
+  // Round joins on a freeform shape: its corners that turn inwards rounded as fused joins are
+  roundShape(id, on, radius = null) {
+    const r = Math.min(Math.max(radius ?? this.prefs.fuse_round ?? ROUND_START, 0.1), ROUND_MAX);
+    store.update(on ? "Round joins" : "Sharp joins", (doc) => {
+      const it = findDeep(doc.pages[store.pageIndex].items, id);
+      if (on) it.round_joins = r; else delete it.round_joins;
+    });
+    if (on && r !== this.prefs.fuse_round) this.savePrefs({ fuse_round: r }).catch(() => {});
+    announce(on ? `Corners that turn inwards rounded, ${fmt(r, 2)} points` : "Corners that turn inwards sharp");
+  },
+  // A setting of the fused groups selected: a value, or null to be without it
+  setFuse(label, key, value) {
+    const now = this.fuseNow();
+    if (!now?.on) return;
+    const ids = now.groups.map((g) => g.id);
+    store.update(label, (doc) => {
+      for (const id of ids) {
+        const g = findDeep(doc.pages[store.pageIndex].items, id);
+        if (value) g[key] = value; else delete g[key];
+      }
+    });
+  },
+  // Whose look the merged outline has: the object that gives its line or its fill (what: "line",
+  // "fill"), or null for Automatic
+  fuseLookFrom(what, id) {
+    this.setFuse(what === "line" ? "Line from" : "Fill from", `fuse_${what}`, id || null);
+    announce(id ? `The ${what} of ${itemLabel(store.item(id), store.doc)}` : `Automatic: the ${what} of the top object with one`);
+  },
+  fuseColours(on) {
+    this.setFuse(on ? "Keep each line’s colour" : "One look", "fuse_colors", on || null);
+    announce(on ? "Each line keeps its own colour" : "Lines take the colour of what they join");
+  },
+  // Make permanent: each fused group selected as ordinary objects that look the same (fuse.permanent),
+  // in its place. What was attached to an object that's gone stays where it is
+  async fusePermanent() {
+    const now = this.fuseNow();
+    if (!now?.on) return announce("Select a group with its outlines fused to make it ordinary objects");
+    const page = store.items(), made = new Map(), scope = [...store.scope];
+    for (const g of now.groups) {
+      const within = idsWithin([g]), rest = allRegions([g]).flatMap((a) => a.region?.items || []).filter((id) => !within.has(id));
+      let out = null;
+      try { out = await rpc("fuse_permanent", g, [...new Set(rest)].map((id) => findDeep(page, id)).filter(Boolean)); } catch (err) { return announce(err.message); }
+      if (out) made.set(g.id, out);
+    }
+    if (!made.size) return announce("Nothing of it is drawn as one");
+    if (now.groups.some((g) => findDeep(store.items(), g.id) !== g)) return announce("It changed meanwhile: try again");
+    for (const out of made.values()) withIds(out);
+    if (now.inside) store.setScope(scope.slice(0, scope.indexOf(now.groups[0].id)));
+    store.update("Make permanent", (doc) => {
+      const items = doc.pages[store.pageIndex].items, gone = new Set();
+      for (const [id, out] of made) {
+        const list = listWith(items, id), at = list.findIndex((it) => it.id === id), kept = idsWithin([out]);
+        for (const was of idsWithin([list[at]])) if (!kept.has(was)) gone.add(was);
+        list.splice(at, 1, out);
+        for (const l of allLines(items)) for (const k of ["start_link", "end_link"]) if (l[k]?.item === id) l[k] = { ...l[k], item: out.id };
+      }
+      // An area fill that follows one of the lines that are gone keeps its area
+      for (const it of allRegions(items)) if ((it.region?.items || []).some((id) => gone.has(id))) detachRegion(it, canvas.els.get(it.id)?.regionPath);
+    }, { select: [...made.values()].map((it) => it.id) });
+    const one = made.size === 1 ? [...made.values()][0] : null;
+    announce(!one ? `${made.size} fused groups are ordinary objects now` : one.type === "group" ? `It's ${one.items.length} ordinary objects in a group now`
+      : "It's one ordinary shape now");
+  },
+  // The Fuse panel's Copy look and Paint look: the fused group's, also from inside it
+  copyFuse(paint = false) {
+    const g = this.fuseNow()?.groups[0];
+    if (!g) return;
+    if (paint) this.formatPainter(false, g); else this.copyStyle(g);
+    inspector.render();   // (Paste look comes up)
+  },
+  pasteFuse() {
+    const now = this.fuseNow();
+    if (now?.groups.length) this.pasteStyle(now.groups.map((g) => g.id));
   },
   // Grid layout (gridlayout.js): the selected objects grouped into rows and columns that reflow;
   // attached panel labels stay outside, with their panels
@@ -2512,6 +2601,7 @@ const app = {
       "-",
       c("group", { disabled: sel.length < 2 }), c("ungroup", { disabled: !sel.some((it) => it.type === "group") }),
       c("fuseOutlines", { disabled: !this.fuseNow(), checked: !!this.fuseNow()?.on }),
+      this.fuseNow()?.on && c("fusePermanent"),
       c("gridLayout", { disabled: sel.filter((it) => !it.attach).length < 2 }),
       "-",
       c("bringToFront"), c("bringForward"), c("sendBackward"), c("sendToBack"),
@@ -2849,8 +2939,7 @@ const app = {
   },
   // Styles: Copy style (⌘⇧C) takes the selected object's look; Paste style (⌘⇧V) puts it on
   // what's selected; the Format Painter takes it and paints it on the next object clicked
-  copyStyle() {
-    const src = store.selected()[0];
+  copyStyle(src = store.selected()[0]) {
     const style = src && styleOf(src);
     if (!style) { announce("Select an object to copy its style"); return false; }
     this.styleClipboard = style;
@@ -2859,18 +2948,18 @@ const app = {
   },
   pasteStyle(ids = store.selection) {
     if (!this.styleClipboard) { announce("Copy a style first"); return; }
-    const targets = ids.map((id) => store.item(id)).filter((it) => it && !it.locked);
+    const targets = ids.map((id) => findDeep(store.items(), id)).filter((it) => it && !it.locked);
     if (!targets.length) return;
     store.update("Paste style", (doc) => {
       for (const t of targets) applyStyle(findDeep(doc.pages[store.pageIndex].items, t.id), this.styleClipboard);
     });
-    announce(targets.length === 1 ? `Pasted the style onto ${itemLabel(store.item(targets[0].id), store.doc)}`
+    announce(targets.length === 1 ? `Pasted the style onto ${itemLabel(findDeep(store.items(), targets[0].id), store.doc)}`
       : `Pasted the style onto ${targets.length} objects`);
   },
   // A click on the button paints once; a double-click keeps painting until Escape
-  formatPainter(keep = false) {
+  formatPainter(keep = false, src = undefined) {
     if (canvas.tool === "painter" && !keep) { canvas.setTool("select"); return; }
-    if (!this.copyStyle()) return;
+    if (!this.copyStyle(src)) return;
     this.painterKeeps = keep;
     canvas.setTool("painter");
     announce(keep ? "Click objects to paint the style on them; Escape stops" : "Click an object to paint the style on it");
@@ -3352,6 +3441,8 @@ app.commands = {
   ungroup: cmd("Ungroup", () => app.ungroup(), `${M}${S}G`, key("g", { shift: true }), "Ungroup"),
   fuseOutlines: cmd("Fuse outlines: draw the selected lines, arrows and shapes as one merged outline, or overlapping again",
     () => app.fuseOutlines(), null, null, "Fuse"),
+  fusePermanent: cmd("Make fused outlines permanent: ordinary objects that look the same, in place of the fused group",
+    () => app.fusePermanent(), null, null, "Make permanent"),
   bringToFront: cmd("Bring to front", () => app.reorder("front"), `${M}${S}]`, (e) => mod(e) && e.shiftKey && (e.key === "]" || e.key === "}"), "To front"),
   bringForward: cmd("Bring forward", () => app.reorder("forward"), `${M}]`, (e) => mod(e) && !e.shiftKey && e.key === "]", "Forward"),
   sendBackward: cmd("Send backward", () => app.reorder("backward"), `${M}[`, (e) => mod(e) && !e.shiftKey && e.key === "[", "Backward"),

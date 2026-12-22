@@ -303,8 +303,8 @@ class PptxWriter:
                 f'<p:spPr>{_xfrm([x0, y0, w, h])}{geom}<a:noFill/>{ln}</p:spPr></p:sp>')
 
     def shape(self, it: dict) -> str:
-        if it.get("rounding") and it.get("geom") not in ("custom", "region"):
-            it = shape_to_custom(it)   # PowerPoint can't round any shape's corners: the outline, rounded
+        if (it.get("rounding") or it.get("round_joins")) and it.get("geom") != "region":
+            it = shape_to_custom(it, baked=True)   # PowerPoint can't round any shape's corners: the outline, rounded
         geom = it.get("geom", "rect")
         x, y, w, h = it["frame"]
         if geom == "region":

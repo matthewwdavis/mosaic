@@ -381,13 +381,12 @@ def shape_interior(geom: str, shape_paths: list, m: Matrix, fill, stroke) -> lis
 
 
 def shape_area(geom: str, frame, rot=0.0, flip_h=False, flip_v=False, adj=None, rounding=0.0, path=None,
-               even_odd=False, local=False) -> list | None:
+               even_odd=False, local=False, round_joins=None) -> list | None:
     """A shape's area, filled or not, to clip by (a picture's crop shape, a clipping mask): its
     fill paths, or else its closed lines, on the page or in its own frame (local)."""
     x, y, w, h = frame
-    sps = custom_paths(path or {}, w, h) if geom == "custom" else presets.shape_paths(geom, w, h, adj)
-    if rounding:
-        sps = round_shape_paths(sps, rounding)
+    sps = own_paths({"geom": geom, "path": path, "adj": adj, "rounding": rounding, "round_joins": round_joins,
+                     "fill": {"even_odd": even_odd}}, w, h)
     areas = [sp.path for sp in sps if sp.fill and not sp.path.is_empty]
     if not areas:
         areas = [sub for sp in sps if sp.stroke for sub in sp.path.subpaths() if sub.is_closed()]
@@ -401,10 +400,7 @@ def shape_outline(item: dict) -> dict | None:
     not it's filled or has a line. {fill, line, even_odd}; None for a text box or an area fill."""
     if item.get("type") != "shape" or item.get("textbox") or item.get("geom") == "region" or not item.get("frame"):
         return None
-    geom, (x, y, w, h) = item.get("geom", "rect"), item["frame"]
-    sps = custom_paths(item.get("path") or {}, w, h) if geom == "custom" else presets.shape_paths(geom, w, h, item.get("adj"))
-    if item.get("rounding"):
-        sps = round_shape_paths(sps, item["rounding"])
+    sps = own_paths(item, *item["frame"][2:])
     m = frame_matrix(item["frame"], float(item.get("rot", 0.0)), bool(item.get("flip_h")), bool(item.get("flip_v")))
     return {"fill": [sp.path.transformed(m).to_svg(3) for sp in sps if sp.fill and not sp.path.is_empty],
             "line": [sp.path.transformed(m).to_svg(3) for sp in sps if sp.stroke and not sp.path.is_empty],
@@ -420,7 +416,8 @@ def item_area(item: dict, local: bool = False) -> list | None:
                           mk.get("path"), bool(mk.get("even_odd")), local=local)
     if item.get("type") == "shape" and item.get("geom") != "region" and item.get("frame"):
         return shape_area(item.get("geom", "rect"), item["frame"], *flips, item.get("adj"), item.get("rounding", 0.0),
-                          item.get("path"), bool((item.get("fill") or {}).get("even_odd")), local=local)
+                          item.get("path"), bool((item.get("fill") or {}).get("even_odd")), local=local,
+                          round_joins=item.get("round_joins"))
     return None
 
 
@@ -895,12 +892,7 @@ class Resolver:
         fill = make_fill(item.get("fill"))
         if fill is not None and (item.get("fill") or {}).get("gradient"):
             fill.gradient = make_gradient(item["fill"]["gradient"], w, h, m)
-        if geom == "custom":
-            shape_paths = custom_paths(item.get("path") or {}, w, h)
-        else:
-            shape_paths = presets.shape_paths(geom, w, h, item.get("adj"))
-        if item.get("rounding"):
-            shape_paths = round_shape_paths(shape_paths, item["rounding"])
+        shape_paths = own_paths(item, w, h)
         has_ends = bool(item.get("arrow_start") or item.get("arrow_end"))
         lines = [(sp.path.transformed(m), stroke) for sp in shape_paths if sp.stroke and stroke is not None]
         for sp in shape_paths:
@@ -1146,19 +1138,17 @@ def shape_to_curve(item: dict, assets: dict | None = None) -> dict:
     return out
 
 
-def shape_to_custom(item: dict) -> dict:
+def shape_to_custom(item: dict, baked: bool = False) -> dict:
     """A ready-made shape as a freeform shape of the same outline (its corner rounding and
-    adjustments built in), whose points can then be moved: geom custom, path in its frame's units."""
+    adjustments built in), whose points can then be moved: geom custom, path in its frame's units.
+    baked: a freeform's own rounding built into its points too."""
     _, _, w, h = item["frame"]
-    geom = item.get("geom", "rect")
-    if geom == "custom":
+    if item.get("geom", "rect") == "custom" and not baked:
         return dict(item)
-    shape_paths = presets.shape_paths(geom, w, h, item.get("adj"))
-    if item.get("rounding"):
-        shape_paths = round_shape_paths(shape_paths, item["rounding"])
+    shape_paths = own_paths(item, w, h)
     subpaths = [{"cmds": [list(seg) for seg in sp.path.segs], "w": w, "h": h, "fill": sp.fill, "stroke": sp.stroke}
                 for sp in shape_paths if not sp.path.is_empty]
-    out = {k: v for k, v in item.items() if k not in ("adj", "rounding")}
+    out = {k: v for k, v in item.items() if k not in ("adj", "rounding", "round_joins")}
     out.update(geom="custom", path={"subpaths": subpaths})
     return out
 
@@ -1189,12 +1179,23 @@ def centre_paths(item: dict) -> list[tuple[Path, float]]:
         return []
     x, y, w, h = item["frame"]
     m = frame_matrix(item["frame"], item.get("rot", 0.0), item.get("flip_h", False), item.get("flip_v", False))
-    geom = item.get("geom", "rect")
-    shape_paths = custom_paths(item.get("path") or {}, w, h) if geom == "custom" else presets.shape_paths(geom, w, h, item.get("adj"))
-    if item.get("rounding"):
-        shape_paths = round_shape_paths(shape_paths, item["rounding"])
-    return [(sp.path.transformed(m), width) for sp in shape_paths
+    return [(sp.path.transformed(m), width) for sp in own_paths(item, w, h)
             if (sp.stroke and stroke) or (sp.fill and item.get("fill"))]
+
+
+def own_paths(item: dict, w: float, h: float) -> list:
+    """A shape's paths in its own frame, w by h, with its corner rounding: what everything that draws
+    it, clips by it, joins it to others or finds its corners goes by. A freeform's own points (its
+    path) stay as they are, to edit."""
+    geom = item.get("geom", "rect")
+    out = custom_paths(item.get("path") or {}, w, h) if geom == "custom" else presets.shape_paths(geom, w, h, item.get("adj"))
+    if item.get("rounding"):
+        out = round_shape_paths(out, item["rounding"])
+    if item.get("round_joins") and geom == "custom":   # (its corners that turn inwards: as fused outlines' joins, fuse.py)
+        from .fuse import round_inward
+        even_odd = bool((item.get("fill") or {}).get("even_odd"))
+        out = [replace(sp, path=round_inward(sp.path, item["round_joins"], even_odd)) for sp in out]
+    return out
 
 
 def custom_paths(spec: dict, w: float, h: float):

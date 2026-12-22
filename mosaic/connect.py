@@ -13,8 +13,8 @@ resize at once; lines give their dashes' points on the page.
 """
 from __future__ import annotations
 
-from . import dashes, presets
-from .geometry import dash_array, round_shape_paths
+from . import dashes
+from .geometry import dash_array
 
 
 def shape_sites(item: dict) -> list[tuple[str, float, float]]:
@@ -67,12 +67,8 @@ def outline_sites(path, w: float, h: float) -> list[tuple[str, float, float]]:
 def _outline(item: dict, w: float, h: float):
     """The path that outlines a shape: the first one drawn with a line (an arc's line, not its
     filled wedge), or else the first filled one."""
-    from .resolve import custom_paths
-    geom = item.get("geom", "rect")
-    paths = custom_paths(item.get("path") or {}, w, h) if geom == "custom" else presets.shape_paths(geom, w, h, item.get("adj"))
-    if item.get("rounding"):
-        paths = round_shape_paths(paths, item["rounding"])
-    drawn = [sp for sp in paths if not sp.path.is_empty]
+    from .resolve import own_paths
+    drawn = [sp for sp in own_paths(item, w, h) if not sp.path.is_empty]
     return next((sp.path for sp in drawn if sp.stroke), next((sp.path for sp in drawn if sp.fill), None))
 
 

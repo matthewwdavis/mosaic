@@ -21,7 +21,8 @@ Every item has an `id` and a `type`:
             A zoom inset's box is a shape with zoom {picture, seen}, and its two lines have zoomline
             {box, inset, which}; the editor keeps the three in step
 - shape    {geom (DrawingML preset name or "custom"), adj, frame, rot, flip_h, flip_v,
-            stroke, fill, arrow_start, arrow_end, path (custom), text, textbox, outline, rounding}
+            stroke, fill, arrow_start, arrow_end, path (custom), text, textbox, outline, rounding,
+            round_joins (custom)}
 - line     {points [[x, y], ...], curve: straight|smooth, stroke, arrow_start, arrow_end, outline,
             start_link, end_link}: a link {item, site, at} attaches that end to another object's
             connection point (connect.py), and the editor keeps the end there. A dash's point
@@ -55,7 +56,7 @@ Every item has an `id` and a `type`:
             whole label's font, size, bold and italic (label is then its letters); a quick-set
             p-value keeps pset {v: "0.05", sig} while it's as set, and is re-lettered as each
             page's journal writes P values (house_style.p), or as meta.p_letter (p or P) says
-- group    {items: [...], clip, rot, fuse, fuse_round}   children keep page coordinates; with clip true it's a clipping
+- group    {items: [...], clip, rot, fuse, fuse_round, fuse_line, fuse_fill, fuse_colors}   children keep page coordinates; with clip true it's a clipping
             mask: its last item, a shape, clips the others and isn't drawn. rot: how far the group
             has turned as a whole since it was made (degrees clockwise), for the editor only: its
             Rotation field, and its outline, handles and size along its own sides
@@ -63,10 +64,15 @@ Every item has an `id` and a `type`:
             true: its lines, arrows and shapes (those of groups in it too) are drawn as one, their
             outlines merged, with the top shape's line and the top filled one's fill (fuse.py);
             they stay as they are here, and without it they overlap as ever.
-            fuse_round: the radius (points) of the corners where they meet; absent, sharp
+            fuse_round: the radius (points) of the corners where they meet; absent, sharp.
+            fuse_line, fuse_fill: the ids of the objects in it whose line and fill it has instead
+            (ignored for one that isn't there or has none). fuse_colors true: its lines keep
+            their own colours
 
 adj     {name: value}: a preset's adjust values as fractions, or degrees for angles (presets.py)
 rounding 0..1: corner rounding of a shape's straight-edged corners (1 = as round as fits)
+round_joins: the radius (points) of a freeform's corners that turn inwards; absent, sharp. Its path
+        keeps its own points (fuse.round_inward)
 fill_reach inner|outer: a shape's or area fill's fill stops at its lines' inner edge, or reaches
         their outer edge, rather than their middle (absent); shows through dashed, dotted or
         see-through lines (fillreach.py)

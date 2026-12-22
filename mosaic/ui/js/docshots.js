@@ -74,22 +74,24 @@ export async function run(app, params) {
   }
 
   if (scene === "fuse") {
-    // Two arrows running into a box: overlapping, fused, and fused with round joins (selected, with the switches)
+    // Two arrows running into a box: overlapping, fused, and fused with round joins, the arrows in their own
+    // colours (selected, with the Fuse panel)
     const line = (color, width) => ({ color, width, dash: "solid", cap: "flat", join: "miter", opacity: 1 });
     const parts = (n, y) => {
-      const arrow = (id, x) => ({ id: `${id}${n}`, type: "line", points: [[x, y], [x + 66, y]], arrow_start: null, arrow_end: { type: "triangle", w: "med", len: "med" },
-        stroke: line("#56b4e9", 7), outline: { color: "#1b4f72", width: 1 } });
-      return [arrow("fb", 192), { id: `fc${n}`, type: "shape", geom: "roundRect", frame: [138, y - 17, 64, 34], rot: 0,
+      const arrow = (id, x, colour) => ({ id: `${id}${n}`, type: "line", points: [[x, y], [x + 66, y]], arrow_start: null, arrow_end: { type: "triangle", w: "med", len: "med" },
+        stroke: line(colour, 7), outline: { color: "#1b4f72", width: 1 } });
+      return [arrow("fb", 192, "#e69f00"), { id: `fc${n}`, type: "shape", geom: "roundRect", frame: [138, y - 17, 64, 34], rot: 0,
         flip_h: false, flip_v: false, fill: { color: "#56b4e9" }, stroke: line("#1b4f72", 1), text: { paragraphs: [{ align: "ctr", runs: [{ t: "Gene",
-          font: "Helvetica", size: 8, bold: false, italic: false, color: "#1b1b1b" }] }], insets: [2, 1, 2, 1], wrap: true, anchor: "ctr", autofit: "none" } }, arrow("fa", 95)];
+          font: "Helvetica", size: 8, bold: false, italic: false, color: "#1b1b1b" }] }], insets: [2, 1, 2, 1], wrap: true, anchor: "ctr", autofit: "none" } }, arrow("fa", 95, "#009e73")];
     };
     store.update("Overlapping", (doc) => doc.pages[0].items.push(...parts(0, 95), { id: "sharp", type: "group", name: "", items: parts(1, 150), fuse: true },
-      { id: "fused", type: "group", name: "", items: parts(2, 210), fuse: true, fuse_round: 6 }),
+      { id: "fused", type: "group", name: "", items: parts(2, 210), fuse: true, fuse_round: 6, fuse_colors: true }),
       { select: ["fused"] });
     await settle();
     centreOn(176, 184, 2.2);
     inspector.render();
-    document.getElementById("itab-style")?.click();
+    document.getElementById("itab-arrange")?.click();
+    inspector.showFuse();
     return finish();
   }
 

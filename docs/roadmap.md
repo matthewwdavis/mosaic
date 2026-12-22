@@ -364,6 +364,9 @@ The author's choices are in brackets.
       outline by a switch in the properties panel; they stay separate, and overlap again with it off;
       the corners where they meet sharp, or rounded by a radius (Round joins); fused groups fused
       again with more, and outlined lines running into an outlined frame, as a callout's do
+- [x] A Fuse panel of its own (asked 2026-12-22): whose line and fill, each line's own colour, round joins,
+      the look copied to other groups, and Make permanent (ordinary shapes); Round joins on a
+      freeform shape by itself too, a Pathfinder result included
 - [x] Groups and several objects turned together (asked 2026-12-21): a round handle above their
       outline, with one object's snapping and keys; a group keeps its angle, its outline and size
       along its own sides, and goes back to 0; area fills stay in place as their lines turn or flip

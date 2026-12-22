@@ -882,6 +882,33 @@ pre-export check says so.
   The freeform's frame is along the sides of the shape whose look it has (its rotation and flips), and the
   outline is worked out there, so turning or flipping the group turns all of it, its gradient and its
   dashes too (with an upright frame, a gradient ran across the page however the group was turned).
+  *The Fuse panel (2026-12-22, the author's choices):* the switch stays above the tabs, one line, and ticking it
+  opens a Fuse section under whichever tab is open and scrolls to it. It's a folding section after the tabs'
+  panels rather than a tab, so it's there beside Arrange and Style alike.
+  *Whose look:* `fuse_line` and `fuse_fill` are ids of objects in the group; one that isn't there, or has
+  none to give, counts as absent (Automatic, the rule above), but stays noted, so an undo or putting the object back
+  brings the choice back. Choosing the object Automatic picks changes nothing in the drawing. A line chosen
+  where shapes have lines of their own gives its line and outline as if they were a shape's. A line's colour isn't
+  offered as a fill.
+  *Each line's own colour* (`fuse_colors`; `_layers`, `_fills`): only colours change, so the outline can't move when it's
+  switched. The fused inside, or the fused line, is cut into one area per colour, bottom to top: the lines in the
+  group's order, the shapes' own part over them, which puts the seam at a shape's edge (for lines that join its line,
+  that line's outer edge). An opaque colour runs on under the one over it, so no hairline of the page shows
+  between them; a see-through one is cut off there. Lines crossing overlap in order; one ending on another as wide or
+  wider stops at its edge, and two as wide as each other ending at a point are cut along the middle of their angle.
+  What Round joins adds to a corner goes to the line there. If every line has the look's colour anyway, the drawing is
+  the one without it.
+  *Make permanent* (`fuse.permanent`) takes `fuse.parts` as they are and only strips what marks them as fused, so it
+  can't differ from the live drawing: one freeform, or a plain group of the pieces, texts and unfused objects. Area
+  fills that followed a line that's gone become ordinary shapes. It's rounded for good, without `round_joins`.
+  *Copied settings:* a part of the copied style (styles.js), not a tool of its own. A fused group's style is the look it's
+  drawn in, plus on or off, the radius, the colours switch and its top line's look. Whose look isn't copied, as the ids mean
+  nothing in another group: the look itself is put on the target's shapes instead.
+  *Round joins on a freeform (2026-12-22):* `round_joins`, a radius in points, applied where a shape's paths are made
+  (`resolve.own_paths`, the one place for drawing, clipping, connecting and picking), by the same `fuse.rounded`. The
+  path itself doesn't change, so its points can still be edited. Contours that cross are joined first; ones that
+  don't close stay. PowerPoint gets the rounded outline.
+  `fuse.outline(group)` gives the merged outline as one path on the page, for connectors and callouts to go by.
   In the editor (fuse.js) the merged outline is a drawing of its own among the group's objects, from the
   engine, moved with the group without being drawn again; the objects' own drawings are hidden but
   for text, and still take the clicks inside the group.
