@@ -27,7 +27,8 @@ each run has its own of), with one file per run, numbered in order. A run holds 
 lock however it ends, a crash included: a file nobody holds is a run that's gone, and the next to look
 removes it. Files are made, looked through and removed under one more lock (guard), held for a moment.
 Whose turn it is follows from the order alone: a whole run's when no run is ahead of it, one of named
-checks' when those ahead are all such runs too, and fewer than may go together. A folder that can't be
+checks' when those ahead are all such runs too, and fewer than may go together. A run that has had its
+turn for STUCK_MINUTES is taken as stuck, and those behind it go on without waiting for it. A folder that can't be
 used stops nothing: the run says so and goes ahead."""
 from __future__ import annotations
 
@@ -42,6 +43,7 @@ from . import oslock, platform
 
 NAME = "suite-selftest-queue"
 WAIT_MINUTES = 120.0   # (a whole run takes 10 to 30 minutes on a Mac in use)
+STUCK_MINUTES = 90.0   # (the longest limit a whole run is given is 45 minutes)
 SHARE = 2
 POLL = 1.0   # seconds between looks
 GUARD_SECONDS = 10.0
@@ -102,6 +104,7 @@ class Turn:
         self.app, self.only, self.where, self.share = app, only, where, max(1, int(share))
         self.whole = not only
         self.waited = 0.0   # seconds
+        self.stuck: list[dict] = []   # (runs it doesn't wait for: going on far too long)
         self.path: str | None = None
         self._fd: int | None = None
         self._number = 0
@@ -188,6 +191,8 @@ class Turn:
         """The runs this one waits for: none when it's its turn (which it then takes)."""
         with self._guard():
             before = [o for o in self._living() if o["number"] < self._number]
+            self.stuck = [o for o in before if o.get("started") and time.time() - o["started"] > STUCK_MINUTES * 60]
+            before = [o for o in before if o not in self.stuck]
             if before and (self.whole or any(o["whole"] for o in before) or len(before) >= self.share):
                 return before
             self._write(started=time.time())
@@ -204,6 +209,8 @@ class Turn:
                 now = before or [{}]
             self.waited = time.monotonic() - began
             if not now:
+                if self.stuck:
+                    say(f"not waiting for {described(self.stuck)}: over {STUCK_MINUTES:.0f} min, so it's probably stuck")
                 if before:
                     say(f"this run's turn, after waiting {_minutes(self.waited)}")
                 return True
