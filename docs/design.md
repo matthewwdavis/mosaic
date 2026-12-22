@@ -860,7 +860,11 @@ pre-export check says so.
   what they paint is one area, and that grown by the outline's width another under it, each a freeform.
   A line drawn round so narrow an area as one line can't meet the other at a shallow angle without a
   blunt end; two areas can. A line in the frame's fill colour, or a plain one of another colour, is
-  still part of the inside, unless nothing is filled. An area fill whose lines are being fused comes along
+  still part of the inside. Where nothing is filled there's no inside to be part of, so every line joins the
+  shapes' line as a line and stays solid (2026-12-22, the author's choice; an arrow on an empty box came out
+  hollow before), whatever that line's dashes or outline. It takes the colour of the shapes' line, since one
+  outline in two colours would show a seam where they join, and keeps its own width and dashes. A shape with
+  nothing to see (a clear fill, no line) has no part in it. An area fill whose lines are being fused comes along
   (`fuse.js areasWith`): it's drawn under the line in its own colour and counts as inside, so the frame opens onto
   it. The group goes to the place in the stack where it swaps the fewest overlapping objects
   (`fusePlace`), rather than the top one's. Shapes that touch by less than the line's width (two

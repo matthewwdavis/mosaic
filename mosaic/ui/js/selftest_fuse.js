@@ -104,7 +104,8 @@ export async function fuseChecks(app, h) {
   store.undo();
   await settle();
   // A line on top leaves the look to the shape, one with an outline too (it filled a box with its
-  // colour: a callout's lines, 21 Dec 2026). A shape with no fill stays open: a click inside goes through
+  // colour: a callout's lines, 21 Dec 2026). A shape with no fill stays open: a click inside goes through,
+  // and the lines on it stay solid, in its line's colour (they came out hollow, 22 Dec 2026)
   const parts = () => findDeep(store.doc.pages[store.pageIndex].items, g.id).items;
   const colour = () => one(g).querySelector("path").getAttribute("style");
   store.update("Line on top", () => { const items = parts(), i = items.findIndex((x) => x.id === "fuB"); items.unshift(...items.splice(i, 1)); });
@@ -114,10 +115,15 @@ export async function fuseChecks(app, h) {
   store.update("Outlined line", () => { parts()[0].fill = null; parts()[2].outline = { color: "#0072b2", width: 1 }; });
   await settle();
   const outlined = colour(), open = one(g).querySelectorAll("path").length;
+  store.select(["fuL"]);
+  box();   // (the panel as it is now)
+  const says = document.querySelector("#inspector .fuse-strip .hint")?.textContent || "";
+  store.select([]);
   await click([122, 107]);
-  check(/fill:#ffd700/.test(plain) && /fill:none/.test(outlined) && /stroke:#000000/.test(outlined) && open === 1 && !store.selection.length,
-    "a line on top leaves the look to the shape, an outlined one too; a shape with no fill stays open, a click inside going through",
+  check(/fill:#ffd700/.test(plain) && /fill:#000000/.test(outlined) && /stroke:none|^(?!.*stroke:)/.test(outlined) && open === 1 && !store.selection.length,
+    "a line on top leaves the look to the shape, an outlined one too; a shape with no fill stays open, a click inside going through, and lines on it are solid",
     `${plain} | ${outlined} | ${store.selection.join()}`);
+  check(/Lines stay solid, in its line's colour/.test(says), "and the properties say so", says);
   store.undo();
   store.undo();
   await settle();

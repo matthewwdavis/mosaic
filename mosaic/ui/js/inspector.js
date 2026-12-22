@@ -206,7 +206,7 @@ export const inspector = {
     const box = checkField("Fuse outlines", now.on, (on) => this.app.fuseOutlines(on), { mixed: now.mixed });
     box.dataset.tipName = "Fuse outlines";
     box.dataset.tipDesc = FUSE_TIP;
-    const { edge, fill, open } = now.look, name = (it) => itemLabel(it, store.doc);
+    const { edge, fill, open, solid } = now.look, name = (it) => itemLabel(it, store.doc);
     const look = !edge ? `the fill of ${name(fill)}` : edge === fill ? `the fill and line of ${name(edge)}`
       : fill ? `the line of ${name(edge)} and the fill of ${name(fill)}` : `the look of ${name(edge)}`;
     // The corners where they meet, sharp unless this is ticked, with its radius beside it
@@ -224,7 +224,7 @@ export const inspector = {
       round = h("div", { class: "fuse-round" }, tick, radius);
     }
     return h("div", { class: "insp-strip fuse-strip" }, box, round,
-      now.on ? h("p", { class: "hint" }, `Drawn as one, with ${look}. ${open ? "Shapes with no fill stay open. " : ""}`
+      now.on ? h("p", { class: "hint" }, `Drawn as one, with ${look}. ${open ? "Shapes with no fill stay open. " : solid ? "Lines stay solid, in its line's colour. " : ""}`
         + "For another's, bring it to the front inside the group.") : null);
   },
   // During drags only the numbers change

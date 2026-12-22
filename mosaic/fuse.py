@@ -11,10 +11,12 @@ Its look (look_from): the line of the top shape with one, and the fill of the to
 shapes with a fill are filled, and lines, unless they join the line: an empty frame stays open. A
 line gives its own look only where no shape has any, so one drawn over a box doesn't turn it its colour.
 
-A line meets the shapes in one of two ways (is_band). As an arrow does a box: it's part of what's
-inside, filled as they are, with the line round it all. Or, where the shapes' line has an outline of its
-own and it's a line of that kind too, as the lines of a callout do its frame: it joins that line, as a
-line, with one outline round the two (_banded). Either way what's inside a shape of it goes.
+A line meets the shapes in one of two ways (is_band). As an arrow does a filled box: it's part of what's
+inside, filled as they are, with the line round it all. Or it joins their line, as a line (_banded): where
+no shape has a fill, so there's no inside for it to be part of, and where the shapes' line has an outline
+of its own and it's a line of that kind too, as the lines of a callout are to its frame. It takes their
+line's colour, and any outline that has, and keeps its own width and dashes. Either way what's inside a
+shape of it goes.
 
 An area fill between lines that fuse counts as inside: the line runs round it, and it's drawn in its own
 colour under that.
@@ -190,7 +192,9 @@ def fused(fusing: list[dict], radius: float | None = None, areas: list[dict] = (
 @functools.lru_cache(maxsize=256)
 def _fused(key: str, radius: float) -> dict | None:
     fusing = json.loads(key)
-    areas, fusing = [it for it in fusing if it.get("area")], [it for it in fusing if not it.get("area")]
+    areas, fusing = [it for it in fusing if it.get("area")], [it for it in fusing if not it.get("area") and _shows(it)]
+    if not fusing:
+        return None
     edge, inner = look_from(fusing)
     # Along the sides of the shape whose look it has: as the group turns or flips, its gradient and
     # all of its outline go with it
@@ -259,14 +263,26 @@ def _banded(bands: list[dict], edge: dict, look: dict, outline: Path, filled: Pa
     fused line, with its own outline round that, and what's filled of the shapes under it. Inside the
     shapes (`within`) the lines go, as any do. Each is a freeform of its own: exact where lines meet
     at a shallow angle, where a line drawn round an area this narrow would end short and blunt."""
-    from .resolve import _contours, make_stroke
-    line, around = edge["stroke"], _outlined(edge)
+    from .resolve import _contours, _edge_band, _undashed, even_dashes, make_stroke
+    line, around = (edge["stroke"], _outlined(edge)) if edge.get("stroke") else (_round(edge.get("outline")), None)
     grow = float(around.get("width", 1.0)) if around else 0.0
+    kind = str(around.get("type", "outside")) if around and outline.segs else ""
+    if edge.get("fill") and not is_filled(edge) and kind in ("outside", "outside_gaps"):
+        kind = kind.replace("outside", "outside_only")   # (a clear fill keeps its line's outline off it, as with_outline does)
     round_shapes = make_stroke(line) if outline.segs else None
+    dashed = even_dashes(DrawPath(outline, stroke=round_shapes)) if round_shapes and round_shapes.dash else None
     cut = _to_skia(within) if within.segs else None
 
+    def round_them(by: float) -> list:   # (a dashed line's outline as with_outline draws it on an empty shape)
+        if not dashed:
+            return _covered(outline, replace(round_shapes, width=round_shapes.width + 2 * by))
+        prims = [_undashed(dashed) if by > 0 and kind == "both_filled" else dashed]
+        if by > 0:
+            prims = _contours(prims, {"width": by}) + (_edge_band([(outline, True)], {"width": by}) if kind in ("inside", "outside_only") else [])
+        return [a for p in prims for a in _painted(p, Matrix())]
+
     def painted(by: float) -> list:   # what each paints, `by` points wider all round
-        out = [_covered(outline, replace(round_shapes, width=round_shapes.width + 2 * by))] if round_shapes else []
+        out = [round_them(by)] if round_shapes else []
         for it in bands:
             prims = _bare(it)
             own = [a for p in (_contours(prims, {"width": by}) if by > 0 else prims) for a in _painted(p, to)]
@@ -281,6 +297,9 @@ def _banded(bands: list[dict], edge: dict, look: dict, outline: Path, filled: Pa
         pieces.append(None)
     if around:
         rim = _outline(painted(grow), max(radius - grow / 2, 0.0))
+        if kind.startswith(("inside", "outside_only")):   # (on one side of the shapes' edge only)
+            beyond = _without(rim, outline)
+            rim = beyond if kind.startswith("outside_only") else _without(rim, beyond)
         # Only outside a filled shape (Sides: Outside), it's under the fill
         under = bool(fill) and str(around.get("type", "outside")).startswith("outside")
         off = [core] if float(line.get("opacity", 1.0)) < 1 or float(around.get("opacity", 1.0)) < 1 else []
@@ -291,7 +310,7 @@ def _banded(bands: list[dict], edge: dict, look: dict, outline: Path, filled: Pa
         pieces.insert(0 if under else len(pieces),
                       freeform(rim, {"fill": {"color": around.get("color", "#ffffff"), "opacity": float(around.get("opacity", 1.0))},
                                      "stroke": None, "outline": None, "lines": [grow]}))
-    widths = [float(it["stroke"].get("width", 1.0)) for it in ([edge] if round_shapes else []) + bands]
+    widths = [float(s.get("width", 1.0)) for s in ([line] if round_shapes else []) + [it["stroke"] for it in bands]]
     pieces.append(freeform(core, {"fill": {k: line[k] for k in ("color", "opacity", "swatch") if line.get(k) is not None},
                                   "stroke": None, "outline": None, "lines": [min(widths)]}))
     if not areas:
@@ -387,6 +406,12 @@ def is_filled(item: dict) -> bool:
     return bool(item.get("fill")) and float(item["fill"].get("opacity", 1.0)) > 0
 
 
+def _shows(item: dict) -> bool:
+    """Whether there's anything of it to see: a shape with a clear fill and no line has nothing to fuse."""
+    line = item.get("stroke") or {}
+    return is_line(item) or is_filled(item) or bool(line and float(line.get("opacity", 1.0)) > 0) or bool(_outlined(item))
+
+
 def _outlined(item: dict) -> dict | None:
     """An object's own outline, if it has one to see."""
     outline = item.get("outline") or None
@@ -408,22 +433,20 @@ def look_from(fusing: list[dict]) -> tuple[dict | None, dict | None]:
 
 def is_band(item: dict, edge: dict | None, inner: dict | None) -> bool:
     """Whether a line joins the line round the shapes, as a line, rather than being part of what's
-    inside it: where they're all lines, and where the shapes' line has an outline of its own, a line
-    of its colour, any outlined one that isn't the colour of their fill, or, with no fill, any line."""
+    inside it: where nothing is filled, any line; and where the shapes' line has an outline of its own,
+    a line of its colour, or any outlined one that isn't the colour of their fill."""
     if not is_line(item) or edge is None:
         return False
-    if is_line(edge):
-        return inner is None
+    if inner is None:
+        return True
     line, around = edge.get("stroke"), _outlined(edge)
-    if not (line and around) or line.get("dash", "solid") not in ("solid", None) \
+    if is_line(edge) or not (line and around) or line.get("dash", "solid") not in ("solid", None) \
             or around.get("type", "outside") not in ("outside", "outside_gaps", "both", "both_filled"):
         return False
 
     def color(d):
         return str((d or {}).get("color", "")).lower()
-    if inner is None or color(item["stroke"]) == color(line):
-        return True
-    return bool(_outlined(item)) and color(item["stroke"]) != color(inner.get("fill"))
+    return color(item["stroke"]) == color(line) or (bool(_outlined(item)) and color(item["stroke"]) != color(inner.get("fill")))
 
 
 def look_of(edge: dict | None, inner: dict | None) -> dict:

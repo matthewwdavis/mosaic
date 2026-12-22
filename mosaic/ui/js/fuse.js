@@ -40,17 +40,21 @@ export function fusedIn(g) {
 }
 
 // Whose look the merged outline has: {edge (the object whose line goes round it), fill (the one whose
-// fill is in it, null for none), open (shapes with no fill stay open in it)}. The top shape's that has
-// each; the top line's, or outlined line's, where they're all lines. fuse.look_from's twin
+// fill is in it, null for none), open (shapes with no fill stay open in it), solid (no shape has a
+// fill, so its lines join the shapes' line as lines, in its colour)}. The top shape's that has each; the
+// top line's, or outlined line's, where they're all lines. fuse.look_from's twin
 const filled = (it) => !!it.fill && (it.fill.opacity ?? 1) > 0;
 const isLine = (it) => it.type === "line" || (!filled(it) && !!it.stroke && (it.geom === "custom"
   ? !(it.path?.subpaths || []).some((sp) => sp.stroke !== false && sp.cmds.some((c) => c[0] === "Z")) : !shapeCatalog.shapes[it.geom]?.closed));
 const outlined = (it) => !!it.outline && (it.outline.width ?? 1) > 0;
+// (a shape with nothing to see, a clear fill and no line, has no part in it)
+const shows = (it) => isLine(it) || filled(it) || (!!it.stroke && (it.stroke.opacity ?? 1) > 0) || outlined(it);
 export function fuseLook(parts) {
-  const shapes = parts.filter((it) => !isLine(it)), line = parts.findLast((it) => isLine(it) && outlined(it));
-  if (!shapes.length) return { edge: line || parts.at(-1), fill: null, open: false };
+  const shapes = parts.filter((it) => !isLine(it) && shows(it)), line = parts.findLast((it) => isLine(it) && outlined(it));
+  if (!shapes.length) return { edge: line || parts.findLast(isLine) || parts.at(-1), fill: null, open: false, solid: false };
   const fill = shapes.findLast(filled) || null;
-  return { edge: shapes.findLast((it) => it.stroke || outlined(it)) || line || null, fill, open: !!fill && shapes.some((it) => !filled(it)) };
+  return { edge: shapes.findLast((it) => it.stroke || outlined(it)) || line || null, fill, open: !!fill && shapes.some((it) => !filled(it)),
+    solid: !fill && parts.some(isLine) };
 }
 
 // Area fills beside what fuses: they keep their own fill, inside the merged outline (fuse.area_fills'

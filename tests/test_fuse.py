@@ -22,7 +22,7 @@ from mosaic.app.api import Api
 from mosaic.export.gvmlwriter import write_gvml
 from mosaic.export.preflight import preflight
 from mosaic.export.run import export_document
-from mosaic.geometry import DrawPath, Matrix, Path, Stroke
+from mosaic.geometry import DrawPath, Fill, Matrix, Path, Stroke
 from mosaic.importers.pptx import import_pptx
 from mosaic.regions import painted_path
 from mosaic.resolve import DrawGroup, DrawText, Resolver, custom_paths
@@ -507,11 +507,92 @@ def test_an_empty_shape_stays_open(fill):
         assert ink([body]).bounds == pytest.approx((50, 45, 90, 75), abs=0.005) and ink([edge]).bounds == pytest.approx((49.75, 44.75, 140.25, 90.25), abs=0.005)
         assert not ink([body, edge]).intersects(Point(110, 80)) and not ink([edge]).intersects(Point(80, 60)) and not ink([edge]).intersects(Point(90, 60))
     # With no fill anywhere, one outline round them, and none in the empty shapes
-    drawn = paths(group(box("a", 50, 45, fill=fill), box("f", 80, 50, 60, 40, fill=fill), line("l", (20, 60), (60, 60))))
+    drawn = paths(group(box("a", 50, 45, fill=fill), box("f", 80, 50, 60, 40, fill=fill)))
     assert [p.fill for p in drawn] == [None] and len(fuse._rings(drawn[0].path)) == 1
     # A look with an outline and no line goes round an empty shape too
     lone = [box("f", 100, 50, 30, 30, fill=fill), box("b", 50, 45, stroke=None, outline={**RIM, "type": "both_filled"})]
     assert ink(paths(group(*lone))).intersects(Point(130, 60))
+
+
+NO_FILL = [None, {"color": "#ffd700", "opacity": 0}]
+
+
+@pytest.mark.parametrize("fill", NO_FILL)
+@pytest.mark.parametrize("color, width", [("#000000", 4), ("#cc0000", 4), ("#cc0000", 0.25)])
+def test_a_line_stays_solid_where_nothing_is_filled(fill, color, width):
+    # An arrow on an empty box: a solid line that joins the box's, in its colour, as thick as it was
+    frame, arrow = box("b", 50, 45, fill=fill), line("a", (20, 60), (60, 60), stroke=stroke(width, color))
+    out = line("o", (80, 60), (150, 60), arrow_end=HEAD, stroke=stroke(width, color))
+    for items in ([frame, arrow, out], [arrow, out, frame], [frame, pair("p", [arrow, out])], [pair("p", [frame, arrow]), out]):
+        drawn = paths(group(*items))
+        assert colours(drawn) == ["#000000"] and drawn[0].stroke is None
+        inside = Polygon([(50, 45), (90, 45), (90, 75), (50, 75)])
+        want = unary_union([inside.exterior.buffer(0.25, join_style="mitre"), ink(paths(arrow)).difference(inside), ink(paths(out)).difference(inside)])
+        assert ink(drawn).symmetric_difference(want).area < 0.02
+    # Its corners where they meet, rounded
+    soft = ink(paths(group(frame, arrow, out, fuse_round=2)))
+    assert soft.difference(want).area > 0.5 and want.difference(soft).area < 0.02 and not soft.intersects(Point(70, 60))
+    # With a fill to be part of, it's part of that, as ever
+    drawn = paths(group({**frame, "fill": {"color": "#ffd700"}}, arrow))
+    assert fused_look(drawn)[1:] == ("#ffd700", ("#000000", 0.5))
+
+
+def test_solid_lines_keep_their_dashes_and_the_frames():
+    dashed = {**stroke(4, "#cc0000"), "dash": "dash"}
+    drawn = paths(group(box("b", 50, 45, fill=None), line("a", (10, 60), (50, 60), stroke=dashed)))
+    was = ink(paths(line("a", (10, 60), (50, 60), stroke=dashed)))
+    assert len(was.geoms) > 1 and was.difference(ink(drawn)).area < 0.02
+    # A dashed frame has the dashes it had alone, and the line is whole
+    frame, arrow = box("b", 50, 45, fill=None, stroke=stroke(2, dash="dash")), line("a", (10, 60), (50, 60))
+    drawn = paths(group(frame, arrow))
+    assert colours(drawn) == ["#000000"] and ink(drawn).symmetric_difference(ink(paths(frame)).union(ink(paths(arrow)))).area < 0.05
+
+
+def seen(item, color):
+    """What's seen of a colour in what an object draws, less what's over it, its clips kept to."""
+    def area(path):
+        return ink([DrawPath(path, fill=Fill(color=color, even_odd=True))])
+    out = Polygon()
+
+    def draw(prims, clip):
+        nonlocal out
+        for p in prims:
+            if isinstance(p, DrawGroup):
+                draw(p.prims, [*clip, *(area(c) for c, _ in p.clip)])
+                continue
+            inked = ink([p])
+            for c in clip:
+                inked = inked.intersection(c)
+            out = out.union(inked) if (p.fill or p.stroke).color == color else out.difference(inked)
+    draw(Resolver({"assets": {}}).resolve(item).prims, [])
+    return out
+
+
+@pytest.mark.parametrize("fill", NO_FILL)
+@pytest.mark.parametrize("dash", ["solid", "dash"])
+@pytest.mark.parametrize("kind", ["outside", "outside_gaps", "both", "both_filled", "inside", "inside_gaps", "outside_only", "outside_only_gaps"])
+def test_an_empty_frames_outline_stays_on_its_side(kind, dash, fill):
+    # A plain line joins an empty frame whatever its line's outline and dashes: the frame looks as it did,
+    # and the line has the outline too, unless that's only inside the frame
+    frame = box("b", 50, 45, fill=fill, stroke={**stroke(2, "#cccccc"), "dash": dash}, outline={**RIM, "type": kind})
+    whole = group(frame, line("a", (10, 60), (50, 60)))
+    assert colours(paths(whole)) == ["#000000", "#cccccc"]
+    away = shapely_box(56, 0, 200, 120)   # (off where they meet)
+    for color in ("#000000", "#cccccc"):
+        assert seen(whole, color).intersection(away).symmetric_difference(seen(frame, color).intersection(away)).area < 0.1
+    assert seen(whole, "#000000").intersects(Point(30, 62.4)) == (not kind.startswith("inside")) and seen(whole, "#cccccc").intersects(Point(30, 60))
+
+
+def test_a_shape_with_nothing_to_see_has_no_part_in_it():
+    # A clear fill and no line: the line stays as it was, whole (a page with one couldn't be drawn)
+    ghost, arrow = box("g1", 50, 45, stroke=None, fill={"color": "#ffd700", "opacity": 0}), line("a", (20, 60), (150, 60), arrow_end=HEAD, stroke=stroke(4, "#cc0000"))
+    for items in ([ghost, arrow], [arrow, ghost], [ghost, arrow, {**ghost, "id": "g2"}]):
+        drawn = paths(group(*items))
+        assert colours(drawn) == ["#cc0000"] and ink(drawn).symmetric_difference(ink(paths(arrow))).area < 0.02
+    assert all(p.fill.opacity == 0 for p in paths(group(ghost, {**ghost, "id": "g2"})))
+    # An outline and no line is a line to join
+    drawn = paths(group({**ghost, "outline": {**RIM, "color": "#0072b2", "type": "both"}}, arrow))
+    assert colours(drawn) == ["#0072b2"] and not ink(drawn).intersects(Point(70, 60))
 
 
 def test_grouped_in_any_way_it_is_the_same():

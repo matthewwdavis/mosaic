@@ -965,9 +965,12 @@ no edges where they cross or touch. A box with arrows running into it becomes on
   own look only when none of the shapes has one to give. The panel names the objects whose look
   it is; to use another's, double-click the group and bring that object to the front.
 - **Shapes with no fill stay open.** Fuse an empty frame with a filled box and only the box is filled.
-- **Lines with an outline** join a shape whose line has an outline too as lines: the callout lines of an
-  inset run into its frame, with one outline round them all. (If the shape has a fill, a line in
-  that colour, or a plain one, runs into its inside instead, unless it's the colour of the shape's line.)
+- **Lines stay solid when no shape has a fill.** An arrow fused with an empty box runs into the box's
+  line. It takes that line's colour, and keeps its own thickness, dashes and head. Its part inside the
+  box goes. With a filled box, the arrow becomes part of its inside instead, filled and outlined like it.
+- **Lines with an outline** join a shape whose line has an outline too as lines, filled or not: the callout
+  lines of an inset run into its frame, with one outline round them all. (If the shape has a fill, a line
+  in that colour, or a plain one, runs into its inside instead, unless it's the colour of the shape's line.)
 - **An area fill** between lines you fuse comes into the group with them. It keeps its own colour, and the
   outline runs round it, so the frame opens onto it.
 - **Fuse a fused group again** with more objects and you get what you'd get by fusing them all at once.
