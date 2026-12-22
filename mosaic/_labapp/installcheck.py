@@ -70,7 +70,8 @@ def check(package: str, root: str, smoke: dict, expect: list[str], python: str |
         if r.returncode or not where.startswith(os.path.realpath(venv)):
             return False, f"the installed copy isn't the one that runs: {where or r.stderr[-500:]}"
         log(f"{package}: opening the installed copy")
-        env = {**os.environ, **smoke, "PYTHONUNBUFFERED": "1",
+        # (only a short start, no checks: it doesn't queue behind the self-tests, selftestqueue.py)
+        env = {**os.environ, **smoke, "PYTHONUNBUFFERED": "1", "SELFTEST_QUEUE": "0",
                f"{package.upper()}_HOME": os.path.join(tmp, "home"), f"{package.upper()}_CACHE": os.path.join(tmp, "cache")}
         env.pop("PYTHONPATH", None)
         try:
