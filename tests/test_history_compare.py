@@ -320,3 +320,13 @@ def test_what_the_editor_keeps_for_itself_is_no_change():
     again = {**line, "end_link": {"item": "g", "site": "c7", "on": "a", "at": [0.51, -3.2]}}
     assert changes(line, again) == []
     assert changes(line, {**line, "end_link": {"item": "g", "site": "c2", "on": "b", "at": [0.5, -3]}}) == ["restyled"]
+
+
+def test_an_end_on_a_fused_outline_outlives_the_group_while_its_object_is_there():
+    from mosaic.app.figurecombine import let_go
+    link = {"item": "g", "site": "c2", "on": "a", "at": [0.5, 1]}
+    doc = {"pages": [{"items": [{"id": "a", "type": "shape"}, {"id": "l", "type": "line", "end_link": dict(link),
+                                                              "start_link": {**link, "on": "gone"}}]}]}
+    let_go(doc)
+    line = doc["pages"][0]["items"][1]
+    assert line["end_link"] == link and "start_link" not in line
