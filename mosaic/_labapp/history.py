@@ -89,6 +89,7 @@ DEFAULTS: dict = {
     "warn_gb": 2.0,              # say so when all history together passes this (0: never)
     "thin_imported": False,      # thin the copies imported from before History like the rest
     "compact": True,             # pack history tightly about once a day (where git is here), far less room
+    "pictures": True,            # a small picture of each checkpoint in the History list
     "duplicates": "own",         # a Finder-duplicated document: "own" history from the original's,
                                  # "share" the original's, "empty" (its own, from nothing), "ask"
     "backup": False,             # back up to GitHub (each document its own private repository)
@@ -228,6 +229,7 @@ class Store:
         self._blobs: dict[tuple, bytes] = {}        # (path, size, mtime_ns, inode) -> blob id
         self._index: dict[str, tuple] = {}          # doc -> (refs it was made from, {cid: commit id})
         self._listed: dict[str, tuple] = {}         # record file -> (its size, time and inode, the record): documents()
+        self._lines: dict[str, tuple] = {}          # doc -> (its drafts' refs, the checkpoints they list): listed()
         self._busy = 0                              # checkpoints being added out of line (add_older)
         self.unreadable: set[str] = set()          # documents whose record couldn't be read (documents())
         self.repaired: set[str] = set()            # documents whose record was rebuilt (`repair`), to be logged
@@ -1131,6 +1133,18 @@ class Store:
             return []
         version = version or rec.get("current") or MAIN
         return [self._entry(self._meta(c), rec, version) for c in self._chain(self._head(doc, version))]
+
+    def listed(self, doc: str) -> set[str]:
+        """The checkpoints the document's drafts list, whichever draft (what `entries` of each has):
+        none of a deleted draft's, nor one still here only as what another was combined from. Empty
+        when there's no such document; HistoryError when its record can't be read."""
+        heads = {k: v for k, v in self._refs(doc).items() if b"/v/" in k}
+        key = tuple(sorted(heads.items()))
+        got = self._lines.get(doc)
+        if got is None or got[0] != key:
+            got = (key, {self._meta(c)["id"] for head in heads.values() for c in self._chain(head)})
+            self._lines[doc] = got
+        return set(got[1])
 
     def latest(self, doc: str, version: str | None = None) -> dict | None:
         got = self.entries(doc, version)
