@@ -364,9 +364,17 @@ The author's choices are in brackets.
       outline by a switch in the properties panel; they stay separate, and overlap again with it off;
       the corners where they meet sharp, or rounded by a radius (Round joins); fused groups fused
       again with more, and outlined lines running into an outlined frame, as a callout's do
+- [x] A Fuse panel of its own (asked 2026-12-22): whose line and fill, each line's own colour, round joins,
+      the look copied to other groups, and Make permanent (ordinary shapes); Round joins on a
+      freeform shape by itself too, a Pathfinder result included
 - [x] Groups and several objects turned together (asked 2026-12-21): a round handle above their
       outline, with one object's snapping and keys; a group keeps its angle, its outline and size
       along its own sides, and goes back to 0; area fills stay in place as their lines turn or flip
+- [x] A pivot for groups (asked 2026-12-22): the point they turn about, dragged on the page and kept
+      with the group; Reset angle beside Rotation
+- [x] Line ends attached to a fused group's outline (asked 2026-12-22), staying on it as the group or
+      its objects change, and on the objects themselves with Fuse outlines off
+- [x] Dotted lines draw every dot (2026-12-22): one at a corner or a join could be missing
 - [ ] Release the above as the next version
 
 ## Acceptance test (test slide)

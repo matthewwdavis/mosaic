@@ -26,8 +26,8 @@ export const canFuse = (g) => g?.type === "group" && !g.clip && fuseMembers(g.it
 // (fuseLook)}, or null where there's nothing to fuse
 export function fuseSwitch(sel, within = []) {
   const parts = fuseMembers(sel), around = within.find(fusedIn);
-  if (around) return parts.length ? { on: true, groups: [around], loose: false, inside: true, look: fuseLook(fusedIn(around)) } : null;
-  if (sel.length === 1) return canFuse(sel[0]) ? { on: !!sel[0].fuse, groups: sel, loose: false, look: fuseLook(parts) } : null;
+  if (around) return parts.length ? { on: true, groups: [around], loose: false, inside: true, look: fuseLook(fusedIn(around), around) } : null;
+  if (sel.length === 1) return canFuse(sel[0]) ? { on: !!sel[0].fuse, groups: sel, loose: false, look: fuseLook(parts, sel[0]) } : null;
   if (parts.length < 2) return null;
   const fused = sel.filter((it) => canFuse(it) && it.fuse), on = fused.length === sel.length;
   return { on, mixed: !on && fused.length > 0, groups: fused, loose: true, look: fuseLook(parts) };
@@ -42,14 +42,30 @@ export function fusedIn(g) {
 // Whose look the merged outline has: {edge (the object whose line goes round it), fill (the one whose
 // fill is in it, null for none), open (shapes with no fill stay open in it), solid (no shape has a
 // fill, so its lines join the shapes' line as lines, in its colour)}. The top shape's that has each; the
-// top line's, or outlined line's, where they're all lines. fuse.look_from's twin
-const filled = (it) => !!it.fill && (it.fill.opacity ?? 1) > 0;
-const isLine = (it) => it.type === "line" || (!filled(it) && !!it.stroke && (it.geom === "custom"
+// top line's, or outlined line's, where they're all lines; or those of the objects the group (`g`)
+// names (fusePicks). fuse.look_from's twin
+export const filled = (it) => !!it.fill && (it.fill.opacity ?? 1) > 0;
+export const isLine = (it) => it.type === "line" || (!filled(it) && !!it.stroke && (it.geom === "custom"
   ? !(it.path?.subpaths || []).some((sp) => sp.stroke !== false && sp.cmds.some((c) => c[0] === "Z")) : !shapeCatalog.shapes[it.geom]?.closed));
 const outlined = (it) => !!it.outline && (it.outline.width ?? 1) > 0;
 // (a shape with nothing to see, a clear fill and no line, has no part in it)
 const shows = (it) => isLine(it) || filled(it) || (!!it.stroke && (it.stroke.opacity ?? 1) > 0) || outlined(it);
-export function fuseLook(parts) {
+// What an object can give the merged outline: a line to go round it (its own, or an outline), a fill
+export const givesLine = (it) => shows(it) && (!!it.stroke || outlined(it));
+export const givesFill = (it) => filled(it) && !isLine(it);
+// The objects a group names to give the line and the fill (fuse_line, fuse_fill: ids), null for one
+// that isn't in it any more or has none to give: the choice goes back to Automatic
+export function fusePicks(g, parts) {
+  const at = (id, gives) => (id && parts.find((it) => it.id === id && gives(it))) || null;
+  return { line: at(g?.fuse_line, givesLine), fill: at(g?.fuse_fill, givesFill) };
+}
+export function fuseLook(parts, g = null) {
+  const now = autoLook(parts), { line, fill } = fusePicks(g, parts);
+  if (!line && !fill) return now;
+  const shapes = parts.filter((it) => !isLine(it) && shows(it)), in_ = fill || now.fill;
+  return { edge: line || now.edge, fill: in_, open: !!in_ && shapes.some((it) => !filled(it)), solid: !in_ && parts.some(isLine) };
+}
+function autoLook(parts) {
   const shapes = parts.filter((it) => !isLine(it) && shows(it)), line = parts.findLast((it) => isLine(it) && outlined(it));
   if (!shapes.length) return { edge: line || parts.findLast(isLine) || parts.at(-1), fill: null, open: false, solid: false };
   const fill = shapes.findLast(filled) || null;
@@ -130,10 +146,21 @@ export const ROUND_START = 2, ROUND_MAX = 72;
 export const roundOf = (g) => (g.fuse_round > 0 ? g.fuse_round : 0);
 export const ROUND_TIP = "Rounds the inward corners where the fused objects meet, by the radius beside it. Off, they're sharp. "
   + "The objects' own corners, arrowheads included, stay as they are";
+export const ROUND_SHAPE_TIP = "Rounds the shape's corners that turn inwards, by the radius beside it, as Fuse outlines rounds where objects meet. "
+  + "Corners that point outwards stay sharp, and its points stay where they are to edit";
+
+export const LINE_TIP = "The object whose line, its outline included, goes round them all. Automatic: the top shape with a line, "
+  + "or the top line where they're all lines. If the one chosen leaves the group, it's Automatic again";
+export const FILL_TIP = "The object whose fill is inside the outline. Automatic: the top shape with a fill. If the one chosen leaves the "
+  + "group, it's Automatic again";
+export const COLOURS_TIP = "Lines and arrows keep their own colours, meeting the shapes at the shapes' edges. The outline stays the same. "
+  + "Off, they take the colour of what they join";
+export const PERMANENT_TIP = "Replaces the group with ordinary objects that look just the same: one freeform shape, or a few in a group "
+  + "when it needs more. Undo brings the live group back";
 
 export const fusedId = (g) => `fused-${g.id}`;
 // What each key of an object changes in the merged outline (fuse._LOOK): its name, text and links don't
-const LOOK = ["type", "geom", "adj", "rounding", "path", "frame", "rot", "flip_h", "flip_v", "points", "curve", "stroke", "fill",
+const LOOK = ["type", "geom", "adj", "rounding", "round_joins", "path", "frame", "rot", "flip_h", "flip_v", "points", "curve", "stroke", "fill",
   "fill_reach", "outline", "arrow_start", "arrow_end"];
 // The merged outline as an object for the engine to draw (canvas.syncChildren): the group with only
 // what fuses in it, without text, and the area fills beside them. `fused` marks it as a drawing, not
@@ -143,7 +170,10 @@ export function fusedDrawing(g, find, parts = fusedIn(g)) {
   if (!parts) return null;
   const areas = fusedAreas(g, parts), ids = new Set(parts.map((p) => p.id));
   const around = [...new Set(areas.flatMap((a) => a.region.items))].filter((id) => !ids.has(id)).map(find).filter(Boolean);
-  return { id: fusedId(g), type: "group", fuse: true, ...(roundOf(g) ? { fuse_round: g.fuse_round } : {}), fused: true, group: g.id,
+  const { line, fill } = fusePicks(g, parts);
+  return { id: fusedId(g), type: "group", fuse: true, ...(roundOf(g) ? { fuse_round: g.fuse_round } : {}),
+    ...(line ? { fuse_line: line.id } : {}), ...(fill ? { fuse_fill: fill.id } : {}), ...(g.fuse_colors ? { fuse_colors: true } : {}),
+    fused: true, group: g.id,
     items: [...areas, ...parts.map((p) => ({ id: p.id, ...Object.fromEntries(LOOK.filter((k) => p[k] != null).map((k) => [k, p[k]])) }))],
     ...(around.length ? { around } : {}) };
 }
@@ -158,5 +188,6 @@ export function fusedKey(drawing) {
     ...(p.items ? { items: p.items.map(moved) } : {}) });
   // (an area fill's frame and seed follow from its lines, so they don't count)
   const items = drawing.items.map((p) => (p.geom === "region" ? { ...p, frame: undefined, name: undefined, region: { items: p.region.items } } : moved(p)));
-  return [(drawing.fuse_round || "") + JSON.stringify([items, (drawing.around || []).map(moved)]), [ox, oy]];
+  const how = [drawing.fuse_round, drawing.fuse_line, drawing.fuse_fill, drawing.fuse_colors].map((v) => v || "").join(" ");
+  return [how + JSON.stringify([items, (drawing.around || []).map(moved)]), [ox, oy]];
 }

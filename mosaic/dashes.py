@@ -25,6 +25,7 @@ CORNER_DEG = 20.0     # a turn sharper than this is a corner (gentler bends are 
 ROUNDED_DEG = 45.0    # a curve between straight stretches turning this much is a rounded corner
 SAMPLES = 48          # points per curve for measuring along it
 DOT = 1e-3            # a dot is a stroke this long, made round by its caps
+DOT_AT_MOST = 1e-6    # a dash no longer than this is a dot (its ends apart by rounding alone)
 EPS = 1e-9
 
 
@@ -149,7 +150,7 @@ class _Sub:
         if self.closed:   # positions past the join count from the start again
             turns = math.floor(a / self.length) * self.length
             a, b = a - turns, b - turns
-        if b - a < EPS:
+        if b - a <= DOT_AT_MOST:
             p, d = self.point(a), self.direction(a)
             out.move_to(*p).line_to(p[0] + d[0] * DOT, p[1] + d[1] * DOT)
             return
@@ -234,6 +235,8 @@ class _Run:
         """The position past a whose straight-line distance from the point at a is c."""
         if c <= EPS:
             return a
+        if a >= self.length:
+            return a + c   # past the end already (measured from the end, it came back to it)
         q = self.point(a)
         k = bisect.bisect_right(self.arcs, a)
         prev_a, prev = a, q
@@ -292,28 +295,50 @@ def _fit(run: _Run, pat: list[float], start_corner: bool, end_corner: bool):
     guess = max((run.length - fixed) / period, 0.0)
     cands = {max(math.floor(guess), least), max(math.ceil(guess), least)}
     n = min(cands, key=lambda m: abs(math.log(max(run.length, EPS) / max(m * period + fixed, EPS))))
-    elems = _elements(pat, n, start_corner, end_corner)
 
-    def walk(s, record=False):
+    def walk(elems, s, across=True):
         a, out = 0.0, []
         for is_dash, v, role in elems:
             if is_dash:
-                if record:
-                    out.append((a, a + v * s, role))
+                out.append((a, a + v * s, role))
                 a += v * s
             else:
-                a = run.advance(a, v * s)
+                a = run.advance(a, v * s) if across else a + v * s
         return a, out
 
-    s = run.length / max(n * period + fixed, EPS)
-    for _ in range(40):   # gaps measured straight across take a little more on curves
-        used, _o = walk(s)
-        if abs(used - run.length) <= 1e-9 * max(run.length, 1.0):
-            break
-        s *= run.length / max(used, EPS)
-    _used, out = walk(s, record=True)
-    a, _b, role = out[-1]   # every stretch ends on a dash: land it exactly on the end
-    out[-1] = (min(a, run.length), run.length, role)
+    def solve(elems, whole):
+        """The dashes at the scale that lands the last one on the run's end, or None."""
+        s, tight = whole, 1e-9 * max(run.length, 1.0)
+        for _ in range(40):   # gaps measured straight across take a little more on curves
+            used, out = walk(elems, s)
+            if abs(used - run.length) <= tight:
+                return out
+            s *= run.length / max(used, EPS)
+        # Round a hairpin a gap can jump across it with a hair more scale, and the steps above go
+        # back and forth: narrow it down between a scale that falls short and one that overshoots
+        lo, hi = 0.0, 2 * whole
+        for _ in range(60):
+            s = (lo + hi) / 2
+            used, out = walk(elems, s)
+            if abs(used - run.length) <= tight:
+                return out
+            lo, hi = (s, hi) if used < run.length else (lo, s)
+        return out if abs(used - run.length) <= 1e-3 * period else None
+
+    # Where the jump passes over the end at any scale, one repeat more or fewer usually lands on it;
+    # failing that, the gaps are measured along the curve
+    out = None
+    for m in (n, n + 1, n - 1):
+        if out is None and (m == n or m >= max(least, 1)):
+            elems = _elements(pat, m, start_corner, end_corner)
+            out = solve(elems, run.length / max(m * period + fixed, EPS))
+    if out is None:
+        elems = _elements(pat, n, start_corner, end_corner)
+        _used, out = walk(elems, run.length / max(n * period + fixed, EPS), across=False)
+    # Every stretch ends on a dash: land it exactly on the end, all of a dot. (Its start alone kept
+    # what the fit was off by, some 1e-9 pt, and so short a dash was drawn as nothing at all.)
+    a, _b, role = out[-1]
+    out[-1] = (min(a, run.length) if pat[0] > 0 else run.length, run.length, role)
     return out
 
 
@@ -330,7 +355,7 @@ class DashLayout:
         for sub, spans in self.parts:
             at = (lambda a, sub=sub: sub.point(a % sub.length)) if sub.closed else sub.point
             for a, b in spans:
-                if b - a < EPS:
+                if b - a <= DOT_AT_MOST:
                     out.append((f"d{j}m", *at(a)))
                 else:
                     out += [(f"d{j}s", *at(a)), (f"d{j}m", *at((a + b) / 2)), (f"d{j}e", *at(b))]

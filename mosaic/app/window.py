@@ -115,6 +115,9 @@ def run_app(document: str | None = None, browser: bool = False, port: int = 0) -
             print(f"Asking before quitting unavailable: {exc}", file=sys.stderr, flush=True)
     smoke = os.environ.get("MOSAIC_SMOKETEST", "")
     api.hidden_windows = bool(smoke) and not os.environ.get("MOSAIC_SMOKE_SHOW")   # (shown, where a hidden one won't load)
+    if smoke:   # (not slowed as a hidden window's app and page are: _labapp/mac/fullspeed.py)
+        from .._labapp.mac import fullspeed
+        fullspeed.hold("mosaic's self-test")
     # Updates: looked for shortly after starting and every few hours (not while testing); one
     # downloaded installs when the last window closes (updates.py)
     updater = api.updater
@@ -284,14 +287,28 @@ def run_app(document: str | None = None, browser: bool = False, port: int = 0) -
     def smoke_check():
         """Hidden-window check that the editor starts in this platform's web view."""
         print("SMOKE the window's thread is running; waiting for the editor", flush=True)
-        ready = wait_ready(window)
+        if sys.platform == "darwin":
+            from webview.platforms.cocoa import BrowserView
+            from .._labapp.mac import fullspeed, on_main
+            on_main(lambda: fullspeed.page(BrowserView.instances[window.uid].webview), 60)
+        # (a self-test on a busy Mac: longer than the 30 s an installer's check gives it)
+        ready = wait_ready(window, 1500 if "selftest" in (extra or "") else 150)
         if ready and "selftest" in (extra or ""):
-            # A hidden window's timers run slowly, and the self-test has many short waits (it took
-            # 400 s in November 2026, 16 min by 11-13 with autosave's and progress's real waits): up to 30 minutes
-            for _ in range(9000):
+            # 4 to 5 minutes at full speed (22 December 2026; 28 before it, as a hidden window's page is run).
+            # Up to 90 minutes, for a slow machine (MOSAIC_SMOKE_LIMIT, in seconds), each part's line printed as it ends (selftest.js: window.__selftestParts)
+            limit = float(os.environ.get("MOSAIC_SMOKE_LIMIT") or 5400)
+            started, told, done = time.monotonic(), 0, False
+            while not done and time.monotonic() - started < limit:
                 time.sleep(0.2)
-                if window.evaluate_js("document.body.dataset.selftest || ''"):
-                    break
+                done, new = json.loads(window.evaluate_js("JSON.stringify([!!document.body.dataset.selftest, "
+                                                          f"(window.__selftestParts || []).slice({told})])") or "[false, []]")
+                for p in new:
+                    told += 1
+                    print(f"SELFTEST PART {p['part']}: {p['passed']}/{p['total']} passed in {p['seconds']:.1f} s "
+                          f"({time.monotonic() - started:.0f} s so far)", flush=True)
+            if not done:
+                at = window.evaluate_js("document.body.dataset.selftestAt || ''")
+                print(f"SELFTEST still running after {limit:.0f} s, in the part: {at or '(none begun)'}", flush=True)
             print("SELFTEST " + str(window.evaluate_js("JSON.stringify(window.__selftest || null)")), flush=True)
             if sys.platform == "darwin" and "titlecheck" in extra:   # (also in the full run below)
                 title_smoke(window)
@@ -319,7 +336,7 @@ def run_app(document: str | None = None, browser: bool = False, port: int = 0) -
                 # The Mac's own writing help off: no underlines under words, corrections, smart
                 # quotes or predictions in the window and its text boxes (_labapp/mac/writinghelp.py)
                 from .._labapp.mac import on_main, writinghelp
-                native = on_main(lambda: writinghelp.state(BrowserView.instances[window.uid].webview))
+                native = on_main(lambda: writinghelp.state(BrowserView.instances[window.uid].webview), 60)
                 page = window.evaluate_js("[document.documentElement.getAttribute('writingsuggestions'), "
                                           "document.querySelector('.text-editor')?.getAttribute('writingsuggestions'), "
                                           "document.querySelector('.text-editor')?.getAttribute('autocorrect')].join('/')")

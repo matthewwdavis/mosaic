@@ -9,12 +9,13 @@ dash, so a line can meet it on a dash rather than in a gap.
 Points are named so a connection survives resizing: "c3" corner 4, "m0" the middle of side 1,
 "p5" point 6 of 8, "e0"/"e1" the ends, "d12s"/"d12m"/"d12e" dash 13's start, middle and end.
 Shapes give them as fractions of their frame (before rotation), so the editor can follow a
-resize at once; lines give their dashes' points on the page.
+resize at once; lines give their dashes' points on the page, and a fused group its merged
+outline's (fused_sites).
 """
 from __future__ import annotations
 
-from . import dashes, presets
-from .geometry import dash_array, round_shape_paths
+from . import dashes
+from .geometry import Matrix, dash_array
 
 
 def shape_sites(item: dict) -> list[tuple[str, float, float]]:
@@ -25,7 +26,7 @@ def shape_sites(item: dict) -> list[tuple[str, float, float]]:
     path = _outline(item, w, h)
     if path is None:
         return []
-    pts = outline_sites(path, w, h)
+    pts = _round_joins_sites(item, path, w, h) if item.get("round_joins") else outline_sites(path, w, h)
     stroke = item.get("stroke") or {}
     if stroke and stroke.get("even_dashes", True) is not False:
         layout = dashes.layout(path, dash_array(stroke.get("dash", "solid"), float(stroke.get("width", 1.0)),
@@ -64,15 +65,51 @@ def outline_sites(path, w: float, h: float) -> list[tuple[str, float, float]]:
     return out
 
 
+def _round_joins_sites(item: dict, path, w: float, h: float) -> list[tuple[str, float, float]]:
+    """The connection points of a freeform with its Round joins (its outline `path`), named as its sharp
+    outline's are: rounded, it starts somewhere else round, and an end on corner 4 has to stay on that
+    corner. Each takes the name of the nearest sharp one of its kind; one left over, a new number."""
+    sharp = _outline({**item, "round_joins": None}, w, h)
+    want = outline_sites(sharp, w, h) if sharp is not None else []
+    box = sharp.subpaths()[0].bbox() if want else None
+    subs = [s for s in path.subpaths() if s.bbox()]
+    if box and subs:   # (the same one of its closed curves as the sharp outline's points are on)
+        path = min(subs, key=lambda s: sum(abs(a - b) for a, b in zip(s.bbox(), box)))
+    found = outline_sites(path, w, h)
+    pairs = sorted((abs(x - u) + abs(y - v), i, key) for i, (k, x, y) in enumerate(found) for key, u, v in want if key[0] == k[0])
+    names: dict[int, str] = {}
+    for _d, i, key in pairs:
+        if i not in names and key not in names.values():
+            names[i] = key
+    count = len(found) + len(want)
+    return sorted(((names.get(i, f"{k[0]}{count + i}"), x, y) for i, (k, x, y) in enumerate(found)), key=lambda s: (s[0][0], int(s[0][1:] or 0)))
+
+
+def fused_sites(group: dict, prims=(), context: dict | None = None) -> list[tuple[str, float, float]]:
+    """(name, x, y): a fused group's connection points, on the page: those of its merged outline
+    (fuse.outline), as a shape's are of its own, numbered on from one closed curve to the next where it's
+    in several pieces or has holes; with its dashes' points when its line is dashed (`prims`: as drawn).
+    The numbers mean nothing once its objects change, so the editor holds an end by place (canvas.js)."""
+    from .fuse import outline
+    path = outline(group, context)
+    out, count = [], {}
+    for sub in path.subpaths() if path is not None else []:
+        x0, y0, x1, y1 = sub.bbox() or (0.0, 0.0, 0.0, 0.0)
+        if max(x1 - x0, y1 - y0) < 0.5:   # (a speck)
+            continue
+        found = outline_sites(sub.transformed(Matrix.translate(-x0, -y0)), x1 - x0, y1 - y0)
+        for key, x, y in found:
+            kind, k = key[0], count.get(key[0], 0)
+            count[kind] = k + 1
+            out.append((f"{kind}{k}", x + x0, y + y0))
+    return out + line_sites(prims)
+
+
 def _outline(item: dict, w: float, h: float):
     """The path that outlines a shape: the first one drawn with a line (an arc's line, not its
     filled wedge), or else the first filled one."""
-    from .resolve import custom_paths
-    geom = item.get("geom", "rect")
-    paths = custom_paths(item.get("path") or {}, w, h) if geom == "custom" else presets.shape_paths(geom, w, h, item.get("adj"))
-    if item.get("rounding"):
-        paths = round_shape_paths(paths, item["rounding"])
-    drawn = [sp for sp in paths if not sp.path.is_empty]
+    from .resolve import own_paths
+    drawn = [sp for sp in own_paths(item, w, h) if not sp.path.is_empty]
     return next((sp.path for sp in drawn if sp.stroke), next((sp.path for sp in drawn if sp.fill), None))
 
 

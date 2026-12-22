@@ -1,5 +1,6 @@
 """Even dash spacing: a dash or dot on every corner and line end, whole repeats between them."""
 import math
+import random
 import re
 
 import pytest
@@ -162,3 +163,96 @@ def test_dash_spacing_goes_to_powerpoint_as_a_custom_dash(cache, tmp_path):
     xml = zipfile.ZipFile(tmp_path / "d.pptx").read("ppt/slides/slide1.xml").decode()
     assert '<a:prstDash val="sysDot"/>' in xml
     assert '<a:custDash><a:ds d="100000" sp="200000"/></a:custDash>' in xml
+
+
+# Every dot drawn: a dot landing on the end of a stretch (a line's end, a corner, the middle of a rounded
+# bend) was sometimes a dash of 1e-9 pt, too short to be drawn at all (2026-12-22, 185 of 800 lines)
+
+def random_path(r, gentle):
+    """Pieces end to end: `gentle`, a smooth S of cubics whose pieces meet without a corner, no
+    hairpins; otherwise anything (bends, loops, straight pieces, sometimes closed)."""
+    if gentle:
+        p, x, y, slope = Path(), r.uniform(0, 20), r.uniform(40, 80), r.uniform(-0.5, 0.5)
+        p.move_to(x, y)
+        for _ in range(r.randint(1, 5)):
+            step, after = r.uniform(15, 60), r.uniform(-0.5, 0.5)
+            x1, y1 = x + step, y + step * r.uniform(-0.3, 0.3)
+            p.curve_to(x + step / 3, y + slope * step / 3, x1 - step / 3, y1 - after * step / 3, x1, y1)
+            x, y, slope = x1, y1, after
+        return p
+    at = lambda: (r.uniform(0, 200), r.uniform(0, 200))
+    p = Path().move_to(*at())
+    for _ in range(r.randint(1, 5)):
+        p.line_to(*at()) if r.random() < 0.4 else p.curve_to(*at(), *at(), *at())
+    return p.close() if r.random() < 0.3 else p
+
+
+@pytest.mark.parametrize("pattern", [[0, 4], [0, 1.7], [4, 3], [3, 2, 0, 2]])
+def test_smooth_lines_have_every_dash_and_dot_evenly_spaced(pattern):
+    """As many as the length and pattern call for, the spacing the same across the pieces' joins."""
+    r, period, first, k = random.Random(str(pattern)), sum(pattern), pattern[0], len(pattern) // 2
+    for _ in range(150):
+        path = random_path(r, gentle=True)
+        drawn = dashes.layout(path, pattern).path().subpaths()
+        assert all(len(s.segs) >= 2 for s in drawn)        # (a move alone draws nothing)
+        ends = [(s.segs[0][1:3], s.segs[-1][-2:]) for s in drawn]
+        assert near(ends[0][0], path.segs[0][1:3], 1e-3) and near(ends[-1][1], path.segs[-1][-2:], 2e-3)
+        gaps = [math.dist(a[1], b[0]) for a, b in zip(ends, ends[1:])]
+        # A line bending 45 degrees or more in all has a dash on its middle too: each part is fitted by itself
+        (pieces_, closed), = dashes._subpaths(path)
+        sub = dashes._Sub(pieces_, closed)
+        stops, done = [0.0, *sub.corners(), sub.length], 0
+        for i, (a, b) in enumerate(zip(stops, stops[1:])):
+            half = first / 2 * ((i == 0) + (i == len(stops) - 2))   # half a first dash more at a line's end
+            n = min((m for m in range(1, 200)), key=lambda m: abs(math.log((b - a) / (m * period + half))))
+            for j in range(k):
+                same = gaps[done:done + n * k][j::k]
+                assert len(same) == n and max(same) - min(same) < 0.006 * period
+            done += n * k
+        assert done == len(gaps)
+
+
+def test_any_line_draws_every_dot():
+    """Bends, loops, hairpins and closed ones too: no dot missing, none left past the end or twice
+    as far on as its neighbours, where a hairpin once kept the fit from landing on the end."""
+    r = random.Random(7)
+    for _ in range(600):
+        path, gap = random_path(r, gentle=False), r.uniform(1.5, 8)
+        laid = dashes.layout(path, [0, gap])
+        drawn = laid.path().subpaths()
+        assert len(drawn) == sum(len(spans) for _sub, spans in laid.parts)
+        assert all(len(s.segs) == 2 and math.dist(s.segs[0][1:3], s.segs[1][1:3]) == pytest.approx(dashes.DOT) for s in drawn)
+        assert [k for k, _x, _y in laid.sites()] == [f"d{j}m" for j in range(len(drawn))]   # to a line's end each is a dot
+        for sub, spans in laid.parts:
+            at = [a for a, _b in spans]
+            assert at == sorted(at) and at[-1] <= sub.length + (at[0] if sub.closed else 0) + 1e-6
+            steps = [math.dist(sub.point(a % sub.length if sub.closed else a), sub.point(b % sub.length if sub.closed else b))
+                     for a, b in zip(at, at[1:])]
+            assert not steps or max(steps) < 1.5 * gap
+
+
+def test_every_writer_draws_every_dot(cache, tmp_path):
+    """The drawing on the page, the PDF, the SVG and the slide: the same dots, all round."""
+    import zipfile
+    import pikepdf
+    from mosaic.export.run import export_document
+    doc, r = model.new_document(), random.Random(3)
+    page, items = doc["pages"][0], []
+    for i in range(40):
+        pts = [[r.uniform(10, 200), r.uniform(10, 200)] for _ in range(3)]
+        items.append({"id": f"l{i}", "type": "line", "points": pts, "curve": "smooth" if i % 2 else None, "arrow_start": None,
+                      "arrow_end": None, "stroke": {"color": "#000000", "width": 1, "dash": "dot", "cap": "round"}})
+    page["items"] = items
+    prims = [Resolver(doc).resolve(it).prims[0] for it in items]
+    assert all(p.stroke.cap == "round" for p in prims)
+    want = sum(len(p.path.subpaths()) for p in prims)
+    out = export_document(doc, str(tmp_path / "d"), ["pdf", "svg", "pptx"], cache=cache)["files"]
+    with pikepdf.open(out[0]) as pdf:
+        content = pdf.pages[0].Contents.read_bytes().decode("latin-1")
+    assert len(re.findall(r"\bm\s+\S+\s+\S+\s+l\b", content)) == want
+    svg = open(out[1], encoding="utf-8").read()
+    assert len(re.findall(r"M[^MLCZ\"]+L", svg)) == want
+    # PowerPoint gets such a line as a picture (its own dashes can't be spaced so), one for each
+    with zipfile.ZipFile(out[2]) as z:
+        media = [z.read(n).decode() for n in z.namelist() if n.endswith(".svg")]
+    assert sum(len(re.findall(r"M[^MLCZ\"]+L", m)) for m in media) == want

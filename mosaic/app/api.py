@@ -37,6 +37,8 @@ PREFS_DEFAULTS = {
     # Positions and sizes of objects in centimetres, page sizes in millimetres; font sizes and
     # line widths are always points
     "units": "cm", "page_units": "mm", "ui_scale": 1.0, "show_tool_labels": True,
+    # How small a narrow panel's or ribbon's words may get, percent of their usual size (100: never smaller): labapp's fittext.js
+    "pane_text_least": 75,
     # Interface theme (themes.py): one theme, or "system" for the day and night themes by the system's mode
     "theme": "system", "theme_day": "light", "theme_night": "dark",
     # Liquid Glass (View > Glass): "off", "subtle", "standard" or "clear"
@@ -2136,6 +2138,8 @@ class Api(SpellingApi, agentchat.AgentChatApi):
                     res["outline"] = {"fill": [d for p, o in own if p.get("fill") for d in o["fill"]],
                                       "line": [d for _, o in own for d in o["line"]], "even_odd": False,
                                       "reach": max(float((p.get("stroke") or {}).get("width", 0.0)) for p in pieces) / 2}
+                    if it.get("fused"):
+                        res["sites"] = connect.fused_sites(it, r.prims, resolver.context)
                 out.append(res)
             except Exception as exc:
                 out.append({"id": it.get("id"), "svg": "", "bbox": None, "warnings": [str(exc)]})
@@ -2180,6 +2184,15 @@ class Api(SpellingApi, agentchat.AgentChatApi):
         """Shapes (bottom to top) combined into one freeform shape (pathfinder.combine)."""
         from ..pathfinder import combine
         return combine(items, how)
+
+    def fuse_permanent(self, group: dict, around: list[dict] | None = None) -> dict | None:
+        """A group with its outlines fused as the ordinary objects it's drawn as (fuse.permanent), or
+        None if nothing of it is drawn as one. `around`: the lines and shapes outside it that area
+        fills in it follow."""
+        from ..fuse import permanent
+        resolver = Resolver({})
+        resolver.use_page([*(around or []), group])
+        return permanent(group, resolver.context)
 
     def drag_handle(self, item: dict, index: int, point: list[float]) -> dict:
         """Adjust values that put a shape's handle `index` nearest a frame point."""

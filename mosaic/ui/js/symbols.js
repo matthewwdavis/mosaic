@@ -7,7 +7,7 @@
 //   symbol's own size where the copy is (group.editing_symbol: {symbol, copy}), worked on inside
 //   it like any group; leaving the group puts them back in the symbol (commitEdit).
 // - Break link: a copy becomes its own objects, scaled, turned and flipped as it was.
-import { rotateItem, shiftItem } from "./canvas.js";
+import { copyLink, rotateItem, shiftItem } from "./canvas.js";
 import { itemsBBox, uid } from "./util.js";
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -79,7 +79,7 @@ export function placedItems(copy, sym) {
     return it;
   });
   const mirror = (it, axis) => {
-    if (it.type === "group") { it.items.forEach((c) => mirror(c, axis)); if (it.rot) it.rot = 360 - it.rot; return; }
+    if (it.type === "group") { it.items.forEach((c) => mirror(c, axis)); if (it.rot) it.rot = 360 - it.rot; if (it.pivot) it.pivot = it.pivot.map((v, i) => (i === axis ? 1 - v : v)); return; }
     if (it.points) it.points = it.points.map((p) => (axis ? [p[0], 2 * cy - p[1]] : [2 * cx - p[0], p[1]]));
     if (it.frame) {
       const f = it.frame;
@@ -100,7 +100,8 @@ export function placedItems(copy, sym) {
   items.forEach(reid);
   const fix = (it) => {
     if (it.type === "group") it.items.forEach(fix);
-    for (const k of ["start_link", "end_link"]) if (it[k]) { if (ids.has(it[k].item)) it[k].item = ids.get(it[k].item); else delete it[k]; }
+    for (const k of ["fuse_line", "fuse_fill"]) if (ids.has(it[k])) it[k] = ids.get(it[k]);
+    for (const k of ["start_link", "end_link"]) if (it[k]) { if (ids.has(it[k].item)) it[k] = copyLink(it[k], ids); else delete it[k]; }
     if (it.region?.items) it.region = { ...it.region, items: it.region.items.map((id) => ids.get(id) || id) };
   };
   items.forEach(fix);

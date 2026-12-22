@@ -66,13 +66,13 @@ python tools/ui_selftest.py plot.svg plot.pdf  # the editor self-test on your ow
 The **editor self-test** (`mosaic/ui/js/selftest.js`) drives the real editor with pointer
 and keyboard events: drawing, snapping, guides, align, connectors, dashes, right-click menus,
 export, PowerPoint slides, updates, windows, page sizes, colour vision, the Home tab's Text section, journal
-checks and more, about 550 checks. `tests/test_ui.py` runs it in headless
+checks and more, about 1,300 checks. `tests/test_ui.py` runs it in headless
 Chrome. Besides a plot's SVG and PDF it takes PowerPoint's files from `tests/data/powerpoint`: a
 deck and a copy of it, and what PowerPoint put on the clipboard for a copied slide (`.slides`) and
 shapes (`.gvml`). `tools/ui_selftest.py ... --only slides` runs just the PowerPoint part, and
 `--only links` just linked files updating (a test figure re-saved while placed), `--only
 reloadreset` a picture reset to 100% when its file comes back at another size (Restore previous
-adjustments, undo, saving and opening, Refresh All, Replace…), `--only fittext` the side panels' words in a narrow panel (one line, smaller, back again),
+adjustments, undo, saving and opening, Refresh All, Replace…), `--only fittext` the side panels' words in a narrow panel (one line, smaller, back again, and Settings ▸ Smallest pane text),
 `--only ribbonfit` the ribbon in a narrow window, `--only
 updates` the update screens (with the updater saying what each case needs), `--only
 selection` selecting several objects and Select Same, `--only windows` New and Open with
@@ -116,8 +116,11 @@ for the path, the name picked out and ⌘C, the right-click menu, several pictur
 document only), `--only groupnudge` a group holding every kind of object (an area fill with its lines, a zoom
 inset, a lifted text, a grid...) moved by arrow keys, dragging, typed X, Transform Again, copies, a
 turn and a resize, each part going the same way, `--only fuse` lines, arrows and shapes with their
-outlines fused (the switch, the one outline drawn, clicks, a drag inside the group, undo, copies, saving, Round joins and its radius, a fused group turned, flipped and resized once turned, and a callout: fused lines fused again with the frame they flare to, and the area fill between them;
-`tests/test_fuse.py` has the engine side and the exports), `--only zoombox`
+outlines fused (the switch, the one outline drawn, clicks, a drag inside the group, undo, copies, saving, Round joins and its radius, a fused group turned, flipped and resized once turned, a callout: fused lines fused again with the frame they flare to, and the area fill between them, the Fuse panel: opened by the switch, whose look, each line's colour, Copy look, Paste look and Paint look, Make permanent, and Round joins on a freeform shape by itself;
+`tests/test_fuse.py` has the engine side and the exports), `--only grouprotate` groups and several objects
+turned together, with a group's pivot and Reset angle (`selftest_pivot.js`), `--only attach` where line ends
+attach and stay, with those on fused outlines (`selftest_fusedends.js`; `tests/test_connect.py` has the
+engine side), `--only zoombox`
 the zoom percentage to type into and its ▾ list (labapp's zoombox.js), `--only resizefit` the page
 fitting the view again as its size changes (and the switch), `--only textcombo` the text size and
 font boxes' ▾ lists (labapp's zoombox.js as a combo box), `--only textmodel` the text model's
@@ -159,8 +162,20 @@ says so in one line (`SELFTEST QUEUE waiting since …`), and its own time limit
 `pytest` (`mosaic/_labapp/selftestqueue.py`).
 
 The self-test prints `SELFTEST {...}` with every result, then `SMOKE ready errors=[]`. The figures it saves
-and its exports go in a temporary folder, unless the query gives one (`&out=/path`). A hidden window's
-timers run slowly, so this takes about 16 minutes (it waits up to 30). Without
+and its exports go in a temporary folder, unless the query gives one (`&out=/path`). As each part
+ends it says so: `SELFTEST PART links: 4/4 passed in 12.1 s (40 s so far)`; `tools/ui_selftest.py`
+prints the same as Chrome goes. The whole run takes about 4 to 5 minutes. It waits up to 90
+(`MOSAIC_SMOKE_LIMIT`, in seconds, for another limit), then says which part it was in.
+
+macOS runs a hidden window's page in the background class, and after a minute or two the app too (App
+Nap); with the display asleep WebKit all but suspends the page (a 20 ms timer took 37 s). So until 22
+December 2026 the whole run took about 28 minutes, and on a busy Mac with its display asleep it crawled
+or looked stalled. The smoke tests, and only they, now switch that off for their own process
+(`_labapp/mac/fullspeed.py`, which prose's and archive's use too). With the display asleep and the
+screen locked, 1319 of 1319 then passed in 256 s, at a load over 120. A Mac that itself goes to sleep
+still stops the run until it wakes: start a long one with `caffeinate -i`.
+
+Without
 `MOSAIC_SMOKE_QUERY` (keep `MOSAIC_HOME`, so it can't meet your own recovery copies
 and preferences) it checks that
 the editor starts and that an edit switches on the close confirmation. On a Mac it then presses

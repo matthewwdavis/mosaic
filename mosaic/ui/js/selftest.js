@@ -24,6 +24,8 @@ import { compareViews } from "./compare.js";
 import { RECENT, SETTLE_MS, colourTools } from "./colourtools.js";
 import { spellingChecks } from "./selftest_spelling.js";
 import { fuseChecks } from "./selftest_fuse.js";
+import { pivotChecks } from "./selftest_pivot.js";
+import { fusedEndChecks } from "./selftest_fusedends.js";
 import { lift, textAt } from "./liftedtext.js";
 
 const MMPT = 72 / 25.4;
@@ -71,6 +73,28 @@ const log = (ok, name, detail = "") => {
   console.log(`SELFTEST ${ok ? "PASS" : "FAIL"} ${name}${detail ? ` — ${detail}` : ""}`);
 };
 const check = (cond, name, detail) => log(!!cond, name, cond ? "" : detail);
+// Progress: a line as each part ends, "SELFTEST PART links: 3/3 passed in 21 s", in the console (which
+// tools/ui_selftest.py prints as it comes) and in window.__selftestParts (which app/window.py prints), so
+// a long run says where it is. begin(name) ends the part before and starts another; part(name, fn, ...)
+// runs one of the parts below, going back to the part of run() it was called from
+const parts = window.__selftestParts = [];
+let current = null;
+function begin(name) {
+  const now = performance.now();
+  if (current && (results.length > current.from || now - current.at > 1000)) {
+    const mine = results.slice(current.from), n = mine.filter((r) => r.ok).length, seconds = (now - current.at) / 1000;
+    parts.push({ part: current.name, passed: n, total: mine.length, seconds: +seconds.toFixed(1) });
+    console.log(`SELFTEST PART ${current.name}: ${n}/${mine.length} passed in ${seconds.toFixed(seconds < 10 ? 1 : 0)} s`);
+  }
+  current = name && { name, from: results.length, at: now };
+  document.body.dataset.selftestAt = name || "";
+}
+async function part(name, fn, ...args) {
+  const back = current?.name;
+  begin(name);
+  await fn(...args);
+  begin(back);
+}
 const q = (s) => String(s).replace(/"/g, "'");   // (the Chrome runner's log cuts a detail at a double quote)
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (cond, ms = 2000) => { for (let t = 0; t < ms && !cond(); t += 20) await wait(20); return cond(); };
@@ -701,7 +725,38 @@ async function problemReportChecks(app) {
   }
 }
 
+// The editor looks at the linked files every 2 s (main.js refreshLinks), each look a request that reads
+// them: on a busy Mac one can take many seconds. So a file saved again is waited for by what it changes
+// (taken(cond): true at once when it does, up to FILE_WAIT; one slower than 8 s is said in the log, not
+// passed over), and "the editor has looked, and left it" by the looks themselves (looked(n): n of them
+// begun and ended from now on; idle(): those begun before now over), not by the clock
+const FILE_WAIT = 90000;
+function watchLooks(app) {
+  const own = app.refreshLinks;
+  let begun = 0;
+  const out = new Set(), ended = [];
+  app.refreshLinks = async function (...args) {
+    const mine = begun += 1;
+    out.add(mine);
+    try { return await own.apply(this, args); } finally { out.delete(mine); ended.push(mine); }
+  };
+  const waited = async (cond) => {
+    const t0 = performance.now();
+    while (!cond() && performance.now() - t0 < FILE_WAIT) await wait(50);
+    const took = performance.now() - t0;
+    if (took > 8000) console.log(`SELFTEST INFO a linked file's look took ${(took / 1000).toFixed(1)} s${cond() ? "" : " and hadn't come"}`);
+    return !!cond();
+  };
+  return {
+    taken: waited,
+    idle: () => { const last = begun; return waited(() => ![...out].some((k) => k <= last)); },
+    looked: (n) => { const last = begun; return waited(() => ended.filter((k) => k > last).length >= n); },
+    stop: () => { app.refreshLinks = own; },
+  };
+}
+
 async function linkedFileChecks(app) {
+  const looks = watchLooks(app);
   const showing = (on) => Object.defineProperty(document, "hidden", { get: () => !on, configurable: true });
   const soon = async (cond, ms) => { const t0 = performance.now(); while (!cond() && performance.now() - t0 < ms) await wait(50); return cond(); };
   try {
@@ -722,20 +777,21 @@ async function linkedFileChecks(app) {
     const status = (await rpc("link_status", { [store.item(id).asset]: asset() }, null))[store.item(id).asset];
     // Re-saved by R, wider and in another colour, while the window is hidden (minimised): it waits
     showing(false);
+    await looks.idle();   // (a look begun while it showed would take the file)
     await rpc("selftest_scratch", "linked_plot.svg", plot(140, "#993333", "second"));
-    await wait(3000);   // more than one 2 s look
+    const waited = await looks.looked(2);
     const whileHidden = asset().size_pt.join();
     showing(true);
-    await soon(() => asset().size_pt[0] === 140 && live().startsWith("Updated linked_plot.svg from its file"), 8000);
+    await looks.taken(() => asset().size_pt[0] === 140 && live().startsWith("Updated linked_plot.svg from its file"));
     // (at another size: 100% of the new file, its top-left kept, its 150% kept to restore: reloadResetChecks)
-    check(status === "linked" && whileHidden === "100,50" && asset().size_pt.join() === "140,50" && frame() === "80,120,140,50"
+    check(status === "linked" && waited && whileHidden === "100,50" && asset().size_pt.join() === "140,50" && frame() === "80,120,140,50"
       && live().startsWith("Updated linked_plot.svg from its file; a picture whose file changed size is at 100% of the new size"),
     "a linked picture whose file is re-saved under the same name updates by itself once the window shows, keeping its place, at 100% of its new size",
     `${status}; hidden ${whileHidden}; ${asset().size_pt}; ${frame()}; ${live()}`);
     // Undo asks first, naming the picture, since it rolls it back to a version its file no longer
     // has: Cancel, where focus starts, keeps the update; Roll back rolls it back
     app.autoConfirm = false;
-    const asking = async () => { await soon(() => document.querySelector("dialog[open]"), 2000); return document.querySelector("dialog[open]"); };
+    const asking = async () => { await soon(() => document.querySelector("dialog[open]"), 30000); return document.querySelector("dialog[open]"); };
     let undone = app.run("undo");
     let dlg = await asking();
     const words = dlg?.textContent || "", cancelFirst = document.activeElement?.value === "close";
@@ -751,18 +807,19 @@ async function linkedFileChecks(app) {
     await undone;
     app.autoConfirm = true;
     // Rolled back: the version before stays, though the file on disk is newer
-    await wait(5000);   // the editor looks at the file at least twice meanwhile
-    check(asset().size_pt.join() === "100,50" && frame() === "80,120,150,75" && store.history.at(-1)?.label === "Scale the plot",
+    const left = await looks.looked(2);
+    check(left && asset().size_pt.join() === "100,50" && frame() === "80,120,150,75" && store.history.at(-1)?.label === "Scale the plot",
       "undo puts back the version before, and it stays until the file is saved again",
       `${asset().size_pt}; ${frame()}; ${store.history.at(-1)?.label}`);
     app.run("redo");
     const redone = asset().size_pt.join();
     app.run("undo");
     await rpc("selftest_scratch", "linked_plot.svg", plot(120, "#339933", "third"));
-    await soon(() => asset().size_pt[0] === 120, 8000);
+    await looks.taken(() => asset().size_pt[0] === 120);
     check(redone === "140,50" && asset().size_pt.join() === "120,50" && frame() === "80,120,120,50",
       "redo takes the update back, and the file saved again comes in", `${redone}; ${asset().size_pt}; ${frame()}`);
   } finally {
+    looks.stop();
     delete document.hidden;   // the browser's own again
     app.autoConfirm = true;
   }
@@ -772,8 +829,8 @@ async function linkedFileChecks(app) {
 // hidden (when the regular look waits) and after an update was undone (which the regular look
 // keeps undone); in the Home tab, the File menu and the page's menu
 async function refreshAllChecks(app) {
+  const looks = watchLooks(app);
   const showing = (on) => Object.defineProperty(document, "hidden", { get: () => !on, configurable: true });
-  const soon = async (cond, ms) => { const t0 = performance.now(); while (!cond() && performance.now() - t0 < ms) await wait(50); return cond(); };
   const said = () => document.getElementById("live").textContent;
   try {
     showing(true);
@@ -795,26 +852,28 @@ async function refreshAllChecks(app) {
     `${menu?.action}; ${app.commands.refreshAll.keys}`);
     // Saved again while the window is hidden: the regular look waits, Refresh takes it now
     showing(false);
+    await looks.idle();
     await rpc("selftest_scratch", "refresh_plot.svg", plot(140, "#993333"));
     await app.run("refreshAll");
-    await soon(() => said().startsWith("Refreshed"), 2000);
+    await looks.taken(() => said().startsWith("Refreshed"));
     check(size() === "140,50" && near(store.item(id).frame[2], 140) && said() === "Refreshed 1 linked picture: refresh_plot.svg updated",
       "Refresh All reads a re-saved file at once, keeping its picture's place and scale", `${size()}; ${said()}`);
     // Undone, the update stays undone for the regular look; Refresh All takes it again
     showing(true);
     await app.run("undo");
-    await wait(3000);
+    const left = await looks.looked(2);
     const undone = size();
     await app.run("refreshAll");
-    await soon(() => size() === "140,50", 3000);
-    check(undone === "100,50" && size() === "140,50", "after an update is undone, Refresh All takes the file's version again",
+    await looks.taken(() => size() === "140,50");
+    check(left && undone === "100,50" && size() === "140,50", "after an update is undone, Refresh All takes the file's version again",
       `${undone}; ${size()}`);
     // Nothing new: it says so
     await app.run("refreshAll");
-    await soon(() => said().includes("all up to date"), 2000);
+    await looks.taken(() => said().includes("all up to date"));
     check(said() === "Refreshed 1 linked picture: all up to date" && store.history.at(-1)?.label === "Update from file",
       "with nothing new, Refresh All says all is up to date and adds no undo step", said());
   } finally {
+    looks.stop();
     delete document.hidden;
   }
 }
@@ -827,8 +886,8 @@ async function refreshAllChecks(app) {
 // opening, and goes once the picture is resized or cropped by hand (not when it's moved). A file
 // back at the same size keeps the crop and scale
 async function reloadResetChecks(app) {
+  const looks = watchLooks(app);
   const showing = (on) => Object.defineProperty(document, "hidden", { get: () => !on, configurable: true });
-  const soon = async (cond, ms) => { const t0 = performance.now(); while (!cond() && performance.now() - t0 < ms) await wait(50); return cond(); };
   const said = () => document.getElementById("live").textContent;
   const plot = (w, hh, colour) => btoa(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}pt" height="${hh}pt" viewBox="0 0 ${w} ${hh}">`
     + `<rect x="5" y="5" width="${w - 10}" height="${hh - 10}" fill="${colour}"/></svg>`);
@@ -858,7 +917,7 @@ async function reloadResetChecks(app) {
     // Saved again by R at another size: one "Update from file" step
     const steps = store.history.length;
     await rpc("selftest_scratch", "reset_plot.svg", plot(140, 70, "#993333"));
-    await soon(() => store.doc.assets[pic().asset].size_pt[0] === 140, 8000);
+    await looks.taken(() => store.doc.assets[pic().asset].size_pt[0] === 140);
     await settle();
     const top = store.items().map((it) => it.id);
     check(frame() === "80,120,140,70" && pic().crop.every((v) => v === 0) && !pic().mask && pic().rot === 30 && pic().name === "Panel a"
@@ -922,14 +981,15 @@ async function reloadResetChecks(app) {
     });
     const kept = frame();
     await rpc("selftest_scratch", "reset_plot.svg", plot(140, 70, "#339933"));
-    await soon(() => store.history.at(-1).label === "Update from file", 8000);
+    await looks.taken(() => store.history.at(-1).label === "Update from file");
     check(store.history.at(-1).label === "Update from file" && frame() === kept && pic().crop.join() === "0.1,0.2,0.1,0" && !pic().before_reload,
       "a file saved again at the same size keeps its picture's crop and scale", `${frame()} vs ${kept}; ${pic().crop}`);
     // Refresh All Pictures (⌘⇧R) at another size (the window hidden, so only it takes the file)
     showing(false);
+    await looks.idle();
     await rpc("selftest_scratch", "reset_plot.svg", plot(120, 60, "#996633"));
     await app.run("refreshAll");
-    await soon(() => said().startsWith("Refreshed"), 3000);
+    await looks.taken(() => said().startsWith("Refreshed"));
     check(frame() === "90,120,120,60" && pic().crop.every((v) => v === 0) && pic().before_reload?.crop.join() === "0.1,0.2,0.1,0"
       && said().includes("at 100% of the new size"), "Refresh All Pictures resets a picture whose file changed size, keeping what it had",
     `${frame()}; ${said()}`);
@@ -953,6 +1013,7 @@ async function reloadResetChecks(app) {
     check(frame() === `90,120,${r3(80 * 2)},${r3(40 * 2)}` && !pic().before_reload,
       "Replace… with a file of the same size keeps the scale, as before", frame());
   } finally {
+    looks.stop();
     delete document.hidden;
     store.setScope([]);
   }
@@ -1059,8 +1120,8 @@ async function dangerousModeChecks(app) {
       "Check notes the text lifted out of the plot", notes.join(" | "));
     // R saves the file again with another title: that edit is dropped, its box goes, Check says so
     await rpc("selftest_scratch", "danger_plot.svg", plot("Days"));
-    await soon(() => !boxes().length && (pic().lifted_text?.dropped || []).length === 1, 9000);
-    await soon(() => document.getElementById("live").textContent.includes("danger_plot"), 1000);   // (announce waits 60 ms)
+    await soon(() => !boxes().length && (pic().lifted_text?.dropped || []).length === 1, FILE_WAIT);
+    await soon(() => document.getElementById("live").textContent.includes("danger_plot"), 10000);   // (announce waits 60 ms)
     const said = document.getElementById("live").textContent;
     const dropped = pic().lifted_text?.dropped?.[0];
     const notes2 = (await rpc("preflight", store.doc, {})).items.map((f) => f.message);
@@ -2382,7 +2443,7 @@ async function ribbonFitChecks(app) {
 // The side panels' words in a narrow panel (21 Dec 2026: "I don't want the text to wrap when panes
 // shrink. Can the text size dynamically decrease and increase?"): for the page and each kind of object,
 // every tab, at the panel's usual width, narrower and its narrowest: each label, button and heading on one
-// line (measured from its own words), smaller together and never below 9 px or 64% of its usual size, back
+// line (measured from its own words), smaller together and never below 9 px or 75% of its usual size, back
 // to its usual size when the panel is wide again; a label cut off even so marked, with the whole of it in
 // its callout. What's typed in the fields keeps its size, and the hints still wrap
 async function fitTextChecks(app) {
@@ -2398,11 +2459,15 @@ async function fitTextChecks(app) {
     { id: "ftL", type: "line", points: [[40, 120], [200, 150]], arrow_start: null, arrow_end: { type: "triangle", w: "med", len: "med" }, stroke, outline: null },
     { id: "ftT", type: "shape", geom: "rect", textbox: true, frame: [40, 180, 80, 20], rot: 0, stroke: null, fill: null, text: { paragraphs: [{ align: "l",
       runs: [{ t: "A label", font: "Helvetica", size: 8, bold: false, italic: false, color: "#000000" }] }], insets: [0, 0, 0, 0], wrap: false, anchor: "t", autofit: "shape" } }), { select: [] });
-  // (and two more fused into one outline, its corners rounded: the strip above the tabs at its fullest)
-  store.update("Two to fuse", (doc) => doc.pages[0].items.push(gRectFor("ftF", 40, 240, 60, 40), gRectFor("ftG", 80, 260, 60, 40)), { select: ["ftF", "ftG"] });
+  // (and two more fused with a line into one outline, its corners rounded, turned about a pivot of its own: the
+  // Fuse panel at its fullest, and Reset angle in the Rotation field)
+  store.update("Three to fuse", (doc) => doc.pages[0].items.push(gRectFor("ftF", 40, 240, 60, 40), gRectFor("ftG", 80, 260, 60, 40),
+    { ...JSON.parse(JSON.stringify(store.item("ftL"))), id: "ftH", points: [[60, 250], [160, 250]] }), { select: ["ftF", "ftG", "ftH"] });
   app.fuseOutlines(true);
   app.roundJoins(true, 12.5);
   const fused = [...store.selection];
+  store.update("Pivot", (doc) => { findDeep(doc.pages[0].items, fused[0]).pivot = [0, 0]; }, { select: fused });
+  app.turnItems("Rotate", fused, 337.5);
   await settle();
   const range = document.createRange(), size = (el) => parseFloat(getComputedStyle(el).fontSize);
   const shown = (panel) => [...panel.querySelectorAll(`${FIT.labels}, .section > summary, .unit`)].filter((el) => el.getClientRects().length && el.textContent.trim() && !el.matches(".symbol"));   // (the Symbols buttons: a character each, as icons)
@@ -2417,9 +2482,11 @@ async function fitTextChecks(app) {
   };
   const name = (el) => `${el.className || el.tagName.toLowerCase()} ${el.textContent.trim().slice(0, 30)}`;
   const kinds = [["page", []], ["shape", ["ftS"]], ["line", ["ftL"]], ["text", ["ftT"]], ["several", ["ftS", "ftL", "ftT"]], ["fused", fused]];   // (fused: with its Round joins and their radius in a row)
+  const cutFused = new Set();   // (the fused group's own labels that end in "…")
   // Every label there is, by kind, tab and place in it: its size at a width
   const measure = async () => {
     const got = new Map(), bad = [];
+    cutFused.clear();
     for (const [kind, ids] of kinds) {
       store.select(ids);
       inspector.render();
@@ -2429,13 +2496,17 @@ async function fitTextChecks(app) {
         for (const d of right.querySelectorAll("details")) d.open = true;
         const radius = right.querySelector(".fuse-round input[type=number]"), join = right.querySelector(".fuse-round label");
         if (kind === "fused" && (!radius || join.hasAttribute("data-cut") || radius.scrollWidth > radius.clientWidth
-          || radius.closest(".with-unit").getBoundingClientRect().right > right.querySelector(".fuse-strip").getBoundingClientRect().right + 0.6)) bad.push("Round joins or its radius cut off");
+          || radius.closest(".with-unit").getBoundingClientRect().right > right.querySelector(".fuse-section").getBoundingClientRect().right + 0.6)) bad.push("Round joins or its radius cut off");
+        const turn = right.querySelector("[data-bind=rot]"), reset = right.querySelector(".reset-angle"), edge = right.querySelector(".insp-head")?.getBoundingClientRect().right;
+        if (kind === "fused" && (!reset || !turn.getClientRects().length || turn.scrollWidth > turn.clientWidth || reset.getBoundingClientRect().right > reset.closest(".with-unit").getBoundingClientRect().right + 0.6
+          || [...right.querySelectorAll(".insp-head button, .insp-head input, .fuse-section button, .fuse-section input")].some((el) => el.getBoundingClientRect().right > edge + 0.6))) bad.push(`Reset angle, its angle or a Fuse control cut off: ${turn.scrollWidth} in ${turn.clientWidth}, ${[...right.querySelectorAll(".insp-head button, .insp-head input, .fuse-section button, .fuse-section input, .reset-angle")].filter((el) => el.getBoundingClientRect().right > edge + 0.6).map((el) => el.textContent || el.className || el.type)}`);
         for (const f of splitters.fits) f.now();   // (as the panel's change makes it, waited for elsewhere: a hidden window draws no frames)
         shown(right).forEach((el, i) => {
           got.set(`${kind} ${tab} ${i}`, size(el));
           if (lines(el) > 1) bad.push(`${name(el)}: ${lines(el)} lines`);
           range.selectNodeContents(el);
           const own = el.matches(FIT.labels) && range.getBoundingClientRect().right > el.getBoundingClientRect().right + 0.6;
+          if (kind === "fused" && el.hasAttribute("data-cut") && el.closest(".fuse-section, .fuse-strip, .insp-head")) cutFused.add(name(el));
           if (own && !el.hasAttribute("data-cut")) bad.push(`${name(el)}: cut off, not marked`);
           if (el.hasAttribute("data-cut") && !el.closest("[title]")) bad.push(`${name(el)}: cut off, no callout`);
         });
@@ -2480,12 +2551,46 @@ async function fitTextChecks(app) {
   const px = document.documentElement ? parseFloat(getComputedStyle(document.documentElement).fontSize) / 14 : 1;
   check(!usual.bad.length && steps.every((st) => !st.bad.length && st.same), "a side panel made narrower: every label, button and heading stays on one line; one cut off even so says the whole of it in its callout",
     q(JSON.stringify({ usual: usual.bad, steps: steps.map((st) => [st.w, st.bad.slice(0, 6), st.same]) })));
-  check(steps.every((st) => st.least >= Math.min(LEAST_PX, LEAST_PX * px) - 0.01 && st.ratio >= 0.64 && st.most <= 1.001 && !st.grew.length) && steps[3].most < 0.9 && kindNow < 14 * px,
+  check(steps.every((st) => st.least >= Math.min(LEAST_PX, LEAST_PX * px) - 0.01 && st.ratio >= 0.745 && st.most <= 1.001 && !st.grew.length) && steps[3].most < 0.9 && kindNow < 14 * px,
     "its words get smaller with it, together, no smaller than 9 px", q(JSON.stringify(steps.map((st) => [st.w, st.least, st.ratio, st.most, st.grew.slice(0, 4)]))));
   check([...back.got].every(([k, v]) => Math.abs(v - usual.got.get(k)) < 0.01) && back.got.size === usual.got.size && !right.querySelector("[data-cut]"),
     "and go back to their usual size when it's wide again");
   check(even && fieldNow === fieldWas && hints, "the panel's size, not what's selected, decides them; what's typed in a field keeps its size, and a hint still wraps",
     `${even} ${fieldWas} ${fieldNow} ${hints}`);
+  // Preferences ▸ Smallest pane text: chosen there, the narrowest panel's words stop at it at once (nothing
+  // else touched); 100% is never smaller, what doesn't fit ending in "…"; 60% goes on under 75%
+  const leastWas = app.prefs.pane_text_least, ribbon = document.getElementById("ribbon"), ribbonWas = ribbon.style.width;
+  const rowScale = () => { const v = panels.ribbonTabs.home.panel.style.getPropertyValue("--fit"); return v ? parseFloat(v.slice(5)) : 1; };
+  const floors = [];
+  try {
+    splitters.set("right", 15, false);
+    splitters.set("left", 10, false);
+    await wait(30);
+    for (const pct of [100, 90, 60, 75]) {
+      panels.preferencesDialog();
+      const dlg = [...document.querySelectorAll("dialog[open]")].at(-1);
+      const pick = [...dlg.querySelectorAll("label")].find((l) => l.textContent === "Smallest pane text"), sel = pick && document.getElementById(pick.htmlFor);
+      if (!sel) { dlg.close(); floors.push({ pct, missing: true }); break; }
+      sel.value = String(pct);
+      sel.dispatchEvent(new Event("change", { bubbles: true }));
+      await until(() => app.prefs.pane_text_least === pct && document.documentElement.style.getPropertyValue("--fit-least") === String(pct / 100) || pct === 75 && app.prefs.pane_text_least === 75, 15000);
+      dlg.close();
+      const m = await measure(), each = [...m.got].map(([k, v]) => v / usual.got.get(k));
+      // (a window too narrow for the Home tab: its words stop at it too)
+      ribbon.style.width = "700px";
+      panels.fitRibbon();
+      const row = rowScale();
+      ribbon.style.width = ribbonWas;
+      panels.fitRibbon();
+      floors.push({ pct, least: Math.min(...each), px: Math.min(...m.got.values()), row, cut: right.querySelectorAll("[data-cut]").length, fused: [...cutFused], bad: m.bad.slice(0, 4), kept: (await rpc("prefs_get")).pane_text_least });
+    }
+  } finally {
+    await app.savePrefs({ pane_text_least: leastWas });
+  }
+  const at = Object.fromEntries(floors.map((f) => [f.pct, f]));
+  check(floors.length === 4 && floors.every((f) => !f.missing && !f.bad.length && !f.fused.length && f.kept === f.pct && f.least >= f.pct / 100 - 0.005 && f.row >= f.pct / 100 - 0.001 && f.row < (f.pct === 100 ? 1.01 : 1))
+    && at[100].least > 0.999 && at[90].least < 0.95 && at[60].least < at[75].least - 0.05 && at[75].px >= Math.min(LEAST_PX, LEAST_PX * px) - 0.01,
+  "Preferences ▸ Smallest pane text: the panels' and the ribbon's words stop at the size chosen, at once; 100% never smaller", q(JSON.stringify(floors)));
   splitters.widths = was.widths;
   splitters.show();
   app.rememberUi({ inspector_tabs: was.tabs || {}, inspector_closed: was.closed || [] });
@@ -3910,6 +4015,8 @@ async function groupRotateChecks(app, out = null) {
     check(!sameLook(dragged, was) && sameLook(dragged, typed) && sameLook(look(), was), `a picture with its scale bar and zoom inset (${what}): dragged round, it's as a typed angle leaves it`,
       q(JSON.stringify([one, dragged.find((v, i) => !sameLook([v], [typed[i]])), typed.find((v, i) => !sameLook([v], [dragged[i]]))])));
   }
+  // 10. The point it turns about, and Reset angle
+  await pivotChecks(app, { check, settle, out, pointer, key, screenOf });
   store.select([]);
 }
 
@@ -7199,7 +7306,7 @@ async function turnFlipChecks(app) {
   store.select(["tfA"]);
   const entry = app.objectMenu({}).find((e) => e?.label === "Rotate and flip");
   check(entry && !entry.disabled && entry.items.filter((e) => e !== "-").map((e) => e.label).join(", ")
-    === "Rotate right 90°, Rotate left 90°, Flip horizontally, Flip vertically", "the right-click menu has them under Rotate and flip",
+    === "Rotate right 90°, Rotate left 90°, Reset angle, Flip horizontally, Flip vertically" && entry.items.find((e) => e.label === "Reset angle").disabled, "the right-click menu has them under Rotate and flip",
   JSON.stringify(entry?.items?.map((e) => e.label)));
 
   // 2. A turned shape flips as it looks on the page: flipped, its turn reversed, in the same place;
@@ -7407,7 +7514,7 @@ async function turnFlipChecks(app) {
 // takes the dash point nearest where it was (with no dashes, the nearest main point), old links
 // without a place included. Until a shape's own points are back from the engine, ends wait rather
 // than going to its frame's corners
-async function linkChecks(app) {
+async function linkChecks(app, out = null) {
   store.setDoc(await rpc("new_document"));
   canvas.zoom = 1;
   canvas.panX = 40;
@@ -7510,6 +7617,8 @@ async function linkChecks(app) {
   check(dist(atOnce, apex) < 1e-6 && dist(endOf("lkF"), apex) < 1e-6 && store.item("lkF").end_link?.site === "c0",
     "a change before a shape's points are back leaves its ends where they are", `${JSON.stringify(apex)} → ${JSON.stringify(atOnce)}`);
   store.select([]);
+  // 6. Ends on fused outlines (selftest_fusedends.js)
+  await fusedEndChecks(app, { check, settle, wait, out, drag, pointer, screenOf });
 }
 
 // Colour vision side by side: the page five ways at once, each view through its own filter over a
@@ -9066,6 +9175,7 @@ export async function run(app, params) {
   app.info.windows = false;   // (in the app's window too: New and Open replace the figure, except in windowChecks)
   for (const dlg of document.querySelectorAll("dialog[open]")) dlg.close();   // e.g. a recovery offer
   try {
+    begin(params.get("only") || "start");
     // Start from the default layout aids, whatever an earlier run left switched on
     await app.savePrefs({ show_rulers: true, show_grid: false, show_guides: true, snap: true });
     store.setDoc(await rpc("new_document"));
@@ -9127,7 +9237,7 @@ export async function run(app, params) {
     if (params.get("only") === "editanchor") { await editAnchorChecks(); throw ONLY; }
     if (params.get("only") === "duptype") { await dupTypeChecks(app); throw ONLY; }
     if (params.get("only") === "crops") { await cropChecks(app); throw ONLY; }
-    if (params.get("only") === "attach") { await linkChecks(app); throw ONLY; }
+    if (params.get("only") === "attach") { await linkChecks(app, out); throw ONLY; }
     if (params.get("only") === "turnflip") { await turnFlipChecks(app); throw ONLY; }
     if (params.get("only") === "dashspacing") { await dashSpacingChecks(app); throw ONLY; }
     if (params.get("only") === "multilook") { await multiLookChecks(app); throw ONLY; }
@@ -9159,8 +9269,8 @@ export async function run(app, params) {
     check(ribbonTabs.length === (app.prefs.agents ? 6 : 5) && tabRows.every((n) => n === 1) && toolbox.scrollHeight <= toolbox.clientHeight + 1
       && document.body.scrollWidth <= window.innerWidth + 1, "each ribbon tab fits on one row and the tools fit down the side",
     `rows ${tabRows}; tools ${toolbox.scrollHeight}/${toolbox.clientHeight}; width ${document.body.scrollWidth}`);
-    await ribbonFitChecks(app);   // (and in a narrower window: a laptop's)
-    await fitTextChecks(app);   // (and the side panels made narrower)
+    await part("ribbonfit", ribbonFitChecks, app);   // (and in a narrower window: a laptop's)
+    await part("fittext", fitTextChecks, app);   // (and the side panels made narrower)
     check(near(store.page().width, 210 * MMPT) && near(store.page().height, 297 * MMPT), "new pages are A4", pageSize());
     canvas.setZoom(1);
     check(document.querySelector("#status .zoom-box input")?.value === "100%", "zoom readout shows 100% at true size",
@@ -9221,6 +9331,7 @@ export async function run(app, params) {
       it.frame = [20, 250, it.frame[2], it.frame[3]];
     });
 
+    begin("drawing tools");
     // Drawing tools
     canvas.setTool("rect");
     await drag([300, 300], [360, 340], { metaKey: true, ctrlKey: true });   // ⌘: no snapping
@@ -9376,6 +9487,7 @@ export async function run(app, params) {
     check(store.items().some((i) => i.text?.paragraphs?.[0]?.runs?.[0]?.t === "b"), "next panel label is 'b'");
     await settle();
     check(label && label.frame[3] > 5 && label.frame[3] < 15, "label box fitted to its text", JSON.stringify(label?.frame));
+    begin("labels, equations, styles, grids");
     // Panel labels stay with their panel: one put on a picture goes with it when it moves or
     // grows, keeps the corner it's dragged to, moves once when moved with its picture, and stays
     // put once detached
@@ -9615,6 +9727,7 @@ export async function run(app, params) {
     store.select(["elA", "elB", "elL"]);
     await app.run("delete");
 
+    begin("moving and arranging");
     // Moving with the pointer, then undo and redo
     store.select([pics[0].id]);
     const before = pics[0].frame.slice();
@@ -9783,6 +9896,7 @@ export async function run(app, params) {
       menuKey("Escape");
     }
 
+    begin("pasting and copying");
     // Pasting what other apps copied (a test clipboard stands in for the system's): text keeps
     // bold, italic and paragraphs in the default font; a picture lands at true size in the middle
     // of the view; PDF data stays a vector; copied files are placed linked; with text and a
@@ -9869,6 +9983,7 @@ export async function run(app, params) {
       items.splice(0, items.length, ...items.filter((i) => !pastedIds.includes(i.id)));
     }, { select: [] });
 
+    begin("themes, view and outlines");
     // Themes: the Settings gallery applies one at once, the arrow keys choose the next, and
     // Match the system uses the day or the night theme as the system is light or dark
     const panelVar = () => getComputedStyle(document.documentElement).getPropertyValue("--panel").trim();
@@ -10090,6 +10205,7 @@ export async function run(app, params) {
     canvas.stage.dispatchEvent(new KeyboardEvent("keyup", { key: "Alt", bubbles: true }));
     check(!canvas.overlay.querySelector(".distance"), "and letting go of Option hides them");
 
+    begin("repeating, painting, fonts, swatches");
     // Duplicate as in PowerPoint: move the copy, and the next Duplicate repeats that offset
     store.select([rect.id]);
     await app.run("duplicate");
@@ -10326,6 +10442,7 @@ export async function run(app, params) {
     store.select(["tsA", "tsB", newLabel.id, "scr"]);
     await app.run("delete");
 
+    begin("isolation and clipping");
     // Isolation mode: double-click a group to work on its parts, the rest faded; Escape leaves
     const isoBox = (id, x) => ({ id, type: "shape", geom: "rect", frame: [x, 420, 40, 30], rot: 0, flip_h: false, flip_v: false,
       stroke: { color: "#000000", width: 1, dash: "solid", cap: "round", join: "round", opacity: 1 }, fill: { color: "#cfe3ff", opacity: 1 } });
@@ -10397,79 +10514,79 @@ export async function run(app, params) {
     await app.run("releaseClipMask");
     check(store.items().some((it) => it.id === "mkOval") && !store.items().some((it) => it.id === clipGroup.id)
       && canvas.els.get("mkOval")?.g.style.display !== "none", "Release separates the shape and what it clipped", store.selection.join());
-    await objectsListChecks(app);
-    await selectionChecks(app);
+    await part("objects", objectsListChecks, app);
+    await part("selection", selectionChecks, app);
     // (on documents of their own: this one comes back as it was, with its own recovery copies, and
     // theirs go, so the recovery offer later lists only its own test copies)
     const keepDoc = JSON.parse(JSON.stringify(store.doc)), keepPage = store.pageIndex, keepKey = store.autosaveKey;
     const keepDirty = store.dirty, copiesBefore = new Set((await rpc("autosaved", keepKey)).map((s) => s.path));
     const slidesFrom = performance.now();
-    await slidesChecks(app, ppt);
+    await part("slides", slidesChecks, app, ppt);
     info.slidesMs = Math.round(performance.now() - slidesFrom);
-    await linkedFileChecks(app);
-    await problemReportChecks(app);
-    await myJournalsChecks(app);
-    await findJournalChecks(app);
-    await dialogDragChecks(app);
-    await updateChecks(app);
-    await windowChecks(app, out);
-    await pageSizeChecks(app);
-    await visionChecks(app);
-    await exportNoteChecks(app, out);
-    if (out) await exportProgressChecks(app, out);
-    await rulerGuideChecks(app);
-    await pictureMenuChecks(app);
-    await zoomShapeChecks(app);
-    await scaleBarChecks(app, out);
-    await figureLookChecks(app);
-    await pValueChecks(app);
-    await pasteboardChecks(app);
-    await offPageChecks(app);
-    await glassChecks(app);
-    await tipsChecks(app);
-    await zoomBoxChecks(app);
-    await resizeFitChecks(app);
-    await textComboChecks(app);
-    await commandSearchChecks(app);
-    await colourToolChecks(app);
-    await agentsChecks(app, params);
-    if (out) await renameChecks(app, out);
-    if (out) await keepingChecks(app, out);
-    if (out) await historyChecks(app, out);
-    await themeReadabilityChecks(app, out);   // (after History's: it turns History on, which keeps its folder)
-    if (out) await historyTransferChecks(app, out);
-    if (out) await combineChecks(app, out);
-    if (out) await compareChecks(app, out);
-    await pageDragChecks(app);
-    await pageSelectChecks(app);
-    await clickThroughChecks(app);
-    await textRibbonChecks(app);
-    await textModelChecks();
-    await textFormatChecks(app, out);
-    await journalLabelChecks(app);
-    await journalCheckChecks(app);
-    await dangerousModeChecks(app);
-    await refreshAllChecks(app);
-    await reloadResetChecks(app);
-    await arrangeTabChecks(app);
-    await sizeStripChecks(app);
-    await groupResizeChecks(app);
-    await groupRotateChecks(app, out);
-    await angleChecks(app);
-    await editAnchorChecks();
-    await dupTypeChecks(app);
-    await cropChecks(app);
-    await linkChecks(app);
-    await turnFlipChecks(app);
-    await dashSpacingChecks(app);
-    await multiLookChecks(app);
-    await freeformChecks(app);
-    await areaGapChecks(app);
-    await groupNudgeChecks(app);
-    await fuseChecks(app, { check, until, settle, drag, pointer, screenOf, out });
-    await copyNameChecks(app);
-    await previewExportChecks(app, params, out);
-    await objectStyleChecks(app, out);
+    await part("links", linkedFileChecks, app);
+    await part("problem", problemReportChecks, app);
+    await part("journals", myJournalsChecks, app);
+    await part("findjournal", findJournalChecks, app);
+    await part("dialogs", dialogDragChecks, app);
+    await part("updates", updateChecks, app);
+    await part("windows", windowChecks, app, out);
+    await part("sizes", pageSizeChecks, app);
+    await part("vision", visionChecks, app);
+    await part("export", exportNoteChecks, app, out);
+    if (out) await part("progress", exportProgressChecks, app, out);
+    await part("guides", rulerGuideChecks, app);
+    await part("pictures", pictureMenuChecks, app);
+    await part("zoomshapes", zoomShapeChecks, app);
+    await part("scalebars", scaleBarChecks, app, out);
+    await part("figurelooks", figureLookChecks, app);
+    await part("pvalues", pValueChecks, app);
+    await part("pasteboard", pasteboardChecks, app);
+    await part("offpage", offPageChecks, app);
+    await part("glass", glassChecks, app);
+    await part("tips", tipsChecks, app);
+    await part("zoombox", zoomBoxChecks, app);
+    await part("resizefit", resizeFitChecks, app);
+    await part("textcombo", textComboChecks, app);
+    await part("cmdsearch", commandSearchChecks, app);
+    await part("colourtools", colourToolChecks, app);
+    await part("agents", agentsChecks, app, params);
+    if (out) await part("rename", renameChecks, app, out);
+    if (out) await part("keeping", keepingChecks, app, out);
+    if (out) await part("history", historyChecks, app, out);
+    await part("themes", themeReadabilityChecks, app, out);   // (after History's: it turns History on, which keeps its folder)
+    if (out) await part("transfer", historyTransferChecks, app, out);
+    if (out) await part("combine", combineChecks, app, out);
+    if (out) await part("compare", compareChecks, app, out);
+    await part("pagedrag", pageDragChecks, app);
+    await part("pageselect", pageSelectChecks, app);
+    await part("clickthrough", clickThroughChecks, app);
+    await part("textribbon", textRibbonChecks, app);
+    await part("textmodel", textModelChecks);
+    await part("textformat", textFormatChecks, app, out);
+    await part("journallabels", journalLabelChecks, app);
+    await part("journalchecks", journalCheckChecks, app);
+    await part("dangerous", dangerousModeChecks, app);
+    await part("refresh", refreshAllChecks, app);
+    await part("reloadreset", reloadResetChecks, app);
+    await part("arrangetab", arrangeTabChecks, app);
+    await part("sizestrip", sizeStripChecks, app);
+    await part("groupresize", groupResizeChecks, app);
+    await part("grouprotate", groupRotateChecks, app, out);
+    await part("angles", angleChecks, app);
+    await part("editanchor", editAnchorChecks);
+    await part("duptype", dupTypeChecks, app);
+    await part("crops", cropChecks, app);
+    await part("attach", linkChecks, app, out);
+    await part("turnflip", turnFlipChecks, app);
+    await part("dashspacing", dashSpacingChecks, app);
+    await part("multilook", multiLookChecks, app);
+    await part("freeform", freeformChecks, app);
+    await part("areagap", areaGapChecks, app);
+    await part("groupnudge", groupNudgeChecks, app);
+    await part("fuse", fuseChecks, app, { check, until, settle, drag, pointer, screenOf, out });
+    await part("copyname", copyNameChecks, app);
+    await part("previewexport", previewExportChecks, app, params, out);
+    await part("objectstyles", objectStyleChecks, app, out);
     store.setDoc(keepDoc);
     store.autosaveKey = keepKey;
     store.dirty = keepDirty;
@@ -10478,6 +10595,7 @@ export async function run(app, params) {
     store.setPage(keepPage);
     canvas.fit();
     await settle();
+    begin("pathfinder, scale bars, insets, fills");
     // Pathfinder: Unite joins overlapping shapes into one freeform shape, in the top one's place
     store.update("Shapes to combine", (doc) => doc.pages[store.pageIndex].items.push(maskPart("pfA", "rect", [60, 560, 60, 40]),
       maskPart("pfB", "ellipse", [90, 570, 60, 40])));
@@ -10732,6 +10850,7 @@ export async function run(app, params) {
     store.select([rect.id]);   // as the checks below expect
     await settle();
 
+    begin("dashes, text, pages");
     // Hex codes next to colour pickers
     inspector.render();
     let hex = document.querySelector('#inspector input[aria-label="Line colour hex code"]');
@@ -10839,6 +10958,7 @@ export async function run(app, params) {
     await choose("Standard size", "A4");
     check(near(store.page().width, 210 * MMPT) && near(store.page().height, 297 * MMPT), "Standard size goes back to A4", pageSize());
 
+    begin("rulers, guides, grid, align");
     // Rulers, guides, the grid and snapping, on a page of their own
     app.run("addPage");
     await settle();
@@ -11149,6 +11269,7 @@ export async function run(app, params) {
     cvdNote.querySelector("button").click();
     check(!canvas.itemsLayer.getAttribute("filter") && cvdNote.hidden && cvdSelect.value === "normal",
       "the note's Stop button ends the preview, and the menu follows", cvdSelect.value);
+    begin("connectors and recovery");
     // Command search (⌘/): a few letters find a command, and Enter runs it
     key("/", { metaKey: true, ctrlKey: true });
     const csDlg = document.querySelector("dialog.command-search"), csInput = csDlg?.querySelector("input");
@@ -11281,17 +11402,18 @@ export async function run(app, params) {
       "and Delete all there clears it");
     prefDlg.close();
 
-    await macMenuChecks(app);
+    await part("macmenu", macMenuChecks, app);
     {
       // Spelling (selftest_spelling.js), on figures of its own; this figure back afterwards
       const keptDoc = store.doc, keptPage = store.pageIndex;
-      await spellingChecks(app, { ...spellingHelpers(params), shot: null });
+      await part("spelling", spellingChecks, app, { ...spellingHelpers(params), shot: null });
       store.setDoc(keptDoc);
       store.setPage(keptPage);
       canvas.fit();
       await settle();
     }
 
+    begin("export, save, reopen");
     // Export, save and reopen
     if (out) {
       const res = await rpc("export", store.doc, { base: `${out}/selftest`, formats: ["pdf", "svg", "png", "pptx"], dpi: 150,
@@ -11378,6 +11500,7 @@ export async function run(app, params) {
   } catch (err) {
     if (err !== ONLY) log(false, "self-test crashed", `${err.message} ${err.stack}`);
   }
+  begin(null);
   const failed = results.filter((r) => !r.ok).length;
   info.ms = Math.round(performance.now());   // (virtual time in headless Chrome, which has a budget)
   console.log(`SELFTEST DONE ${results.length - failed}/${results.length} passed in ${info.ms} ms (PowerPoint slides ${info.slidesMs} ms)`);

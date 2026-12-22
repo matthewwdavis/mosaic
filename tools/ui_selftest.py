@@ -14,6 +14,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import urllib.parse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -46,8 +48,8 @@ def stand_in_agents(folder: str) -> str | None:
     return folder
 
 
-def run_selftest(files: list[str], chrome: str, shot: str, out: str, budget: int = 480000, only: str | None = None,
-                 perffiles: list[str] | None = None) -> dict:
+def run_selftest(files: list[str], chrome: str, shot: str, out: str, budget: int = 1200000, only: str | None = None,
+                 perffiles: list[str] | None = None, timeout: float = 2700) -> dict:
     """Returns {"lines": SELFTEST lines, "errors": other console errors, "done": bool, "failed": bool}.
 
     Runs with its own settings folder, so it never touches ~/.mosaic (autosaves, recent
@@ -56,7 +58,8 @@ def run_selftest(files: list[str], chrome: str, shot: str, out: str, budget: int
     run took 54 s of it on 2026-11-02 on a Mac (37 s at the start of the month), about 120 s on
     2026-11-13 with autosave's 10 s waits, 216 s on 2026-12-07 with History's Compare, Combine and
     transfer parts (Linux CI ran out of 240 s), more on CI, so keep it well above as checks are added
-    (a run that runs out stops without its DONE line).
+    (a run that runs out stops without its DONE line). Each part's line is printed as it ends, with the
+    real seconds it took; a run longer than `timeout` real seconds is stopped.
     """
     if not os.environ.get("MOSAIC_HOME"):
         os.environ["MOSAIC_HOME"] = tempfile.mkdtemp(prefix="mosaic-selftest-")
@@ -88,18 +91,32 @@ def run_selftest(files: list[str], chrome: str, shot: str, out: str, budget: int
             cmd.insert(1, "--no-sandbox")
         # (Chrome writes its log in UTF-8; Windows would read it in its own code page, which can't
         # take some characters in the checks' names, such as ←)
-        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900)
+        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+        # (a run that hangs is stopped, and what it said so far still read)
+        stop = threading.Timer(timeout, proc.kill)
+        stop.start()
+        started, before, said = time.monotonic(), 0.0, []
+        for line in proc.stderr:
+            said.append(line)
+            m = re.search(r'CONSOLE[^\n]*?"(SELFTEST PART [^"]*) in [\d.]+ s"', line)
+            if m:   # (the page's own seconds are Chrome's virtual ones: the real ones here)
+                now = time.monotonic() - started
+                print(f"{m.group(1)} in {now - before:.1f} s ({now:.0f} s so far)", flush=True)
+                before = now
+        proc.wait()
+        stop.cancel()
+        stderr = "".join(said)
     srv.shutdown()
     if fake_before is None:
         os.environ.pop("MOSAIC_FAKE_CLIPBOARD", None)
     else:
         os.environ["MOSAIC_FAKE_CLIPBOARD"] = fake_before
-    lines = [m.group(1) for m in re.finditer(r'CONSOLE[^\n]*?"(SELFTEST[^"]*)"', proc.stderr)]
+    lines = [m.group(1) for m in re.finditer(r'CONSOLE[^\n]*?"(SELFTEST(?! PART )[^"]*)"', stderr)]
     # (after the DONE line, Chrome spends what's left of its virtual time and quits for its
     # screenshot, cutting off any request the page still has out: on Windows that surfaces as
     # "Failed to fetch". Only those, only after DONE, aren't the editor's errors)
-    done_at = proc.stderr.find('"SELFTEST DONE')
-    errors = [m.group(0) for m in re.finditer(r'CONSOLE[^\n]*?"(?!SELFTEST)[^"\n]*(Error|error)[^\n]*', proc.stderr)
+    done_at = stderr.find('"SELFTEST DONE')
+    errors = [m.group(0) for m in re.finditer(r'CONSOLE[^\n]*?"(?!SELFTEST)[^"\n]*(Error|error)[^\n]*', stderr)
               if not (done_at >= 0 and m.start() > done_at and "Failed to fetch" in m.group(0))]
     done = any(line.startswith("SELFTEST DONE") for line in lines)
     return {"lines": lines, "errors": errors, "done": done,
@@ -112,7 +129,7 @@ def main() -> int:
     ap.add_argument("--chrome", default=find_chrome())
     ap.add_argument("--shot", default="tools/output/ui_selftest.png")
     ap.add_argument("--out", default="tools/output/selftest")
-    ap.add_argument("--budget", type=int, default=240000, help="virtual time budget, ms (the whole run took about 120 s on 2026-11-13)")
+    ap.add_argument("--budget", type=int, default=1200000, help="virtual time budget, ms (spent only as the page asks for it)")
     ap.add_argument("--only", help="run one part on its own, while working on it (objects: the Objects and Pages lists; slides: "
                     "PowerPoint slides; links: linked files updating; updates: updating mosaic; selection: selecting "
                     "several objects and Select Same; windows: New and Open in windows of their own, a mosaic document "
