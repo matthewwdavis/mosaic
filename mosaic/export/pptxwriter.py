@@ -256,7 +256,7 @@ class PptxWriter:
             if kind == "group" and it.get("fuse"):
                 # Its lines and shapes as one freeform, their outlines merged (fuse.py); on its own
                 # when that's all it draws
-                kids = [c for c in fuse.parts(it) if not c.get("hidden")]
+                kids = [c for c in fuse.parts(it, context=self.resolver.context) if not c.get("hidden")]
                 return self.item(kids[0]) if len(kids) == 1 else [self.group({**it, "items": kids, "fuse": False})]
             if kind == "group":
                 return [self.group(it)]

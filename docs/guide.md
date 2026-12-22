@@ -960,23 +960,34 @@ no edges where they cross or touch. A box with arrows running into it becomes on
   switch). It's in the right-click menu and command search (⌘/) too.
 - **Switch it off:** untick it, and they overlap again with their own looks. Ungrouping them does
   the same.
-- **Its look** is the top shape's: its fill and its line, as thick as they are there. An arrow or a
-  line with an outline counts too: its colour is the fill and its outline goes round it all. (A plain
-  line gives its colour only when there's nothing but plain lines.) The panel names the object whose
-  look it is; to use another's, double-click the group and bring that object to the front.
+- **Its look** is the top shape's: its line, as thick as it is there, and its fill. If that shape has
+  no fill or no line, that part comes from the next one down that has it. A line or an arrow gives its
+  own look only when none of the shapes has one to give. The panel names the objects whose look
+  it is; to use another's, double-click the group and bring that object to the front.
+- **Shapes with no fill stay open.** Fuse an empty frame with a filled box and only the box is filled.
+- **Lines with an outline** join a shape whose line has an outline too as lines: the callout lines of an
+  inset run into its frame, with one outline round them all. (If the shape has a fill, a line in
+  that colour, or a plain one, runs into its inside instead, unless it's the colour of the shape's line.)
+- **An area fill** between lines you fuse comes into the group with them. It keeps its own colour, and the
+  outline runs round it, so the frame opens onto it.
+- **Fuse a fused group again** with more objects and you get what you'd get by fusing them all at once.
+  Untick it and the groups you had are fused as before.
 - **Round joins**, under the switch, rounds the inward corners where the objects meet, by the radius
   beside it in points (2 to start, then the last one you used). Untick it and they're sharp again. The
   objects' own corners stay as they are, arrowheads included, and objects that don't touch aren't
   joined. An open space between two objects fills in where it's narrower than twice the radius; a gap
   they enclose always stays, with smaller corners if it's too small for the radius.
-- **The objects stay separate.** Double-click the group to move, resize or change one, and the
+- **The objects stay separate.** The group goes where it covers least of what was between its
+  objects: a frame behind some panels stays behind them. Double-click the group to move, resize or
+  change one, and the
   outline follows as you drag. Text in the shapes stays on top. The group moves, resizes, turns and
   flips like any other, its outline and any gradient with it.
 - **What takes part:** lines and arrows with their heads and ends, shapes, and those in groups
-  inside the group. A dashed line joins as its dashes. Pictures, text boxes, area fills, scale bars,
+  inside the group. A dashed line joins as its dashes. Pictures, text boxes, scale bars,
   brackets, symbols and clipping masks in the group are drawn as they are.
 
-Every export and copy has the same outline, with its curves; in PowerPoint it's one freeform shape.
+Every export and copy has the same outline, with its curves. In PowerPoint it's one freeform shape; where
+outlined lines join an outlined frame it's a group of them: the fill, the outline and the line.
 
 ## Dashes
 

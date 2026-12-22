@@ -4,22 +4,25 @@ import copy
 import io
 import json
 import math
+import random
 import re
 import zipfile
+from dataclasses import replace
 
 import pikepdf
 import pytest
 from lxml import etree
 from PIL import Image, ImageChops
-from shapely import unary_union
+from shapely import make_valid, unary_union
 from shapely.geometry import LineString, Point, Polygon
+from shapely.geometry import box as shapely_box
 
 from mosaic import docfile, fuse, model
 from mosaic.app.api import Api
 from mosaic.export.gvmlwriter import write_gvml
 from mosaic.export.preflight import preflight
 from mosaic.export.run import export_document
-from mosaic.geometry import DrawPath, Matrix
+from mosaic.geometry import DrawPath, Matrix, Path, Stroke
 from mosaic.importers.pptx import import_pptx
 from mosaic.regions import painted_path
 from mosaic.resolve import DrawGroup, DrawText, Resolver, custom_paths
@@ -75,6 +78,16 @@ def rings(shape):
     return [Polygon([(px + x, py + y) for px, py in r]) for r in fuse._rings(sp.path)]
 
 
+def ink(prims):
+    """What drawn paths paint, as an area."""
+    def area(path):
+        out = Polygon()
+        for r in sorted((make_valid(Polygon(r)) for r in fuse._rings(path) if len(r) >= 3), key=lambda p: -p.area):
+            out = out.symmetric_difference(r)
+        return out
+    return unary_union([area(painted_path([p])) for p in prims if isinstance(p, DrawPath)])
+
+
 def page_with(*items):
     doc = model.new_document("fuse")
     page = doc["pages"][0]
@@ -127,19 +140,23 @@ def test_a_hole_stays_a_hole_and_a_dash_its_own_island():
 
 def test_the_top_objects_look():
     white = {"color": "#ffffff", "width": 0.75}
-    # A line on top: its colour fills, and its outline is the line round it all, on the outside
-    drawn = paths(group(box("b", 50, 45), line("a", (20, 60), (150, 60), arrow_end=HEAD, stroke=stroke(4, "#cc0000"), outline=white)))
-    assert fused_look(drawn)[1:] == ("#cc0000", ("#ffffff", 0.75))
-    # A plain line has no line round it to give: the box under it does, not black all over
-    assert fused_look(paths(group(box("b", 50, 45), line("a", (20, 60), (150, 60), arrow_end=HEAD))))[1:] == ("#ffd700", ("#000000", 0.5))
+    # A line on top, outlined or plain, leaves the look to the box under it: its colour isn't for filling a box
+    for outline in ({"outline": white}, {}):
+        drawn = paths(group(box("b", 50, 45), line("a", (20, 60), (150, 60), arrow_end=HEAD, stroke=stroke(4, "#cc0000"), **outline)))
+        assert fused_look(drawn)[1:] == ("#ffd700", ("#000000", 0.5))
+    # but its outline goes round them where no shape has a line
+    drawn = paths(group(box("b", 50, 45, stroke=None), line("a", (20, 60), (150, 60), stroke=stroke(4, "#cc0000"), outline=white)))
+    assert fused_look(drawn)[1:] == ("#ffd700", ("#ffffff", 0.75))
     # All plain lines: the top one's colour, over just what they paint
     shape = fuse.fused([line("a", (20, 60), (150, 60)), line("b", (80, 20), (80, 100), stroke=stroke(4, "#cc0000"))])
     assert shape["stroke"] is None and shape["fill"]["color"] == "#cc0000"
     assert rings(shape)[0].bounds == pytest.approx((20, 20, 150, 100), abs=0.005) and rings(shape)[0].area == pytest.approx(130 * 4 + 80 * 4 - 16, abs=0.01)
-    # A shape with a fill and no line: its fill, and no line; half of another's line outside its edge is covered too
+    # Each part of the look is the top shape's that has it: one with a fill and no line, over one with a line
     shape = fuse.fused([box("b", 50, 45), box("c", 80, 50, stroke=None, fill={"color": "#00aa00"})])
-    assert shape["stroke"] is None and shape["fill"]["color"] == "#00aa00"
-    assert rings(shape)[0].bounds == pytest.approx((49.75, 44.75, 120, 80), abs=0.005)
+    assert shape["stroke"] == stroke() and shape["fill"]["color"] == "#00aa00"
+    assert rings(shape)[0].bounds == pytest.approx((50, 45, 120, 80), abs=0.005)
+    shape = fuse.fused([box("b", 50, 45, stroke=None), box("c", 80, 50, stroke=None, fill={"color": "#00aa00"})])
+    assert shape["stroke"] is None and shape["outline"] is None
     # The one on top is the last in the group, whatever it's nested in
     nested = group(box("b", 50, 45), {"id": "n", "type": "group", "items": [box("c", 70, 50, fill={"color": "#00aa00"})]})
     assert paths(nested)[0].fill.color == "#00aa00"
@@ -239,11 +256,14 @@ def test_inside_symbols_and_clipping_masks():
 
 
 def test_a_see_through_outline_keeps_off_the_fill(cache):
-    """A line on top with a see-through outline: nothing of the fill under it, as round a line alone."""
-    arrow = line("a", (20, 60), (150, 60), arrow_end=HEAD, stroke=stroke(4, "#cc0000"), outline={"color": "#0000ff", "width": 2, "opacity": 0.5})
-    shape = fuse.fused([box("b", 50, 45), arrow])
+    """A see-through outline has nothing of the fill, or of the line, under it, as round a shape or line alone."""
+    seen = {"color": "#0000ff", "width": 2, "opacity": 0.5}
+    shape = fuse.fused([mix()[1], box("b", 50, 45, stroke=None, outline=seen)])
     assert shape["fill_reach"] == "inner" and shape["stroke"]["opacity"] == 0.5
-    doc = page_with(group(box("b", 50, 45), arrow))
+    arrow = line("a", (20, 60), (150, 60), arrow_end=HEAD, stroke=stroke(4, "#cc0000"), outline=seen)
+    rim, core = paths(group(line("b", (60, 30), (60, 90)), arrow))
+    assert rim.fill.opacity == 0.5 and core.fill.color == "#cc0000" and ink([rim]).intersection(ink([core])).area < 0.01
+    doc = page_with(group(line("b", (60, 30), (60, 90)), arrow))
     data, _ = write_gvml(doc, doc["pages"][0], doc["pages"][0]["items"], cache)
     assert data
 
@@ -313,7 +333,7 @@ def test_powerpoint_gets_a_see_through_look_as_it_is(look, deg, cache, tmp_path)
     """Over another object, level and turned: PowerPoint's file, read back, looks like the page (as a
     freeform, or an exact picture that doesn't cut the corners of a turned one off)."""
     top = SEE_THROUGH[look]
-    items = turned([box("u", 60, 40, 30, 40) if top["type"] == "line" else mix()[1], top], deg)[0]
+    items = turned([line("u", (75, 40), (75, 80), width=20) if top["type"] == "line" else mix()[1], top], deg)[0]
     doc = page_with(box("under", 70, 10, 20, 100, fill={"color": "#00aa77"}, stroke=None), group(*items))
     opts = {"dpi": 288, "transparent": False, "cache": cache}
     assert not export_document(doc, str(tmp_path / "out"), formats=("png", "pptx"), **opts).get("errors")
@@ -423,3 +443,309 @@ def test_round_joins_in_every_export_and_copy(cache, tmp_path):
         assert im.convert("RGB").getpixel((int(49.4 * 4), int(57.3 * 4))) == (255, 215, 0)
     docfile.save(doc, str(tmp_path / "f.mff"), cache)
     assert docfile.load(str(tmp_path / "f.mff"), cache)["pages"][0]["items"] == doc["pages"][0]["items"]
+
+
+# Fused groups in fused groups, empty shapes, and lines that join an outlined line --------------------
+# (21 Dec 2026: two fused pairs of lines fused with the box they flare to filled all of it with their colour)
+
+GREY, RIM = {**stroke(0.75, "#cccccc"), "cap": "round", "join": "round"}, {"color": "#000000", "width": 0.75, "opacity": 1}
+
+
+def flare(id_, *points, **kw):
+    return line(id_, *points, stroke=dict(GREY), outline=dict(RIM), **kw)
+
+
+def callout(**look):
+    """A box with an outlined line, and two pairs of such lines flaring from a point to its left corners."""
+    frame = box("box", 60, 20, 100, 80, geom="roundRect", adj={"adj": 0.03}, stroke=dict(GREY), outline={**RIM, "type": "both_filled"},
+                **{"fill": {"color": "#ffffff"}, **look})
+    return frame, [flare("u1", (30, 59), (50, 50)), flare("u2", (50, 50), (60, 21))], [flare("d1", (30, 61), (50, 70)), flare("d2", (50, 70), (60, 99))]
+
+
+def pair(id_, items, **kw):
+    return {**group(*items), "id": id_, **kw}
+
+
+AREA = {"id": "area", "type": "shape", "geom": "region", "region": {"items": ["u1", "u2", "d1", "d2", "cover"], "seed": [0.5, 0.5]},
+        "frame": [30, 21, 32, 78], "rot": 0, "stroke": None, "fill": {"color": "#88ccee"}}
+COVER = box("cover", 62, 23, 10, 74, stroke=None, fill={"color": "#ffffff"})
+
+
+def colours(drawn):
+    return [p.fill.color if p.fill else f"line {p.stroke.color}" for p in drawn]
+
+
+def test_fused_lines_join_an_outlined_box_as_lines():
+    frame, up, down = callout()
+    drawn = paths(group(frame, pair("U", up), pair("D", down)))
+    # The box's own fill, and one line round it with the lines in it: its outline, and it
+    assert colours(drawn) == ["#ffffff", "#000000", "#cccccc"] and all(p.stroke is None for p in drawn)
+    fill, rim, core = drawn
+    edge = Polygon(fuse._rings(fill.path)[0])
+    assert edge.bounds == pytest.approx((60, 20, 160, 100), abs=0.005)
+    # exactly what they paint, no wider at the corner where a line's round end meets the box's own
+    want = unary_union([edge.exterior.buffer(0.375, quad_segs=64), *(LineString(it["points"]).buffer(0.375, quad_segs=64).difference(edge) for it in up + down)])
+    assert ink([core]).symmetric_difference(want).area < 0.1
+    assert ink([rim]).symmetric_difference(want.buffer(0.75, quad_segs=64)).area < 0.3
+    # No white over the space between the lines, and nothing of the lines inside the box
+    assert not ink(drawn).intersects(Point(50, 60)) and not ink([rim, core]).intersects(edge.buffer(-1.2))
+    # Where line and box run apart the dark between them starts as a hair, not as a blunt end: all of what's in reach
+    assert ink([rim, core]).buffer(0.01).contains(want.buffer(0.7))
+
+
+@pytest.mark.parametrize("fill", [None, {"color": "#ffffff", "opacity": 0}])
+def test_an_empty_shape_stays_open(fill):
+    # A frame with outlined lines: one line, nothing in it
+    frame, up, down = callout(fill=fill)
+    drawn = paths(group(frame, pair("U", up), pair("D", down)))
+    assert colours(drawn) == ["#000000", "#cccccc"] and not ink(drawn).intersects(Point(110, 60))
+    # A frame over a filled box: one outline round both, the fill only where it was
+    for items in ([box("b", 50, 45), box("f", 80, 50, 60, 40, fill=fill)], [box("f", 80, 50, 60, 40, fill=fill), box("b", 50, 45)]):
+        shape = fuse.fused(items)
+        assert [(sp["fill"], sp["stroke"]) for sp in shape["path"]["subpaths"]] == [(True, False), (False, True)]
+        body, edge = paths(group(*items))
+        assert ink([body]).bounds == pytest.approx((50, 45, 90, 75), abs=0.005) and ink([edge]).bounds == pytest.approx((49.75, 44.75, 140.25, 90.25), abs=0.005)
+        assert not ink([body, edge]).intersects(Point(110, 80)) and not ink([edge]).intersects(Point(80, 60)) and not ink([edge]).intersects(Point(90, 60))
+    # With no fill anywhere, one outline round them, and none in the empty shapes
+    drawn = paths(group(box("a", 50, 45, fill=fill), box("f", 80, 50, 60, 40, fill=fill), line("l", (20, 60), (60, 60))))
+    assert [p.fill for p in drawn] == [None] and len(fuse._rings(drawn[0].path)) == 1
+    # A look with an outline and no line goes round an empty shape too
+    lone = [box("f", 100, 50, 30, 30, fill=fill), box("b", 50, 45, stroke=None, outline={**RIM, "type": "both_filled"})]
+    assert ink(paths(group(*lone))).intersects(Point(130, 60))
+
+
+def test_grouped_in_any_way_it_is_the_same():
+    frame, up, down = callout()
+    flat = repr(paths(group(frame, *up, *down)))
+    for nested in (group(frame, pair("U", up), pair("D", down)), group(pair("all", [frame, pair("U", up)]), pair("D", down)),
+                   group(pair("one", [pair("two", [frame, *up]), down[0]]), down[1]), group(frame, pair("U", up, fuse=False), pair("D", down, fuse_round=4))):
+        assert repr(paths(nested)) == flat
+
+
+def test_a_line_in_the_shapes_fill_is_part_of_it():
+    # In the box's fill colour, an outlined line runs into its inside; plain, as an arrow does; one of its line's colour joins that
+    frame, _, _ = callout(fill={"color": "#ffd700"})
+    arm = line("a", (20, 60), (70, 60), stroke=stroke(4, "#FFD700"), outline=RIM)
+    for item, joined in ((arm, False), ({**arm, "outline": None, "stroke": stroke(4, "#336699")}, False), ({**arm, "stroke": stroke(4, "#336699")}, True),
+                         ({**arm, "outline": None, "stroke": stroke(4, "#cccccc")}, True)):
+        drawn = paths(group(frame, item))
+        assert ("#cccccc" in colours(drawn)) == joined
+        assert ink([p for p in drawn if p.fill and p.fill.color == "#ffd700"]).intersects(Point(40, 60)) != joined
+
+
+def test_outlined_on_the_outside_only():
+    # "Outside" on a filled shape: nothing of the outline inside it, all round the lines
+    frame, up, down = callout()
+    frame["outline"]["type"] = "outside"
+    drawn = paths(group(frame, *up, *down))
+    assert colours(drawn) == ["#000000", "#ffffff", "#cccccc"]   # (the fill is over the outline)
+    seen = ink([drawn[0]]).difference(ink(drawn[1:]))
+    assert not seen.intersects(Point(61, 60)) and seen.intersects(Point(59, 60)) and seen.intersects(LineString([(40, 50), (40, 60)]))
+    frame["fill"]["opacity"] = 0.5   # (seen through: none of it is under it)
+    drawn = paths(group(frame, *up, *down))
+    assert ink([drawn[0]]).intersection(ink([drawn[1]])).area < 0.01
+
+
+def test_an_area_fill_between_them_is_inside_the_outline():
+    frame, up, down = callout()
+    whole, page = group(frame, AREA, pair("U", up), pair("D", down)), [COVER]
+    doc = page_with(whole, *page)
+    drawn = [p for p in (q for r in Resolver(doc).resolve_page(doc["pages"][0]) for q in r.prims) if isinstance(p, DrawPath)][:4]
+    # Its own colour, over the box's fill, under the line; the box's edge doesn't cross it
+    assert colours(drawn) == ["#ffffff", "#88ccee", "#000000", "#cccccc"]
+    assert not ink(drawn[2:]).intersects(LineString([(55, 60), (100, 60)])) and ink([drawn[1]]).intersects(Point(50, 60))
+    assert len(fuse._rings(drawn[3].path)) == 2
+    # The lines keep all their width, on the area's side too
+    cut = ink([drawn[3]]).intersection(LineString([(40, 40), (40, 60)]))
+    assert cut.length == pytest.approx(0.75 / math.cos(math.atan(9 / 20)), abs=0.02)
+    # Without its lines it's only an area fill; in a plain line's look, the line is over it, and only round the outside
+    alone = Resolver(doc)
+    alone.use_page([whole, *page])
+    apart = {**whole, "items": [frame, AREA, box("b", 100, 90)]}
+    assert colours([p for p in alone.resolve(apart).prims if isinstance(p, DrawPath)]).count("#88ccee") == 1
+    plain = {**whole, "items": [{**frame, "outline": None, "stroke": stroke(1)}, *(AREA, *up, *down)]}
+    look = [p for p in alone.resolve(plain).prims if isinstance(p, DrawPath)]
+    assert colours(look) == ["#ffffff", "#88ccee", "line #000000"] and not ink([look[2]]).intersects(LineString([(55, 60), (100, 60)]))
+
+
+def test_a_callout_in_every_export(cache, tmp_path):
+    frame, up, down = callout()
+    doc = page_with(group(frame, AREA, pair("U", up), pair("D", down), fuse_round=1), COVER, box("panel", 80, 40, 60, 40, stroke=None, fill={"color": "#00aa00"}))
+    res = export_document(doc, str(tmp_path / "out"), formats=("svg", "pdf", "png", "pptx"), dpi=576, transparent=False, cache=cache)
+    assert not res.get("errors")
+    with Image.open(tmp_path / "out.png") as im:
+        rgb = im.convert("RGB")
+        at = lambda x, y: rgb.getpixel((round(x * 8), round(y * 8)))   # noqa: E731
+        assert at(110, 60) == (0, 170, 0) and at(75, 30) == (255, 255, 255) and at(50, 60) == (136, 204, 238) and at(40, 30) == (255, 255, 255)
+        assert at(100, 20) == (204, 204, 204) and at(100, 19.2) == (0, 0, 0) == at(100, 20.8)
+    with zipfile.ZipFile(tmp_path / "out.pptx") as z:
+        slide = etree.fromstring(z.read("ppt/slides/slide1.xml"))
+        assert not [n for n in z.namelist() if n.startswith("ppt/media/")]   # (freeforms, no picture)
+    assert len(list(slide.iter(f"{A}custGeom"))) == 4
+    back, _ = import_pptx(str(tmp_path / "out.pptx"), cache=cache, relink=False)
+    back["pages"][0]["background"] = "#ffffff"
+    export_document(back, str(tmp_path / "back"), formats=("png",), dpi=576, transparent=False, cache=cache)
+    with Image.open(tmp_path / "out.png") as a, Image.open(tmp_path / "back.png") as b:
+        assert sum(ImageChops.difference(a.convert("RGB"), b.convert("RGB")).convert("L").histogram()[90:]) < 30
+
+
+def test_the_editor_gets_a_callouts_outline_to_click():
+    frame, up, down = callout()
+    one, = json.loads(json.dumps(Api().resolve({}, [group(frame, AREA, *up, *down)], [COVER])))
+    assert not one["warnings"] and len(one["outline"]["fill"]) == 3 and one["outline"]["reach"] == 0
+
+
+def test_check_measures_fused_lines_drawn_as_an_area():
+    frame, up, down = callout()
+    thin = [{**it, "stroke": {**GREY, "width": 0.1}} for it in up]
+    assert preflight(page_with(group(frame, *thin, *down)), {"pages": [0]})["summary"]["thinnest_line_pt"] == 0.1
+
+
+def test_a_line_of_no_length_adds_nothing():
+    dot = line("l", (120, 100), (120.0001, 100))
+    assert repr(paths(group(box("b", 50, 45), box("c", 80, 50), dot))) == repr(paths(group(box("b", 50, 45), box("c", 80, 50))))
+
+
+def test_shapes_that_only_just_touch():
+    # Two circles touching at a point: each keeps its outline there, rather than a slit across it
+    a, b = box("a", 20, 20, 40, 40, geom="ellipse", fill=None), box("b", 60, 20, 40, 40, geom="ellipse", fill=None)
+    drawn = ink(paths(group(a, b)))
+    assert all(drawn.buffer(0.01).contains(Point(60 + dx, 40)) for dx in (-0.2, 0, 0.2))
+    # One a little into the other is joined with it
+    b["frame"][0] = 58
+    assert not ink(paths(group(a, b))).intersects(Point(59, 40)) and len(rings(fuse.fused([a, b]))) == 1
+
+
+def test_an_empty_frame_never_comes_out_full():
+    """skia's stroke of this outline lost its hole: the empty frame was painted full, in the line's colour."""
+    thin, rim = {**stroke(0.25, "#cccccc"), "cap": "round", "join": "round"}, {**RIM, "width": 1.5}
+    items = [box("star", 54.25, 127.21, 88.42, 83.37, geom="star5", rot=30, stroke=thin, outline={**rim, "type": "outside"}),
+             box("frame", 142.66, 127.21, 58.28, 83.37, fill=None, stroke=thin, outline={**rim, "type": "both_filled"}),
+             line("l", (142.66, 210.58), (200.95, 210.58), stroke=thin, outline=rim),
+             line("m", (142.66, 127.21), (54.25, 210.58), (40.05, 34.18), stroke={**thin, "width": 5}, outline=rim),
+             line("n", (54.25, 127.21), (142.66, 210.58), stroke={**stroke(5), "cap": "round", "join": "miter"}, arrow_end=HEAD)]
+    drawn = ink(paths(group(*items)))
+    assert drawn.contains(Point(142.7, 190)) and not drawn.intersects(shapely_box(150, 135, 192, 203))
+
+
+def test_no_spikes_where_mitred_outlines_meet():
+    """A mitred line's point at a sharp corner between two objects ran far into the shape."""
+    mitre = {**stroke(2), "join": "miter"}
+    frame = box("b", 50, 40, 60, 60, stroke=mitre)
+    beside = line("l", (100, 95), (140, -20), stroke=stroke(6, "#cc0000"))   # out through its side at a slant: 160 degrees round, there
+    tip = box("s", 120.2, 50, 20, 40, geom="triangle", rot=270, stroke=mitre)   # a point that only just touches it
+    for other in (beside, tip):
+        drawn = paths(group(frame, other))
+        whole = ink([replace(p, stroke=None) for p in drawn if p.fill])
+        edge = ink([replace(p, fill=None) for p in drawn if p.stroke])
+        assert edge.intersection(whole.buffer(-2)).area < 0.01, other["id"]   # (a square corner reaches 1.41 in)
+    # A corner of its own keeps its point
+    corner = ink([replace(p, fill=None) for p in paths(group(frame, beside)) if p.stroke])
+    assert corner.bounds[0] == pytest.approx(49, abs=0.01) and corner.contains(Point(49.05, 39.05))
+
+
+def test_an_outline_with_an_edge_there_and_back():
+    # What's left of it is its area: a line beside that would have no outline to compare (a stroke's check stopped there)
+    path = Path([("M", 0, 0), ("L", 10, 0), ("L", 10, 5), ("L", 20, 5), ("L", 10, 5), ("L", 10, 10), ("L", 0, 10), ("Z",)])
+    area = fuse._polygon(fuse._raw(path))
+    assert area.geom_type == "Polygon" and area.area == pytest.approx(100)
+
+
+def test_lines_and_shapes_that_nearly_coincide():
+    # The same box twice, all but, and lines along its edges
+    items = [box("a", 20, 20, 60, 40), box("b", 20.0004, 20, 60, 40), box("c", 20.02, 20.01, 60, 40, stroke=dict(GREY), outline={**RIM, "type": "both"}),
+             flare("l", (20, 20), (80, 20)), flare("m", (20, 20), (20.05, 60)), flare("n", (80, 60), (20, 60.01))]
+    fill, rim, core = paths(group(*items))
+    whole = shapely_box(20, 20, 80.02, 60.01)
+    assert len(fuse._rings(fill.path)) == 1 and ink([fill]).hausdorff_distance(whole) < 0.03
+    for drawn, width in ((core, 0.375), (rim, 1.125)):   # one line round it, no thicker, and nothing left inside
+        assert len(fuse._rings(drawn.path)) == 2 and ink([drawn]).hausdorff_distance(whole.exterior.buffer(width)) < 0.04
+
+
+def test_an_outline_skia_cant_simplify(monkeypatch):
+    """A line along an outline with very short curves in it: skia gave up, and nothing was drawn."""
+    items = [line("m0", (140.59760098433122, 72.17073770851675), (104.74554397157854, 43.76238311678149), stroke=dict(GREY), outline={**RIM, "width": 0.5}),
+             box("m2", 54.49293386794017, 73.82405926213987, 28.237678842918342, 45.33206805967189, geom="triangle", rot=162.342453186458,
+                 stroke=None, outline={**RIM, "type": "outside"}),
+             box("m3", 31.4409609893833, 29.238828163940894, 7.524607559810891, 8.907248196946568, rot=90, fill=None,
+                 stroke={**stroke(1), "join": "miter"}, outline={**RIM, "type": "both_filled"})]
+    used, real = [], fuse._by_winding
+    monkeypatch.setattr(fuse, "_by_winding", lambda *a: used.append(1) or real(*a))
+    fuse._fused.cache_clear()
+    drawn = paths(group(*items))
+    assert used and all(ink(drawn).buffer(0.01).contains(ink(paths({**it, "outline": None}))) for it in items)
+    # It reads crossing contours as they're filled: every way round, or every other one
+    outer, inner = [(0, 0), (30, 0), (30, 30), (0, 30)], [(10, 10), (20, 10), (20, 20), (10, 20)]
+    for hole, even_odd, there in ((inner, False, True), (inner, True, False), (inner[::-1], False, False)):
+        area = real([outer, hole], even_odd)
+        assert area.contains(Point(15, 15)) == there and area.contains(Point(5, 5)) and not area.contains(Point(-5, 5))
+
+
+@pytest.mark.parametrize("width", [5, 5.25, 5.3])
+def test_a_tight_bend_keeps_its_lines_width(width):
+    """skia's own stroke of this curve is half a point out inside its bend at 5.25 and 5.3."""
+    bend = Path([("M", 128.41681908168476, 109.57772582674224), ("C", 151.1987969791275, 125.50891668980233, 192.24902468432995, 161.6934587417754, 196.76275277401297, 157.37129841592255),
+                 ("C", 202.86373352036048, 151.5292502449378, 142.21407033514723, 71.68316513234441, 114.93972911571437, 28.839098490555365)])
+    area, = fuse._covered(bend, Stroke(width=width, cap="round", join="round"))
+    assert fuse._polygon(area).hausdorff_distance(LineString(fuse._rings(bend)[0]).buffer(width / 2, quad_segs=64)) < 0.02
+
+
+def random_mix(R):
+    """Lines and shapes at random: filled and empty, outlined and plain, near and across each other."""
+    def look():
+        out = {"stroke": {**stroke(R.choice([0.25, 0.5, 0.75, 1, 2]), R.choice(["#cccccc", "#000000"])), "cap": R.choice(["round", "flat"]), "join": "round"}}
+        if R.random() < 0.6:
+            out["outline"] = {"color": "#0000ff", "width": R.choice([0.5, 0.75, 1.5]), "opacity": 1}
+        return out
+    base, items = look(), []
+    ends = [(R.uniform(20, 200), R.uniform(20, 200)) for _ in range(4)]
+    for i in range(R.randint(2, 6)):
+        style = copy.deepcopy(base if R.random() < 0.7 else look())
+        if R.random() < 0.5:
+            f = [R.uniform(10, 150), R.uniform(10, 150), R.uniform(5, 100), R.uniform(5, 100)]
+            others = [x["frame"] for x in items if x["type"] == "shape"]
+            if others and R.random() < 0.4:   # sharing an edge, or nearly the same
+                q = R.choice(others)
+                f = R.choice([[q[0] + q[2], q[1], f[2], q[3]], [q[0] + R.choice([0, 1e-4, 0.01, 0.1]), *q[1:]]])
+            it = box(f"m{i}", *f, geom=R.choice(["rect", "roundRect", "ellipse", "triangle"]), rot=R.choice([0, 0, 30, 90, R.uniform(0, 360)]),
+                     **{"fill": R.choice([None, {"color": "#ffd700"}]), **style})
+            if it.get("outline"):
+                it["outline"]["type"] = R.choice(["both_filled", "both", "outside"])
+            ends += [(f[0], f[1]), (f[0] + f[2], f[1] + f[3])]
+        else:
+            a, b = R.sample(ends, 2)
+            if R.random() < 0.3:   # (nearly upright: along a box's edge, at a shallow angle)
+                b = (a[0] + R.uniform(-3, 3), a[1] + R.uniform(60, 120))
+            it = line(f"m{i}", a, b, arrow_end=HEAD if R.random() < 0.3 else None, **style)
+        items.append(it)
+    return items
+
+
+@pytest.mark.parametrize("seed", range(80))
+def test_any_mix_fuses_to_what_its_objects_make(seed):
+    R = random.Random(seed)
+    items = random_mix(R)
+    whole = group(*items)
+    drawn = paths(whole)
+    # Grouped in any way, it's the same
+    i = R.randint(0, len(items) - 1)
+    inner = items[i:i + 3]
+    nested = group(*items[:i], pair("in", [*inner[:1], pair("deeper", inner[1:])]), *items[i + 3:])
+    assert repr(paths(nested)) == repr(drawn)
+    # The fill is only where a shape was filled or a line ran, and half the line's width round a line
+    edge, inner = fuse.look_from(items)
+    if inner:
+        filled = ink([p for p in drawn if p.fill and p.fill.color == "#ffd700"])
+        solid = [ink(paths({**it, "outline": None, **({} if fuse.is_line(it) else {"stroke": None})})) for it in items if fuse.is_line(it) or fuse.is_filled(it)]
+        width = (fuse.look_of(edge, inner)["stroke"] or {"width": 0})["width"]
+        assert filled.difference(unary_union(solid).buffer(width / 2 + 0.08, join_style="mitre")).area < 0.15
+    # Every line is still there outside the shapes
+    shapes = unary_union([ink(paths({**it, "fill": {"color": "#ffd700"}, "stroke": None, "outline": None})) for it in items if not fuse.is_line(it)])
+    for it in items:
+        if fuse.is_line(it) and (inner or fuse.is_band(it, edge, inner)):
+            assert ink(paths({**it, "outline": None})).difference(shapes).difference(ink(drawn).buffer(0.05)).area < 0.05
+    # No contour is a speck or a sliver
+    one = next(p for p in fuse.parts(whole) if p["id"] == "g")
+    for ring in (r for piece in one.get("items", [one]) for sp in custom_paths(piece["path"], *piece["frame"][2:]) for r in fuse._rings(sp.path)):
+        assert len(ring) >= 3 and abs(Polygon(ring).area) > 0.001 * Polygon(ring).length > 0.00003
+    assert paths({**whole, "fuse_round": 2})

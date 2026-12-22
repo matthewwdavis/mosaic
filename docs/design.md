@@ -840,17 +840,33 @@ pre-export check says so.
   with `fuse: true` draws its lines, arrows and shapes as one outline (fuse.py); without it nothing
   changes, so older figures open as they were. The switch, above the properties panel's tabs, groups
   a loose selection first. `fuse.parts` gives the objects a fused group is drawn as: one freeform
-  where its lowest line or shape was (so a label or picture over it stays over it), each shape's text
+  (or a few, below) where its lowest line or shape was (so a label or picture over it stays over it), each shape's text
   over that, the rest as they are. The resolver, the PowerPoint writer and Check all go through it,
-  so the editor and every export agree. The look is the top shape's, as Unite's is, or
-  the top line's if it has an outline (its colour is the fill, its outline the line). A plain line has
-  no line round it to give, and an arrow is often drawn after the boxes it joins, so on top of them it
-  doesn't turn them all its colour. The freeform's edge is a shape's own
+  so the editor and every export agree. The freeform's edge is a shape's own
   path, and round a line half the fused line's width outside what it paints, so the
   line keeps its thickness inside its outline and the outline keeps its weight. skia-pathops
   strokes and joins the areas at 64 times their size (its curves are within a quarter of a unit) and
   keeps curves; shapely checks each result, closes hairline gaps along edges that only touch,
-  and stands in with 0.002 pt straight edges if skia fails.
+  and stands in with 0.002 pt straight edges if skia fails. A curve's stroke is checked too: at some widths
+  skia's missed by up to half a point beside it (about 3% of random smooth lines), and is then
+  traced from straight edges, which it doesn't miss.
+  *Fused groups fused again (2026-12-21, from a callout: two fused pairs of outlined lines and the frame they
+  flare to):* the frame filled with the lines' colour, came in front of the panels in it, and kept a bump
+  and a stub at its corners. Now groups in the group make no difference, however deep. The look comes
+  from the shapes, line and fill each from the top one that has it (`look_from`), and a line's only
+  where no shape has one: a line's colour is made for a line. What was empty stays empty: the
+  freeform has a path for the fill and one for the line where they differ. An outlined line meeting a shape
+  whose line is outlined is the same double line, so it joins as a line (`is_band`, `_banded`):
+  what they paint is one area, and that grown by the outline's width another under it, each a freeform.
+  A line drawn round so narrow an area as one line can't meet the other at a shallow angle without a
+  blunt end; two areas can. A line in the frame's fill colour, or a plain one of another colour, is
+  still part of the inside, unless nothing is filled. An area fill whose lines are being fused comes along
+  (`fuse.js areasWith`): it's drawn under the line in its own colour and counts as inside, so the frame opens onto
+  it. The group goes to the place in the stack where it swaps the fewest overlapping objects
+  (`fusePlace`), rather than the top one's. Shapes that touch by less than the line's width (two
+  circles at a point) keep their own outlines there: joined, the opening would be a slit across the line.
+  A mitred line's sharp corners where objects meet are cut off by a few hundredths of a point
+  (`_blunted`), so its point there doesn't run far into the shape; the objects' own corners keep theirs.
   *Round joins (2026-12-21, an option; sharp by default, the author's choice):* `fuse_round` on the group is
   a radius in points (up to 72), along the middle of the line round it; without it nothing changes
   (`fuse.rounded`). Growing the area by the radius and shrinking it back fills just its inward corners. A

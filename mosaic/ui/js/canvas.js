@@ -3,7 +3,7 @@
 
 import { assetUrl, rpc } from "./api.js";
 import { store } from "./store.js";
-import { fusable, fuseMembers, fusedDrawing, fusedId, fusedIn, fusedKey } from "./fuse.js";
+import { fusable, fuseMembers, fusedAreas, fusedDrawing, fusedId, fusedIn, fusedKey } from "./fuse.js";
 import { followGrids } from "./gridlayout.js";
 import { asLabel, followLabels, labelLetter, pageLabels, panelAt } from "./labels.js";
 import { finishEdits } from "./symbols.js";
@@ -325,7 +325,8 @@ export const canvas = {
   // `fused`: the ids drawn as one outline here (fuse.js), their own drawing hidden but for its
   // text; `one`: the group whose outline that is, drawn just under the lowest of them
   syncChildren(parent, items, seen, fused = null, one = null) {
-    const lead = one ? items.findIndex((it) => fuseMembers([it]).length) : -1;
+    const taken = one && new Set(fusedAreas(one).map((a) => a.id)), holds = (it) => taken.has(it.id) || (!it.clip && !!it.items?.some(holds));
+    const lead = one ? items.findIndex((it) => fuseMembers([it]).length || holds(it)) : -1;
     if (lead >= 0) this.syncFused(parent, one, lead, seen);
     items.forEach((it, i) => {
       seen.add(it.id);
@@ -357,7 +358,7 @@ export const canvas = {
   // The merged outline of a group's lines, arrows and shapes (Fuse outlines), from the engine as
   // the rest is, among the group's own objects
   syncFused(parent, group, at, seen) {
-    const drawing = fusedDrawing(group);
+    const drawing = this.fusedNow(group);
     seen.add(drawing.id);
     let e = this.els.get(drawing.id);
     if (!e) {
@@ -368,7 +369,8 @@ export const canvas = {
     this.renderVector(drawing, e);
   },
   // (their own drawings show until the merged one is there to take their place)
-  fusedIds(group, parts) { return new Set(this.els.get(fusedId(group))?.g.firstChild ? parts.map((p) => p.id) : []); },
+  fusedIds(group, parts) { return new Set(this.els.get(fusedId(group))?.g.firstChild ? [...fusedAreas(group, parts), ...parts].map((p) => p.id) : []); },
+  fusedNow: (group) => fusedDrawing(group, (id) => findDeep(store.items(), id)),
   // Pictures are drawn here directly: the frame maps the cropped source box
   renderPicture(it, e) {
     const stored = store.doc.assets[it.asset];
@@ -633,6 +635,7 @@ export const canvas = {
         const b = !sent.has(id) && findDeep(store.items(), id);
         if (b) { sent.add(id); context.push(b); }
       }
+      for (const b of it.around || []) if (!sent.has(b.id)) { sent.add(b.id); context.push(b); }
     }
     let results;
     try {
@@ -716,7 +719,7 @@ export const canvas = {
     e.sites = r.sites || null;
     // Changed again while the engine drew it: drawn again as it is now (7 Dec 2026: two quick
     // changes to a text, say Bold on and off, left the first one drawn until something else changed)
-    const now = this.pending.get(it.id) || (it.fused ? fusedDrawing(findDeep(store.items(), it.group)) : findDeep(store.items(), it.id));
+    const now = this.pending.get(it.id) || (it.fused ? this.fusedNow(findDeep(store.items(), it.group)) : findDeep(store.items(), it.id));
     if (now && this.geomKey(now)[0] !== gk) this.pending.set(it.id, now);
     else this.pending.delete(it.id);
     // Exact connection points just arrived: attached lines take them up
@@ -1070,7 +1073,7 @@ export const canvas = {
   },
   // Whether p is on a group's merged outline as drawn: in its fill, or on its line
   hitsFused(g, p, tol) {
-    const drawing = fusedDrawing(g), at = drawing && this.drawnAt(drawing, p);
+    const drawing = this.fusedNow(g), at = drawing && this.drawnAt(drawing, p);
     if (!at) return false;
     HIT.lineWidth = 2 * (tol + at.o.reach);
     return at.o.fill.some((path) => HIT.isPointInPath(path, at.x, at.y)) || at.o.line.some((path) => HIT.isPointInStroke(path, at.x, at.y));

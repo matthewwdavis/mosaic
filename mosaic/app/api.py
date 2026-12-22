@@ -2131,9 +2131,11 @@ class Api(SpellingApi, agentchat.AgentChatApi):
                 elif it.get("type") == "line":
                     res["sites"] = connect.line_sites(r.prims)
                 elif r.fused:   # (a group's merged outline: what a click picks it by, its fill only if it has one)
-                    own = shape_outline(r.fused)
-                    res["outline"] = {**own, "fill": own["fill"] if r.fused.get("fill") else [],
-                                      "reach": float((r.fused.get("stroke") or {}).get("width", 0.0)) / 2}
+                    pieces = [p for p in r.fused.get("items", [r.fused]) if p.get("geom") == "custom"]
+                    own = [(p, shape_outline(p)) for p in pieces]
+                    res["outline"] = {"fill": [d for p, o in own if p.get("fill") for d in o["fill"]],
+                                      "line": [d for _, o in own for d in o["line"]], "even_odd": False,
+                                      "reach": max(float((p.get("stroke") or {}).get("width", 0.0)) for p in pieces) / 2}
                 out.append(res)
             except Exception as exc:
                 out.append({"id": it.get("id"), "svg": "", "bbox": None, "warnings": [str(exc)]})

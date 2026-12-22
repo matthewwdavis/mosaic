@@ -205,6 +205,7 @@ def preflight(doc: dict, options: dict, progress: Progress | None = None) -> dic
                 found.append({"level": "info", "item": item.get("id"), "page": page["id"],
                               "message": f"{name} runs past the page edge and will be cut off there"})
             lines, hairlines = [], False   # (printed width, what) of the lines the item draws
+            lines += [(w, "line") for w in item.get("lines") or []]   # (fused lines, drawn as an area: fuse.py)
             prims = list(flat_prims(r.prims))   # pictures cropped to a shape are inside a group
             if any(isinstance(p, DrawPath) and p.meta.get("role") == "outline" for p in prims):
                 lines.append((float((item.get("outline") or {}).get("width", 1.0)), "outline"))

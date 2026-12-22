@@ -783,7 +783,7 @@ class Resolver:
             shown = kids[:-1] if area else kids
             if item.get("fuse"):   # its lines and shapes drawn as one, their outlines merged
                 from .fuse import parts
-                was, shown = shown, parts(item, shown)
+                was, shown = shown, parts(item, shown, self.context)
                 r.fused = next((c for c in shown if c.get("id") == item.get("id")), None) if shown is not was else None
             for child in shown:
                 if child.get("hidden"):

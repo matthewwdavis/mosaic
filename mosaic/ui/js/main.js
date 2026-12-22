@@ -16,7 +16,7 @@ import {
   idsWithin, noteFollowers, shiftItem, turnMiddle, turnable, turnedFrame, withRegionLines,
 } from "./canvas.js";
 import { contextMenu } from "./contextmenu.js";
-import { ROUND_MAX, ROUND_START, fuseSwitch } from "./fuse.js";
+import { ROUND_MAX, ROUND_START, areasWith, fusePlace, fuseSwitch, roundOf } from "./fuse.js";
 import { gridFor } from "./gridlayout.js";
 import { canHold, copiesOf, editGroup, finishEdits, makeSymbol, placedItems, symbolOf } from "./symbols.js";
 import { middle, panelAt } from "./labels.js";
@@ -2229,21 +2229,27 @@ const app = {
     const x = containerAt(items, place.path)?.list.find((it) => it.id === place.behind);
     return `behind ${x ? itemLabel(x, store.doc) : "the object above"}${g ? `, in ${name}` : ""}`;
   },
-  // (`fuse`: with their outlines fused, from the switch in the properties)
+  // (`fuse`: with their outlines fused, from the switch in the properties. Then the area fills
+  // between them come too, Round joins stays as it was for ones fused already, and the group goes
+  // where it hides least: fuse.js)
   group(fuse = false) {
     const ids = new Set(store.selection);
     if (ids.size < 2) return announce("Select two or more objects to group");
-    const g = { id: uid("it"), type: "group", name: "", items: [], ...(fuse ? { fuse: true } : {}) };
+    const asked = ids.size, all = store.scopeItems(), sel = store.selected();
+    const areas = fuse ? areasWith(all, sel, (id) => findDeep(store.items(), id)) : [];
+    for (const a of areas) ids.add(a.id);
+    const round = fuse ? Math.max(0, ...sel.filter((it) => it.fuse).map(roundOf)) : 0;
+    const under = fuse ? fusePlace(all, ids, (it, p) => (it.geom === "region" ? canvas.inArea(it, p) : canvas.inside(it, p))) : null;
+    const g = { id: uid("it"), type: "group", name: "", items: [], ...(fuse ? { fuse: true } : {}), ...(round ? { fuse_round: round } : {}) };
     store.update(fuse ? "Fuse outlines" : "Group", (doc) => {
       const items = store.container(doc);
       const top = Math.max(...items.map((it, i) => (ids.has(it.id) ? i : -1)));
       g.items = items.filter((it) => ids.has(it.id));
-      const rest = items.filter((it) => !ids.has(it.id) || it === items[top]);
-      const at = rest.indexOf(items[top]);
-      rest.splice(at, 1, g);
+      const rest = items.filter((it) => !ids.has(it.id)), front = items.slice(0, top).filter((it) => !ids.has(it.id)).length;
+      rest.splice(under ?? front, 0, g);
       items.splice(0, items.length, ...rest);
     }, { select: [g.id] });
-    announce(fuse ? `${g.items.length} objects grouped, their outlines fused` : `Grouped ${g.items.length} objects`);
+    announce(fuse ? `${asked} objects grouped${areas.length ? ", with the area fill between them" : ""}, their outlines fused` : `Grouped ${g.items.length} objects`);
   },
   // Fuse outlines (fuse.js): the lines, arrows and shapes selected drawn as one merged outline, or
   // overlapping again. The switch is the group's; objects not in one yet are grouped

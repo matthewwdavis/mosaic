@@ -1,7 +1,7 @@
 // Fused outlines (fuse.py): a group with `fuse` on is drawn as one merged outline of its lines,
 // arrows and shapes, which stay objects of their own to edit. Switching it off gives back their
 // overlapping look.
-import { shapeCatalog } from "./util.js";
+import { itemCorners, lineSamples, pointInPoly, shapeCatalog } from "./util.js";
 
 // Whether an object's outline can fuse: a line, or a shape that draws something (not a text box,
 // nor an area fill, which takes its area from its lines). fuse.fusable's twin
@@ -17,19 +17,20 @@ export function fuseMembers(items) {
 }
 // A group's objects, less a clipping mask's shape
 const inside = (g) => (g.clip && g.items.length > 1 ? g.items.slice(0, -1) : g.items);
+const flat = (items) => items.flatMap((it) => (it.type === "group" ? (it.clip || it.hidden ? [] : flat(it.items)) : [it]));
 // Whether a group has the Fuse outlines switch: two or more in it can fuse (a clipping mask has none)
 export const canFuse = (g) => g?.type === "group" && !g.clip && fuseMembers(g.items).length > 1;
 // The Fuse outlines switch for the objects selected (`within`: the groups being edited inside,
 // outermost first): {on, mixed, groups (the ones it switches), loose (the objects aren't one group
 // yet: switching it on groups them), inside (the groups are ones being edited inside), look
-// (the object whose look the outline has)}, or null where there's nothing to fuse
+// (fuseLook)}, or null where there's nothing to fuse
 export function fuseSwitch(sel, within = []) {
   const parts = fuseMembers(sel), around = within.find(fusedIn);
-  if (around) return parts.length ? { on: true, groups: [around], loose: false, inside: true, look: fuseLeader(fusedIn(around)) } : null;
-  if (sel.length === 1) return canFuse(sel[0]) ? { on: !!sel[0].fuse, groups: sel, loose: false, look: fuseLeader(parts) } : null;
+  if (around) return parts.length ? { on: true, groups: [around], loose: false, inside: true, look: fuseLook(fusedIn(around)) } : null;
+  if (sel.length === 1) return canFuse(sel[0]) ? { on: !!sel[0].fuse, groups: sel, loose: false, look: fuseLook(parts) } : null;
   if (parts.length < 2) return null;
   const fused = sel.filter((it) => canFuse(it) && it.fuse), on = fused.length === sel.length;
-  return { on, mixed: !on && fused.length > 0, groups: fused, loose: true, look: fuseLeader(parts) };
+  return { on, mixed: !on && fused.length > 0, groups: fused, loose: true, look: fuseLook(parts) };
 }
 // The lines and shapes a group draws as one now, or null
 export function fusedIn(g) {
@@ -38,15 +39,86 @@ export function fusedIn(g) {
   return parts.length > 1 ? parts : null;
 }
 
-// The object whose look the merged outline has: the top shape, or line with an outline; the top
-// line where they're all plain lines. fuse.leader's twin
-const plainLine = (it) => (it.type === "line" || (!it.fill && !!it.stroke && (it.geom === "custom"
-  ? !(it.path?.subpaths || []).some((sp) => sp.stroke !== false && sp.cmds.some((c) => c[0] === "Z")) : !shapeCatalog.shapes[it.geom]?.closed)))
-  && !(it.outline && (it.outline.width ?? 1) > 0);
-export const fuseLeader = (parts) => parts.findLast((it) => !plainLine(it)) || parts.at(-1);
+// Whose look the merged outline has: {edge (the object whose line goes round it), fill (the one whose
+// fill is in it, null for none), open (shapes with no fill stay open in it)}. The top shape's that has
+// each; the top line's, or outlined line's, where they're all lines. fuse.look_from's twin
+const filled = (it) => !!it.fill && (it.fill.opacity ?? 1) > 0;
+const isLine = (it) => it.type === "line" || (!filled(it) && !!it.stroke && (it.geom === "custom"
+  ? !(it.path?.subpaths || []).some((sp) => sp.stroke !== false && sp.cmds.some((c) => c[0] === "Z")) : !shapeCatalog.shapes[it.geom]?.closed));
+const outlined = (it) => !!it.outline && (it.outline.width ?? 1) > 0;
+export function fuseLook(parts) {
+  const shapes = parts.filter((it) => !isLine(it)), line = parts.findLast((it) => isLine(it) && outlined(it));
+  if (!shapes.length) return { edge: line || parts.at(-1), fill: null, open: false };
+  const fill = shapes.findLast(filled) || null;
+  return { edge: shapes.findLast((it) => it.stroke || outlined(it)) || line || null, fill, open: !!fill && shapes.some((it) => !filled(it)) };
+}
+
+// Area fills beside what fuses: they keep their own fill, inside the merged outline (fuse.area_fills'
+// twin). With only lines there's nothing to open into them, so they're drawn as they are
+export function fusedAreas(g, parts = fusedIn(g)) {
+  if (!parts || parts.every(isLine)) return [];
+  const ids = new Set(parts.map((p) => p.id));
+  return flat(inside(g)).filter((it) => it.geom === "region" && !it.hidden && filled(it) && (it.region?.items || []).some((id) => ids.has(id)));
+}
+// The area fills that go with objects being fused, of the same group or page (`items`): with a fill,
+// and every line round them among those (`find`: an object by id). Left out, a shape's edge that such
+// a fill covered would show again across it
+export function areasWith(items, sel, find) {
+  const parts = fuseMembers(sel), ids = new Set(parts.map((p) => p.id));
+  if (parts.every(isLine)) return [];
+  return items.filter((it) => {
+    if (it.geom !== "region" || it.hidden || it.locked || !filled(it) || sel.includes(it)) return false;
+    const lines = (it.region?.items || []).map(find).filter((x) => x?.type === "line");
+    return lines.length > 0 && lines.every((x) => ids.has(x.id));
+  });
+}
+
+// Where the group goes among `items` when objects in it (`ids`) are fused: {at: how many of the others
+// go under it}. Brought to the front, as grouping does, a box framing panels would hide them with its
+// fill; at the back, what lies over the lines could hide those. So it's where the least is hidden, as
+// near the front as that leaves it. `within(it, p)`: whether a point is in a shape's or area fill's area
+export function fusePlace(items, ids, within) {
+  const last = items.findLastIndex((it) => ids.has(it.id)), at = (it) => items.indexOf(it);
+  const mine = items.filter((it) => ids.has(it.id)), others = items.filter((it) => !ids.has(it.id));
+  const first = at(mine[0]), below = others.filter((it) => at(it) < first).length;
+  const between = others.filter((it) => at(it) > first && at(it) < last);
+  const part = (points, covered) => (points.length ? points.filter(covered).length / points.length : 0);
+  const fills = mine.map((it) => fuseMembers([it]).filter((x) => x.type === "shape" && filled(x)));
+  const seen = mine.map((it) => fuseMembers([it]).map(spread));
+  // What of an object the group would hide, over it, and what of the group's own it would hide
+  const cost = between.map((it) => {
+    if (it.hidden) return [0, 0];
+    const parts = flat([it]), behind = mine.filter((m) => at(m) < at(it)).flatMap((m) => fills[mine.indexOf(m)]);
+    const over = parts.filter((x) => x.type === "picture" || (x.type === "shape" && filled(x)));
+    const inFront = mine.filter((m) => at(m) > at(it)).flatMap((m) => seen[mine.indexOf(m)]);
+    return [part(parts.flatMap(spread), (p) => behind.some((f) => within(f, p))),
+      inFront.reduce((sum, points) => sum + part(points, (p) => over.some((x) => (x.type === "picture" ? pointInPoly(p, itemCorners(x)) : within(x, p)))), 0)
+        * (over.every((x) => x.type === "picture") ? 0.5 : 1)];   // (a picture is mostly see-through or paper)
+  });
+  let best = between.length, least = Infinity;
+  for (let k = between.length; k >= 0; k--) {
+    const sum = cost.reduce((s, [over, under], j) => s + (j < k ? over : under), 0);
+    if (sum < least - 0.005) [best, least] = [k, sum];
+  }
+  return below + best;
+}
+// Points spread over an object: along a line, or across a frame
+function spread(it) {
+  if (it.type === "line") {
+    const pts = lineSamples(it), out = [];
+    pts.slice(1).forEach((b, i) => { for (let k = 0; k < 20; k++) out.push([0, 1].map((n) => pts[i][n] + ((b[n] - pts[i][n]) * (k + 0.5)) / 20)); });
+    return out;
+  }
+  const [a, b, c, d] = itemCorners(it), out = [];
+  for (let i = 0.5; i < 12; i++) for (let j = 0.5; j < 12; j++) {
+    const [u, v] = [i / 12, j / 12];
+    out.push([0, 1].map((n) => (a[n] * (1 - u) + b[n] * u) * (1 - v) + (d[n] * (1 - u) + c[n] * u) * v));
+  }
+  return out;
+}
 
 export const FUSE_TIP = "Draws lines, arrows and shapes as one, with a single outline round them all, in the fill and line of the "
-  + "top shape (or outlined line). They stay separate objects; switched off, they overlap again. Objects not in a group yet are grouped";
+  + "top shape. They stay separate objects; switched off, they overlap again. Objects not in a group yet are grouped";
 
 // The corners where fused objects meet, rounded: the group's fuse_round, a radius in points (absent:
 // sharp, as they start). Ticked first, it's ROUND_START; after that the last radius used
@@ -60,17 +132,27 @@ export const fusedId = (g) => `fused-${g.id}`;
 const LOOK = ["type", "geom", "adj", "rounding", "path", "frame", "rot", "flip_h", "flip_v", "points", "curve", "stroke", "fill",
   "fill_reach", "outline", "arrow_start", "arrow_end"];
 // The merged outline as an object for the engine to draw (canvas.syncChildren): the group with only
-// what fuses in it, without text. `fused` marks it as a drawing, not an object of the page
-export function fusedDrawing(g, parts = fusedIn(g)) {
-  return parts && { id: fusedId(g), type: "group", fuse: true, ...(roundOf(g) ? { fuse_round: g.fuse_round } : {}), fused: true, group: g.id,
-    items: parts.map((p) => ({ id: p.id, ...Object.fromEntries(LOOK.filter((k) => p[k] != null).map((k) => [k, p[k]])) })) };
+// what fuses in it, without text, and the area fills beside them. `fused` marks it as a drawing, not
+// an object of the page; `around`: the lines and shapes round those area fills outside the group
+// (`find`: an object by id), for the engine to find their areas
+export function fusedDrawing(g, find, parts = fusedIn(g)) {
+  if (!parts) return null;
+  const areas = fusedAreas(g, parts), ids = new Set(parts.map((p) => p.id));
+  const around = [...new Set(areas.flatMap((a) => a.region.items))].filter((id) => !ids.has(id)).map(find).filter(Boolean);
+  return { id: fusedId(g), type: "group", fuse: true, ...(roundOf(g) ? { fuse_round: g.fuse_round } : {}), fused: true, group: g.id,
+    items: [...areas, ...parts.map((p) => ({ id: p.id, ...Object.fromEntries(LOOK.filter((k) => p[k] != null).map((k) => [k, p[k]])) }))],
+    ...(around.length ? { around } : {}) };
 }
-// A drawing as it is relative to its first object, so moved as a whole it isn't drawn again:
+// A drawing as it is relative to its first line or shape, so moved as a whole it isn't drawn again:
 // [its objects, where the first one is] (canvas.geomKey)
 export function fusedKey(drawing) {
-  const first = drawing.items[0], [ox, oy] = first.frame || first.points[0];
+  const first = drawing.items.find((p) => p.geom !== "region"), [ox, oy] = first.frame || first.points[0];
   const r = (v) => Math.round(v * 1e6) / 1e6;
-  return [(drawing.fuse_round || "") + JSON.stringify(drawing.items.map((p) => ({ ...p,
+  const moved = (p) => ({ ...p,
     ...(p.frame ? { frame: [r(p.frame[0] - ox), r(p.frame[1] - oy), r(p.frame[2]), r(p.frame[3])] } : {}),
-    ...(p.points ? { points: p.points.map(([x, y]) => [r(x - ox), r(y - oy)]) } : {}) }))), [ox, oy]];
+    ...(p.points ? { points: p.points.map(([x, y]) => [r(x - ox), r(y - oy)]) } : {}),
+    ...(p.items ? { items: p.items.map(moved) } : {}) });
+  // (an area fill's frame and seed follow from its lines, so they don't count)
+  const items = drawing.items.map((p) => (p.geom === "region" ? { ...p, frame: undefined, name: undefined, region: { items: p.region.items } } : moved(p)));
+  return [(drawing.fuse_round || "") + JSON.stringify([items, (drawing.around || []).map(moved)]), [ox, oy]];
 }

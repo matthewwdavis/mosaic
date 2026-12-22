@@ -103,8 +103,8 @@ export async function fuseChecks(app, h) {
   check(/#009e73/.test(one(g).querySelector("path").getAttribute("style")), "changing the top one's fill changes the outline's");
   store.undo();
   await settle();
-  // A plain line on top leaves the look to the shape; one with an outline has a look to give. A shape
-  // with no fill of its own, drawn in another's colour: a click in there picks it too
+  // A line on top leaves the look to the shape, one with an outline too (it filled a box with its
+  // colour: a callout's lines, 21 Dec 2026). A shape with no fill stays open: a click inside goes through
   const parts = () => findDeep(store.doc.pages[store.pageIndex].items, g.id).items;
   const colour = () => one(g).querySelector("path").getAttribute("style");
   store.update("Line on top", () => { const items = parts(), i = items.findIndex((x) => x.id === "fuB"); items.unshift(...items.splice(i, 1)); });
@@ -113,10 +113,10 @@ export async function fuseChecks(app, h) {
   const plain = colour();
   store.update("Outlined line", () => { parts()[0].fill = null; parts()[2].outline = { color: "#0072b2", width: 1 }; });
   await settle();
-  const outlined = colour();
-  await click([116, 101]);
-  check(/fill:#ffd700/.test(plain) && /fill:#000000/.test(outlined) && store.selection.join() === "fuB",
-    "a plain line on top leaves the look to the shape, an outlined one gives its colour; a click in it picks an unfilled shape there",
+  const outlined = colour(), open = one(g).querySelectorAll("path").length;
+  await click([122, 107]);
+  check(/fill:#ffd700/.test(plain) && /fill:none/.test(outlined) && /stroke:#000000/.test(outlined) && open === 1 && !store.selection.length,
+    "a line on top leaves the look to the shape, an outlined one too; a shape with no fill stays open, a click inside going through",
     `${plain} | ${outlined} | ${store.selection.join()}`);
   store.undo();
   store.undo();
@@ -183,6 +183,70 @@ export async function fuseChecks(app, h) {
   check(!shown("fuB").includes("path"), "and the outline is back when the other shows again");
   store.select([]);
   await turnedChecks(app, h);
+  await calloutChecks(app, h);
+}
+
+// Fused lines fused again, with a box (21 Dec 2026, a callout: two fused pairs of outlined
+// lines flaring from a point to a box that frames panels, a shaded area between them). The box came
+// to the front, filled all over with the lines' colour, hiding the panels
+async function calloutChecks(app, h) {
+  const { until, settle } = h;
+  const check = (ok, name, detail = "") => h.check(ok, name, String(detail).replace(/"/g, "'"));
+  const grey = { ...stroke(1.5, "#cccccc"), cap: "round", join: "round" }, rim = { color: "#000000", width: 1.5, opacity: 1 };
+  const flare = (id, points) => ({ ...line(id, points), stroke: { ...grey }, outline: { ...rim } });
+  store.setDoc(await rpc("new_document"));
+  canvas.fit();
+  store.update("Objects", (doc) => doc.pages[store.pageIndex].items.push(
+    rect("coBox", 150, 60, 200, 160, { geom: "roundRect", adj: { adj: 0.03 }, fill: { color: "#ffffff", opacity: 1 }, stroke: { ...grey },
+      outline: { ...rim, type: "both_filled" } }),
+    { id: "coArea", type: "shape", geom: "region", name: "", region: { items: ["coU1", "coU2", "coD1", "coD2", "coCover"], seed: [0.6, 0.5] },
+      frame: [100, 60, 53, 160], rot: 0, stroke: null, fill: { color: "#88ccee", opacity: 1 } },
+    rect("coCover", 153, 63, 20, 154, { fill: { color: "#ffffff", opacity: 1 }, stroke: null }),
+    rect("coPanel", 180, 80, 150, 120, { fill: { color: "#009e73", opacity: 1 }, stroke: null }),
+    { id: "coUp", type: "group", name: "", fuse: true, items: [flare("coU1", [[100, 139], [130, 120]]), flare("coU2", [[130, 120], [150, 62]])] },
+    { id: "coDown", type: "group", name: "", fuse: true, fuse_round: 3, items: [flare("coD1", [[100, 141], [130, 160]]), flare("coD2", [[130, 160], [150, 218]])] }),
+  { select: ["coBox", "coUp", "coDown"] });
+  await settle();
+  const top = () => store.doc.pages[store.pageIndex].items, one = (g) => canvas.els.get(fusedId(g))?.g;
+  const box = () => { inspector.render(); return document.querySelector("#inspector .fuse-strip input[type=checkbox]"); };
+  const was = JSON.stringify(top()), colours = (g) => [...one(g).querySelectorAll("path")].map((p) => p.getAttribute("style").match(/fill:([^;]+)/)?.[1]).join();
+  check(box()?.indeterminate === false && !box().checked || box()?.indeterminate, "a box and two fused groups of lines have the switch, not ticked for them all", box()?.checked);
+  app.fuseOutlines(true);
+  const g = () => store.selected()[0];
+  await until(() => one(g())?.firstChild);
+  await settle();
+  check(g().fuse && g().items.map((x) => x.id).join() === "coBox,coArea,coUp,coDown" && g().fuse_round === 3,
+    "fused together, the area fill between the lines comes with them, and Round joins stays on", `${g().items.map((x) => x.id)} ${g().fuse_round}`);
+  check(top().map((x) => x.id).join() === [g().id, "coCover", "coPanel"].join(), "the group goes under what the box framed, not over it", top().map((x) => x.id).join());
+  // White inside the box, the area fill in its own colour, then the lines and the box's line as one, black round grey
+  check(colours(g()) === "#ffffff,#88ccee,#000000,#cccccc", "the box keeps its own fill, the area its colour, and the lines are one line with it, outlined",
+    colours(g()));
+  const core = [...one(g()).querySelectorAll("path")].at(-1);
+  check((core.getAttribute("d").match(/M/g) || []).length === 2, "the box opens into the area: one line goes round them both", core.getAttribute("d").slice(0, 200));
+  check(["coBox", "coU1", "coD2", "coArea"].every((id) => ![...canvas.els.get(id).g.children].some((c) => getComputedStyle(c).display !== "none")),
+    "their own drawings are hidden");
+  box();   // (the panel as it is now: a hidden window's waits to be drawn again)
+  const hint = document.querySelector("#inspector .fuse-strip .hint")?.textContent || "";
+  check(/fill and line of Rounded rectangle/i.test(hint), "the properties say it's the box's look", hint);
+  // The same drawing as the lines and the box fused in one go, not in groups
+  const flatG = { ...g(), items: g().items.flatMap((x) => (x.items ? x.items : [x])) }, ctx = [top().find((x) => x.id === "coCover")];
+  const [a, b] = await rpc("resolve", {}, [g(), flatG], ctx, []);
+  check(a.svg === b.svg && a.svg.includes(core.getAttribute("d")), "it's drawn as if all of them were fused in one go, as the exports draw it");
+  // Off, the lines are fused in their pairs, as before
+  app.fuseOutlines(false);
+  const pairs = await until(() => ["coUp", "coDown"].every((id) => one({ id })?.querySelector("path")));
+  check(!g().fuse && pairs && !one(g()), "switched off, the pairs of lines are still fused on their own",
+    `${g().fuse} ${["coUp", "coDown"].map((id) => one({ id })?.innerHTML.length)} ${one(g())?.innerHTML.length}`);
+  app.run("ungroup");
+  await settle();
+  check(top().map((x) => x.id).join() === "coBox,coArea,coUp,coDown,coCover,coPanel" && ["coUp", "coDown"].every((id) => findDeep(top(), id).fuse),
+    "ungrouped, they're as they were", top().map((x) => x.id).join());
+  store.undo();
+  store.undo();
+  store.undo();
+  await settle();
+  check(JSON.stringify(top()) === was, "and undo puts everything back in its place");
+  store.select([]);
 }
 
 // A fused group turned by its handle, a typed Rotation and Rotate 90°, flipped, and resized once turned

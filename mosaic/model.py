@@ -60,8 +60,9 @@ Every item has an `id` and a `type`:
             has turned as a whole since it was made (degrees clockwise), for the editor only: its
             Rotation field, and its outline, handles and size along its own sides
             (canvas.turnedFrame); its children already carry the turn, so nothing draws it. fuse
-            true: its lines, arrows and shapes are drawn as one, their outlines merged, in the top
-            one's look (fuse.py); they stay as they are here, and without it they overlap as ever.
+            true: its lines, arrows and shapes (those of groups in it too) are drawn as one, their
+            outlines merged, with the top shape's line and the top filled one's fill (fuse.py);
+            they stay as they are here, and without it they overlap as ever.
             fuse_round: the radius (points) of the corners where they meet; absent, sharp
 
 adj     {name: value}: a preset's adjust values as fractions, or degrees for angles (presets.py)
