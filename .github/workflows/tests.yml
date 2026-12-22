@@ -1,8 +1,18 @@
+# mosaic's tests on Windows and Linux, for every push to any branch (main, and the test branches,
+# test/<name>: work tried here before it reaches main, docs/development.md), every pull request, and
+# when started by hand: the Actions tab's "Run workflow", or `gh workflow run tests.yml --ref <branch>`.
 name: tests
 
 on:
+  workflow_dispatch:
   push:
   pull_request:
+
+# (a newer push to a test branch stops the run still going there: its result is no longer wanted.
+# Everywhere else each run is in a group of its own, so every push to main is tested to the end)
+concurrency:
+  group: tests-${{ startsWith(github.ref, 'refs/heads/test/') && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   test:

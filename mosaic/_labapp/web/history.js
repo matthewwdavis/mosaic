@@ -22,7 +22,9 @@
 // The panel returned: {el, refresh(), combined(entry), clearRestored()} (clearRestored takes the
 // Undo Restore / Undo Combine line away, for an app that has moved on)
 //   thumbnail(entry)       optional: a small picture of that checkpoint → Promise<url|null> (asked
-//                          for rows as they scroll into view, once per checkpoint)
+//                          for the rows in view only, one at a time, once per checkpoint: a long list
+//                          scrolled past asks for none of the rows it passed). Not asked at all, and
+//                          no box for it, with Settings ▸ History's switch for them off
 //   openSettings()         optional: open Settings ▸ History (the line shown while History is off)
 //   confirm(title, text)   a yes/no question → Promise<boolean>
 //   ask(title, prompt, value, placeholder)  a line of text → Promise<string|null>
@@ -105,10 +107,13 @@ export function historyPanel(doc = document, o) {
   const el = doc.createElement("div");
   el.className = "labapp-history";
   const state = { namedOnly: false, editing: true, selected: null, version: null, data: null, restored: null };
-  const thumbs = new Map();   // checkpoint id -> Promise<url|null> (asked once each)
+  const pictures = new Map();   // checkpoint id -> url or null (asked for once each)
+  const inView = new Set();     // the rows in view
+  let asking = false;
   const seen = typeof IntersectionObserver === "function" && o.thumbnail
-    ? new IntersectionObserver((rows) => { for (const r of rows) if (r.isIntersecting) { seen.unobserve(r.target); thumb(r.target); } }, { root: null })
+    ? new IntersectionObserver((rows) => { for (const r of rows) inView[r.isIntersecting ? "add" : "delete"](r.target); nextPicture(); }, { root: null })
     : null;
+  const shows = () => !!o.thumbnail && state.data?.pictures !== false;   // (Settings ▸ History's switch)
 
   const say = async (e) => { await (o.message ? o.message("History", e?.message || String(e)) : null); };
   const run = async (fn) => { try { return await fn(); } catch (e) { await say(e); return null; } };
@@ -148,7 +153,7 @@ export function historyPanel(doc = document, o) {
     if (!state.selected && entries.length) state.selected = entries[0].id;
     const vopts = versions.map((v) => `<option value="${esc(v.id)}"${v.id === state.version ? " selected" : ""}>${esc(v.name)}${v.current ? " (open)" : ""}</option>`).join("");
     const on = d.enabled;   // (off: look, Restore, Open as Copy only)
-    const pic = o.thumbnail ? `<span class="labapp-history-thumb" aria-hidden="true"></span>` : "";
+    const pic = shows() ? `<span class="labapp-history-thumb" aria-hidden="true"></span>` : "";
     let rows = "";
     for (const g of byDay(entries)) {
       rows += `<div class="labapp-history-day labapp-pane-sticky" role="presentation">${esc(g.day)}</div>`;
@@ -186,29 +191,50 @@ export function historyPanel(doc = document, o) {
       + `<label><input type="checkbox" data-filter="editing"${state.editing ? " checked" : ""}> While editing</label>`
       + `<label><input type="checkbox" data-filter="namedOnly"${state.namedOnly ? " checked" : ""}> Named only</label></span>`
       + `</div>`
-      + `<div class="labapp-history-list${o.thumbnail ? " with-thumbs" : ""}" role="listbox" aria-label="Checkpoints" tabindex="-1">${rows}</div>`
+      + `<div class="labapp-history-list${shows() ? " with-thumbs" : ""}" role="listbox" aria-label="Checkpoints" tabindex="-1">${rows}</div>`
       + (d.backup && d.backup.on && d.backup.available
         ? `<p class="labapp-history-backup labapp-history-note">${esc(backupText(d.backup))}`
           + (on ? ` <button type="button" data-act="backup"${d.backup.running ? " disabled" : ""}>Back Up Now</button>` : "") + `</p>` : "")
       + `<p class="labapp-history-room labapp-history-note"></p>`;
     wire();
-    if (seen) for (const row of el.querySelectorAll(".labapp-history-row")) seen.observe(row);
-    else if (o.thumbnail) for (const row of el.querySelectorAll(".labapp-history-row")) thumb(row);
+    inView.clear();
+    if (seen) seen.disconnect();   // (the rows before these)
+    if (!shows()) { pictures.clear(); return; }
+    for (const row of el.querySelectorAll(".labapp-history-row")) {
+      picture(row);
+      if (seen) seen.observe(row);
+      else inView.add(row);
+    }
+    if (!seen) nextPicture();
   }
 
-  // A row's picture: asked for once per checkpoint, drawn into its fixed-size box (no shift)
-  function thumb(row) {
-    const id = row.dataset.id, box = row.querySelector(".labapp-history-thumb");
-    const e = (state.data?.entries || []).find((x) => x.id === id);
-    if (!box || !e) return;
-    if (!thumbs.has(id)) thumbs.set(id, Promise.resolve().then(() => o.thumbnail(e)).catch(() => null));
-    thumbs.get(id).then((url) => {
-      if (!url || !box.isConnected) return;
-      const img = doc.createElement("img");
-      img.alt = "";
-      img.src = url;
-      box.replaceChildren(img);
-    });
+  // A row's picture, once it's known, in its fixed-size box (no shift)
+  function picture(row) {
+    const url = pictures.get(row.dataset.id), box = row.querySelector(".labapp-history-thumb");
+    if (!url || !box) return;
+    const img = doc.createElement("img");
+    img.alt = "";
+    img.src = url;
+    box.replaceChildren(img);
+  }
+
+  // The first row in view without its picture yet has it asked for, then the next, one at a time:
+  // what's in view is looked at again after each, so a row scrolled past meanwhile is never asked for
+  async function nextPicture() {
+    if (asking) return;
+    asking = true;
+    try {
+      while (shows() && el.isConnected !== false) {
+        const row = [...el.querySelectorAll(".labapp-history-row")].find((r) => inView.has(r) && !pictures.has(r.dataset.id));
+        const e = row && (state.data.entries || []).find((x) => x.id === row.dataset.id);
+        if (!e) break;
+        let url = null;
+        try { url = await o.thumbnail(e); } catch { url = null; }
+        if (!shows()) break;
+        pictures.set(e.id, url || null);
+        for (const r of el.querySelectorAll(".labapp-history-row")) if (r.dataset.id === e.id) picture(r);
+      }
+    } finally { asking = false; }
   }
 
   const selectedEntry = () => (state.data?.entries || []).find((e) => e.id === state.selected) || null;
@@ -288,6 +314,7 @@ export function historyPanel(doc = document, o) {
       if (newest && newest.id === e.id) return o.message("History", "The newest checkpoint is the document as it is, so it stays.");
       if (!await o.confirm("Delete Checkpoint", `Delete the checkpoint from ${when}${e.note ? ` (“${e.note}”)` : ""}? This can't be undone.`)) return;
       await run(() => o.call("delete", { doc: o.docId, ids: [e.id], version: state.version }));
+      pictures.delete(e.id);
       return refresh();
     }
     if (what === "newversion") {
@@ -488,6 +515,9 @@ export function historySettings(doc = document, o) {
       + (got.backup_available ? `<label><input type="checkbox" data-key="backup"${r.backup ? " checked" : ""}> Back up each document to a private backup on GitHub (each document its own)</label>`
         + `<label>Back up: ${pick("backup_when", r.backup_when, [["named", "after each named checkpoint"], ["daily", "once a day"], ["manual", "only when I ask"]])}</label>` : "")
       + `</fieldset>`
+      // (outside the fieldset: the list shows them with History off too)
+      + (got.pictures_available ? `<label><input type="checkbox" data-key="pictures"${r.pictures ? " checked" : ""}> Show a picture of each checkpoint</label>`
+        + `<p class="labapp-history-note">Its first page, small, beside it in File ▸ History…. The pictures are kept on this computer and go with their checkpoints; turned off, none is drawn and those kept are removed.</p>` : "")
       + `<p class="labapp-history-room labapp-history-note"></p>`
       + `<p><button type="button" data-act="cleanup"${off && !got.exists ? " disabled" : ""}>Clean Up Now</button></p>`;
     for (const c of el.querySelectorAll("[data-key]")) c.onchange = () => change(c);

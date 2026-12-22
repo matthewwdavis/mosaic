@@ -447,7 +447,12 @@ pre-export check says so.
     one-time size notice (HistoryService's `notify`, each window asked to fetch its notices). Off,
     the panel still looks back, restores and opens copies (`keep_current` keeps what was there).
     Thumbnails: page 1 of a checkpoint at 96 px, drawn lazily from only that page's pictures and
-    kept in `history-thumbs/<id>/<checkpoint>.png`. The status bar names an open draft that
+    kept in `history-thumbs/<id>/<what page 1 is drawn from>.png`. *(2026-12-22:)* these and Compare's
+    pages (below) go with their checkpoints (`_labapp/historypictures.py`, the service's
+    `pictures`): a checkpoint deleted or cleaned up takes its own at once, unless one that's left has
+    the same; mosaic's start removes any left over; Settings ▸ History ▸ Show a picture of each
+    checkpoint, off, removes them all and draws none (Compare then draws its pages for as long as
+    it's open, in memory, as it always does the figure as it is in the editor). The status bar names an open draft that
     isn't the figure's first (`history_draft`).
     *(2026-12-07, phases 4-6, app side; branch history-phase36):* `figurediff.py` matches objects
     (in groups too) and pages by id and says how each changed; `figuresides.py` holds states of a
@@ -1248,11 +1253,22 @@ pre-export check says so.
   read what it made): shapes, text and groups arrive editable; pictures keep their SVG;
   PowerPoint centres the set on the slide; a ready-made shape with only some of its adjustments
   pasted nothing (a star with `adj` but not `hf`/`vf`), so the pptx writer now writes all of a
-  shape's adjustments whenever one is set. The clipboard PDF leaves placed PDFs' fonts as their
-  files have them (embedding R's Helvetica took 11 s on one page). The author's choices: 600 dpi,
+  shape's adjustments whenever one is set. The author's choices: 600 dpi,
   see-through PNG; a lone picture is just the picture; groups stay editable. Since every copy
   now carries a picture, Edit ▸ Paste as Picture of a mosaic copy pastes that picture (it used to
   paste the objects again).
+  Which copy of a plot each kind draws (2026-12-22): the one its file export draws, whatever the
+  page shows (`plot_preview_svg`): PDF and PNG its PDF, SVG and the shapes' picture its SVG (that
+  picture's PNG stand-in, for apps that don't read the SVG, is drawn from the PDF, as in the
+  PowerPoint export). The copy's PDF now embeds the fonts placed PDFs lack, as the export does:
+  without them its PDF and PNG ended an italic label 0.12 pt off the page and the exported file.
+  It had been left out for taking 11 s; since `collect_codes` reads only text operators a figure
+  page's copy takes as long with it as without (0.7 s). Copy's callout and menu line say when other
+  apps get the other copy than the page shows (`panels.copiedCopyNote`). A copy stays as it was when
+  made: it holds the document as sent, files by SHA-256, so a plot saved again meanwhile changes
+  neither what was drawn ahead nor what's drawn later. Pasting objects back gives a picture whose
+  file has changed since an asset of its own (`pasteObjects`, as pasted pages do), where the old
+  asset used to replace the current one under the picture already on the page.
 - **A file back at another size resets its picture (2026-12-06, the author's request):** a picture
   used to keep its crop fractions and per-axis scale when its file came back at a new size, so a
   re-rendered plot stayed stretched or scaled and Check kept flagging it. Now (ui/js/reloadreset.js

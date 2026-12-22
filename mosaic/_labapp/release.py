@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import fnmatch
 import getpass
 import hashlib
 import json
@@ -240,9 +241,22 @@ def readme_cite_version(text: str, version: str, date: str) -> str:
     return re.sub(r"(?ms)^```bibtex\n.*?^```", bibtex, text)
 
 
+def left_out(src: str) -> list[str]:
+    """The files a release's ZIP is made without: the "export-ignore" patterns of the app's
+    .gitattributes, which git archive (publish) leaves out by itself."""
+    try:
+        with open(os.path.join(src, ".gitattributes"), encoding="utf-8") as fh:
+            lines = [line.split() for line in fh if not line.lstrip().startswith("#")]
+    except OSError:
+        return []
+    return [words[0].lstrip("/") for words in lines if "export-ignore" in words[1:]]
+
+
 def zip_tree(src: str, version: str, out_zip: str) -> None:
-    """A release ZIP from a folder (for the tests and CI), with that version in __init__.py."""
+    """A release ZIP from a folder (for the tests and CI), with that version in __init__.py and
+    without what a real release leaves out (left_out)."""
     top = f"{APP}-{version}"
+    ignored = left_out(src)
     with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED) as z:
         for d, dirs, files in os.walk(src):
             # Leave out any folder that is its own git checkout (a worktree, prose's journals-library)
@@ -253,6 +267,8 @@ def zip_tree(src: str, version: str, out_zip: str) -> None:
                     continue
                 path = os.path.join(d, f)
                 rel = os.path.relpath(path, src).replace(os.sep, "/")
+                if any(fnmatch.fnmatchcase(rel if "/" in p else f, p) for p in ignored):
+                    continue
                 if rel == f"{PACKAGE}/__init__.py":
                     text = re.sub(r'__version__ = "[^"]*"', f'__version__ = "{version}"', open(path, encoding="utf-8").read())
                     z.writestr(f"{top}/{rel}", text)

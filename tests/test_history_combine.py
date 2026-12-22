@@ -456,7 +456,7 @@ def test_the_combine_window_sides_can_be_drawn(api, tmp_path):
     got = api.history_combine_start({"doc": ident, "theirs": cp}, m, path)
     boxes = api.history_side_boxes(got["token"], "theirs", 0)
     assert boxes["boxes"]["a"][0] == pytest.approx(120, abs=2)
-    assert os.path.isfile(api.history_side_png(got["token"], "mine", 0, 240))
+    assert api.history_side_png(got["token"], "mine", 0, 240).startswith(b"\x89PNG")
     api.history_sides_close(got["token"])
 
 

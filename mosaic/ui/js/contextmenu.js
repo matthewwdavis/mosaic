@@ -63,7 +63,8 @@ function fill(el, entries) {
     const item = h("button", { type: "button", class: "menu-item", tabindex: -1, "data-value": e.value,
       role: checkable ? "menuitemcheckbox" : "menuitem", "aria-checked": checkable ? String(!!e.checked) : null,
       "aria-disabled": e.disabled ? "true" : null, "aria-haspopup": e.items ? "menu" : null,
-      "aria-expanded": e.items ? "false" : null },
+      "aria-expanded": e.items ? "false" : null, "aria-description": e.tip || null,
+      ...(e.tip ? { "data-tip-name": e.label, "data-tip-keys": e.keys || "", "data-tip-desc": e.tip } : {}) },
     h("span", { class: "check", "aria-hidden": "true" }, checkable ? "✓" : ""),
     h("span", { class: "menu-label" },
       e.swatch ? h("span", { class: "chip", style: { background: e.swatch }, "aria-hidden": "true" }) : null,
@@ -102,9 +103,9 @@ function chipRow(e) {
 export const contextMenu = {
   get open() { return !!menu; },
   // entries: { label, keys, run, disabled, checked, swatch (a colour chip), picture (an element
-  // before the label), note (why it's greyed out, after it), value, items (a submenu's entries,
-  // instead of run), over (called as it's pointed at, or come to with the keys) }, "-" for a line
-  // between groups or { heading } over a group.
+  // before the label), note (why it's greyed out, after it), tip (its callout), value, items (a
+  // submenu's entries, instead of run), over (called as it's pointed at, or come to with the keys) },
+  // "-" for a line between groups or { heading } over a group.
   // opts: label (the menu's name), focusChecked (start on the ticked line: a picture menu), closed
   // (called when the menu goes, before a chosen command runs)
   show(entries, x, y, returnFocus = document.activeElement, opts = {}) {

@@ -26,7 +26,9 @@ no longer kept: History brings those in, for everyone, and kept.py now only read
   leaves it alone until the file changes again on disk, or Refresh All Pictures reads it anyway.
 - **Thumbnails** (`thumbnail`): page 1 of a checkpoint, small, drawn once and kept in
   <settings folder>/history-thumbs/<id>/<what page 1 is drawn from>.png, so checkpoints whose
-  page 1 is the same share one (a big figure's page 1 takes a second or two to draw).
+  page 1 is the same share one (a big figure's page 1 takes a second or two to draw). One goes
+  with the last checkpoint that has it, or all with Settings ▸ History ▸ Show a picture of each
+  checkpoint turned off (the service's `pictures`: _labapp/historypictures.py).
 - **The service**: one HistoryService for the app, its store in <settings folder>/history
   (MOSAIC_HOME's in the tests), its settings in the preferences' "history", its notes in mosaic's
   log, and the import of what mosaic kept before History (versions/, autosave/history/, with
@@ -41,6 +43,7 @@ no longer kept: History brings those in, for everyone, and kept.py now only read
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import re
@@ -76,7 +79,7 @@ def make_service(prefs_get, prefs_set, notify=None, backup_target=None, backup_r
                           importer=lambda store, progress: historyimport.import_mosaic(store, home, progress),
                           waiting=lambda store_root: historyimport.mosaic_waiting(store_root, home),
                           notify=notify, backup_target=backup_target, backup_ready=backup_ready,
-                          normalise=normalise, kin=kin)
+                          normalise=normalise, kin=kin, pictures=thumbs_root())
 
 
 def rules(given) -> dict:
@@ -303,16 +306,22 @@ def _page1_key(doc: dict) -> str:
     return hashlib.sha256(json_bytes({"page": page, "pictures": pics, "rest": rest})).hexdigest()[:32]
 
 
-def thumbnail(store, ident: str, cid: str, fonts=None) -> str | None:
+def thumbnail(service, ident: str, cid: str, fonts=None) -> str | None:
     """Page 1 of a checkpoint as a small PNG (THUMB_PX wide), drawn once and kept on disk under
-    what it's drawn from (_page1_key): its path, or None (no page, or it couldn't be drawn)."""
+    what it's drawn from (_page1_key) for as long as a checkpoint has it (the service's `pictures`):
+    its path, or None (no page, it couldn't be drawn, or pictures are turned off)."""
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", ident or "") or not re.fullmatch(r"[0-9-]{1,40}", cid or ""):
+        return None
+    store, pictures = service.store, service.pictures
+    if not pictures.wanted():
         return None
     blobs = store.files(ident, cid)
     if "document.json" not in blobs:
         return None
-    out = os.path.join(thumbs_root(), ident, _page1_key(json.loads(store.repo.object_store[blobs["document.json"]].data)) + ".png")
-    if os.path.isfile(out):
+    name = f"{ident}/{_page1_key(json.loads(store.repo.object_store[blobs['document.json']].data))}.png"
+    who = pictures.of(ident, cid)
+    out = pictures.find(name, who)
+    if out:
         return out
     doc = checkpoint_doc(store, ident, cid, pages=[0])
     if not doc.get("pages"):
@@ -320,11 +329,9 @@ def thumbnail(store, ident: str, cid: str, fonts=None) -> str | None:
     from ..export.run import page_thumbnail
     im = page_thumbnail(doc, 0, THUMB_PX, fonts=fonts)
     im.thumbnail((THUMB_PX, THUMB_PX))   # (a tall page no taller than it is wide)
-    os.makedirs(os.path.dirname(out), exist_ok=True)
-    tmp = out + ".tmp.png"
-    im.save(tmp, "PNG", optimize=True)
-    os.replace(tmp, out)
-    return out
+    buf = io.BytesIO()
+    im.save(buf, "PNG", optimize=True)
+    return pictures.keep(name, who, buf.getvalue())
 
 
 def kept_before() -> int:

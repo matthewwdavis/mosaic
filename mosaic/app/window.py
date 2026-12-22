@@ -27,6 +27,10 @@ from .server import start_server
 def run_app(document: str | None = None, browser: bool = False, port: int = 0) -> int:
     from .. import diagnostics
     diagnostics.start_log()   # what mosaic prints is kept too, for Help > Report a Problem
+    if os.environ.get("MOSAIC_SMOKETEST", "") not in ("", "launch"):
+        # (self-tests on one computer wait their turn, before their time limit starts: _labapp/selftestqueue.py)
+        from .._labapp import selftestqueue
+        selftestqueue.wait_turn("mosaic", only=parse_qs(os.environ.get("MOSAIC_SMOKE_QUERY", "")).get("only", [""])[0])
     api = Api()
     left = threading.Lock()
 

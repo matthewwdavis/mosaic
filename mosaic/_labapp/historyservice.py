@@ -48,6 +48,7 @@ from .history import HistoryError, Stopped, Store
 from . import kept as _kept
 from .i18n import _
 from .kept import same_path as _same
+from .historypictures import Pictures
 
 UPKEEP_EVERY = 24 * 3600     # s between the store's upkeep (prune, pack)
 CLOSE_WAIT = 5.0             # s close() waits for background work at the most (an app quitting)
@@ -74,7 +75,8 @@ def _call(fn):
 
 class HistoryService:
     def __init__(self, root: str, app: str, prefs_get, prefs_set, author=None, log=None, importer=None,
-                 notify=None, backup_target=None, normalise=None, backup_ready=None, kin=None, waiting=None):
+                 notify=None, backup_target=None, normalise=None, backup_ready=None, kin=None, waiting=None,
+                 pictures=None, pictures_mb=None):
         """root: the store's folder (in the app's settings folder; tests: a scratch one). prefs_get():
         the app's preferences' "history" dict (or None); prefs_set(d): keep it. author(): the name
         checkpoints are made by (or None). log(text): a line in the app's log (no names, no text).
@@ -97,7 +99,11 @@ class HistoryService:
         checkpoint files (mosaic: the same figure's creation time and pages). None: such a file
         starts a history of its own. waiting(root): how many earlier kept copies an import would
         still bring in (historyimport.prose_waiting / mosaic_waiting, given the store's folder):
-        with it, `resume_import` starts one at the app's start whenever there are some."""
+        with it, `resume_import` starts one at the app's start whenever there are some.
+        pictures: the folder the app's pictures of checkpoints are kept in (`self.pictures`:
+        historypictures.py; nothing else is kept there), so they go with their checkpoints and
+        Settings offers the switch for them; None: the app has none. pictures_mb: (the most they
+        take, what's left after the least recently used go), in MB; None: no limit."""
         self.root, self.app = root, app
         self._prefs_get, self._prefs_set = prefs_get, prefs_set
         self._author, self._log, self._importer, self._notify = author, log, importer, notify
@@ -106,6 +112,8 @@ class HistoryService:
         self._normalise = normalise
         self._kin = kin
         self._waiting = waiting
+        most, least = pictures_mb or (None, None)
+        self.pictures = Pictures(pictures, self._listed, lambda: self.rules()["pictures"], self.note, most, least) if pictures else None
         self._notices: list[dict] = []
         self._store: Store | None = None
         self._guard = threading.Lock()
@@ -145,6 +153,8 @@ class HistoryService:
             self.start_import()
         elif before["enabled"] and not after["enabled"]:
             self.note("switched off (what's kept stays)")
+        if before["pictures"] and not after["pictures"]:
+            self.tidy_pictures()
         return after
 
     @property
@@ -432,7 +442,7 @@ class HistoryService:
         due, was = False, None
         try:
             self._go_on()
-            gone = self.store.thin_out(doc, rules)
+            gone = self._thin(doc, rules)
             if gone:
                 self.note(f"{gone} older checkpoints thinned out")
             self._go_on()
@@ -505,6 +515,38 @@ class HistoryService:
         if got:
             self.note("a document's file moved: its history follows")
         return got
+
+    # Pictures of checkpoints -----------------------------------------------------------------------
+
+    def _listed(self, doc: str) -> set[str]:
+        return self.store.listed(doc) if self.exists() else set()
+
+    @_call
+    def tidy_pictures(self, docs=None) -> int:
+        """The app's pictures of checkpoints that have gone removed (`Pictures.sweep`; docs: only
+        these documents' looked over; pictures turned off: all of them). Done by itself whenever
+        checkpoints go; the app calls it once at its start, in the background, for what a crash, or
+        a version of the app before this, left. Never an error. How many went."""
+        if self.pictures is None:
+            return 0
+        try:
+            gone = self.pictures.sweep(docs)
+        except Exception as e:   # noqa: BLE001 (looked over again at the next change, or start)
+            self.note(f"pictures of checkpoints not tidied: {type(e).__name__}")
+            return 0
+        if gone:
+            self.note(f"{gone} pictures of checkpoints removed")
+        return gone
+
+    def _thin(self, doc: str, rules: dict) -> int:
+        """The document's checkpoints thinned out by the rules, their pictures with them."""
+        gone = None
+        try:
+            gone = self.store.thin_out(doc, rules)
+            return gone
+        finally:
+            if gone != 0:   # (stopped half way by an error, too: some may have gone)
+                self.tidy_pictures([doc])
 
     # Reading back ------------------------------------------------------------------------------
 
@@ -607,6 +649,7 @@ class HistoryService:
         if not self.enabled():
             return {"status": "off", "doc": None}
         got = _sync.import_document(self.store, path)
+        self.tidy_pictures([got.get("doc")])   # (a draft moved ahead lists the other side's checkpoints, thinned there)
         self.note(f"a document's history brought in from its file: {got['status']}")
         return got
 
@@ -720,6 +763,7 @@ class HistoryService:
         except Exception as e:   # noqa: BLE001 (git's, dulwich's or the network's own words: the log's)
             self.note("restore from backup failed: " + _sync.technical(e, token))
             raise HistoryError(_sync.plain_failure(e)) from None
+        self.tidy_pictures([got.get("doc")])
         self.note(f"a document's backup brought in: {got['status']}")
         return got
 
@@ -847,7 +891,7 @@ class HistoryService:
         s = self.store if action not in ("settings", "set_settings", "import") else None
         if action == "settings":
             return {"rules": self.rules(), "defaults": dict(_h.DEFAULTS), "exists": self.exists(),
-                    "backup_available": self.can_back_up()}
+                    "backup_available": self.can_back_up(), "pictures_available": self.pictures is not None}
         if action == "set_settings":
             return self.set_rules(p.get("changes") or {})
         if action == "import":
@@ -862,7 +906,7 @@ class HistoryService:
                     raise
                 self._repaired()
                 rec = s.record(doc)
-            return {"enabled": self.enabled(), "known": rec is not None,
+            return {"enabled": self.enabled(), "known": rec is not None, "pictures": self.rules()["pictures"],
                     "entries": s.entries(doc, p.get("version")) if rec else [],
                     "versions": s.versions(doc) if rec else [],
                     "deleted": s.deleted_versions(doc) if rec else [],
@@ -897,7 +941,10 @@ class HistoryService:
         if action == "backup_state":
             return self.backup_state(doc)
         if action == "delete":
-            return s.delete(doc, list(p.get("ids") or []), p.get("version"))
+            try:
+                return s.delete(doc, list(p.get("ids") or []), p.get("version"))
+            finally:
+                self.tidy_pictures([doc])
         if action == "restore":
             e = s.restore(doc, p["id"], p.get("version"), normalise=self._normalise)
             self._made(doc, e)
@@ -917,17 +964,19 @@ class HistoryService:
             return True
         if action == "delete_version":
             s.delete_version(doc, p["version"])
+            self.tidy_pictures([doc])   # (its checkpoints' go now; brought back, they're drawn again)
             return True
         if action == "undelete_version":
             return s.undelete_version(doc, p["ref"])
         if action == "forget":
             s.forget(doc)
             self._last.pop(doc, None)
+            self.tidy_pictures([doc])
             return True
         if action == "clean_up":
             rules = self.rules()
             before = s.room()["bytes"]
-            thinned = sum(s.thin_out(d["id"], rules) for d in s.documents())
+            thinned = sum(self._thin(d["id"], rules) for d in s.documents())
             got = s.prune(compact=rules["compact"])
             self._mark_upkeep()
             after = s.room()["bytes"]

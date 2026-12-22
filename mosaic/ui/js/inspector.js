@@ -931,12 +931,14 @@ export const inspector = {
     let words;
     if (it.source && it.source !== "auto") words = `Shown here from its ${shown} copy, which every export uses (Export from, below).`;
     else if (shown === "PDF") {
-      words = "Shown here from its PDF copy, as the PDF, PNG, TIFF and JPEG exports draw it. SVG and PowerPoint exports use "
-        + "its SVG copy, which R lays out slightly differently (text can be a fraction of a point wider or narrower). "
+      words = "Shown here from its PDF copy, as the PDF, PNG, TIFF and JPEG exports draw it. SVG and PowerPoint exports, "
+        + "and a copy pasted into PowerPoint, use its SVG copy, which R lays out slightly differently (text can be a fraction "
+        + "of a point wider or narrower). "
         + "SVG copies, in the View tab, shows that one instead.";
     } else {
       words = "Shown here from its SVG copy (SVG copies, in the View tab), as the SVG and PowerPoint exports "
-        + "use it. PDF, PNG, TIFF and JPEG exports draw its PDF copy, which R lays out slightly differently.";
+        + "and a copy pasted into PowerPoint use it. PDF, PNG, TIFF and JPEG exports, and a PDF or PNG pasted "
+        + "into other apps, draw its PDF copy, which R lays out slightly differently.";
     }
     return h("p", { class: "hint shown-from" }, words);
   },

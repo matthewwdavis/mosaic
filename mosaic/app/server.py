@@ -71,8 +71,7 @@ class Handler(_shared.Handler):
             return self._send(404, b"closed", "text/plain")
         if not out:
             return self._send(404, b"no page", "text/plain")
-        with open(out, "rb") as fh:
-            self._send(200, fh.read(), "image/png", cache=True)
+        self._send(200, out, "image/png", cache=True)   # (the web view keeps nothing on disk: pywebview's private mode)
 
     def _asset(self, name: str, query: dict) -> None:
         cache = get_cache()

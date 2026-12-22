@@ -150,7 +150,18 @@ MOSAIC_HOME=$(mktemp -d) MOSAIC_SMOKETEST=1 \
   python -m mosaic
 ```
 
-It prints `SELFTEST {...}` with every result, then `SMOKE ready errors=[]`. The figures it saves
+Self-tests of mosaic, prose and archive started on one computer wait their turn instead of running
+together (each takes most of the computer, and all then fail checks that pass on their own): a
+whole run, or the real-window checks without a self-test, waits until no other is going; runs of one
+part (`only=<part>`, here or with `tools/ui_selftest.py --only`) go two together. A run that waits
+says so in one line (`SELFTEST QUEUE waiting since …`), and its own time limit starts after the wait
+(a `timeout` around the whole command doesn't know of it). `SELFTEST_QUEUE=0` runs at once;
+`SELFTEST_QUEUE_WAIT=<minutes>` (120) is the longest wait, after which it runs anyway;
+`SELFTEST_QUEUE_SHARE=<n>` (2) is how many one-part runs go together. There's no queue on GitHub
+(`CI=true`), for a normal start, for `MOSAIC_SMOKETEST=launch`, or for the headless self-test inside
+`pytest` (`mosaic/_labapp/selftestqueue.py`).
+
+The self-test prints `SELFTEST {...}` with every result, then `SMOKE ready errors=[]`. The figures it saves
 and its exports go in a temporary folder, unless the query gives one (`&out=/path`). As each part
 ends it says so: `SELFTEST PART links: 4/4 passed in 12.1 s (40 s so far)`; `tools/ui_selftest.py`
 prints the same as Chrome goes. The whole run takes about 4 to 5 minutes. It waits up to 90
@@ -247,6 +258,26 @@ GitHub Actions runs the tests on Windows and Linux for every push (`.github/work
 `installers.yml` runs both installers on fresh Mac and Windows machines when they, what they
 install or the updates change, or when started by hand from the Actions tab; then the installed
 copy updates itself for real (see [Releases and updates](#releases-and-updates)).
+
+## Test branches
+
+Work that has only run on a Mac is tried on Windows and Linux before it reaches `main`, on a branch
+named `test/<name>`. `tests.yml` runs there as for any push (about a quarter of an hour), and a newer
+push to the same test branch stops the run before it; runs of `main` are never stopped.
+`installers.yml` doesn't run for test branches (start it by hand where the installers changed).
+
+```sh
+git push --force-with-lease origin <branch>:refs/heads/test/<name>
+gh run list --workflow tests.yml --branch test/<name>      # then: gh run watch <id>
+git push origin :refs/heads/test/<name>                    # when it has passed
+```
+
+A test branch is public, like the rest of the repository: run `python -m pytest
+tests/test_public_words.py` before pushing one.
+
+The maintainer's `tools/test_branch.py`, in the shared library's own repository, does all of it for a
+branch or commit: it checks the public words first, pushes, waits, names each failed job and step,
+saves their logs, and deletes the test branch once the tests have passed.
 
 ## Documentation pictures
 
