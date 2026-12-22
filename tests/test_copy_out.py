@@ -4,18 +4,23 @@ to the objects, drawn only when asked for; mosaic's own windows still paste thei
 import io
 import json
 import os
+import shutil
 import struct
 import sys
 import zipfile
 
+import numpy as np
 import pikepdf
+import pypdfium2 as pdfium
 import pytest
 from PIL import Image
 
 from mosaic import assets, model
+from mosaic.app.api import Api
 from mosaic.app import clipboard as cb
 from mosaic.app import copyout
 from mosaic.export.gvmlwriter import write_gvml
+from mosaic.export.run import export_document
 from mosaic.export.selection import MAX_PIXELS, PNG_DPI, Selection
 from mosaic.importers.gvml import import_shapes
 
@@ -78,7 +83,6 @@ def test_the_picture_is_cropped_to_the_objects(figure, cache):
 def test_no_black_is_hidden_around_light_objects(cache):
     """The colour under the PNG's see-through pixels is the objects' own (alphableed.py), not the
     black PDFium leaves, which PowerPoint shows as grey edges round white shapes when it shrinks."""
-    import numpy as np
     doc = model.new_document("light")
     doc["pages"][0]["items"] = [
         {"id": "box", "type": "shape", "geom": "rect", "frame": [10, 10, 50, 30], "rot": 0, "fill": {"color": "#ffffff"},
@@ -240,6 +244,99 @@ def test_drawing_ahead_fills_in_the_kinds(figure, cache, monkeypatch):
     # A newer copy stops the older one's drawing ahead
     copyout.copy(board, {"items": []}, doc, 0, ["label"])
     assert sel.stopped and not copyout.last().stopped
+
+
+# A made-up plot whose PDF and SVG copies R lays out apart (test_preview_export.py)
+PLOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "preview_export")
+
+
+def placed_plot(folder, cache):
+    """The plot's own copies in `folder`, placed linked on a page its size."""
+    for ext in ("svg", "pdf"):
+        shutil.copyfile(os.path.join(PLOT, f"species_labels.{ext}"), folder / f"plot.{ext}")
+    aid, asset, _ = assets.new_asset(str(folder / "plot.svg"), cache)
+    doc = model.new_document("plot")
+    page = doc["pages"][0]
+    page["width"], page["height"] = asset["size_pt"]
+    page["background"] = None
+    doc["assets"][aid] = asset
+    page["items"].append(model.picture_item(aid, asset, 0, 0))
+    return doc, aid, page["items"][0]["id"]
+
+
+def on_white(im):
+    a = np.asarray(im.convert("RGBA"), dtype=float)
+    return a[..., :3] * a[..., 3:] / 255 + 255 - a[..., 3:]
+
+
+def drawn_pdf(data, scale=8):
+    pdf = pdfium.PdfDocument(data)
+    try:
+        return on_white(pdf[0].render(scale=scale, fill_color=(0, 0, 0, 0)).to_pil())
+    finally:
+        pdf.close()
+
+
+def media(data):
+    """{extension: bytes} of the pictures in a PowerPoint file or a copy's shapes (one plot: one of each)."""
+    z = zipfile.ZipFile(io.BytesIO(data))
+    return {n.rsplit(".", 1)[1]: z.read(n) for n in z.namelist() if "/media/" in n}
+
+
+@pytest.mark.parametrize("svg_copies", [False, True])
+def test_each_kind_is_what_its_file_export_draws(tmp_path, fake, monkeypatch, svg_copies):
+    """PDF and PNG from the plot's PDF copy, SVG and PowerPoint from its SVG copy, whichever the page
+    shows (View > SVG copies): the same picture as the exported file, letter shapes included."""
+    monkeypatch.setenv("MOSAIC_HOME", str(tmp_path / "home"))
+    api, cache = Api(), assets.get_cache()
+    api.prefs_set({"plot_preview_svg": svg_copies})
+    doc, _, pic = placed_plot(tmp_path, cache)
+    api.clipboard_copy({"items": []}, doc, 0, [pic])
+    out = export_document(doc, str(tmp_path / "out"), ["pdf", "png", "svg", "pptx"], dpi=PNG_DPI, cache=cache)
+    files = {f.rsplit(".", 1)[1]: open(f, "rb").read() for f in out["files"]}
+    # (R's PDF leaves Helvetica out: a renderer's stand-in for it ends an italic label elsewhere)
+    assert np.abs(drawn_pdf(fake.get("pdf")) - drawn_pdf(files["pdf"])).max() <= 8
+    copied, exported = (on_white(Image.open(io.BytesIO(b))) for b in (fake.get("png"), files["png"]))
+    assert copied.shape == exported.shape and np.abs(copied - exported).max() <= 8
+    with pikepdf.open(io.BytesIO(fake.get("pdf"))) as pdf:
+        fonts = [o for o in pdf.objects if isinstance(o, pikepdf.Dictionary) and o.get("/Type") == "/Font"]
+        assert fonts and all("/FontDescriptor" in f or f.get("/Subtype") == "/Type0" for f in fonts)
+    source = (tmp_path / "plot.svg").read_bytes()
+    lengths = [part.split("'")[0] for part in source.decode().split("textLength='")[1:]]
+    for svg in (fake.get("svg").decode(), files["svg"].decode()):   # (its texts at the SVG copy's widths)
+        assert lengths and all(n in svg for n in lengths)
+    shapes, slide = media(fake.get("shapes")), media(files["pptx"])
+    assert shapes["svg"] == slide["svg"] == source and shapes["png"] == slide["png"]
+
+
+def test_a_plot_saved_again_never_mixes_into_a_copy(tmp_path, fake, monkeypatch):
+    """A copy is the figure as it was when copied, drawn before or after the plot's files change; the
+    next copy is of the new files."""
+    monkeypatch.setenv("MOSAIC_HOME", str(tmp_path / "home"))
+    cache = assets.get_cache()
+    doc, aid, pic = placed_plot(tmp_path, cache)
+    copyout.copy(fake, {"items": []}, json.loads(json.dumps(doc)), 0, [pic])   # (as the editor sends it)
+    first = copyout.last()
+    ahead = {k: fake.get(k) for k in ("shapes", "pdf")}   # (drawn ahead; PNG and SVG not yet)
+    # The plot made again: a blue block over its middle, in both copies
+    svg = (tmp_path / "plot.svg").read_text(encoding="utf-8")
+    (tmp_path / "plot.svg").write_text(svg.replace("</svg>", "<rect x='20' y='10' width='30' height='20' fill='#0000ff'/></svg>"),
+                                       encoding="utf-8")
+    with pikepdf.open(tmp_path / "plot.pdf", allow_overwriting_input=True) as pdf:
+        pdf.pages[0].contents_add(b"q 0 0 1 rg 20 25 30 20 re f Q")
+        pdf.save(tmp_path / "plot.pdf")
+    assert sorted(assets.refresh_asset(doc["assets"][aid], cache, force=True)) == ["pdf", "svg"]
+
+    def blue(png):
+        a = np.asarray(Image.open(io.BytesIO(png)).convert("RGBA"), dtype=int)
+        return ((a[..., 2] > 200) & (a[..., 0] < 50) & (a[..., 3] > 200)).mean() > 0.05
+
+    assert not blue(fake.get("png")) and b"#0000ff" not in fake.get("svg")
+    assert {k: fake.get(k) for k in ahead} == ahead
+    copyout.copy(fake, {"items": []}, json.loads(json.dumps(doc)), 0, [pic])
+    assert first.stopped and copyout.last() is not first
+    assert blue(fake.get("png")) and b"#0000ff" in fake.get("svg") and b"#0000ff" in media(fake.get("shapes"))["svg"]
+    assert blue(media(fake.get("shapes"))["png"]) and np.abs(drawn_pdf(fake.get("pdf")) - drawn_pdf(ahead["pdf"])).max() > 100
 
 
 def test_dibv5_of_png():
