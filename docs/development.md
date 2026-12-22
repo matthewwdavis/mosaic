@@ -154,10 +154,12 @@ prints the same as Chrome goes. The whole run takes about 4 to 5 minutes. It wai
 (`MOSAIC_SMOKE_LIMIT`, in seconds, for another limit), then says which part it was in.
 
 macOS runs a hidden window's page in the background class, and after a minute or two the app too (App
-Nap), so until 22 December 2026 the whole run took about 28 minutes, and a busy Mac could all but stop
-it. The smoke tests now ask for full speed (`_labapp/mac/fullspeed.py`). With the display off and the screen locked nothing breaks or
-waits: 1319 of 1319 passed in 256 s that way, at a load over 120. A Mac that goes to sleep does stop
-the run until it wakes: start a long one with `caffeinate -i`.
+Nap); with the display asleep WebKit all but suspends the page (a 20 ms timer took 37 s). So until 22
+December 2026 the whole run took about 28 minutes, and on a busy Mac with its display asleep it crawled
+or looked stalled. The smoke tests, and only they, now switch that off for their own process
+(`_labapp/mac/fullspeed.py`, which prose's and archive's use too). With the display asleep and the
+screen locked, 1319 of 1319 then passed in 256 s, at a load over 120. A Mac that itself goes to sleep
+still stops the run until it wakes: start a long one with `caffeinate -i`.
 
 Without
 `MOSAIC_SMOKE_QUERY` (keep `MOSAIC_HOME`, so it can't meet your own recovery copies
