@@ -19,6 +19,7 @@ from shapely.geometry import box as shapely_box
 
 from mosaic import docfile, fuse, model
 from mosaic.app.api import Api
+from mosaic.connect import line_sites
 from mosaic.export.gvmlwriter import write_gvml
 from mosaic.export.preflight import preflight
 from mosaic.export.run import export_document
@@ -1076,3 +1077,24 @@ def test_round_joins_keep_what_meets_at_a_point():
     got = unary_union([make_valid(Polygon(r)) for r in fuse._rings(fuse.rounded(whole, each, 1.0))])
     assert unary_union(each).difference(got).area < 0.01 and got.area > unary_union(each).area + 0.3
     assert got.contains(Point(60, 20))
+
+
+@pytest.mark.parametrize("colors", [False, True])
+@pytest.mark.parametrize("seed", range(12))
+def test_a_dotted_line_fused_keeps_every_dot(seed, colors):
+    """A dotted line in a fused group: each of its dots is a piece of the outline, those at its ends and on
+    its bends too (dashes.py left some out until 22 Dec 2026), in its own colour or the group's."""
+    rnd = random.Random(seed)
+    pts = [[20 + 60 * k, 40 + rnd.uniform(-25, 25)] for k in range(rnd.choice([2, 3, 4]))]
+    line = {"id": "d", "type": "line", "points": pts, "curve": seed % 3 == 0, "arrow_start": None, "arrow_end": None,
+            "stroke": {"color": "#d55e00", "width": 2, "dash": "dot", "cap": "round", "join": "round", "opacity": 1}}
+    box = {"id": "b", "type": "shape", "geom": "rect", "frame": [20, 200, 50, 30], "rot": 0, "fill": {"color": "#ffd700", "opacity": 1},
+           "stroke": {"color": "#000000", "width": 0.5, "dash": "solid", "cap": "flat", "join": "miter", "opacity": 1}}
+    r = Resolver({})
+    r.use_page([line])
+    dots = sum(1 for k, *_ in line_sites(r.resolve(line).prims) if k.endswith("m"))
+    group = {"id": "g", "type": "group", "fuse": True, "items": [line, box], **({"fuse_colors": True} if colors else {})}
+    assert dots > 3 and len([s for s in fuse.outline(group).subpaths() if s.segs]) == dots + 1
+    if colors:
+        own = next(p for p in fuse.permanent(group)["items"] if (p.get("fill") or {}).get("color") == "#d55e00")
+        assert sum(1 for sub in own["path"]["subpaths"] for c in sub["cmds"] if c[0] == "M") == dots

@@ -309,6 +309,10 @@ body.list-dragging, body.list-dragging * { cursor: grabbing !important; user-sel
 /* Turn and flip beside Rotation (or a line's Angle): the field takes what the four buttons leave */
 .row:has(> .turn-flip) { grid-template-columns: minmax(0, 1fr) auto; }
 .row:has(> .turn-flip:only-child) { grid-template-columns: auto; }
+/* (a group's, with Reset angle in its Rotation field: the buttons go under it where the angle couldn't be read whole) */
+.row.turn-row { display: flex; flex-wrap: wrap; }
+.turn-row > .field { flex: 1 1 7rem; }
+.turn-row .unit { min-width: 0; }
 .button-row.turn-flip { flex-wrap: nowrap; }
 .field.gap input[type=text] { width: calc(6.2 * var(--fit)); flex: none; }
 /* Gap across over Gap down in the ribbon, each with its label beside it, together no taller than the
@@ -703,7 +707,7 @@ body.eyedropping.eyedrop-busy .stage, body.eyedropping.eyedrop-busy .stage * { c
 /* Isolation mode: the rest of the page faded while a group is edited inside, and a note naming it */
 .outside-scope { opacity: 0.3; }
 /* Round joins, in the Fuse panel and a freeform's Shape: its tick box, and the radius beside it */
-.fuse-round { display: flex; align-items: center; gap: calc(0.4 * var(--fit)); }
+.fuse-round { display: flex; flex-wrap: wrap; align-items: center; gap: calc(0.4 * var(--fit)); }
 .fuse-round .fuse-radius { flex: none; margin: 0; }
 .fuse-round .fuse-radius input { flex: none; width: 4.8rem; }   /* (22.75 to be read whole) */
 /* Fused outlines (fuse.js): an object drawn in its group's merged outline shows only its text */

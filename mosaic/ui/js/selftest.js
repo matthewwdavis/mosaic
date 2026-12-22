@@ -2459,11 +2459,15 @@ async function fitTextChecks(app) {
     { id: "ftL", type: "line", points: [[40, 120], [200, 150]], arrow_start: null, arrow_end: { type: "triangle", w: "med", len: "med" }, stroke, outline: null },
     { id: "ftT", type: "shape", geom: "rect", textbox: true, frame: [40, 180, 80, 20], rot: 0, stroke: null, fill: null, text: { paragraphs: [{ align: "l",
       runs: [{ t: "A label", font: "Helvetica", size: 8, bold: false, italic: false, color: "#000000" }] }], insets: [0, 0, 0, 0], wrap: false, anchor: "t", autofit: "shape" } }), { select: [] });
-  // (and two more fused into one outline, its corners rounded: the Fuse panel at its fullest)
-  store.update("Two to fuse", (doc) => doc.pages[0].items.push(gRectFor("ftF", 40, 240, 60, 40), gRectFor("ftG", 80, 260, 60, 40)), { select: ["ftF", "ftG"] });
+  // (and two more fused with a line into one outline, its corners rounded, turned about a pivot of its own: the
+  // Fuse panel at its fullest, and Reset angle in the Rotation field)
+  store.update("Three to fuse", (doc) => doc.pages[0].items.push(gRectFor("ftF", 40, 240, 60, 40), gRectFor("ftG", 80, 260, 60, 40),
+    { ...JSON.parse(JSON.stringify(store.item("ftL"))), id: "ftH", points: [[60, 250], [160, 250]] }), { select: ["ftF", "ftG", "ftH"] });
   app.fuseOutlines(true);
   app.roundJoins(true, 12.5);
   const fused = [...store.selection];
+  store.update("Pivot", (doc) => { findDeep(doc.pages[0].items, fused[0]).pivot = [0, 0]; }, { select: fused });
+  app.turnItems("Rotate", fused, 337.5);
   await settle();
   const range = document.createRange(), size = (el) => parseFloat(getComputedStyle(el).fontSize);
   const shown = (panel) => [...panel.querySelectorAll(`${FIT.labels}, .section > summary, .unit`)].filter((el) => el.getClientRects().length && el.textContent.trim() && !el.matches(".symbol"));   // (the Symbols buttons: a character each, as icons)
@@ -2478,9 +2482,11 @@ async function fitTextChecks(app) {
   };
   const name = (el) => `${el.className || el.tagName.toLowerCase()} ${el.textContent.trim().slice(0, 30)}`;
   const kinds = [["page", []], ["shape", ["ftS"]], ["line", ["ftL"]], ["text", ["ftT"]], ["several", ["ftS", "ftL", "ftT"]], ["fused", fused]];   // (fused: with its Round joins and their radius in a row)
+  const cutFused = new Set();   // (the fused group's own labels that end in "…")
   // Every label there is, by kind, tab and place in it: its size at a width
   const measure = async () => {
     const got = new Map(), bad = [];
+    cutFused.clear();
     for (const [kind, ids] of kinds) {
       store.select(ids);
       inspector.render();
@@ -2491,12 +2497,16 @@ async function fitTextChecks(app) {
         const radius = right.querySelector(".fuse-round input[type=number]"), join = right.querySelector(".fuse-round label");
         if (kind === "fused" && (!radius || join.hasAttribute("data-cut") || radius.scrollWidth > radius.clientWidth
           || radius.closest(".with-unit").getBoundingClientRect().right > right.querySelector(".fuse-section").getBoundingClientRect().right + 0.6)) bad.push("Round joins or its radius cut off");
+        const turn = right.querySelector("[data-bind=rot]"), reset = right.querySelector(".reset-angle"), edge = right.querySelector(".insp-head")?.getBoundingClientRect().right;
+        if (kind === "fused" && (!reset || !turn.getClientRects().length || turn.scrollWidth > turn.clientWidth || reset.getBoundingClientRect().right > reset.closest(".with-unit").getBoundingClientRect().right + 0.6
+          || [...right.querySelectorAll(".insp-head button, .insp-head input, .fuse-section button, .fuse-section input")].some((el) => el.getBoundingClientRect().right > edge + 0.6))) bad.push(`Reset angle, its angle or a Fuse control cut off: ${turn.scrollWidth} in ${turn.clientWidth}, ${[...right.querySelectorAll(".insp-head button, .insp-head input, .fuse-section button, .fuse-section input, .reset-angle")].filter((el) => el.getBoundingClientRect().right > edge + 0.6).map((el) => el.textContent || el.className || el.type)}`);
         for (const f of splitters.fits) f.now();   // (as the panel's change makes it, waited for elsewhere: a hidden window draws no frames)
         shown(right).forEach((el, i) => {
           got.set(`${kind} ${tab} ${i}`, size(el));
           if (lines(el) > 1) bad.push(`${name(el)}: ${lines(el)} lines`);
           range.selectNodeContents(el);
           const own = el.matches(FIT.labels) && range.getBoundingClientRect().right > el.getBoundingClientRect().right + 0.6;
+          if (kind === "fused" && el.hasAttribute("data-cut") && el.closest(".fuse-section, .fuse-strip, .insp-head")) cutFused.add(name(el));
           if (own && !el.hasAttribute("data-cut")) bad.push(`${name(el)}: cut off, not marked`);
           if (el.hasAttribute("data-cut") && !el.closest("[title]")) bad.push(`${name(el)}: cut off, no callout`);
         });
@@ -2572,13 +2582,13 @@ async function fitTextChecks(app) {
       const row = rowScale();
       ribbon.style.width = ribbonWas;
       panels.fitRibbon();
-      floors.push({ pct, least: Math.min(...each), px: Math.min(...m.got.values()), row, cut: right.querySelectorAll("[data-cut]").length, bad: m.bad.filter((b) => !b.startsWith("Round joins")).slice(0, 4), kept: (await rpc("prefs_get")).pane_text_least });
+      floors.push({ pct, least: Math.min(...each), px: Math.min(...m.got.values()), row, cut: right.querySelectorAll("[data-cut]").length, fused: [...cutFused], bad: m.bad.slice(0, 4), kept: (await rpc("prefs_get")).pane_text_least });
     }
   } finally {
     await app.savePrefs({ pane_text_least: leastWas });
   }
   const at = Object.fromEntries(floors.map((f) => [f.pct, f]));
-  check(floors.length === 4 && floors.every((f) => !f.missing && !f.bad.length && f.kept === f.pct && f.least >= f.pct / 100 - 0.005 && f.row >= f.pct / 100 - 0.001 && f.row < (f.pct === 100 ? 1.01 : 1))
+  check(floors.length === 4 && floors.every((f) => !f.missing && !f.bad.length && !f.fused.length && f.kept === f.pct && f.least >= f.pct / 100 - 0.005 && f.row >= f.pct / 100 - 0.001 && f.row < (f.pct === 100 ? 1.01 : 1))
     && at[100].least > 0.999 && at[90].least < 0.95 && at[60].least < at[75].least - 0.05 && at[75].px >= Math.min(LEAST_PX, LEAST_PX * px) - 0.01,
   "Preferences ▸ Smallest pane text: the panels' and the ribbon's words stop at the size chosen, at once; 100% never smaller", q(JSON.stringify(floors)));
   splitters.widths = was.widths;

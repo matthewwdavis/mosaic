@@ -726,7 +726,9 @@ export const inspector = {
     Object.assign(reset.dataset, { tipName: "Reset angle", tipDesc: "Turns the group back to 0°, about its pivot: the point its round handle turns it about." });
     reset.disabled = !it.rot || !!it.locked;
     field.querySelector(".with-unit").append(reset);
-    return h("div", {}, row(field, this.turnFlipButtons(it)),
+    const turns = row(field, this.turnFlipButtons(it));
+    turns.classList.add("turn-row");
+    return h("div", {}, turns,
       it.pivot && pivotable(it) ? h("p", { class: "hint" }, "Turns about its pivot, the ringed cross on the page. Double-click that to put it back in the middle.") : null);
   },
   // A scale bar's strip: where it is and how far it's turned (about its middle; its label turns
