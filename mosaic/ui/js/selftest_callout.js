@@ -251,6 +251,33 @@ export async function calloutChecks(app, h) {
     await settle();
     check(all(now().callout.to.frame, [210, 70, 230, 100], 0.05), "and now its frame follows its panels, as far outside them on each side as it was", now().callout.to.frame);
 
+    // 9b. To a bracket: right up to it, with no frame, and the next one's frame as the last one was
+    await start(rect("coS", 60, 90, 40, 90), rect("coA", 260, 80, 90, 80), rect("coK", 150, 110, 3, 40, { geom: "rightBracket", fill: null, stroke: stroke() }));
+    key("c");
+    await drag([80, 130], [152.5, 130]);
+    g = now();
+    check(g && g.callout.to.show === false && all(g.callout.to.frame, [150, 110, 3, 40], 0.02) && !partOf(g, "frame") && all(ends()[0].at(-1), [150, 110], 0.6), "let go on a bracket, the lines go right up to its ends, with no frame", J(g?.callout));
+    key("c");
+    await drag([152.5, 130], [300, 120]);
+    g = callouts().find((x) => x.callout.to.on.join() === "coA");
+    check(g && g.callout.to.show !== false && partOf(g, "frame") && all(g.callout.to.frame, [256, 76, 98, 88], 0.02), "and the next one, to a panel, has its frame", J(g?.callout));
+    store.select([g.id]);
+    await press2("Swap ends");
+    check(now() && callouts().find((x) => x.id === g.id).callout.to.show === false, "its ends swapped, it goes right up to the bracket");
+
+    // 9c. Working inside a group, to a panel outside it
+    await start({ id: "coG", type: "group", name: "", items: [rect("coS", 60, 90, 30, 60), rect("coT", 60, 170, 30, 20)] }, rect("coA", 200, 60, 90, 80), rect("coB", 200, 150, 90, 60));
+    store.enterGroup("coG");
+    await settle();
+    key("c");
+    await drag([75, 120], [240, 100]);
+    g = store.selected()[0];
+    check(isCallout(g) && it("coG").items.includes(g) && g.callout.from.on.join() === "coS" && g.callout.to.on.join() === "coA", "inside a group, a callout goes to a panel outside it", J(g?.callout));
+    store.update("Bigger", () => { const c = findDeep(store.items(), g.id).callout; c.to.frame = [195, 55, 100, 160]; c.to.hand = true; c.set = 1; });
+    await settle();
+    await press2("Frame what’s inside");
+    check(findDeep(store.items(), g.id).callout.to.on.join() === "coA,coB" && !findDeep(store.items(), g.id).callout.to.hand, "and Frame what's inside finds the panels there", J(findDeep(store.items(), g.id).callout.to));
+
     // 10. From a point of a picture, and from a box dragged on one: they keep their place on it
     if (picture) {
       await start(rect("coA", 330, 60, 80, 80));

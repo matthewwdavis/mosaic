@@ -399,7 +399,7 @@ export function lookOf(g) {
   const even = to.margin.every((v) => near(v, to.margin[0], 0.05));
   return {
     from: { mark: from.mark || "none", ...(from.legs ? { legs: from.legs } : {}), ...(from.gap ? { gap: from.gap } : {}) },
-    to: { r: to.r || 0, margin: even ? to.margin[0] : MARGIN, ...(to.open ? { open: true } : {}), ...(to.fill ? { fill: true } : {}), ...(to.shape ? { shape: to.shape } : {}) },
+    to: { r: to.r || 0, margin: even ? to.margin[0] : MARGIN, ...(to.show === false ? { show: false } : {}), ...(to.open ? { open: true } : {}), ...(to.fill ? { fill: true } : {}), ...(to.shape ? { shape: to.shape } : {}) },
     lines: { shape: lines.shape || "straight", run: lines.run || "near", ...Object.fromEntries(["bend", "opening"].filter((k) => Number.isFinite(lines[k])).map((k) => [k, lines[k]])) },
     area: { ...(area.show === false ? { show: false } : {}), ...(area.turn ? { turn: area.turn } : {}) },
     parts, join: { fuse: join ? !!join.fuse : (kept.join?.fuse ?? true), ...(radius ? { fuse_round: radius } : {}) },
@@ -410,11 +410,16 @@ export const PLAIN = { from: { mark: "none" }, to: { r: RADIUS, margin: MARGIN }
 // The marks an end can have
 export const marksFor = (end) => (end?.k === "point" ? ["none", "dot", "ring"] : ["none", "outline", "bracket", "ticks"]);
 
+// A line, a tick or a bracket: lines go right up to one, with no frame round it
+export const isThin = (it) => it.type === "line" || it.type === "bracket" || (it.type === "shape" && !it.textbox && it.geom !== "region" && Math.min(it.frame[2], it.frame[3]) < 12);
+const BARE = { show: false, r: 0, margin: 0 };
+
 // A new callout, for followCallouts to draw. from: {on, at} (or {on: [], seen: an end on the page}); to:
-// {on} (it follows them) or {frame, rot}; look: lookOf another
+// {on} (it follows them; bare: with no frame round them) or {frame, rot}; look: lookOf another
 export function newCallout({ from, to, kind = "flare" }, look = PLAIN) {
-  const l = { ...PLAIN, ...clone(look) }, point = from.at ? from.at.k === "point" : from.on?.length ? false : from.seen?.k === "point";
+  const l = { ...PLAIN, ...clone(look), ...(to.bare ? { to: BARE } : {}) }, point = from.at ? from.at.k === "point" : from.on?.length ? false : from.seen?.k === "point";
   const marks = marksFor({ k: point ? "point" : "box" });
+  if (!to.on?.length) delete l.to.show;   // (an empty frame is all there is to see)
   return { id: uid("it"), type: "group", name: "Callout", items: [], callout: {
     kind,
     from: { on: from.on || [], at: from.at || null, ...l.from, mark: marks.includes(l.from.mark) ? l.from.mark : "none", ...(from.seen ? { seen: from.seen } : {}) },

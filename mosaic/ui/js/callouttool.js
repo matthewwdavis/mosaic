@@ -4,10 +4,10 @@
 // the other. A press on a picture starts from that point of it (near its edge, or with Option held, from
 // all of it), on anything else from the whole object, on one of several selected objects from all of them,
 // and on the empty page, or with ⌘ held, from that place. Let go on a panel (or one of several selected),
-// it goes round it; on an empty frame, it takes the frame's place; on the empty page, it gets a frame there.
+// it goes round it; on a bracket or a line, straight to that; on an empty frame, it takes the frame's place; on the empty page, it gets a frame there.
 // The tool's other ways to start mark an area of a picture first, a box or a circle.
 import { store } from "./store.js";
-import { calloutState, drawCopy, isCallout, newCallout, ownMatrix, placeOnItem } from "./callout.js";
+import { calloutState, drawCopy, isCallout, isThin, newCallout, ownMatrix, placeOnItem } from "./callout.js";
 import * as geo from "./calloutgeom.js";
 import { announce, apply, clone, distToSegment, frameMatrix, invert, itemCorners, lineSamples, rotate, s } from "./util.js";
 
@@ -23,6 +23,19 @@ const holdsPicture = (it) => it.type === "picture" || it.type === "symbol" || (i
 export const isFrame = (it) => it?.type === "shape" && ["rect", "roundRect", "ellipse"].includes(it.geom) && !!it.stroke && !it.textbox
   && !it.fill?.gradient && !it.text?.paragraphs?.some((p) => p.runs?.some((r) => r.t));
 
+// The objects of each level round a group being worked in (path: the groups' ids, from the page in), innermost
+// first, each without the group on the way
+export function levels(items, path) {
+  const out = [items];
+  for (const id of path) {
+    const g = out[0].find((it) => it.id === id);
+    if (!g?.items) break;
+    out[0] = out[0].filter((it) => it !== g);
+    out.unshift(g.items);
+  }
+  return out;
+}
+
 export const calloutTool = {
   // Start the tool. how: "point" (a press on a picture starts from there), "box" or "oval" (the first drag
   // marks an area of a picture); from: what it starts from, chosen already
@@ -35,9 +48,13 @@ export const calloutTool = {
       : how === "point" ? "Drag from what the callout starts from to the panel it goes to"
         : `Drag ${how === "box" ? "a box" : "a circle"} on a picture round what the callout starts from`);
   },
-  // The object under p a callout can join (not another callout)
-  calloutHit(p) {
-    return store.scopeItems().findLast((it) => !it.locked && !isCallout(it) && it.geom !== "region" && this.hits(it, p, 4 / this.k)) || null;
+  // The object under p a callout can join (not another callout). up: outside the group being worked in too
+  calloutHit(p, up = false) {
+    for (const list of up ? levels(store.items(), store.scope) : [store.scopeItems()]) {
+      const hit = list.findLast((it) => !it.locked && !it.hidden && !isCallout(it) && it.geom !== "region" && this.hits(it, p, 4 / this.k));
+      if (hit) return hit;
+    }
+    return null;
   },
   calloutSource(p, e) {
     const free = { on: [], seen: geo.point(...p) }, hit = e?.metaKey || e?.ctrlKey ? null : this.calloutHit(p);
@@ -49,20 +66,21 @@ export const calloutTool = {
   },
   // What a callout from `from` goes to at p: {on: panels}, {adopt: an empty frame's id} or {frame}
   calloutTarget(p, e, from) {
-    const hit = e?.metaKey || e?.ctrlKey ? null : this.calloutHit(p), [w, h] = NEW_FRAME;
+    const hit = e?.metaKey || e?.ctrlKey ? null : this.calloutHit(p, true), [w, h] = NEW_FRAME;
     if (!hit || from.on.includes(hit.id)) {   // (inside an empty frame, it's that)
       const round = !(e?.metaKey || e?.ctrlKey) && store.scopeItems().findLast((it) => isFrame(it) && !it.locked && !it.hidden && !from.on.includes(it.id) && this.inside(it, p));
       if (round) return { adopt: round.id };
     }
     if (!hit || from.on.includes(hit.id)) return { frame: [p[0] - w / 2, p[1] - h / 2, w, h] };
-    if (isFrame(hit)) return { adopt: hit.id };
+    if (isFrame(hit) && store.scopeItems().includes(hit)) return { adopt: hit.id };
     const sel = store.selected().filter((it) => !it.locked && !isCallout(it) && !from.on.includes(it.id));
-    return { on: this.withLabels(sel.length > 1 && sel.includes(hit) ? sel : [hit]) };
+    const on = sel.length > 1 && sel.includes(hit) ? sel : [hit];
+    return on.every(isThin) ? { on: on.map((it) => it.id), bare: true } : { on: this.withLabels(on) };
   },
   // Panels' ids with their letters': a letter that goes with its panel is framed with it
   withLabels(items) {
     const ids = items.map((it) => it.id);
-    return [...ids, ...store.scopeItems().filter((it) => it.attach?.to && ids.includes(it.attach.to) && !ids.includes(it.id)).map((it) => it.id)];
+    return [...ids, ...levels(store.items(), store.scope).flat().filter((it) => it.attach?.to && ids.includes(it.attach.to) && !ids.includes(it.id)).map((it) => it.id)];
   },
   calloutDown(p, e) {
     if (this.calloutFrom) { this.op = { type: "calloutto", start: p, cur: p, from: this.calloutFrom, keys: e }; return; }

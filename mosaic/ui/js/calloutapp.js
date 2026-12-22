@@ -1,15 +1,17 @@
 // What the commands and the Callout panel do to callouts (methods of the app).
 import { rpc } from "./api.js";
 import { allRegions, canvas, detachRegion, findDeep, idsWithin } from "./canvas.js";
-import { PLAIN, calloutState, dissolve, fitMargins, isCallout, joinOf, lookOf, marksFor, newCallout, ownMatrix, placeCallout, radiusOf } from "./callout.js";
+import { PLAIN, calloutState, dissolve, fitMargins, isCallout, isThin, joinOf, lookOf, marksFor, newCallout, ownMatrix, placeCallout, radiusOf } from "./callout.js";
 import { adoptFlares, takeOver } from "./calloutadopt.js";
-import { isFrame } from "./callouttool.js";
+import { isFrame, levels } from "./callouttool.js";
 import * as geo from "./calloutgeom.js";
 import { inspector } from "./inspector.js";
 import { store } from "./store.js";
 import { announce, apply, clone, invert, itemBBox, itemLabel, uid } from "./util.js";
 
 const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
+// The ids of the groups an object is in, from the page in
+const pathTo = (items, it) => (items.includes(it) ? [] : items.map((g) => { const p = g.type === "group" ? pathTo(g.items, it) : null; return p && [g.id, ...p]; }).find(Boolean) || null);
 const listOf = (items, it) => (items.includes(it) ? items : items.map((g) => (g.type === "group" ? listOf(g.items, it) : null)).find(Boolean) || null);
 
 export const calloutActions = {
@@ -36,7 +38,12 @@ export const calloutActions = {
     this.calloutWas.look = look;
     this.keepCalloutLook(g);
   },
-  keepCalloutLook(g) { this.rememberUi({ callout_looks: { ...(this.prefs.callout_looks || {}), [g.callout.kind]: lookOf(g) } }); },
+  // (one to a bracket has no frame because of what it goes to: the next one's frame looks like the last there was)
+  keepCalloutLook(g) {
+    const look = lookOf(g), { kind, to } = g.callout, on = to.on.map((id) => findDeep(store.items(), id)).filter(Boolean);
+    if (to.show === false && on.length && on.every(isThin)) look.to = (this.prefs.callout_looks?.[kind] || PLAIN).to;
+    this.rememberUi({ callout_looks: { ...(this.prefs.callout_looks || {}), [kind]: look } });
+  },
 
   // From the tool: from what, to what ({on}, {frame} or {adopt: an empty frame's id})
   addCallout({ from, to }) {
@@ -58,7 +65,7 @@ export const calloutActions = {
     }, { select: [g.id] });
     this.keepCalloutLook(store.item(g.id));
     const { ok } = calloutState(g, (id) => store.item(id)), n = to.on?.length || 0;
-    announce(`Added a callout${n ? ` round ${n === 1 ? itemLabel(store.item(to.on[0]), store.doc) : plural(n, "object")}` : ", with an empty frame"}`
+    announce(`Added a callout${n ? ` ${to.bare ? "to" : "round"} ${n === 1 ? itemLabel(store.item(to.on[0]), store.doc) : plural(n, "object")}` : ", with an empty frame"}`
       + (ok ? "" : "; drag its frame off what it starts from to see the lines"));
     return g.id;
   },
@@ -71,11 +78,10 @@ export const calloutActions = {
     const taken = this.takeOver(sel);
     if (taken) return taken;
     if (sel.length === 1) return canvas.startCallout("point", { on: [sel[0].id] });
-    const thin = (it) => it.type === "line" || it.type === "bracket" || (it.type === "shape" && !it.textbox && Math.min(it.frame[2], it.frame[3]) < 12);
     const area = (it) => { const b = itemBBox(it); return (b[2] - b[0]) * (b[3] - b[1]); };
-    const small = sel.filter(thin), from = small.length && small.length < sel.length ? small : [[...sel].sort((a, b) => area(a) - area(b))[0]];
+    const small = sel.filter(isThin), from = small.length && small.length < sel.length ? small : [[...sel].sort((a, b) => area(a) - area(b))[0]];
     const rest = sel.filter((it) => !from.includes(it)), frame = rest.find((it) => isFrame(it) && rest.every((o) => o === it || within(itemBBox(o), itemBBox(it))));
-    return this.addCallout({ from: { on: from.map((it) => it.id) }, to: frame ? { adopt: frame.id } : { on: canvas.withLabels(rest) } });
+    return this.addCallout({ from: { on: from.map((it) => it.id) }, to: frame ? { adopt: frame.id } : rest.every(isThin) ? { on: rest.map((it) => it.id), bare: true } : { on: canvas.withLabels(rest) } });
   },
   // Callouts drawn by hand among objects, each as one live callout in the same place that looks the same;
   // null if there's none
@@ -110,11 +116,11 @@ export const calloutActions = {
       fn(it.callout, it, doc);
     });
   },
-  // Its frame, where it is, follows everything that's in it now
+  // Its frame, where it is, follows everything that's in it now: what's beside it in its group, else outside that
   calloutTakeIn() {
     const g = this.calloutNow(), { to, from } = g.callout, round = { type: "shape", frame: to.frame, rot: to.rot || 0 }, b = itemBBox(round);
-    const at = store.scopeItems().includes(g) ? store.scopeItems() : listOf(store.items(), g);
-    const on = at.filter((it) => it !== g && !it.hidden && !it.callout_of && it.geom !== "region" && !isCallout(it) && !from.on.includes(it.id) && within(itemBBox(it), b)).map((it) => it.id);
+    const inside = (list) => list.filter((it) => it !== g && !it.hidden && !it.callout_of && it.geom !== "region" && !isCallout(it) && !from.on.includes(it.id) && within(itemBBox(it), b));
+    const at = levels(store.items(), pathTo(store.items(), g)).find((l) => inside(l).length) || [], on = inside(at).map((it) => it.id);
     if (!on.length) return announce("There’s nothing wholly inside the frame");
     this.editCallout("Frame what’s inside", (k, it) => { k.to.on = on; fitMargins(it, at); });
     announce(this.calloutNow().callout.to.hand ? `The frame is round ${plural(on.length, "object")}; turned as it is, it stays where it is` : `The frame follows the ${plural(on.length, "object")} in it`);
@@ -144,6 +150,9 @@ export const calloutActions = {
       const wide = end.k === "point" ? [box[0] - 30, box[1] - 20, 60, 40] : box;
       k.to = { ...k.to, on: from, frame: wide, rot: end.rot || 0, margin: Array(4).fill(was.margin.every((v) => v === was.margin[0]) ? was.margin[0] : 4) };
       delete k.to.hand;
+      const on = from.map((id) => store.item(id));
+      if (on.length && on.every(isThin)) Object.assign(k.to, { show: false, r: 0, margin: [0, 0, 0, 0] });   // (lines right up to it)
+      else if (was.show === false) { delete k.to.show; Object.assign(k.to, { r: PLAIN.to.r, margin: Array(4).fill(PLAIN.to.margin) }); }
       delete k.lines.leave;
       delete k.lines.land;
       delete k.side;
