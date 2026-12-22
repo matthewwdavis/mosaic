@@ -1,7 +1,7 @@
 {
  "note": "A copy of labapp. Don't edit it here: change labapp and run its tools/vendor.py.",
  "version": "0.1.0",
- "commit": "2a1deb5",
+ "commit": "c3d397c",
  "branch": "fb-queue",
  "files": {
   "__init__.py": "31a5f079dced0670595cd1e2d977994f631cca696ddcd2e3eca56fa2aaf8b09a",
@@ -36,7 +36,7 @@
   "packaging.py": "dc900c939433c11c6706d0fa23046111c8c03fa1d92bd56875c4e972f5dce690",
   "platform.py": "81f26f8533ed177e11883df79e63fd6fc63877fe3e15499a58286aa3d153d5a3",
   "release.py": "a5855b42bf229b4e8517aa39a2c7738bc3c7fe4fa6ac60cc056756894b221056",
-  "selftestqueue.py": "7c1d772857fdfabbba57f4f04aa526231fc050e2381e5300e0cb6b7e2cc49836",
+  "selftestqueue.py": "d182bdce71db6575eb31fc2858a1d6c39a0ad65432a574954ceb811415162a4b",
   "server.py": "93a8dfb152c156973168010902d7ca501fa2bc5aef70eec06cd13db05825959c",
   "spelling.py": "87d3e29c826df207d414f43f9b545b20dc029907a072413804974444bea57e74",
   "themes.py": "21c35b6bf05b083dc81a19571f1bde8180d42ba561eec630fc240a8195f5218b",
