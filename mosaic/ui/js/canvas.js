@@ -2896,7 +2896,7 @@ export const canvas = {
   // Enter with a drawing tool: one object in the middle of the view (off the page too)
   placeDefault() {
     if (this.tool === "fill") return announce("Click inside an area that lines and shapes enclose to fill it");
-    if (this.tool === "callout") return announce("Click what the callout starts from, then what it goes to; or select them all and choose Make Callout");
+    if (this.tool === "callout") return announce("Click what the callout starts from, then what it goes to; or select them all and choose Make callout");
     if (this.tool === "scalebar") {
       const id = this.scaleBarTarget();
       if (!id) return announce("Click a picture first, then drag across it to draw its scale bar");

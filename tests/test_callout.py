@@ -216,6 +216,16 @@ def test_check_measures_its_lines():
     assert thinnest(0.75) == (0.75, False) and thinnest(0.1) == (0.1, True)
 
 
+def test_compare_says_a_moved_panel_moved_its_callout():
+    """Not that the callout was restyled; a change to its look is."""
+    from mosaic.app.figurediff import compare
+    a, b, c = (json.loads(x) for x in _run("moved").splitlines())
+    got = {o["name"] or o["id"]: o["changes"] for o in compare(_doc(a), _doc(b))["objects"]}
+    assert got["p"] == ["moved"] and "Callout" not in got and got["Frame"] == ["moved"] and all("restyled" not in v for v in got.values()), got
+    got = {o["name"] or o["id"]: o["changes"] for o in compare(_doc(b), _doc(c))["objects"]}
+    assert got["Callout"] == ["restyled"] and got["Frame"] == ["moved", "resized"], got
+
+
 def test_combine_brings_in_both_sides_changes():
     """A panel moved here and another there, with the lines restyled there: no conflict, as where a callout's
     objects are follows from what it joins; its settings combine like any object's."""

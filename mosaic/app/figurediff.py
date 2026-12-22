@@ -75,6 +75,16 @@ def _link(v):
     return {"item": v.get("item"), "on": v["on"]} if isinstance(v, dict) and v.get("on") else v
 
 
+def _callout(v):
+    """A callout's key (ui/js/callout.js) without where it is, which follows from what it joins."""
+    if not isinstance(v, dict):
+        return v
+    out = {**v, **{k: {x: y for x, y in v[k].items() if x not in keys} for k, keys in (("from", ("seen",)), ("to", ("frame", "rot")), ("area", ("angle",)))
+                   if isinstance(v.get(k), dict)}}
+    out.pop("side", None)
+    return out
+
+
 def _text_of(text) -> str:
     if not isinstance(text, dict):
         return ""
@@ -146,6 +156,12 @@ def changes(a: dict, b: dict, assets_a: dict | None = None, assets_b: dict | Non
     if not _same(_text_look(a.get("text")), _text_look(b.get("text"))):
         out.add("restyled")
     keys = (set(a) | set(b)) - SKIP
+    if a.get("part") and a.get("part") == b.get("part"):   # (a callout's object, drawn again where what it joins is)
+        if not out & {"moved", "resized"} and any(not _same(a.get(k), b.get(k)) for k in ("path", "adj")):
+            out.add("resized")
+        keys -= {"path", "adj"}
+    if "callout" in keys and _same(_callout(a.get("callout")), _callout(b.get("callout"))):
+        keys.remove("callout")
     if any(not _same(_link(a.get(k)), _link(b.get(k))) for k in keys):
         out.add("restyled")
     if (a.get("name") or "") != (b.get("name") or "") and not (

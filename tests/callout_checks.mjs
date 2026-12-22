@@ -6,6 +6,7 @@
 //   node callout_checks.mjs <calloutgeom.js url> drawn                     callouts drawn by hand, each {name, before, after:
 //                                                                          a page's objects, made} once Make Callout took it over
 //   node callout_checks.mjs <calloutgeom.js url> looks                     pages of callouts in every look, for the exports
+//   node callout_checks.mjs <calloutgeom.js url> moved                     a page with a callout, its panel moved, its margin changed
 const [, , moduleUrl, mode, count, seed] = process.argv;   // (checks: calloutgeom.js is beside callout.js)
 const g = await import(moduleUrl);
 
@@ -234,4 +235,18 @@ if (mode === "looks") {
     out.push({ open, dash, cased, fill, items });
   }
   process.stdout.write(JSON.stringify(out));
+}
+
+// A callout, then its panel moved, then its margin made wider
+if (mode === "moved") {
+  const co = await import(new URL("callout.js", moduleUrl).href), items = [shape("s", "rect", [40, 90, 30, 40], { fill: plain("#56b4e9") }), shape("p", "rect", [180, 40, 100, 120], { fill: plain("#e69f00") })];
+  const g = co.newCallout({ from: { on: ["s"] }, to: { on: ["p"] } });
+  co.placeCallout(items, g);
+  const say = () => { co.followCallouts(items); process.stdout.write(`${JSON.stringify(items)}\n`); };
+  say();
+  items.at(-1).frame[0] += 20;
+  say();
+  Object.assign(g.callout.to, { margin: [9, 9, 9, 9] });
+  g.callout.set = 1;
+  say();
 }
