@@ -2355,6 +2355,11 @@ async function fitTextChecks(app) {
     { id: "ftL", type: "line", points: [[40, 120], [200, 150]], arrow_start: null, arrow_end: { type: "triangle", w: "med", len: "med" }, stroke, outline: null },
     { id: "ftT", type: "shape", geom: "rect", textbox: true, frame: [40, 180, 80, 20], rot: 0, stroke: null, fill: null, text: { paragraphs: [{ align: "l",
       runs: [{ t: "A label", font: "Helvetica", size: 8, bold: false, italic: false, color: "#000000" }] }], insets: [0, 0, 0, 0], wrap: false, anchor: "t", autofit: "shape" } }), { select: [] });
+  // (and two more fused into one outline, its corners rounded: the strip above the tabs at its fullest)
+  store.update("Two to fuse", (doc) => doc.pages[0].items.push(gRectFor("ftF", 40, 240, 60, 40), gRectFor("ftG", 80, 260, 60, 40)), { select: ["ftF", "ftG"] });
+  app.fuseOutlines(true);
+  app.roundJoins(true, 12.5);
+  const fused = [...store.selection];
   await settle();
   const range = document.createRange(), size = (el) => parseFloat(getComputedStyle(el).fontSize);
   const shown = (panel) => [...panel.querySelectorAll(`${FIT.labels}, .section > summary, .unit`)].filter((el) => el.getClientRects().length && el.textContent.trim() && !el.matches(".symbol"));   // (the Symbols buttons: a character each, as icons)
@@ -2368,7 +2373,7 @@ async function fitTextChecks(app) {
     return tops.length;
   };
   const name = (el) => `${el.className || el.tagName.toLowerCase()} ${el.textContent.trim().slice(0, 30)}`;
-  const kinds = [["page", []], ["shape", ["ftS"]], ["line", ["ftL"]], ["text", ["ftT"]], ["several", ["ftS", "ftL", "ftT"]]];
+  const kinds = [["page", []], ["shape", ["ftS"]], ["line", ["ftL"]], ["text", ["ftT"]], ["several", ["ftS", "ftL", "ftT"]], ["fused", fused]];   // (fused: with its Round joins and Radius in a row)
   // Every label there is, by kind, tab and place in it: its size at a width
   const measure = async () => {
     const got = new Map(), bad = [];

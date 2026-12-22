@@ -16,7 +16,7 @@ const SIDES = {
 export const FIT = {
   labels: ".field > label, .radio-group > legend, .radio > span:last-child, .btn:not(.icon-btn), .pic-label, .insp-tab, .pane-tab, "
     + ".insp-kind, .swatch-link, .panel-head h2, .panel-head .hint, .agents-pane button",
-  group: ".row, .radio-group, .insp-tabs, .pane-tabs, .panel-head",
+  group: ".row, .fuse-round, .radio-group, .insp-tabs, .pane-tabs, .panel-head",
   skip: ".agentchat-log",
 };
 const PAGE_ROOM = 320;   // CSS px the page area keeps, however wide the panels
