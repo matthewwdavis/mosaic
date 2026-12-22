@@ -284,7 +284,10 @@ function adoptEdits(c, parts, empty) {
 function draw(g, find, beside) {
   const c = g.callout, { from, to } = c, parts = new Map();
   for (const [it] of listed(g.items)) if (it.part) parts.set(it.part, it);
-  if (beside) parts.set("fill", beside);
+  if (beside) {
+    if (c.set === "look" && c.kept?.fill) beside.fill = clone(c.kept.fill.fill);
+    parts.set("fill", beside);
+  }
   if (!c.set) adoptEdits(c, parts, !g.items.length);
   delete c.set;
   const kept = (c.kept ||= {});
@@ -404,6 +407,19 @@ export function lookOf(g) {
     area: { ...(area.show === false ? { show: false } : {}), ...(area.turn ? { turn: area.turn } : {}) },
     parts, join: { fuse: join ? !!join.fuse : (kept.join?.fuse ?? true), ...(radius ? { fuse_round: radius } : {}) },
   };
+}
+// A callout given another's look (Paste Style), from lookOf: where it goes, and whether its frame shows, stay
+export function wearLook(g, look) {
+  const c = g.callout, l = clone(look), { margin, show, ...to } = l.to;   // eslint-disable-line no-unused-vars
+  c.from = { on: c.from.on, at: c.from.at, ...(c.from.seen ? { seen: c.from.seen } : {}), ...l.from };
+  if (!marksFor(sourceEnd(c.from, () => null).end).includes(c.from.mark)) c.from.mark = "none";
+  c.to = { ...Object.fromEntries(["on", "margin", "frame", "rot", "hand", "show"].filter((k) => c.to[k] !== undefined).map((k) => [k, c.to[k]])), ...to };
+  if (c.to.show !== false && !c.to.hand) c.to.margin = Array(4).fill(margin ?? MARGIN);
+  c.lines = { ...l.lines, ...Object.fromEntries(["leave", "land"].filter((k) => c.lines[k]).map((k) => [k, c.lines[k]])) };
+  c.area = l.area;
+  c.kept = { ...l.parts, join: l.join };
+  c.set = "look";
+  g.items = g.items.flatMap((it) => (it.part === "join" ? it.items : [it])).filter((it) => !it.part);
 }
 // The very first: a plain line, a closed frame and a grey fade
 export const PLAIN = { from: { mark: "none" }, to: { r: RADIUS, margin: MARGIN }, lines: { shape: "straight", run: "near" }, area: {}, parts: {}, join: { fuse: true } };

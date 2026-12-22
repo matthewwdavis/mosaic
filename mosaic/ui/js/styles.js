@@ -5,9 +5,11 @@
 // outline, and a label's font, size, bold and italic (from a text box's text too). Pictures copy
 // their transparency, border and its outline to pictures.
 // A fused group (fuse.js) has the look it's drawn with, and how its outlines are fused goes with it to
-// other groups that can fuse.
+// other groups that can fuse. A callout's look (callout.js) goes whole to other callouts, and its line to
+// anything else; onto one, a line's look goes to its lines and frame.
 import { clone, shapeCatalog } from "./util.js";
 import { canFuse, filled, fuseLook, fuseMembers, fusedIn, isLine, roundOf } from "./fuse.js";
+import { isCallout, lookOf, partOf, wearLook } from "./callout.js";
 import { bracketStroke, keepBar, setLabelKey, upgradeItems } from "./brackets.js";
 
 const RUN_KEYS = ["font", "size", "bold", "italic", "color", "swatch", "underline"];
@@ -29,6 +31,10 @@ const lineOutline = (o) => {
 // with: {fuse: whether it's fused, its Round joins, whether its lines keep their colours, and their
 // look (null: it has none)} beside that, for other groups
 export function styleOf(it) {
+  if (isCallout(it)) {
+    const line = partOf(it, "line1") || partOf(it, "open") || partOf(it, "frame");
+    return { ...(line ? { stroke: clone(line.stroke), outline: clone(line.outline ?? null) } : {}), callout: lookOf(it) };
+  }
   if (it.type === "group") {
     const parts = fusedIn(it), first = it.items.map(styleOf).find(Boolean) || null;
     if (!parts) return first && canFuse(it) ? { ...first, fuse: { on: false } } : first;
@@ -67,6 +73,7 @@ export function styleOf(it) {
 export function applyStyle(it, st) {
   if (it.type === "scalebar") return onScaleBar(it, st);
   if (it.type === "bracket") return onBracket(it, st);
+  if (isCallout(it)) return onCallout(it, st);
   if (it.type === "group") {
     if (st.fuse?.on && canFuse(it)) return fuseLike(it, st);
     it.items.forEach((k) => applyStyle(k, st));
@@ -124,6 +131,18 @@ export function applyStyle(it, st) {
   if (st.arrow_start !== undefined && takesEnds(it)) {
     it.arrow_start = clone(st.arrow_start);
     it.arrow_end = clone(st.arrow_end);
+  }
+}
+
+// Onto a callout: another's look, or a line's on its lines and frame
+function onCallout(g, st) {
+  if (st.callout) return wearLook(g, st.callout);
+  const outline = st.kind ? lineOutline(st.outline) : st.outline;
+  for (const name of ["frame", "open", "line1", "line2", "mark", "mark2"]) {
+    const it = partOf(g, name);
+    if (!it?.stroke) continue;
+    if (st.stroke) it.stroke = { ...(st.partial ? it.stroke : {}), ...clone(st.stroke) };
+    if (outline !== undefined) it.outline = outline && { ...clone(outline), ...(name === "frame" ? { type: "both_filled" } : {}) };
   }
 }
 

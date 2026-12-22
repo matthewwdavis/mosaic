@@ -251,6 +251,35 @@ export async function calloutChecks(app, h) {
     await settle();
     check(all(now().callout.to.frame, [210, 70, 230, 100], 0.05), "and now its frame follows its panels, as far outside them on each side as it was", now().callout.to.frame);
 
+    // 9a. Copy Style and Paste Style: a callout's whole look onto another, a line's onto its lines, and its line's onto a shape
+    await start(rect("coS", 40, 60, 30, 30), rect("coA", 160, 40, 90, 80), rect("coT", 40, 220, 30, 30), rect("coB", 160, 200, 90, 80), line("coL", [[300, 40], [340, 80]], { stroke: stroke(2, { color: "#aa0000" }) }), rect("coR", 300, 200, 40, 40));
+    key("c");
+    await drag([55, 75], [200, 80]);
+    const plain = now().id;
+    key("c");
+    await drag([55, 235], [200, 240]);
+    const dressed = store.selection[0];
+    await set("Open between the lines", true);
+    await set("Fill", true);
+    await set("Corners", 8);
+    await set("Line width", 1.5);
+    app.copyStyle();
+    store.select([plain]);
+    app.pasteStyle();
+    await settle();
+    const [pl, dr] = [findDeep(store.items(), plain), findDeep(store.items(), dressed)];
+    check(pl.callout.to.open && pl.callout.to.fill && pl.callout.to.r === 8 && partOf(pl, "open").stroke.width === 1.5 && partOf(pl, "fill", store.items()) && pl.callout.to.on.join() === "coA" && J(pl.callout.from.on) === '["coS"]' && J(partOf(pl, "area").fill) === J(partOf(dr, "area").fill),
+      "Paste style gives a callout another's look, where it is", J(pl.callout));
+    store.select(["coR"]);
+    app.pasteStyle();
+    check(it("coR").stroke?.width === 1.5 && it("coR").fill?.color === "#cfe3f5", "and a shape its line, keeping the shape's fill", J(it("coR").stroke));
+    store.select(["coL"]);
+    app.copyStyle();
+    store.select([dressed]);
+    app.pasteStyle();
+    await settle();
+    check(partOf(findDeep(store.items(), dressed), "open").stroke.color === "#aa0000" && partOf(findDeep(store.items(), dressed), "area").fill.gradient, "a line's style goes onto its lines and frame, not the fill between", J(partOf(findDeep(store.items(), dressed), "open").stroke));
+
     // 9b. To a bracket: right up to it, with no frame, and the next one's frame as the last one was
     await start(rect("coS", 60, 90, 40, 90), rect("coA", 260, 80, 90, 80), rect("coK", 150, 110, 3, 40, { geom: "rightBracket", fill: null, stroke: stroke() }));
     key("c");
