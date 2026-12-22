@@ -25,6 +25,8 @@ export const canFuse = (g) => g?.type === "group" && !g.clip && fuseMembers(g.it
 // yet: switching it on groups them), inside (the groups are ones being edited inside), look
 // (fuseLook)}, or null where there's nothing to fuse
 export function fuseSwitch(sel, within = []) {
+  // (a callout's lines and frame are what fuses in it, a group of their own: callout.js)
+  if (sel.length === 1 && sel[0].callout) sel = sel[0].items.filter((it) => it.part === "join");
   const parts = fuseMembers(sel), around = within.find(fusedIn);
   if (around) return parts.length ? { on: true, groups: [around], loose: false, inside: true, look: fuseLook(fusedIn(around), around) } : null;
   if (sel.length === 1) return canFuse(sel[0]) ? { on: !!sel[0].fuse, groups: sel, loose: false, look: fuseLook(parts, sel[0]) } : null;

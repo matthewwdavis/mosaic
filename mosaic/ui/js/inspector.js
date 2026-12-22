@@ -9,6 +9,7 @@ import {
   turnedFrame, withRegionLines,
 } from "./canvas.js";
 import { icon } from "./panels.js";
+import { calloutSection } from "./calloutpanel.js";
 import { contextMenu } from "./contextmenu.js";
 import { store } from "./store.js";
 import { MIXED as MIXED_LOOK, common, fontChoices, lookOf, switchState } from "./textformat.js";
@@ -39,7 +40,7 @@ import {
 
 // The file a picture's main copy was placed from, as stored (null: stored in the document only)
 export const fileOf = (a) => a?.variants[a.primary]?.src || a?.variants[a.primary]?.src_rel || null;
-const DASHES = [["solid", "Solid"], ["sysDot", "Round dot"], ["sysDash", "Short dash"], ["dash", "Dash"],
+export const DASHES = [["solid", "Solid"], ["sysDot", "Round dot"], ["sysDash", "Short dash"], ["dash", "Dash"],
   ["dashDot", "Dash dot"], ["lgDash", "Long dash"], ["lgDashDot", "Long dash dot"], ["lgDashDotDot", "Long dash dot dot"],
   ["dot", "Dot"]];
 const HEADS = [["none", "None"], ["triangle", "Triangle"], ["stealth", "Stealth"], ["arrow", "Open arrow"],
@@ -164,6 +165,7 @@ export const inspector = {
     this.root.replaceChildren(...parts.filter(Boolean));
     if (at && this.root.scrollTop !== at) this.root.scrollTop = at;   // (WebKit goes to the top as it's drawn again)
     if (this.toFuse && this.root.querySelector(".fuse-section .fuse-round")) this.showFuse();
+    if (this.toCallout && this.root.querySelector(".callout-section")) this.showCallout();
   },
   // Tabs (Arrange, Style, Text...) over folding sections, like PowerPoint's Format pane; the tab
   // last used for each kind of object opens next time. Above the tabs (strip), kept in view as
@@ -200,7 +202,7 @@ export const inspector = {
     show(active);
     const now = this.app.fuseNow(), fuse = this.fuseField(now);
     const head = strip || fuse || entries.length > 1 ? h("div", { class: "insp-head labapp-pane-head" }, strip, fuse, entries.length > 1 ? list : null) : null;
-    return [h("p", { class: "insp-kind" }, title), head, ...entries.map((e) => e.panel), this.fuseSection(now)];
+    return [h("p", { class: "insp-kind" }, title), head, ...entries.map((e) => e.panel), calloutSection(this.app), this.fuseSection(now)];
   },
   // Fuse outlines (fuse.js), above the tabs so it's in view whatever tab is open: for several lines,
   // arrows and shapes, a group of them, or one of them in a group that has it on. Ticked, it opens
@@ -211,12 +213,14 @@ export const inspector = {
     tip(box, "Fuse outlines", FUSE_TIP);
     return h("div", { class: "insp-strip fuse-strip" }, box);
   },
-  showFuse() {
-    this.toFuse = false;
-    const panel = this.root.querySelector(".fuse-section"), head = this.root.querySelector(".insp-head");
+  showFuse() { this.toFuse = false; this.showPanel(".fuse-section", "Fuse"); },
+  showCallout() { this.toCallout = false; this.showPanel(".callout-section", "Callout"); },   // (a callout just made)
+  // One of the panels under the tabs', opened and scrolled to
+  showPanel(which, title) {
+    const panel = this.root.querySelector(which), head = this.root.querySelector(".insp-head");
     panel.open = true;
     const folded = this.app.prefs.inspector_closed || [];   // (remembered so now: drawn again before it says it opened, it would fold)
-    if (folded.includes("Fuse")) this.app.rememberUi({ inspector_closed: folded.filter((t) => t !== "Fuse") });
+    if (folded.includes(title)) this.app.rememberUi({ inspector_closed: folded.filter((t) => t !== title) });
     panel.style.scrollMarginTop = `${head?.offsetHeight || 0}px`;
     panel.scrollIntoView({ block: "start" });
   },
@@ -1751,7 +1755,7 @@ export const inspector = {
           && (label === "Add line" || label === "Remove line" ? o.type !== "bracket" : !!o.stroke)),
         { ...rep, type: lined.every((o) => o.type === "line" || o.type === "bracket") ? "line" : "shape" }) : null,
         headed.length ? this.endsSection.call(via((o) => takes(o, "arrow_start")), rep) : null,
-        this.outlineSection.call(via((o, label) => label === "Add outline" || label === "Remove outline" || !!o.outline), rep),
+        this.outlineSection.call(via((o, label) => hasPart(o, "outline") && (label === "Add outline" || label === "Remove outline" || !!o.outline)), rep),
       ]];
     } finally {
       this.mixedLook = null;
@@ -1834,6 +1838,7 @@ function lookTargets(items) {
   const walk = (list) => {
     for (const it of list) {
       if (it.type === "group") walk(it.clip ? it.items.slice(0, -1) : it.items);
+      else if (it.part === "fill") continue;   // (a callout's frame's fill: the Callout panel's)
       else if (it.type === "line" || it.type === "shape" || it.type === "bracket" || it.type === "scalebar") out.push(it);
     }
   };
@@ -2005,7 +2010,7 @@ function kindName(it) {
   if (it.geom === "region") return "Area fill";
   if (it.type === "picture") return it.equation ? "Equation" : "Picture";
   if (it.type === "line") return `${isCurved(it) ? "Curved " : ""}${it.arrow_start || it.arrow_end ? "arrow" : "line"}`.replace(/^./, (c) => c.toUpperCase());
-  if (it.type === "group") return it.clip ? "Clipping mask" : it.grid ? "Grid layout" : it.editing_symbol ? "Symbol (editing)" : "Group";
+  if (it.type === "group") return it.clip ? "Clipping mask" : it.grid ? "Grid layout" : it.editing_symbol ? "Symbol (editing)" : it.callout ? "Callout" : "Group";
   if (it.type === "symbol") return "Symbol copy";
   if (it.type === "scalebar") return "Scale bar";
   if (it.type === "bracket") return "Significance bracket";
@@ -2013,7 +2018,7 @@ function kindName(it) {
   return shapeName(it.geom);
 }
 // Settings under a heading that folds them away; folded sections stay folded next time
-function section(title, children) {
+export function section(title, children) {
   const folded = () => new Set(inspector.app?.prefs.inspector_closed || []);
   const d = h("details", { class: "section", open: !folded().has(title) }, h("summary", {}, title),
     h("div", { class: "section-body", role: "group", "aria-label": title }, ...children));
@@ -2026,12 +2031,12 @@ function section(title, children) {
   return d;
 }
 // A control with what it does in its callout (labapp's tips.js)
-function tip(el, name, desc) {
+export function tip(el, name, desc) {
   el.dataset.tipName = name;
   el.dataset.tipDesc = desc;
   return el;
 }
-function row(...children) { return h("div", { class: "row" }, ...children); }
+export function row(...children) { return h("div", { class: "row" }, ...children); }
 // A group's outline as a frame, as a shape's is before its turn: [x, y, width, height]
 const groupFrame = (g) => turnedFrame(g.items, groupTurn(g))?.frame || [0, 0, 0, 0];
 // The turn from angle `from` to angle `to`, the short way round (-180 to 180 degrees)
@@ -2142,7 +2147,7 @@ export function selectField(text, value, options, onChange, opts = {}) {
 // opts.mixed: the objects selected differ, so the hex code is blank ("Mixed"); opts.prop: the
 // colour property it sets, for I (else from its label: propOf); opts.eyedropTo(): what a colour
 // picked with the eyedropper is applied with, fixed when it's switched on (else onChange)
-function colorField(text, value, onChange, swatch = null, opts = {}) {
+export function colorField(text, value, onChange, swatch = null, opts = {}) {
   const id = `f${++fieldId}`;
   const hex = parseHex(value) || "#000000";
   const prop = opts.prop || propOf(text);
@@ -2207,7 +2212,7 @@ function contrastingOutline(it) {
   return luminance(main) > 0.4 ? "#000000" : "#ffffff";
 }
 // opts.mixed: some of the objects selected have it and some don't (a dash in the box)
-function checkField(text, checked, onChange, opts = {}) {
+export function checkField(text, checked, onChange, opts = {}) {
   const id = `f${++fieldId}`;
   const input = h("input", { id, type: "checkbox", checked: opts.mixed ? false : checked });
   if (opts.mixed) input.indeterminate = true;

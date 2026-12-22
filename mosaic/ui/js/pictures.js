@@ -209,6 +209,14 @@ export function zoomShapePicture(shape) {
   el.setAttribute("class", "pic-line");
   return drawing([20, 18], el);
 }
+// A callout's lines: from a point out to a frame, straight, bent or curved; and its frame's shape
+export function flarePicture(shape = "straight") {
+  const up = { straight: "L22 2.5", bent: "L11 4.5L22 2.5", curved: "C12 9 13 2.5 22 2.5" }[shape] || "L22 2.5", down = { straight: "L22 15.5", bent: "L11 13.5L22 15.5", curved: "C12 9 13 15.5 22 15.5" }[shape] || "L22 15.5";
+  return drawing([38, 18], s("rect", { x: 22, y: 2.5, width: 13, height: 13, rx: 1.5, class: "pic-line" }), s("path", { d: `M3 9${up}M3 9${down}`, class: "pic-line" }));
+}
+export function framePicture(shape) {
+  return drawing([20, 18], shape === "oval" ? s("ellipse", { cx: 10, cy: 9, rx: 8, ry: 5.5, class: "pic-line" }) : s("rect", { x: 2.5, y: 3.5, width: 15, height: 11, rx: 1.5, class: "pic-line" }));
+}
 // A shape's icon, as in the Shapes menu
 export function shapePicture(geom) {
   return geom ? pathIcon(shapeCatalog.shapes[geom]?.icon || "M4 6h16v12H4z") : drawing([16, 16], s("rect", { x: 2, y: 2,

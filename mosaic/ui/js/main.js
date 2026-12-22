@@ -15,6 +15,8 @@ import {
   canvas, copyItems, detachMoved, detachRegion, findDeep, flipItem, groupTurn, resizedText, scaleItem, scaleTogether, shiftGuides,
   allLines, allRegions, idsWithin, noteFollowers, shiftItem, turnable, turnedFrame, withRegionLines,
 } from "./canvas.js";
+import { calloutActions } from "./calloutapp.js";
+import { isCallout } from "./callout.js";
 import { contextMenu } from "./contextmenu.js";
 import { ROUND_MAX, ROUND_START, areasWith, fusePlace, fuseSwitch, fusedIn, roundOf } from "./fuse.js";
 import { gridFor } from "./gridlayout.js";
@@ -2348,6 +2350,8 @@ const app = {
   // in its place. What was attached to an object that's gone stays where it is
   async fusePermanent() {
     const now = this.fuseNow();
+    const callout = this.calloutNow();
+    if (callout) return this.settleCallout(callout);   // (nothing of it follows any more)
     if (!now?.on) return announce("Select a group with its outlines fused to make it ordinary objects");
     const page = store.items(), made = new Map(), scope = [...store.scope];
     for (const g of now.groups) {
@@ -2556,6 +2560,7 @@ const app = {
       const items = store.container(doc);
       for (const g of groups) {
         const i = items.findIndex((it) => it.id === g.id);
+        if (isCallout(items[i])) { childIds.push(...this.ungroupCallout(items, items[i])); continue; }
         const gg = items[i];
         items.splice(i, 1, ...gg.items);
         childIds.push(...gg.items.map((c) => c.id));
@@ -2614,6 +2619,7 @@ const app = {
       c("group", { disabled: sel.length < 2 }), c("ungroup", { disabled: !sel.some((it) => it.type === "group") }),
       c("fuseOutlines", { disabled: !this.fuseNow(), checked: !!this.fuseNow()?.on }),
       this.fuseNow()?.on && c("fusePermanent"),
+      c("makeCallout", { disabled: !sel.some((it) => !it.locked && !isCallout(it)) }),
       c("gridLayout", { disabled: sel.filter((it) => !it.attach).length < 2 }),
       "-",
       c("bringToFront"), c("bringForward"), c("sendBackward"), c("sendToBack"),
@@ -3315,6 +3321,8 @@ const key = (k, { shift = false } = {}) => (e) => mod(e) && e.shiftKey === shift
 const tool = (t, label, k, short) => cmd(label, () => canvas.setTool(t), k ? k.toUpperCase() : null,
   k ? (e) => plain(e) && !e.shiftKey && e.key.toLowerCase() === k : null, short);
 
+Object.assign(app, calloutActions);
+
 app.commands = {
   new: cmd("New document", () => app.newDocument(), `${M}N`, key("n"), "New"),
   open: cmd("Open document or PowerPoint deck", () => app.open(), `${M}O`, key("o"), "Open"),
@@ -3402,6 +3410,14 @@ app.commands = {
     () => canvas.startZoom("ellipse"), null, null, "Ellipse"),
   zoomInsetCircle: cmd("Zoom inset, circle: drag a circle on a picture to show that area enlarged beside it",
     () => canvas.startZoom("circle"), null, null, "Circle"),
+  toolCallout: cmd("Callout: drag from what it starts from to what it frames, for lines that flare out to a frame", () => canvas.startCallout(),
+    "C", (e) => plain(e) && !e.shiftKey && e.key.toLowerCase() === "c", "Callout"),
+  toolCalloutBox: cmd("Callout from an area: drag a box on a picture, then click what the callout frames", () => canvas.startCallout("box"),
+    null, null, "From an area"),
+  toolCalloutOval: cmd("Callout from a circle: drag a circle on a picture, then click what the callout frames", () => canvas.startCallout("oval"),
+    null, null, "From a circle"),
+  makeCallout: cmd("Make callout: from the smallest object selected to the others, or from lines and a frame drawn by hand", () => app.makeCallout(),
+    null, null, "Make callout"),
   toolSigBracket: cmd("Significance bracket: drag across the bars it compares (or upright)", () => canvas.setTool("sigbracket"),
     null, null, "Bracket"),
   stackBrackets: cmd("Stack the selected brackets in tidy levels, the narrowest lowest", () => app.stackBrackets(), null, null, "Stack"),
@@ -3638,6 +3654,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     if (canvas.cancelDrag()) announce("Cancelled the drag");
     else if (canvas.cropping) canvas.endCrop();
+    else if (canvas.dropCalloutFrom()) announce("Click or drag from what the callout starts from");
     else if (canvas.tool !== "select") canvas.setTool("select");
     else if (store.selection.length) { store.select([]); announce("Nothing selected"); }
     else if (store.scope.length && store.exitGroup()) announce("Left the group");
@@ -3920,6 +3937,8 @@ async function start() {
   canvas.onScaleBar = (id, a, b, mods) => app.drawnScaleBar(id, a, b, mods);
   canvas.onScaleBarCorner = (id) => app.addScaleBar(id);   // (Enter with the tool)
   canvas.onZoomBox = (id, box, shape) => app.addZoomInset(id, box, shape);
+  canvas.onCallout = (ends) => app.addCallout(ends);
+  canvas.calloutLook = () => app.calloutLook();
   canvas.onContextMenu = (x, y) => app.contextMenuAt(x, y);
   canvas.onEditSymbol = (id) => app.editSymbol(id);
   canvas.onEditEquation = (id) => app.editEquation(id);
@@ -3956,8 +3975,9 @@ async function start() {
   colourTools.init(app);   // (the colour menus' Recent row and the eyedropper)
   rpc("fonts").then((f) => { app.fonts = f; }).catch(() => {});
   let state = null;
-  store.on((what) => {
+  store.on((what, detail) => {
     if (what === "selection" || what === "page") app.followKeySelection();
+    app.noteCallout(what, detail);
     if (what === "doc" || what === "saved") {
       const title = `${docName()}${store.dirty ? " — edited" : ""} — mosaic`;
       if (document.title !== title) {

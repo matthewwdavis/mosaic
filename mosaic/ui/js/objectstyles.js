@@ -58,6 +58,9 @@ function fieldsOf(asp, ...vals) {
 // shapes a fill; lines and open shapes arrowheads
 export function takes(it, key) {
   if (it.type !== "line" && it.type !== "shape") return false;
+  // (a callout's objects: the fill between its lines is a fill alone, and its frame's fill an object of its own)
+  if (it.part === "area" || it.part === "fill") return key === "fill";
+  if (it.part && key === "fill") return it.part === "mark" && !it.stroke;
   if (key === "stroke") return it.geom !== "region";
   if (key === "fill") return it.type === "shape";
   if (key === "arrow_start" || key === "arrow_end") return it.type === "line" || it.geom === "custom" || !!shapeCatalog.shapes[it.geom]?.open;

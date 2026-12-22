@@ -70,6 +70,7 @@ PREFS_DEFAULTS = {
     # text sizes and line widths too (False: those stay as they are, so a journal's sizes hold)
     "scale_text_lines": False,
     "fuse_round": 2.0,   # (the last radius given to Round joins: fuse.js)
+    "callout_looks": {},   # (the look of the last callout of each kind, which the next one starts with: calloutapp.js)
     # Updates (updates.py): "auto" downloads a new version and installs it when mosaic quits,
     # "ask" says so and waits for a click, "off" doesn't look; "test" takes test versions too
     "updates": "auto", "update_channel": "stable",

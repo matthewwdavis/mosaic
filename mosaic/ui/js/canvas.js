@@ -10,7 +10,8 @@ import { finishEdits } from "./symbols.js";
 import { fitFreehand, moveHandle, moveNode, nearestOn, ringsOf, segments, splitAt, toLocal, toPageOf, toggleSmooth, writeRings } from "./pen.js";
 import { barPreview, beside, followScaleBars, gapEdge, gapHandleAt, keepBar, measuredText, sourceToPage } from "./scalebar.js";
 import { ZOOM_ROUNDING, followZooms, noteZooms } from "./zoom.js";
-import { calloutsIn, carryCallout, followCallouts } from "./callout.js";
+import { calloutsIn, carryCallout, followCallouts, isCallout } from "./callout.js";
+import { calloutTool } from "./callouttool.js";
 import { followLifted, isLifted, isPlot, lift, noteLifted, plotTexts, plotTextsNow, quadOnPage, remapCopies, shownVariants, textAt } from "./liftedtext.js";
 import { across, bracketGapEdge, bracketStroke, keepBar as keepBracketBar, labelLook, labelRoom, plainOf, setPlainLabel, syncLabels, trimRuns,
   upgradeItems } from "./brackets.js";
@@ -750,6 +751,7 @@ export const canvas = {
       this.drawSites(o);
       return;
     }
+    if (this.tool === "callout") return this.drawCalloutTool(o);
     if (this.tool === "measure") this.drawMeasuredBefore(o);
     if (this.op?.type === "measure") {
       const [a, b] = [this.toScreen(...this.op.start), this.toScreen(...this.op.cur)];
@@ -786,6 +788,10 @@ export const canvas = {
         this.drawRotateLabel(o, [x + w / 2, y + hh / 2], sel[0].rot || 0);
       }
       if (this.op?.type === "boxrotate") this.drawRotateLabel(o, this.op.mid, this.op.from + this.op.angle);
+      if (this.op?.part === "turn" && this.op.moved) {
+        const { frame: [x, y, w, hh], rot } = sel[0].callout.to;
+        this.drawRotateLabel(o, [x + w / 2, y + hh / 2], rot || 0);
+      }
       if (this.op?.type === "gap") this.drawGapLabel(o, sel[0]);
     } else if (sel.length > 1 && this.op?.type === "boxrotate") {
       this.drawBoxTurn(o, sel);
@@ -933,6 +939,7 @@ export const canvas = {
       const mids = lineMidpoints(it).map((m) => ({ kind: "mid", index: m.index, at: this.toScreen(m.at[0], m.at[1]) }));
       return [...pts, ...mids];
     }
+    if (isCallout(it)) return this.calloutHandles(it);
     if (it.type === "group") return this.boxHandles([it], groupTurn(it));
     if (it.geom === "region") return [];   // an area fill takes its shape from its lines
     const m = frameMatrix(it.frame, it.rot || 0, it.flip_h, it.flip_v);
@@ -1099,6 +1106,7 @@ export const canvas = {
   },
   drawHandles(it) {
     const o = this.overlay;
+    if (isCallout(it)) return this.drawCalloutHandles(o, it);
     if (it.type === "line") {
       o.append(s("polyline", { class: "sel-outline line",
         points: lineSamples(it).map(([x, y]) => this.toScreen(x, y).join(",")).join(" ") }));
@@ -1134,6 +1142,7 @@ export const canvas = {
     if (this.cropping) return this.cropHandleAt(pt);
     if (this.pointEdit) return null;
     if (!sel.length) return null;
+    if (sel.length === 1 && isCallout(sel[0])) return sel[0].locked ? null : this.calloutHandleAt(sel[0], pt);
     let found = null;
     for (const hd of sel.length > 1 ? this.boxHandles(resizable(sel)) : this.handlesFor(sel[0])) {
       if (Math.abs(pt[0] - hd.at[0]) > HANDLE || Math.abs(pt[1] - hd.at[1]) > HANDLE) continue;
@@ -1276,6 +1285,7 @@ export const canvas = {
       this.op = { type: "zoombox", pic: pic.id, start: p, cur: p, shape: this.zoomShape || "rect" };
       return;
     }
+    if (this.tool === "callout") return this.calloutDown(p, e);
     if (this.tool === "pen" || this.tool === "freeform") return this.penDown(p, e);
     if (this.tool !== "select") return this.startDraw(p, e);
     if (this.pointEdit && this.pointDown(pt, p)) return;
@@ -1352,6 +1362,8 @@ export const canvas = {
       if (Math.hypot(p[0] - op.start[0], p[1] - op.start[1]) * this.k > 3) op.moved = true;
       return this.drawOverlay();
     }
+    if (["calloutdraw", "calloutto", "calloutarea"].includes(op.type)) return this.calloutDrag(p, e);
+    if (op.type === "callout") return this.calloutDragTo(p, e);
     if (op.type === "move") return this.moveTo(p, e);
     if (op.type === "resize") return this.resizeTo(p, e);
     if (op.type === "boxresize") return this.boxResizeTo(p, e);
@@ -1415,6 +1427,7 @@ export const canvas = {
       return;
     }
     if (op.type === "scalebar") return this.finishScaleBar(op, cancelled);
+    if (["calloutdraw", "calloutto", "calloutarea"].includes(op.type)) return this.finishCallout(op, cancelled);
     if (op.type === "measure") {   // a known length drawn on a picture, for its scale
       this.setTool("select");
       this.drawOverlay();
@@ -1469,6 +1482,7 @@ export const canvas = {
   },
   hover(pt, p, e = null) {
     this.hoverAt = p;
+    if (this.tool === "callout") return this.calloutHover(p, e);
     if (this.dangerous) this.hoverPlotText(p);
     if (this.altDown && store.selection.length) this.drawOverlay();
     if (["line", "arrow"].includes(this.tool)) {
@@ -1537,6 +1551,7 @@ export const canvas = {
     // A pivot dragged elsewhere goes back to the middle (in the middle already, the double-click is
     // for what's under it: a group opens)
     if (sel.length && this.tool === "select" && this.handleAt(pt)?.kind === "pivot" && this.centrePivot()) return;
+    if (this.tool === "select" && sel.length === 1 && isCallout(sel[0]) && this.resetCalloutHandle(sel[0], this.handleAt(pt))) return;
     const hit = this.itemAt(p);
     if (!hit) {   // a double-click outside the group being edited leaves it
       if (store.scope.length && store.exitGroup()) announce("Left the group");
@@ -2144,6 +2159,7 @@ export const canvas = {
     if (hd.kind === "crop") return this.startCropHandle(hd, p);
     if (hd.kind === "pivot") return this.startPivot(p);
     if (hd.box) return hd.kind === "rotate" ? this.startBoxTurn(hd) : this.startBoxResize(hd, p);
+    if (hd.part) return this.startCalloutDrag(hd, p);
     store.beginLive();
     const orig = JSON.parse(JSON.stringify(it));
     if (hd.kind === "resize") {
@@ -2817,6 +2833,7 @@ export const canvas = {
     if (tool !== "select") this.pointEdit = null;
     if (this.editing) this.commitEdit();
     if (tool === "shape" && geom) this.shapeGeom = geom;
+    if (tool !== "callout" && this.tool === "callout") { this.calloutFrom = this.calloutAim = null; requestAnimationFrame(() => this.drawOverlay()); }
     this.tool = tool;
     this.stage.style.cursor = tool === "select" ? "default" : tool === "painter" ? "copy" : "crosshair";
     if (this.onToolChange) this.onToolChange(tool);
@@ -2879,6 +2896,7 @@ export const canvas = {
   // Enter with a drawing tool: one object in the middle of the view (off the page too)
   placeDefault() {
     if (this.tool === "fill") return announce("Click inside an area that lines and shapes enclose to fill it");
+    if (this.tool === "callout") return announce("Click what the callout starts from, then what it goes to; or select them all and choose Make Callout");
     if (this.tool === "scalebar") {
       const id = this.scaleBarTarget();
       if (!id) return announce("Click a picture first, then drag across it to draw its scale bar");
@@ -4386,3 +4404,6 @@ function gapMarks(i, pairs, fin) {
 
 // Raised and lowered text (richtext.js; here for the modules that took them from here)
 export { SUBSCRIPT, SUPERSCRIPT };
+
+// The Callout tool and a callout's handles (callouttool.js)
+Object.assign(canvas, calloutTool);

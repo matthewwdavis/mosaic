@@ -407,6 +407,21 @@ export function newCallout({ from, to, kind = "flare" }, look = PLAIN) {
     lines: l.lines, area: l.area, kept: { ...l.parts, join: l.join } } };
 }
 
+// How a callout would be drawn among a page's objects, without putting it there: a copy of it, and its objects
+export function drawCopy(callout, items) {
+  const g = clone(callout), byId = new Map([...listed(items)].map(([it]) => [it.id, it]));
+  const { fill } = draw(g, (id) => byId.get(id) || null, null);
+  return { g, parts: [...(fill ? [fill] : []), ...g.items.flatMap((it) => (it.type === "group" ? it.items : [it]))] };
+}
+// Where a new callout goes among a list's objects: just over what it starts from (its lines show over a
+// picture, and what lies over that, such as panel letters, stays over the callout), else just under the
+// lowest panel it frames
+export function placeCallout(list, g) {
+  const holds = (it, ids) => ids.includes(it.id) || (it.type === "group" && it.items.some((k) => holds(k, ids)));
+  const over = list.findLastIndex((it) => holds(it, g.callout.from.on)), under = list.findIndex((it) => holds(it, g.callout.to.on));
+  list.splice(over >= 0 ? over + 1 : under >= 0 ? under : list.length, 0, g);
+}
+
 // Taking one apart ------------------------------------------------------------------------------------
 
 // The plain objects a callout is, to take its place: its lines and frame stay one fused group, so they

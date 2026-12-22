@@ -23,7 +23,7 @@ import { listDrag } from "./listdrag.js";
 import { updates } from "./updates.js";
 import { spelling } from "./spelling.js";
 import { intoPlace, locate, moveItems, moveToPage, slotPlaces, treeRows } from "./layers.js";
-import { zoomShapePicture } from "./pictures.js";
+import { flarePicture, zoomShapePicture } from "./pictures.js";
 import { ZOOM_SHAPES } from "./zoom.js";
 import { cropMenu } from "./crop.js";
 import { textRibbon } from "./textribbon.js";
@@ -95,7 +95,7 @@ const ICONS = {
   again: "M17 2l4 4-4 4M3 11V9a3 3 0 013-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 01-3 3H3",
   sameWidth: "M5 6h14M5 4v4M19 4v4M5 15h14M5 13v4M19 13v4", sameHeight: "M6 5v14M4 5h4M4 19h4M15 5v14M13 5h4M13 19h4",
   scalebar: "M4 16h16v3H4zM7 9h10", measure: "M3 17L17 3l4 4L7 21zM7 13l2 2M10 10l2 2M13 7l2 2",
-  zoomInset: "M3 4h8v6H3zM13 9h8v11h-8zM11 4l2 5M11 10l2 10", crop: "M7 2v15h15M2 7h15v15",
+  callout: "M3 12L11 5M3 12L11 19M11 5h10v14H11z", zoomInset: "M3 4h8v6H3zM13 9h8v11h-8zM11 4l2 5M11 10l2 10", crop: "M7 2v15h15M2 7h15v15",
   sigBracket: "M4 20v-6h16v6M10 9l2-4 2 4M8 7h8", stackBrackets: "M7 20v-3h10v3M4 13v-3h16v3M9 6h6",
   unite: "M4 4h10v6h6v10H10v-6H4z", minusFront: "M4 4h10v6h-4v4H4zM12 12h8v8h-8z",
   intersect: "M4 4h10v10H4zM10 10h10v10H10zM10 10h4v4h-4zM11 12h2M12 11v2", exclude: "M4 4h10v6h-4v4H4zM14 10h6v10H10v-6h4z",
@@ -424,6 +424,20 @@ export const panels = {
     });
     return h("div", { class: "tool-split" }, this.toolButton("zoomInset", "zoomInset"), more);
   },
+  // Callout (Figure tab): the tool; ▾ beside it offers its other starts, and Make callout from what's selected
+  calloutButton() {
+    const more = h("button", { type: "button", class: "tool tool-more", title: "More ways to make a callout", "aria-label": "More ways to make a callout",
+      "aria-haspopup": "menu", tabindex: -1 }, "▾");
+    more.addEventListener("click", () => {
+      const r = more.getBoundingClientRect(), sel = store.selected();
+      contextMenu.show([{ label: "From a point or an object", keys: "C", picture: flarePicture(), run: () => this.app.run("toolCallout") },
+        { label: "From an area of a picture", picture: zoomShapePicture("rect"), run: () => this.app.run("toolCalloutBox") },
+        { label: "From a circle on a picture", picture: zoomShapePicture("circle"), run: () => this.app.run("toolCalloutOval") }, "-",
+        { label: "Make callout from the selection", disabled: !sel.length, run: () => this.app.run("makeCallout") }],
+      r.left, r.bottom + 2, more, { label: "Callout" });
+    });
+    return h("div", { class: "tool-split" }, this.toolButton("toolCallout", "callout"), more);
+  },
   // Crop (Figure tab): a click crops the selected picture by its edges; ▾ beside it offers an
   // aspect ratio, a shape, the shape drawn over it, or the whole picture again (crop.js)
   cropButton() {
@@ -751,6 +765,7 @@ export const panels = {
         group("Picture", this.cropButton()),
         group("Scale", t("addScaleBar", "scalebar"), t("measureScale", "measure")),
         group("Zoom", this.zoomInsetButton()),
+        group("Callout", this.calloutButton()),
         group("Significance", t("toolSigBracket", "sigBracket"), t("stackBrackets", "stackBrackets")),
         group("Symbols", t("makeSymbol", "symbol"), t("symbols", "symbols")),
         group("Maths", t("equation", "equation")),
@@ -975,7 +990,7 @@ export const panels = {
       t("toolFreeform", "freeform", "freeform"), sep(),
       t("toolRect", "rect", "rect"), t("toolRoundRect", "roundrect", "roundrect"), t("toolEllipse", "ellipse", "ellipse"),
       t("toolTriangle", "triangle", "triangle"), t("toolArc", "arc", "arc"), t("toolBracket", "bracket", "bracket"),
-      this.shapeMenuButton(), sep(), t("toolFill", "bucket", "fill"), sep(), t("insertPicture", "picture"));
+      this.shapeMenuButton(), t("toolCallout", "callout", "callout"), sep(), t("toolFill", "bucket", "fill"), sep(), t("insertPicture", "picture"));
     box.querySelector("button.tool").tabIndex = 0;
     roving(box, "button.tool", true);
     this.renderTools("select");
@@ -990,6 +1005,7 @@ export const panels = {
   renderTools(tool) {
     for (const b of document.querySelectorAll('[data-cmd="formatPainter"]')) b.setAttribute("aria-pressed", tool === "painter" ? "true" : "false");
     for (const b of document.querySelectorAll('[data-cmd="addScaleBar"]')) b.setAttribute("aria-pressed", tool === "scalebar" ? "true" : "false");
+    for (const b of document.querySelectorAll('#ribbon [data-cmd="toolCallout"]')) b.setAttribute("aria-pressed", tool === "callout" ? "true" : "false");
     for (const b of document.querySelectorAll("#toolbox [data-tool]")) {
       b.setAttribute("aria-pressed", b.dataset.tool === tool ? "true" : "false");
     }

@@ -70,6 +70,8 @@ function furthest(p, n) {
 }
 const reach = (ps, n) => Math.max(...ps.map((p) => dot(furthest(p, n), n)));
 
+export const frontOf = (e, n) => reach(pieces(e), n);   // (how far an end reaches in a direction)
+
 // How far apart two ends are, and the way across the gap from one to the other. Under 0 they overlap
 export function apart(s, t) {
   const [a, b] = [pieces(s), pieces(t)];
