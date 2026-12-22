@@ -949,7 +949,7 @@ To keep the shapes as they are and only draw them joined, fuse their outlines in
 **Fuse outlines** draws lines, arrows and shapes as one: a single outline runs round them all, with
 no edges where they cross or touch. A box with arrows running into it becomes one silhouette.
 
-![Two arrows and a box, overlapping; below, the same three as a selected group with Fuse outlines ticked in the properties panel, drawn with one outline](images/fuse.png)
+![Two arrows and a box, three times: overlapping, fused with sharp joins, and fused with round joins, selected, with Fuse outlines and Round joins ticked in the properties panel](images/fuse.png)
 
 - **Switch it on:** select the lines, arrows and shapes and tick **Fuse outlines** in the
   properties panel, above its tabs. They become a group (a group you have already gets the same
@@ -960,6 +960,11 @@ no edges where they cross or touch. A box with arrows running into it becomes on
   line with an outline counts too: its colour is the fill and its outline goes round it all. (A plain
   line gives its colour only when there's nothing but plain lines.) The panel names the object whose
   look it is; to use another's, double-click the group and bring that object to the front.
+- **Round joins**, under the switch, rounds the inward corners where the objects meet, by the radius
+  beside it in points (2 to start, then the last one you used). Untick it and they're sharp again. The
+  objects' own corners stay as they are, arrowheads included, and objects that don't touch aren't
+  joined. An open space between two objects fills in where it's narrower than twice the radius; a gap
+  they enclose always stays, with smaller corners if it's too small for the radius.
 - **The objects stay separate.** Double-click the group to move, resize or change one, and the
   outline follows as you drag. Text in the shapes stays on top. The group moves, resizes, turns and
   flips like any other, its outline and any gradient with it.

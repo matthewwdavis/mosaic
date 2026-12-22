@@ -672,6 +672,11 @@ body.eyedropping.eyedrop-busy .stage, body.eyedropping.eyedrop-busy .stage * { c
 
 /* Isolation mode: the rest of the page faded while a group is edited inside, and a note naming it */
 .outside-scope { opacity: 0.3; }
+/* Round joins, under Fuse outlines: its tick box, and the radius beside it */
+.fuse-round { display: flex; align-items: center; gap: 0.5rem; padding-left: 1.35rem; }
+.fuse-round .fuse-radius { flex-direction: row; align-items: center; gap: 0.35rem; margin: 0; }
+.fuse-round .fuse-radius label { margin: 0; }
+.fuse-round .fuse-radius input { width: 3.6rem; }
 /* Fused outlines (fuse.js): an object drawn in its group's merged outline shows only its text */
 .fused-part > :not(text) { display: none; }
 .scope-note { position: absolute; top: 0.6rem; left: 0.6rem; z-index: 3; display: flex; gap: 0.6rem; align-items: center;

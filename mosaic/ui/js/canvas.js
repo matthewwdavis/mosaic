@@ -3775,8 +3775,12 @@ export function sizeFactor(items, axis, want, looks = false, rot = 0) {
 // Each to a millionth of a point, so 0.125 pt doubled is 0.25 pt exactly, not 0.25000000000000006
 // (a drag's factor carries the pointer's rounding: 2.0000000000000004 in Windows' Chrome)
 export function scaleLooks(it, k) {
-  if (it.type === "group") { it.items.forEach((c) => scaleLooks(c, k)); return; }
   const by = (v) => Math.round(v * k * 1e6) / 1e6;
+  if (it.type === "group") {
+    it.items.forEach((c) => scaleLooks(c, k));
+    if (it.fuse_round) it.fuse_round = by(it.fuse_round);   // (the corners of its fused outline)
+    return;
+  }
   const times = (o, key) => { if (o && typeof o[key] === "number") o[key] = by(o[key]); };
   for (const part of ["stroke", "outline", "border"]) if (it[part]?.width) it[part] = { ...it[part], width: by(it[part].width) };
   if (it.text) {

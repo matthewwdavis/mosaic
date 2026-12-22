@@ -48,6 +48,13 @@ export const fuseLeader = (parts) => parts.findLast((it) => !plainLine(it)) || p
 export const FUSE_TIP = "Draws lines, arrows and shapes as one, with a single outline round them all, in the fill and line of the "
   + "top shape (or outlined line). They stay separate objects; switched off, they overlap again. Objects not in a group yet are grouped";
 
+// The corners where fused objects meet, rounded: the group's fuse_round, a radius in points (absent:
+// sharp, as they start). Ticked first, it's ROUND_START; after that the last radius used
+export const ROUND_START = 2, ROUND_MAX = 72;
+export const roundOf = (g) => (g.fuse_round > 0 ? g.fuse_round : 0);
+export const ROUND_TIP = "Rounds the inward corners where the fused objects meet, by the radius beside it. Off, they're sharp. "
+  + "The objects' own corners, arrowheads included, stay as they are";
+
 export const fusedId = (g) => `fused-${g.id}`;
 // What each key of an object changes in the merged outline (fuse._LOOK): its name, text and links don't
 const LOOK = ["type", "geom", "adj", "rounding", "path", "frame", "rot", "flip_h", "flip_v", "points", "curve", "stroke", "fill",
@@ -55,7 +62,7 @@ const LOOK = ["type", "geom", "adj", "rounding", "path", "frame", "rot", "flip_h
 // The merged outline as an object for the engine to draw (canvas.syncChildren): the group with only
 // what fuses in it, without text. `fused` marks it as a drawing, not an object of the page
 export function fusedDrawing(g, parts = fusedIn(g)) {
-  return parts && { id: fusedId(g), type: "group", fuse: true, fused: true, group: g.id,
+  return parts && { id: fusedId(g), type: "group", fuse: true, ...(roundOf(g) ? { fuse_round: g.fuse_round } : {}), fused: true, group: g.id,
     items: parts.map((p) => ({ id: p.id, ...Object.fromEntries(LOOK.filter((k) => p[k] != null).map((k) => [k, p[k]])) })) };
 }
 // A drawing as it is relative to its first object, so moved as a whole it isn't drawn again:
@@ -63,7 +70,7 @@ export function fusedDrawing(g, parts = fusedIn(g)) {
 export function fusedKey(drawing) {
   const first = drawing.items[0], [ox, oy] = first.frame || first.points[0];
   const r = (v) => Math.round(v * 1e6) / 1e6;
-  return [JSON.stringify(drawing.items.map((p) => ({ ...p,
+  return [(drawing.fuse_round || "") + JSON.stringify(drawing.items.map((p) => ({ ...p,
     ...(p.frame ? { frame: [r(p.frame[0] - ox), r(p.frame[1] - oy), r(p.frame[2]), r(p.frame[3])] } : {}),
     ...(p.points ? { points: p.points.map(([x, y]) => [r(x - ox), r(y - oy)]) } : {}) }))), [ox, oy]];
 }

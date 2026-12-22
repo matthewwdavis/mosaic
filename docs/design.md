@@ -850,7 +850,15 @@ pre-export check says so.
   line keeps its thickness inside its outline and the outline keeps its weight. skia-pathops
   strokes and joins the areas at 64 times their size (its curves are within a quarter of a unit) and
   keeps curves; shapely checks each result, closes hairline gaps along edges that only touch,
-  and stands in with 0.002 pt straight edges if skia fails. No corner is rounded where outlines meet.
+  and stands in with 0.002 pt straight edges if skia fails.
+  *Round joins (2026-12-21, an option; sharp by default, the author's choice):* `fuse_round` on the group is
+  a radius in points (up to 72), along the middle of the line round it; without it nothing changes
+  (`fuse.rounded`). Growing the area by the radius and shrinking it back fills just its inward corners. A
+  filled corner is kept only where two objects make it (one alone wouldn't have), so arrowheads and
+  stars keep theirs, and objects that don't touch aren't joined. A gap the objects enclose never goes:
+  its corners take the radius halved until it fits, or stay sharp. The shapely result only says where
+  the corners are; the outline keeps its own curves, cut there, with true arcs between (fine straight
+  edges if they can't be traced). The last radius used is the `fuse_round` setting.
   The freeform's frame is along the sides of the shape whose look it has (its rotation and flips), and the
   outline is worked out there, so turning or flipping the group turns all of it, its gradient and its
   dashes too (with an upright frame, a gradient ran across the page however the group was turned).

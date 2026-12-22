@@ -18,7 +18,7 @@ import { colourTools, propOf } from "./colourtools.js";
 import { applyToLabel, applyToParagraph, differs, labelDiffers } from "./textstyles.js";
 import { UNIT_CHOICES, anchorFor, convert, convertLength, keepBar as keepScaleBar, measuredText, niceLength, pxPerPt, scaleText, setLabelSide } from "./scalebar.js";
 import { DEFAULT_GAP } from "./gridlayout.js";
-import { FUSE_TIP } from "./fuse.js";
+import { FUSE_TIP, ROUND_MAX, ROUND_START, ROUND_TIP, roundOf } from "./fuse.js";
 import { measureGaps } from "./gaps.js";
 import { copiesOf, scaleOf, symbolOf } from "./symbols.js";
 import { aspectWords, differs as looksDiffer, setsAll, takes } from "./objectstyles.js";
@@ -207,7 +207,19 @@ export const inspector = {
     box.dataset.tipName = "Fuse outlines";
     box.dataset.tipDesc = FUSE_TIP;
     const look = itemLabel(now.look, store.doc);
-    return h("div", { class: "insp-strip fuse-strip" }, box,
+    // The corners where they meet, sharp unless this is ticked, with its radius beside it
+    let round = null;
+    if (now.on) {
+      const radii = now.groups.map(roundOf), all = radii.every(Boolean), some = radii.some(Boolean), mixed = new Set(radii).size > 1;
+      const tick = checkField("Round joins", all, (on) => this.app.roundJoins(on), { mixed: some && !all });
+      const radius = numField("Radius", radii.find(Boolean) || this.app.prefs.fuse_round || ROUND_START, "pt", (v) => this.app.roundJoins(true, v),
+        { min: 0.1, max: ROUND_MAX, step: 0.5, mixed: some && mixed });
+      radius.classList.add("fuse-radius");
+      for (const el of [tick, radius]) { el.dataset.tipName = "Round joins"; el.dataset.tipDesc = ROUND_TIP; }
+      if (!some) radius.querySelector("input").disabled = true;
+      round = h("div", { class: "fuse-round" }, tick, radius);
+    }
+    return h("div", { class: "insp-strip fuse-strip" }, box, round,
       now.on ? h("p", { class: "hint" }, `Drawn as one, with the fill and line of ${look}. `
         + "For another's, bring it to the front inside the group.") : null);
   },

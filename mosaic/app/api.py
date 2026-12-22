@@ -67,6 +67,7 @@ PREFS_DEFAULTS = {
     # Resizing a group or several objects together (its handles, or Width and Height) scales their
     # text sizes and line widths too (False: those stay as they are, so a journal's sizes hold)
     "scale_text_lines": False,
+    "fuse_round": 2.0,   # (the last radius given to Round joins: fuse.js)
     # Updates (updates.py): "auto" downloads a new version and installs it when mosaic quits,
     # "ask" says so and waits for a click, "off" doesn't look; "test" takes test versions too
     "updates": "auto", "update_channel": "stable",

@@ -16,7 +16,7 @@ import {
   idsWithin, noteFollowers, shiftItem, turnMiddle, turnable, turnedFrame, withRegionLines,
 } from "./canvas.js";
 import { contextMenu } from "./contextmenu.js";
-import { fuseSwitch } from "./fuse.js";
+import { ROUND_MAX, ROUND_START, fuseSwitch } from "./fuse.js";
 import { gridFor } from "./gridlayout.js";
 import { canHold, copiesOf, editGroup, finishEdits, makeSymbol, placedItems, symbolOf } from "./symbols.js";
 import { middle, panelAt } from "./labels.js";
@@ -2262,6 +2262,21 @@ const app = {
       }
     });
     announce(fuse ? "Outlines fused" : "Outlines overlap again");
+  },
+  // Round joins: the corners where fused objects meet rounded, by `radius` points or the last one
+  // used, or sharp again
+  roundJoins(on, radius = null) {
+    const groups = this.fuseNow()?.on ? this.fuseNow().groups : [];
+    if (!groups.length) return;
+    const r = Math.min(Math.max(radius ?? this.prefs.fuse_round ?? ROUND_START, 0.1), ROUND_MAX), ids = groups.map((g) => g.id);
+    store.update(on ? "Round joins" : "Sharp joins", (doc) => {
+      for (const id of ids) {
+        const g = findDeep(doc.pages[store.pageIndex].items, id);
+        if (on) g.fuse_round = r; else delete g.fuse_round;
+      }
+    });
+    if (on && r !== this.prefs.fuse_round) this.savePrefs({ fuse_round: r }).catch(() => {});
+    announce(on ? `Corners where they meet rounded, ${fmt(r, 2)} points` : "Corners where they meet sharp");
   },
   // Grid layout (gridlayout.js): the selected objects grouped into rows and columns that reflow;
   // attached panel labels stay outside, with their panels

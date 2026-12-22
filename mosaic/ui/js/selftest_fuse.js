@@ -220,6 +220,59 @@ async function turnedChecks(app, h) {
   const strip = () => { inspector.render(); return document.querySelector("#inspector .fuse-strip input[type=checkbox]"); };
   const level = drawn(), mid = turnMiddle([g()]);
 
+  // Round joins: a tick box and a radius under the switch, sharp to start; the last radius is remembered
+  const round = () => { inspector.render(); const el = document.querySelector("#inspector .fuse-round"); return el && { tick: el.querySelector("input[type=checkbox]"), radius: el.querySelector("input[type=number]") }; };
+  const curves = () => (one().querySelector("path").getAttribute("d").match(/C/g) || []).length;
+  await app.savePrefs({ fuse_round: 2 });
+  store.select(["ftG"]);
+  const c0 = curves(), off = round();
+  check(off && !off.tick.checked && off.radius.disabled && off.radius.value === "2" && off.tick.getBoundingClientRect().height > 0
+    && !!tipOf(off.tick.closest(".field"))?.desc, "Round joins is under Fuse outlines, off to start, a 2 pt radius beside it", `${off?.radius.value}`);
+  off.tick.click();
+  await settle();
+  const c2 = curves(), on = round();
+  check(g().fuse_round === 2 && on.tick.checked && !on.radius.disabled && c2 === c0 + 8 && await engine(), "ticked, the four corners where they meet are arcs, as the exports draw them", `${g().fuse_round} ${c0} ${c2}`);
+  const soft = one().querySelector("path").getAttribute("d");
+  on.radius.value = "5";
+  on.radius.dispatchEvent(new Event("change"));
+  await settle();
+  await until(() => app.prefs.fuse_round === 5);
+  const softer = one().querySelector("path").getAttribute("d");
+  check(g().fuse_round === 5 && softer !== soft && curves() === c2 && await engine(), "a typed radius changes them", `${g().fuse_round}`);
+  // Live: an object dragged inside the group keeps its corners round
+  canvas.enterGroup("ftG");
+  store.select(["ftL"]);
+  const from = screenOf(120, 200), to = screenOf(120, 208);
+  pointer("pointerdown", from, { metaKey: true });
+  for (let i = 1; i <= 6; i++) pointer("pointermove", [from[0], from[1] + ((to[1] - from[1]) * i) / 6], { metaKey: true });
+  const live = await until(() => one().querySelector("path").getAttribute("d") !== softer && curves() === c2, 3000);
+  pointer("pointerup", to, { metaKey: true });
+  await settle();
+  check(live && round()?.tick.checked, "they stay round while an object inside is dragged, and the switch is there", `${live} ${curves()}`);
+  store.undo();
+  await settle();
+  store.exitGroup();
+  store.select(["ftG"]);
+  app.run("duplicate");
+  await settle();
+  const twin = store.selected()[0];
+  check(twin.id !== "ftG" && twin.fuse_round === 5, "a duplicate has them too");
+  store.undo();
+  await settle();
+  store.select(["ftG"]);
+  round().tick.click();
+  await settle();
+  const none = round();
+  check(!("fuse_round" in g()) && same(level, drawn()) && !none.tick.checked && none.radius.value === "5", "unticked, it's sharp as before, and the radius is remembered", none.radius.value);
+  none.tick.click();
+  await settle();
+  const again = g().fuse_round;
+  store.undo();
+  await settle();
+  check(again === 5 && same(level, drawn()), "ticked again it's the last radius; undo makes it sharp", `${again}`);
+  await app.savePrefs({ fuse_round: 2 });
+  store.select(["ftG"]);
+
   // By the round handle: the outline follows during the drag, and ends where the turn takes it
   const hd = canvas.handlesFor(g()).find((x) => x.kind === "rotate"), r = canvas.stage.getBoundingClientRect(), c = canvas.toScreen(...mid);
   const at = (deg) => { const q = turn(deg, c)(hd.at); return [q[0] + r.left, q[1] + r.top]; };
@@ -286,12 +339,17 @@ async function turnedChecks(app, h) {
   const moved = (p) => { const [px, py] = turn(30, wideMid)(p); return [px + now[0] - wideMid[0], py + now[1] - wideMid[1]]; };
   check(wideMid[0] > mid[0] + 20 && same(wide, turned, moved, 0.05) && await engine(), "resized once turned, along its own sides, its outline is the level one's resized as much, and turned",
     `${mid} ${wideMid} ${now}`);
+  // Round joins on it now, turned and resized: only the corners change
+  round().tick.click();
+  await settle();
+  const rounded = one().querySelector("path").getAttribute("d");
+  check(curves() === c2 && g().fuse_round === 2 && await engine(), "Round joins on a turned group rounds the same corners", `${curves()}`);
   if (out) {
     const path = (await rpc("save_document", store.doc, `${out}/selftest-fused-turned.mff`)).path;
     store.setDoc((await rpc("open_document", path)).doc);
     canvas.fit();
     await until(() => one()?.firstChild);
     await settle();
-    check(g().fuse === true && near(g().rot, 30, 0.01) && same(turned, drawn()), "saved and opened again, turned, it's as it was", `${g().rot}`);
+    check(g().fuse === true && near(g().rot, 30, 0.01) && g().fuse_round === 2 && one().querySelector("path").getAttribute("d") === rounded, "saved and opened again, turned, its joins round, it's as it was", `${g().rot}`);
   }
 }

@@ -14,9 +14,13 @@ and a shape with an outline but no line, outside what they paint by half the fus
 so a line keeps its thickness inside its outline. With no line round it, the area is what the
 objects paint. skia-pathops traces and joins the areas, keeping curves; shapely checks the result
 and closes hairline gaps where objects only just touch.
+
+The corners where objects meet are sharp, or rounded by the group's `fuse_round`, a radius in points
+measured along the middle of the line round it (rounded).
 """
 from __future__ import annotations
 
+import bisect
 import copy
 import functools
 import json
@@ -24,7 +28,9 @@ import math
 
 import pathops
 import shapely
-from shapely.geometry import Polygon
+from shapely.geometry import Point, Polygon
+from shapely.geometry.polygon import orient
+from shapely.ops import substring
 
 from .fillreach import _CAPS, _JOINS, from_skia
 from .geometry import DrawPath, Matrix, Path, Stroke, _bezier_point, frame_matrix
@@ -35,6 +41,7 @@ SCALE = 64.0
 GRID = 1024.0       # points are put on 1/1024 pt, so edges meant to touch do
 TOUCH = 0.01        # objects this close (pt) are joined
 FINE = 0.002        # how near a curve straight edges stand in for it (pt)
+MAX_ROUND = 72.0    # the largest radius for the corners where objects meet (pt)
 TINY = 0.004        # edges shorter than this (pt), left where outlines cross, are dropped
 _CONVERTED = ("outside", "outside_gaps", "outside_only", "outside_only_gaps", None)
 
@@ -70,7 +77,7 @@ def parts(group: dict, items: list[dict] | None = None) -> list[dict]:
     fusing = members(items)
     if len(fusing) < 2:
         return items
-    one = fused(fusing)
+    one = fused(fusing, group.get("fuse_round"))
     if one is None:
         return items
     one = {"id": group.get("id"), "name": group.get("name") or "Fused outline", **one}
@@ -115,15 +122,17 @@ _LOOK = ("type", "geom", "adj", "rounding", "path", "frame", "rot", "flip_h", "f
          "fill_reach", "outline", "arrow_start", "arrow_end")
 
 
-def fused(fusing: list[dict]) -> dict | None:
-    """Lines and shapes (bottom to top) as one freeform shape in the top one's look; None if nothing
-    is left to draw. Kept while they stay the same: a page is laid out several times an export."""
+def fused(fusing: list[dict], radius: float | None = None) -> dict | None:
+    """Lines and shapes (bottom to top) as one freeform shape in the top one's look, the corners where
+    they meet rounded by `radius` points (none: sharp); None if nothing is left to draw. Kept while
+    they stay the same: a page is laid out several times an export."""
     key = json.dumps([{k: it[k] for k in _LOOK if it.get(k) is not None} for it in fusing], sort_keys=True)
-    return copy.deepcopy(_fused(key))
+    ok = isinstance(radius, (int, float)) and math.isfinite(radius) and radius > 0
+    return copy.deepcopy(_fused(key, min(float(radius), MAX_ROUND) if ok else 0.0))
 
 
 @functools.lru_cache(maxsize=256)
-def _fused(key: str) -> dict | None:
+def _fused(key: str, radius: float) -> dict | None:
     fusing = json.loads(key)
     top = leader(fusing)
     look = look_of(top)
@@ -137,6 +146,8 @@ def _fused(key: str) -> dict | None:
     width = float((look.get("stroke") or {}).get("width", 0.0))
     objects = [a for a in (_area(it, width, back) for it in fusing) if a]
     path = union(objects)
+    if radius > 0 and len(objects) > 1:
+        path = rounded(path, [shapely.unary_union([_polygon(a) for a in areas]) for areas in objects], radius)
     box = path.bbox()
     if not box or box[2] - box[0] <= 1e-6 or box[3] - box[1] <= 1e-6:
         return None
@@ -363,9 +374,9 @@ def _joined(pieces: list) -> Path:
                  for seg in _face_path(face).segs])
 
 
-def _same_area(a, b) -> bool:
-    """Whether two areas are the same but for slivers along their edges."""
-    return all(g.area <= 2 * FINE * g.length + 1e-6 for g in shapely.get_parts(a.symmetric_difference(b)))
+def _same_area(a, b, fine: float = FINE) -> bool:
+    """Whether two areas are the same but for slivers along their edges, `fine` points wide or so."""
+    return all(g.area <= 2 * fine * g.length + 1e-6 for g in shapely.get_parts(a.symmetric_difference(b)))
 
 
 def _seams(each: list) -> list:
@@ -431,3 +442,272 @@ def _in_line(a, b, c) -> bool:
     ux, uy, vx, vy = b[0] - a[0], b[1] - a[1], c[0] - b[0], c[1] - b[1]
     d = math.hypot(c[0] - a[0], c[1] - a[1])
     return ux * vx + uy * vy > 0 and d > 0 and abs((c[0] - a[0]) * uy - (c[1] - a[1]) * ux) / d < 1e-3
+
+
+# Rounding the corners where they meet ---------------------------------------------------------
+
+
+def rounded(path: Path, each: list, r: float) -> Path:
+    """A fused outline with the inward corners where its objects meet rounded, by arcs of radius `r`
+    that run smoothly into its edges; the rest of it, curves included, stays as it is. each: the
+    objects' own areas (polygons), to tell those corners from an object's own (an arrowhead's, say).
+
+    The area is grown by r and shrunk back, which fills just the inward corners. What that added is
+    kept where two objects make it. Objects that don't touch aren't joined, though the open space
+    between two that do fills in where it's narrower than twice the radius. A gap they enclose is
+    never lost: one too small for the radius has its corners rounded by half of it, a quarter..., as
+    fits, or not at all."""
+    loops = [_Loop(sub) for sub in path.subpaths()]
+    loops = [c for c in loops if len(c.pts) >= 4]
+    own: dict[float, list] = {}
+
+    def by_two(piece, radius) -> bool:   # (not what one of them alone would have filled)
+        if radius not in own:
+            own[radius] = [_closed(p, radius).buffer(FINE) for p in each]
+        left = piece.difference(shapely.unary_union([p for p in own[radius] if p.intersects(piece)]))
+        return left.area > 0.02 * piece.area
+    points = [c.area.representative_point() for c in loops]
+
+    def inside(i, j) -> bool:
+        return loops[j].area.area > loops[i].area.area and loops[j].area.contains(points[i])
+    depth = [sum(inside(i, j) for j in range(len(loops)) if j != i) for i in range(len(loops))]
+    out = Path()
+    for i, c in enumerate(loops):
+        gap, radius, added = depth[i] % 2 == 1, r, []
+        if gap:
+            for radius in (r, r / 2, r / 4, r / 8, r / 16):
+                left = _grown(_grown(c.area, -radius), radius)
+                if left.geom_type == "Polygon" and left.area >= c.area.area / 2:
+                    added = shapely.get_parts(c.area.difference(left))
+                    break
+        elif c.area.convex_hull.area - c.area.area > 1e-6:   # (a dash, a dot: nothing to fill)
+            added = shapely.get_parts(_closed(c.area, r).difference(c.area))
+        # What else is there, that a corner mustn't run into: islands in the gap, or everything outside this one
+        others = [o.area for j, o in enumerate(loops) if j != i and depth[j] % 2 == 0
+                  and (inside(j, i) if gap else not inside(j, i) and not inside(i, j))]
+        if not gap:
+            others += [o.area.boundary for j, o in enumerate(loops) if j != i and inside(i, j)]
+        # (one under a fiftieth of a point thick, where edges all but run on, wouldn't show)
+        corners = [p for p in added if p.geom_type == "Polygon" and not p.buffer(-5 * FINE).is_empty
+                   and not any(p.intersects(o) for o in others) and by_two(p, radius)]
+        out.segs += _refit(c, corners, gap, radius).segs if corners else c.sub.segs
+    return out
+
+
+def _grown(area, r: float):
+    """An area grown by r (shrunk, below 0), its round corners in straight edges within a sixteenth of FINE of true arcs."""
+    return area.buffer(r, quad_segs=max(16, math.ceil(math.pi / 4 / math.sqrt(FINE / 8 / abs(r)))))
+
+
+def _closed(area, r: float):
+    return _grown(_grown(area, r), -r)
+
+
+class _Loop:
+    """One contour of the outline: its own curves, and fine straight edges along them that know
+    which curve, and how far along it, each of their points is."""
+
+    def __init__(self, sub: Path):
+        self.sub, self.curves, self.pts, self.at = sub, [], [], []
+        start = cur = None
+        for s in [*sub.segs, ("Z",)]:
+            if s[0] == "M":
+                start = cur = tuple(s[1:3])
+                self.pts.append(cur)
+                self.at.append((0, 0.0))
+                continue
+            to = start if s[0] == "Z" else tuple(s[-2:])
+            if s[0] == "Z" and math.dist(cur, start) < 1e-9:
+                continue
+            curve = [cur, tuple(s[1:3]), tuple(s[3:5]), to] if s[0] == "C" else [cur, to]
+            fine = _rings(Path([("M", *cur), s if s[0] != "Z" else ("L", *start)]))[0]
+            n = len(fine) - 1
+            self.pts += fine[1:]
+            self.at += [(len(self.curves), k / n) for k in range(1, n + 1)]
+            self.curves.append(curve)
+            cur = to
+            if s[0] == "Z":
+                break
+        self.pts[-1] = self.pts[0]
+        self.line = shapely.LineString(self.pts)
+        self.far = [0.0]
+        for a, b in zip(self.pts, self.pts[1:]):
+            self.far.append(self.far[-1] + math.dist(a, b))
+        self.area = shapely.make_valid(Polygon(self.pts))
+        if self.area.geom_type != "Polygon":   # (a contour never crosses itself, but may touch itself)
+            self.area = max(shapely.get_parts(self.area), key=lambda g: g.area)
+
+    def near(self, p, about: float, within: float) -> float:
+        """How far along it the nearest point to p is, looking `within` points either way of `about`."""
+        whole, best = self.far[-1], None
+        for turn in (-whole, 0.0, whole):
+            a, b = max(about - within, turn), min(about + within, turn + whole)
+            if b - a > 1e-12:
+                bit = substring(self.line, a - turn, b - turn)
+                d = a - turn + bit.project(Point(p))
+                gap = bit.distance(Point(p))
+                if best is None or gap < best[0] - 1e-12:
+                    best = (gap, d % whole)
+        return best[1]
+
+    def _where(self, d: float) -> tuple[int, float]:
+        """The curve, and how far along it (0 to 1), `d` points along."""
+        k = min(max(bisect.bisect_right(self.far, d) - 1, 0), len(self.pts) - 2)
+        (i, t), (j, u) = self.at[k], self.at[k + 1]
+        if i != j:
+            t = 0.0
+        size = self.far[k + 1] - self.far[k]
+        return j, t + (u - t) * (min(max((d - self.far[k]) / size, 0.0), 1.0) if size > 0 else 0.0)
+
+    def point(self, d: float) -> tuple[float, float]:
+        i, t = self._where(d)
+        return _along(self.curves[i], t)
+
+    def between(self, a: float, b: float) -> list[tuple]:
+        """Its own curves from `a` points along to `b`, onwards past its start if b is before a."""
+        (i, t), (j, u) = self._where(a), self._where(b)
+        n = (j - i) % len(self.curves)
+        if n == 0 and u < t:
+            n = len(self.curves)
+        out = []
+        for k in range(n + 1):
+            curve = self.curves[(i + k) % len(self.curves)]
+            piece = _part(curve, t if k == 0 else 0.0, u if k == n else 1.0)
+            if any(math.dist(piece[0], q) > 1e-6 for q in piece[1:]):
+                out.append(("L" if len(piece) == 2 else "C", *[v for q in piece[1:] for v in q]))
+        return out
+
+
+def _along(curve: list, t: float) -> tuple[float, float]:
+    if len(curve) == 4:
+        return _bezier_point(curve, t)
+    return tuple(a + (b - a) * t for a, b in zip(*curve))
+
+
+def _part(curve: list, t: float, u: float) -> list:
+    """A straight edge or curve from t to u (0 to 1) along it."""
+    if len(curve) == 2 or u - t < 1e-12:
+        return [_along(curve, t), *([_along(curve, u)] * (len(curve) - 1))]
+
+    def split(c, v):   # (de Casteljau: the curve up to v, and on from it)
+        mix = lambda a, b: tuple(p + (q - p) * v for p, q in zip(a, b))
+        ab, bc, cd = (mix(*c[k:k + 2]) for k in range(3))
+        abc, bcd = mix(ab, bc), mix(bc, cd)
+        mid = mix(abc, bcd)
+        return [c[0], ab, abc, mid], [mid, bcd, cd, c[3]]
+    if t > 0:
+        curve = split(curve, t)[1]
+    return split(curve, (u - t) / (1 - t))[0] if u < 1 else curve
+
+
+def _refit(loop: _Loop, corners: list, gap: bool, r: float) -> Path:
+    """A contour with its corners filled (`corners`, polygons): its own curves where it's unchanged,
+    and true arcs of radius r round them."""
+    # (a hair larger, to leave no slits along the edges they fill)
+    corners = shapely.unary_union([p.buffer(FINE / 20) for p in corners])
+    area = loop.area.difference(corners) if gap else loop.area.union(corners)
+    ccw = Polygon(loop.pts).exterior.is_ccw
+    out, meant = Path(), [orient(g, 1.0 if ccw else -1.0) for g in shapely.get_parts(area)
+                         if g.geom_type == "Polygon" and g.area > 1e-6]
+    for g in meant:
+        for ring in (g.exterior, *(x for x in g.interiors if Polygon(x).area > 1e-3)):
+            segs = _refit_ring(loop, list(ring.coords)[:-1], r)
+            traced = _rings(Path(segs))[0] if segs else []
+            if len(traced) < 4 or not _same_area(shapely.make_valid(Polygon(traced)), Polygon(ring), 2 * FINE):
+                segs = None
+            # (not to be traced so: the same outline in fine straight edges)
+            out.segs += segs or _face_path(Polygon(ring)).segs
+    return out
+
+
+def _refit_ring(loop: _Loop, pts: list, r: float) -> list | None:
+    """One ring of a contour with its corners filled as its own curves and arcs of radius r; None if
+    they can't be told apart."""
+    off = [d > 2 * FINE for d in shapely.distance(shapely.points(pts), loop.line)]
+    if not any(off):
+        return loop.sub.segs
+    first = next((i for i in range(len(pts)) if off[i] and not off[i - 1]), None)
+    if first is None:
+        return None
+    pts, off = pts[first:] + pts[:first], off[first:] + off[:first]
+    runs, i = [], 0   # the arcs: [(centre, first point, last point, its turn)] for each filled stretch
+    while i < len(pts):
+        if not off[i]:
+            i += 1
+            continue
+        end = i
+        while end < len(pts) and off[end]:
+            end += 1
+        arcs = _arcs(pts[i:end], r)
+        if arcs is None:
+            return None
+        runs.append(arcs)
+        i = end
+    whole, spans = loop.far[-1], []
+    for arcs in runs:   # where each stretch leaves the contour's own edge, and is back on it: as near its arc's centre as it gets
+        reach = 4 * math.sqrt(r * FINE) + 0.1
+        a = loop.near(arcs[0][0], loop.line.project(Point(arcs[0][1])), reach)
+        b = loop.near(arcs[-1][0], loop.line.project(Point(arcs[-1][2])), reach)
+        spans.append((a, b))
+    segs = [("M", *loop.point(spans[0][0]))]
+    for k, arcs in enumerate(runs):
+        end = loop.point(spans[k][1])
+        for n, (centre, _, last, turn) in enumerate(arcs):
+            segs += _arc(segs[-1][-2:], last if n < len(arcs) - 1 else end, centre, turn)
+        a, b = spans[k][1], spans[(k + 1) % len(spans)][0]
+        if 0.02 < (b - a) % whole < whole - 0.02:
+            segs += loop.between(a, b)
+            if k == len(runs) - 1:
+                segs[-1] = (*segs[-1][:-2], *segs[0][1:3])
+        elif k == len(runs) - 1:
+            segs[-1] = (*segs[-1][:-2], *segs[0][1:3])
+    return [*segs, ("Z",)]
+
+
+def _arcs(pts: list, r: float) -> list | None:
+    """Points along arcs of radius r, one after another, as [(centre, first, last, which way it turns)]."""
+    out, i = [], 0
+    while i < len(pts) - 1 or not out:
+        if len(pts) - i < 3:
+            return out or None   # (a point or two left over: the last arc's end is found from the contour)
+        for step in (8, 4, 2, 1):   # (far enough apart to be exact, near enough to be on one arc)
+            if i + 2 * step < len(pts) and (one := _through(pts, i, step, r)):
+                break
+        else:
+            return None
+        out.append(one)
+        i = pts.index(one[2], i)
+    return out
+
+
+def _through(pts: list, i: int, step: int, r: float) -> tuple | None:
+    """The arc of radius r through pts[i] and the points after it, as far as it goes (_arcs)."""
+    a, m, b = pts[i], pts[i + step], pts[i + 2 * step]
+    chord = math.dist(a, b)
+    if not 1e-9 < chord < 2 * r:
+        return None
+    side = 1.0 if (b[0] - a[0]) * (m[1] - a[1]) - (b[1] - a[1]) * (m[0] - a[0]) < 0 else -1.0
+    h = math.sqrt(r * r - chord * chord / 4) * side
+    centre = ((a[0] + b[0]) / 2 - (b[1] - a[1]) / chord * h, (a[1] + b[1]) / 2 + (b[0] - a[0]) / chord * h)
+    end = i
+    while end + 1 < len(pts) and abs(math.dist(pts[end + 1], centre) - r) < FINE:
+        end += 1
+    return (centre, a, pts[end], side) if end >= i + 2 * step else None
+
+
+def _arc(a, b, centre, turn: float) -> list[tuple]:
+    """An arc from a to b round a centre as curves, `turn` 1 for clockwise on the page (y down)."""
+    at = math.atan2(a[1] - centre[1], a[0] - centre[0])
+    by = (math.atan2(b[1] - centre[1], b[0] - centre[0]) - at) * turn % (2 * math.pi)
+    if by > 1.9 * math.pi:   # (the ends all but the same)
+        return [("L", *b)]
+    n = max(1, math.ceil(by / (math.pi / 4) - 1e-9))
+    ra, rb = math.dist(a, centre), math.dist(b, centre)
+    k, out, was = 4 / 3 * math.tan(by / n / 4) * turn, [], a
+    for i in range(1, n + 1):
+        w, radius = at + turn * by * i / n, ra + (rb - ra) * i / n
+        to = b if i == n else (centre[0] + radius * math.cos(w), centre[1] + radius * math.sin(w))
+        out.append(("C", was[0] - k * (was[1] - centre[1]), was[1] + k * (was[0] - centre[0]),
+                    to[0] + k * (to[1] - centre[1]), to[1] - k * (to[0] - centre[0]), *to))
+        was = to
+    return out

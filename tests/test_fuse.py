@@ -3,6 +3,7 @@ editor and every export, while they stay objects of their own."""
 import copy
 import io
 import json
+import math
 import re
 import zipfile
 
@@ -110,7 +111,6 @@ def test_touching_shapes_have_no_seam():
     ring, = rings(fuse.fused([box("a", 10, 10), box("b", 50, 10)]))
     assert len(ring.exterior.coords) == 5 and ring.bounds == pytest.approx((10, 10, 90, 40), abs=1e-6)
     # Side by side but turned, where the numbers don't come out exactly
-    import math
     c, s = math.cos(math.radians(30)), math.sin(math.radians(30))
     one = box("a", 40, 40, 30, 20, rot=30)
     two = box("b", 40 + 30 * c, 40 + 30 * s, 30, 20, rot=30)
@@ -323,3 +323,103 @@ def test_powerpoint_gets_a_see_through_look_as_it_is(look, deg, cache, tmp_path)
     with Image.open(tmp_path / "out.png") as a, Image.open(tmp_path / "back.png") as b:
         off = ImageChops.difference(a.convert("RGB"), b.convert("RGB")).convert("L")
     assert sum(off.histogram()[60:]) == 0
+
+
+# Round joins (fuse_round) -----------------------------------------------------------------------
+
+
+def whole(shape):
+    """A fused shape's area on the page, its gaps left out."""
+    out = Polygon()
+    for ring in sorted(rings(shape), key=lambda p: -p.area):
+        out = out.symmetric_difference(ring)
+    return out
+
+
+CORNER = 1 - math.pi / 4   # what an arc of radius 1 adds in a square corner
+
+
+def test_joins_are_sharp_unless_rounded():
+    for radius in (None, 0, -1, float("nan"), "2"):
+        assert fuse.fused(mix(), radius) == fuse.fused(mix())
+    assert repr(paths(group(*mix(), fuse_round=0))) == repr(paths(group(*mix())))
+    assert repr(paths(group(*mix(), fuse_round=2))) != repr(paths(group(*mix())))
+
+
+@pytest.mark.parametrize("r", [0.3, 2, 8])
+def test_a_join_is_an_arc_and_the_rest_stays(r):
+    plus = [box("a", 20, 50, 100, 10), box("b", 60, 10, 10, 100)]
+    sharp, soft = fuse.fused(plus), fuse.fused(plus, r)
+    was, now = whole(sharp), whole(soft)
+    assert soft["frame"] == sharp["frame"] and soft["stroke"] == sharp["stroke"]
+    # Four square corners filled by just what an arc of radius r leaves of them, and nothing lost (rings()
+    # reads an arc in straight edges up to 0.002 pt off it)
+    assert now.area - was.area == pytest.approx(4 * CORNER * r * r, abs=0.002 * 2 * math.pi * r) and was.difference(now).area < 0.001
+    for x, y in ((60, 50), (70, 50), (60, 60), (70, 60)):
+        centre = Point(x + (r if x == 70 else -r), y + (r if y == 60 else -r))
+        assert now.exterior.distance(centre) == pytest.approx(r, abs=0.003)
+        assert now.exterior.intersection(centre.buffer(r * 1.02)).length == pytest.approx(r * math.pi / 2, rel=0.3)
+    # as curves, not fine straight edges: each arc in two; the outer corners are the same points
+    cmds = soft["path"]["subpaths"][0]["cmds"]
+    assert [c[0] for c in cmds].count("C") == 8 and len(cmds) == len(sharp["path"]["subpaths"][0]["cmds"]) + 9
+    ends = {(round(c[-2] + 20, 3), round(c[-1] + 10, 3)) for c in cmds if c[0] != "Z"}
+    assert {(20, 50), (20, 60), (120, 50), (120, 60), (60, 10), (70, 10), (60, 110), (70, 110)} <= ends
+
+
+def test_an_objects_own_corners_stay_sharp():
+    # The arrow's head keeps the corners behind it; only where the line and arrow run into the box is it round
+    was, now = whole(fuse.fused(mix())), whole(fuse.fused(mix(), 2))
+    added = now.difference(was.buffer(0.003))
+    assert now.area - was.area == pytest.approx(4 * CORNER * 4, abs=0.03)
+    assert added.bounds[0] > 45 and added.bounds[2] < 95
+    # A star's inward corners are its own too
+    star = [box("s", 40, 20, 60, 60, geom="star5"), line("l", (70, 50), (70, 110), width=3)]
+    was, now = whole(fuse.fused(star)), whole(fuse.fused(star, 1))
+    assert now.difference(was.buffer(0.003)).bounds[1] > 55
+    # Two that don't touch aren't joined, however large the radius, nor a dashed line's dashes
+    for items in ([box("a", 10, 10), box("b", 53, 10)], [line("d", (10, 60), (150, 60), stroke=stroke(4, dash="dash")), box("b", 60, 45)]):
+        assert fuse.fused(items, 20) == fuse.fused(items)
+
+
+def test_a_radius_too_large_is_safe():
+    square = [box("a", 10, 10, 60, 8), box("b", 10, 24, 60, 8), box("c", 10, 10, 8, 22), box("d", 62, 10, 8, 22)]
+    for items in (mix(), square, [box("a", 10, 10, 10, 60), line("p", (15, 20), (100, 20)), line("q", (15, 30), (100, 30))]):
+        was = whole(fuse.fused(items))
+        for r in (0.001, 5, 40, 72, 1e9):
+            now = whole(fuse.fused(items, r))
+            # Nothing of the objects goes, nothing sticks out of them, and the gap they enclose stays
+            assert was.difference(now).area < 0.3 and now.difference(was.convex_hull).area < 0.3
+            assert len(now.interiors) == len(was.interiors)
+    # A gap 6 pt high takes the largest of r, r/2, r/4... that fits, here 2 of 8
+    gap = Polygon(whole(fuse.fused(square, 8)).interiors[0])
+    assert 44 * 6 - gap.area == pytest.approx(4 * CORNER * 4, abs=0.002 * 4 * math.pi)
+
+
+@pytest.mark.parametrize("deg", [31, 90])
+def test_round_joins_turn_with_the_group(deg):
+    now, m = turned(mix(), deg)
+    was, is_ = paths(group(*mix(), fuse_round=3)), paths(group(*now, fuse_round=3))
+    for a, b in zip(was, is_):
+        assert [s[0] for s in a.path.segs] == [s[0] for s in b.path.segs]
+        for s, t in zip(a.path.transformed(m).segs, b.path.segs):
+            assert t[1:] == pytest.approx(s[1:], abs=2e-3)
+
+
+def test_round_joins_in_every_export_and_copy(cache, tmp_path):
+    doc = page_with(group(*mix(), fuse_round=3))
+    assert not export_document(doc, str(tmp_path / "out"), formats=("svg", "pdf", "png", "pptx"), dpi=288, transparent=False, cache=cache).get("errors")
+    path = re.sub(r"\s+", "", paths(doc["pages"][0]["items"][0])[0].path.to_svg(3))
+    assert path in re.sub(r"\s+", "", (tmp_path / "out.svg").read_text())
+    with zipfile.ZipFile(tmp_path / "out.pptx") as z:
+        slide = etree.fromstring(z.read("ppt/slides/slide1.xml"))
+    shape, = slide.iter(f"{A}custGeom")
+    arcs = path.count("C")
+    assert len(list(shape.iter(f"{A}cubicBezTo"))) == arcs > 8
+    data, _ = write_gvml(doc, doc["pages"][0], doc["pages"][0]["items"], cache)
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        assert sum(z.read(n).count(b"<a:cubicBezTo>") for n in z.namelist() if n.endswith(".xml")) == arcs
+    # Just outside the sharp corner, at (49.5, 57.3), it's the fill now
+    with Image.open(tmp_path / "out.png") as im:
+        assert im.convert("RGB").getpixel((int(49.4 * 4), int(57.3 * 4))) == (255, 215, 0)
+    docfile.save(doc, str(tmp_path / "f.mff"), cache)
+    assert docfile.load(str(tmp_path / "f.mff"), cache)["pages"][0]["items"] == doc["pages"][0]["items"]
