@@ -215,6 +215,8 @@ export const inspector = {
       const radius = numField("Radius", radii.find(Boolean) || this.app.prefs.fuse_round || ROUND_START, "pt", (v) => this.app.roundJoins(true, v),
         { min: 0.1, max: ROUND_MAX, step: 0.5, mixed: some && mixed });
       radius.classList.add("fuse-radius");
+      radius.querySelector("label").remove();   // (the tick box's words name it too, so both fit a narrow panel whole)
+      radius.querySelector("input").setAttribute("aria-label", "Radius of the round joins");
       for (const el of [tick, radius]) { el.dataset.tipName = "Round joins"; el.dataset.tipDesc = ROUND_TIP; }
       if (!some) radius.querySelector("input").disabled = true;
       round = h("div", { class: "fuse-round" }, tick, radius);

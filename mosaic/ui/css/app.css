@@ -692,10 +692,9 @@ body.eyedropping.eyedrop-busy .stage, body.eyedropping.eyedrop-busy .stage * { c
 /* Isolation mode: the rest of the page faded while a group is edited inside, and a note naming it */
 .outside-scope { opacity: 0.3; }
 /* Round joins, under Fuse outlines: its tick box, and the radius beside it */
-.fuse-round { display: flex; align-items: center; gap: calc(0.5 * var(--fit)); padding-left: clamp(0rem, 100cqw - 14.8rem, 1.35rem); }   /* (its indent given up in a narrow panel) */
-.fuse-round .fuse-radius { flex: none; flex-direction: row; align-items: center; gap: calc(0.35 * var(--fit)); margin: 0; }
-.fuse-round .fuse-radius label { margin: 0; }
-.fuse-round .fuse-radius input { width: clamp(3.6rem, 100cqw - 13rem, 4.3rem); padding-left: 0.3rem; }   /* (12.5 to be read whole) */
+.fuse-round { display: flex; align-items: center; gap: calc(0.4 * var(--fit)); padding-left: clamp(0rem, 100cqw - 15.3rem, 1.35rem); }   /* (less of an indent in a narrow panel) */
+.fuse-round .fuse-radius { flex: none; margin: 0; }
+.fuse-round .fuse-radius input { flex: none; width: 4.8rem; }   /* (22.75 to be read whole) */
 /* Fused outlines (fuse.js): an object drawn in its group's merged outline shows only its text */
 .fused-part > :not(text) { display: none; }
 .scope-note { position: absolute; top: 0.6rem; left: 0.6rem; z-index: 3; display: flex; gap: 0.6rem; align-items: center;

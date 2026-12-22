@@ -2373,7 +2373,7 @@ async function fitTextChecks(app) {
     return tops.length;
   };
   const name = (el) => `${el.className || el.tagName.toLowerCase()} ${el.textContent.trim().slice(0, 30)}`;
-  const kinds = [["page", []], ["shape", ["ftS"]], ["line", ["ftL"]], ["text", ["ftT"]], ["several", ["ftS", "ftL", "ftT"]], ["fused", fused]];   // (fused: with its Round joins and Radius in a row)
+  const kinds = [["page", []], ["shape", ["ftS"]], ["line", ["ftL"]], ["text", ["ftT"]], ["several", ["ftS", "ftL", "ftT"]], ["fused", fused]];   // (fused: with its Round joins and their radius in a row)
   // Every label there is, by kind, tab and place in it: its size at a width
   const measure = async () => {
     const got = new Map(), bad = [];
@@ -2384,6 +2384,9 @@ async function fitTextChecks(app) {
       for (const tab of tabs.length ? tabs : [null]) {
         if (tab) document.getElementById(tab).click();
         for (const d of right.querySelectorAll("details")) d.open = true;
+        const radius = right.querySelector(".fuse-round input[type=number]"), join = right.querySelector(".fuse-round label");
+        if (kind === "fused" && (!radius || join.hasAttribute("data-cut") || radius.scrollWidth > radius.clientWidth
+          || radius.closest(".with-unit").getBoundingClientRect().right > right.querySelector(".fuse-strip").getBoundingClientRect().right + 0.6)) bad.push("Round joins or its radius cut off");
         for (const f of splitters.fits) f.now();   // (as the panel's change makes it, waited for elsewhere: a hidden window draws no frames)
         shown(right).forEach((el, i) => {
           got.set(`${kind} ${tab} ${i}`, size(el));
