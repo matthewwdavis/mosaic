@@ -8,7 +8,7 @@
 // the list and place it goes in (`list`, `before`: an object of it).
 import { apply, clone, invert, itemBBox, frameMatrix, luminance, parseHex } from "./util.js";
 import * as geo from "./calloutgeom.js";
-import { FADE, MARGIN, endOf, isCallout, placeOnItem, radiusOf } from "./callout.js";
+import { FADE, MARGIN, drawCopy, endOf, fitMargins, isCallout, newCallout, placeOnItem, radiusOf } from "./callout.js";
 
 const JOINED = 1.3;      // line ends this near each other are one corner (pt)
 const LANDS = 2.6;       // a line's end this near a frame's side lands on it
@@ -22,6 +22,8 @@ const words = (it) => it.text?.paragraphs?.some((p) => p.runs?.some((r) => r.t))
 const solid = (it) => !!it.fill && !it.fill.gradient && (it.fill.opacity ?? 1) > 0.98;
 const white = (it) => solid(it) && luminance(parseHex(it.fill.color) || "#000000") > 0.97;
 const seen = (it) => !!it.fill && (it.fill.opacity ?? 1) > 0;
+const blank = (it) => it.type === "line" && !it.outline && luminance(parseHex(it.stroke?.color) || "#000000") > 0.97;   // (white, drawn to hide something or to close an area)
+const twin = (a, b) => a.frame.every((v, i) => Math.abs(v - b.frame[i]) < 1) && Math.abs((a.rot || 0) - (b.rot || 0)) < 0.1;
 
 // Every object that isn't a group: {it, list (it's in), groups (round it, outermost first)}
 function leaves(items, groups = [], out = []) {
@@ -43,10 +45,11 @@ const framed = (it) => it.type === "shape" && ["rect", "roundRect", "ellipse"].i
 
 // The ways lines run from a frame: from every line end on it, along the lines joined on, until they end or
 // meet another's
-function waysFrom(frame, lines) {
+function waysFrom(frame, lines, others) {
   const ends = lines.flatMap(({ it }) => [[it.points[0], it, false], [it.points[it.points.length - 1], it, true]]);
   const lands = (p) => onBox(frame, p).d <= LANDS;
-  const starts = ends.filter(([p, it, last]) => lands(p) && !lands(last ? it.points[0] : it.points[it.points.length - 1]));
+  const nearest = (p) => others.every((o) => onBox(o, p).d > onBox(frame, p).d - 0.3);   // (frames side by side: each line goes to the one it touches)
+  const starts = ends.filter(([p, it, last]) => lands(p) && nearest(p) && !lands(last ? it.points[0] : it.points[it.points.length - 1]));
   return starts.map(([, line, last]) => {
     const points = last ? [...line.points].reverse() : [...line.points], uses = [line];
     for (;;) {
@@ -60,27 +63,33 @@ function waysFrom(frame, lines) {
     return { points, uses };
   });
 }
-// A corner where the two ways meet: where each goes on along the other's line, it's cut there
+// Where the two ways meet, each going on along the other's lines from there: as far along one as the other
 function meet(a, b) {
+  let best = null;
   for (const [i, p] of a.points.entries()) for (const [j, q] of b.points.entries()) {
-    if (i && j && dist(p, q) <= JOINED) return [i, j, mid(p, q)];
+    if (i && j && dist(p, q) <= JOINED && (!best || Math.abs(i - j) < Math.abs(best[0] - best[1]))) best = [i, j, mid(p, q)];
   }
-  return null;
+  return best;
 }
 
 export function adoptFlares(items, ids) {
   const all = leaves(items), chosen = all.filter(({ it, groups }) => ids.has(it.id) || groups.some((g) => ids.has(g.id)));
-  const lines = chosen.filter(({ it }) => straight(it)), found = [], taken = new Set();
+  const lines = chosen.filter(({ it }) => straight(it) && !blank(it)), found = [], taken = new Set();
   // The largest frames first: a frame round one panel in a framed row goes with the row's
   const frames = chosen.filter(({ it }) => framed(it)).sort((a, b) => b.it.frame[2] * b.it.frame[3] - a.it.frame[2] * a.it.frame[3]);
   for (const f of frames) {
     if (taken.has(f.it.id)) continue;
-    const one = flareTo(f, lines.filter(({ it }) => !taken.has(it.id)), chosen.filter(({ it }) => !taken.has(it.id)), all, items);
+    const one = flareTo(f, lines.filter(({ it }) => !taken.has(it.id)), chosen.filter(({ it }) => !taken.has(it.id)), all, items, frames.map(({ it }) => it).filter((it) => it !== f.it && !twin(it, f.it)));
     if (!one) continue;
     found.push(one);
     for (const id of one.uses) taken.add(id);
   }
-  if (!found.length) { const one = between(lines, all, items); if (one) found.push(one); }
+  for (;;) {
+    const one = between(lines.filter(({ it }) => !taken.has(it.id)), all);
+    if (!one) break;
+    found.push(one);
+    for (const id of one.uses) taken.add(id);
+  }
   return found;
 }
 
@@ -109,9 +118,32 @@ function sourceOf(p, q, ticks, target, all, not) {
   return { on: [], seen: level ? geo.box([Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.abs(p[0] - q[0]), Math.abs(p[1] - q[1])]) : geo.box([c[0] - len / 2, c[1], len, 0], 0, turn) };
 }
 
+// The line a frame drawn more than once shows, top first: the widest in one colour; one under it in another
+// colour, that shows on both sides of it, is its outline
+function lookOver([top, ...under]) {
+  const look = { stroke: clone(top.stroke), outline: clone(top.outline || null) };
+  for (const it of under) {
+    if (it.outline || look.outline || it.stroke.width <= look.stroke.width + 0.01) continue;
+    if ((parseHex(it.stroke.color) || "") === (parseHex(look.stroke.color) || "")) look.stroke = clone(it.stroke);
+    else look.outline = { color: it.stroke.color, width: (it.stroke.width - look.stroke.width) / 2, opacity: it.stroke.opacity ?? 1, type: "both_filled" };
+  }
+  return look;
+}
+
+// Where lines drawn by hand leave a picture or a bracket, as shares of its side, where that's not where mosaic
+// would have them (null: it is)
+function ownPlaces(e, side, auto, hand, m) {
+  if (side === null) return null;
+  const out = hand.map((q, k) => {
+    const share = Math.round(geo.shareAt(e, side, q, m, false) * 1e5) / 1e5, off = dist(auto[k], q);
+    return off > AUTO && dist(geo.placeAt(e, side, share, m, false).p, q) < off - 0.3 ? share : null;
+  });
+  return out.some((v) => v !== null) ? out : null;
+}
+
 // The flare to one frame, if two lines go to it
-function flareTo(f, lines, chosen, all, items) {
-  const frame = f.it, ways = waysFrom(frame, lines);
+function flareTo(f, lines, chosen, all, items, others) {
+  const frame = f.it, ways = waysFrom(frame, lines, others);
   if (ways.length < 2) return null;
   // The two furthest apart where they land (others are lines of its own)
   let pair = null;
@@ -132,9 +164,10 @@ function flareTo(f, lines, chosen, all, items) {
   const style = lines.find(({ it }) => it.id === a.uses[0].id).it;
 
   // Its frame: the same one drawn again is the look on top; its fill, whichever has one
-  const again = chosen.filter(({ it }) => it !== frame && framed(it) && it.frame.every((v, i) => Math.abs(v - frame.frame[i]) < 1) && Math.abs((it.rot || 0) - (frame.rot || 0)) < 0.1);
-  const top = [f, ...again].sort((x, y) => all.indexOf(y) - all.indexOf(x)).find(({ it }) => it.stroke).it, filled = [f, ...again].map(({ it }) => it).findLast(seen);
+  const again = chosen.filter(({ it }) => it !== frame && framed(it) && twin(it, frame));
+  const top = lookOver([f, ...again].sort((x, y) => all.indexOf(y) - all.indexOf(x)).map(({ it }) => it)), filled = [f, ...again].map(({ it }) => it).findLast(seen);
   again.forEach(({ it }) => uses.add(it.id));
+  chosen.filter(({ it }) => blank(it) && [it.points[0], it.points[it.points.length - 1]].every((p) => [...a.points, ...b.points, ...(ticks || []).flatMap((k) => k.points)].some((q) => dist(p, q) <= JOINED))).forEach(({ it }) => uses.add(it.id));
   const rot = frame.rot || 0, r = radiusOf(frame), [w, h] = frame.frame.slice(2);
   let box = [...frame.frame], end = frame.geom === "ellipse" ? geo.oval(box, rot) : geo.box(box, r, rot);
   const starts = [a, b].map((x) => x.points[x.points.length - 1]), far = dist(...starts) <= 1.5 ? geo.point(...mid(...starts)) : null;
@@ -148,7 +181,7 @@ function flareTo(f, lines, chosen, all, items) {
     for (const s of side === null ? [0, 1, 2, 3] : [side, 0, 1, 2, 3]) {
       const depth = inner.map(({ x, y }) => [y, w - x, h - y, x][s]), beside = inner.every(({ x, y }) => (s % 2 ? Math.min(Math.abs(y), Math.abs(h - y)) : Math.min(Math.abs(x), Math.abs(w - x))) < LANDS);
       const split = s % 2 ? (inner[0].y - h / 2) * (inner[1].y - h / 2) < 0 : (inner[0].x - w / 2) * (inner[1].x - w / 2) < 0;
-      if (beside && split && Math.abs(depth[0] - depth[1]) < 2 && Math.min(...depth) > r + 2) {
+      if (beside && split && Math.abs(depth[0] - depth[1]) < 2 && Math.min(...depth) > r + 2 && Math.max(...depth) < (s % 2 ? w : h) / 2) {
         const d = (depth[0] + depth[1]) / 2, [l, t, rt, bt] = [s === 3 ? d : 0, s === 0 ? d : 0, s === 1 ? d : 0, s === 2 ? d : 0];
         const c = apply(frameMatrix(box, rot), l + (w - l - rt) / 2, t + (h - t - bt) / 2);
         box = [c[0] - (w - l - rt) / 2, c[1] - (h - t - bt) / 2, w - l - rt, h - t - bt];
@@ -164,7 +197,7 @@ function flareTo(f, lines, chosen, all, items) {
   const [x0, y0, x1, y1] = itemBBox(frame), within = (q, pad) => q[0] >= x0 - pad && q[1] >= y0 - pad && q[2] <= x1 + pad && q[3] <= y1 + pad;
   const covers = chosen.filter(({ it }) => it.type === "shape" && !it.stroke && !it.textbox && !words(it) && it.geom !== "region" && white(it) && within(itemBBox(it), 5));
   const drawnBy = new Set([...uses]), areas = chosen.filter(({ it }) => it.type === "shape" && !it.stroke && !it.textbox && !words(it) && !covers.some((c) => c.it === it)
-    && (it.geom === "region" ? (it.region?.items || []).some((id) => drawnBy.has(id)) : it.geom === "custom" && seen(it) && liesBetween(it, starts, lands)));
+    && (it.geom === "region" ? (it.region?.items || []).some((id) => drawnBy.has(id)) && (!seen(it) || liesBetween(it, starts, lands)) : it.geom === "custom" && seen(it) && liesBetween(it, starts, lands)));
   const fused = [...f.groups].reverse().find((g) => g.fuse), opens = fused && filled && areas.some(({ it, groups }) => it.geom === "region" && seen(it) && groups.includes(fused));
   const hidden = side !== null && covers.length > 0 && hides(covers.map(({ it }) => itemBBox(it)), end, side);
   const open = trimmed || !!opens || hidden;
@@ -181,24 +214,39 @@ function flareTo(f, lines, chosen, all, items) {
     Object.assign(set, { shape: "bent", bend: (dot(mid(...knees), m) - near) / (away - near || 1), opening: Math.max(across[0] - across[1], 0), shift: dot(s.c, left) - (across[0] + across[1]) / 2 });
     for (const k of ["bend", "opening", "shift"]) set[k] = Math.round(set[k] * 1e4) / 1e4;
   } else set.shape = "straight";
+  const auto = geo.between(s, end, set, { open });
+  if (from.on.length && !from.at && !far) {
+    const leave = ownPlaces(s, auto.sides.s, auto.lines.map((l) => l.from.p), [la, lb].map((x) => x.points[x.points.length - 1]), m);
+    if (leave) set.leave = leave;
+  }
   if (trimmed) set.land = [0, 1];
   else {
-    const auto = geo.between(s, end, set, { open }), hand = [la, lb].map((x, k) => (dist(auto.lines[k].to.p, x.points[0]) <= AUTO ? null
+    const hand = [la, lb].map((x, k) => (dist(auto.lines[k].to.p, x.points[0]) <= AUTO ? null
       : Math.round(geo.shareAt(end, auto.sides.t, x.points[0], m, true) * 1e5) / 1e5));
     if (hand.some((v) => v !== null)) set.land = hand;
   }
 
-  // The list it goes in: the frame's, or, where that's a group of its pieces alone, the one round it
-  let { list, groups } = f;
-  groups = [...groups];
-  while (groups.length && leaves(groups[groups.length - 1].items).every(({ it }) => uses.has(it.id))) {
-    groups.pop();
-    list = groups.length ? groups[groups.length - 1].items : items;
-  }
+  // The list it goes in: the innermost one all its pieces are in
+  const round1 = chosen.filter(({ it }) => uses.has(it.id)).map(({ groups }) => groups);
+  let deep = 0;
+  while (round1.every((g) => g[deep] && g[deep] === round1[0][deep])) deep++;
+  while (deep && leaves([round1[0][deep - 1]]).every(({ it }) => uses.has(it.id))) deep--;   // (not a group with nothing else in it)
+  const groups = round1[0].slice(0, deep), list = deep ? groups[deep - 1].items : items;
   const mine = (it) => (it.type === "group" ? leaves([it]).some((x) => uses.has(x.it.id)) : uses.has(it.id));
-  const lowest = list.find(mine);
-  // The panels in the frame, and how far outside them it is: it follows them from now on
-  const put = (it) => itemBBox(it), inside = list.filter((it) => !mine(it) && !it.hidden && !isCallout(it) && !from.on.includes(it.id) && !it.callout_of && inBox(put(it), box, rot));
+  // White shapes left under it (they hide something else too) stay under it, as they were under its lines
+  let lowest = list.find(mine);
+  // The panels in the frame, and how far outside them it is: it follows them from now on. (A group of the
+  // callout's pieces alone has its panels in the list that group is in; a group with some of its pieces in it
+  // is framed as what's left of it)
+  const left1 = (it) => { if (it.type !== "group" || !mine(it)) return uses.has(it.id) ? null : it; const items = it.items.map(left1).filter(Boolean); return items.length ? { ...it, items } : null; };
+  const lists = [list, ...groups.slice(0, -1).map((g) => g.items).reverse(), ...(deep ? [items] : [])], not = new Set([...from.on, ...groups.map((g) => g.id)]);
+  const inside = lists.map((l) => l.map((it) => (it.hidden || it.geom === "region" || isCallout(it) || it.callout_of || not.has(it.id) ? null : left1(it)))
+    .filter((it) => it && inBox(itemBBox(it), box, rot))).find((l) => l.length) || [];
+  for (const { it } of chosen) {
+    const at = list.indexOf(it), next = list.find((o, i) => i > at && mine(o)), b = itemBBox(it);
+    if (at < list.indexOf(lowest) || uses.has(it.id) || !next || it.type !== "shape" || it.stroke || !white(it) || b[2] < x0 || b[0] > x1 || b[3] < y0 || b[1] > y1) continue;
+    if (!inside.some((o) => { const i = list.findIndex((k) => k.id === o.id); return i >= 0 && i < list.indexOf(next); })) lowest = next;
+  }
   const to = { on: inside.map((it) => it.id), frame: box, rot };
   const line = { stroke: clone(style.stroke), ...(style.outline ? { outline: clone(style.outline) } : {}) };
   const edge = { stroke: clone(top.stroke), ...(top.outline ? { outline: clone(top.outline) } : {}) };
@@ -229,9 +277,23 @@ function inBox(b, frame, rot) {
   const m = invert(frameMatrix(frame, rot));
   return [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]].every((p) => { const [x, y] = apply(m, ...p); return x >= -0.6 && y >= -0.6 && x <= frame[2] + 0.6 && y <= frame[3] + 0.6; });
 }
+// A fill's box, without the ends of a fade that are white, or can't be seen
+function shownBox(it) {
+  const b = itemBBox(it), g = it.fill?.gradient, turn = ((((g?.angle || 0) + (it.geom === "region" ? 0 : it.rot || 0)) % 360) + 360) % 360;
+  if (!g || g.type === "radial" || Math.abs(turn - Math.round(turn / 90) * 90) > 1) return b;
+  const stops = [...g.stops].sort((p, q) => p.pos - q.pos), none = (st) => (st.opacity ?? 1) < 0.01 || luminance(parseHex(st.color) || "#000000") > 0.97;
+  const first = stops.findIndex((st) => !none(st)), last = stops.findLastIndex((st) => !none(st));
+  if (first < 0) return b;
+  let [lo, hi] = [first ? stops[first - 1].pos : 0, last < stops.length - 1 ? stops[last + 1].pos : 1];
+  if (turn > 135 && turn < 315) [lo, hi] = [1 - hi, 1 - lo];
+  const i = Math.round(turn / 90) % 2, size = b[i + 2] - b[i], out = [...b];
+  out[i] = b[i] + lo * size;
+  out[i + 2] = b[i] + hi * size;
+  return out;
+}
 // Whether a fill lies in the area the lines go round
 function liesBetween(it, starts, lands) {
-  const pts = [...starts, ...lands], b = itemBBox(it), xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  const pts = [...starts, ...lands], b = shownBox(it), xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
   const box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], [ix, iy] = [0, 1].map((i) => Math.min(b[i + 2], box[i + 2]) - Math.max(b[i], box[i]));
   if (ix < 0 || iy < -1) return false;
   const c = [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
@@ -248,7 +310,7 @@ function hides(boxes, end, side) {
 }
 
 // Two lines between two objects, from corner to corner (a picture and a bracket, say): lines alone, no frame
-function between(lines, all, items) {
+function between(lines, all) {
   const ends = all.filter(({ it }) => it.type !== "line" && it.geom !== "region").map((x) => ({ ...x, e: endOf(x.it) })).filter((x) => x.e);
   for (const a of lines) for (const b of lines) {
     if (all.indexOf(a) >= all.indexOf(b) || a.it.points.length !== 2 || b.it.points.length !== 2) continue;
@@ -259,13 +321,56 @@ function between(lines, all, items) {
       const [one, two] = [at(s, p), at(t, q)];
       if (!one || !two || one.it === two.it) continue;
       const [from, to] = size(boxOf(one)) >= size(boxOf(two)) ? [one, two] : [two, one], look = { stroke: clone(a.it.stroke), ...(a.it.outline ? { outline: clone(a.it.outline) } : {}) };
-      return { spec: { from: { on: [from.it.id] }, to: { on: [to.it.id] } }, uses: new Set([a.it.id, b.it.id]), list: a.list, before: a.it, set: { shape: "straight" }, inside: [to.it], area: null, bare: true,
+      const g = geo.between(from.e, geo.box(geo.frameOf(to.e)), { shape: "straight" }), set = { shape: "straight" };
+      if (!g.ok) continue;
+      const start = from === one ? [s, p] : [t, q], left = [g.m[1], -g.m[0]], hand = dot(start[0], left) >= dot(start[1], left) ? start : [start[1], start[0]];
+      const leave = ownPlaces(from.e, g.sides.s, g.lines.map((l) => l.from.p), hand, g.m);
+      if (leave) set.leave = leave;
+      return { spec: { from: { on: [from.it.id] }, to: { on: [to.it.id] } }, uses: new Set([a.it.id, b.it.id]), list: a.list, before: a.it, set, inside: [to.it], area: null, bare: true,
         look: { from: { mark: "none" }, to: { r: 0, margin: 0 }, lines: { shape: "straight", run: "near" }, area: { show: false }, parts: { line1: look, line2: clone(look) }, join: { fuse: false } } };
     }
   }
   return null;
 }
 const boxOf = ({ e }) => ({ frame: geo.frameOf(e) });
+
+// Those callouts put in the place of their pieces, in a page's objects: {made: the callouts, gone: the pieces' ids}
+export function takeOver(items, ids) {
+  const found = adoptFlares(items, ids), gone = new Set(found.flatMap((f) => [...f.uses])), made = [];
+  for (const f of found) {
+    const g = takeIn(f, items);
+    f.list.splice(Math.max(f.list.indexOf(f.before), 0), 0, g);
+    removeAll(items, f.uses);
+    made.push(g);
+  }
+  return { made, gone };
+}
+// A callout found among objects drawn by hand (adoptFlares), as a group ready to be drawn. Its fade is made
+// to look over its new area as it did over the old one, whose box was another
+function takeIn(f, items) {
+  const g = newCallout(f.spec, f.look), c = g.callout;
+  Object.assign(c.lines, f.set);
+  if (f.bare) { c.to.show = false; return g; }
+  if (f.inside.length) fitMargins(g, f.inside);
+  const fade = f.area?.fill?.gradient;
+  if (fade && fade.type !== "radial") {
+    const drawn = drawCopy(g, items), area = drawn.parts.find((it) => it.part === "area"), base = drawn.g.callout.area.angle;
+    const [x0, y0, x1, y1] = itemBBox(f.area), box = [x0, y0, x1 - x0, y1 - y0], angle = (((fade.angle || 0) + (f.area.geom === "region" ? 0 : f.area.rot || 0)) % 360 + 360) % 360;
+    let turn = ((angle - base) % 360 + 360) % 360, stops = area ? remapStops({ angle, stops: fade.stops }, box, area.frame) : fade.stops;
+    if (Math.abs(turn - 180) < 3) { stops = stops.map((st) => ({ ...st, pos: Math.round((1 - st.pos) * 1e4) / 1e4 })).reverse(); turn = 0; }   // (from its other end: the same fade)
+    if (turn < 3 || turn > 357) turn = 0;
+    c.kept.area.fill = { ...c.kept.area.fill, gradient: { ...fade, angle: (base + turn) % 360, scaled: false, stops } };
+    if (turn) c.area.turn = Math.round(turn * 1e4) / 1e4;
+  }
+  return g;
+}
+function removeAll(items, ids) {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const it = items[i];
+    if (ids.has(it.id)) items.splice(i, 1);
+    else if (it.type === "group" && !isCallout(it)) { removeAll(it.items, ids); if (!it.items.length) items.splice(i, 1); }
+  }
+}
 
 // A fade over one area (its box) as it is over another's, along the gradient's way: [stops, whether they
 // had to be made]. A stop past an end becomes the colour there

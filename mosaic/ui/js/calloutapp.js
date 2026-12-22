@@ -1,8 +1,8 @@
 // What the commands and the Callout panel do to callouts (methods of the app).
 import { rpc } from "./api.js";
 import { allRegions, canvas, detachRegion, findDeep, idsWithin } from "./canvas.js";
-import { PLAIN, calloutState, dissolve, drawCopy, endOf, isCallout, joinOf, lookOf, marksFor, newCallout, ownMatrix, placeCallout, radiusOf } from "./callout.js";
-import { adoptFlares, remapStops } from "./calloutadopt.js";
+import { PLAIN, calloutState, dissolve, fitMargins, isCallout, joinOf, lookOf, marksFor, newCallout, ownMatrix, placeCallout, radiusOf } from "./callout.js";
+import { adoptFlares, takeOver } from "./calloutadopt.js";
 import { isFrame } from "./callouttool.js";
 import * as geo from "./calloutgeom.js";
 import { inspector } from "./inspector.js";
@@ -43,7 +43,7 @@ export const calloutActions = {
     let look = this.calloutLook(), gone = null;
     if (to.adopt) {   // (a frame already round something: it becomes the callout's, looking as it did)
       const f = store.item(to.adopt), b = itemBBox(f), scope = store.scopeItems();
-      const on = scope.filter((it) => it !== f && !from.on.includes(it.id) && !isCallout(it) && !it.hidden && within(itemBBox(it), b)).map((it) => it.id);
+      const on = scope.filter((it) => it !== f && !from.on.includes(it.id) && !isCallout(it) && !it.hidden && it.geom !== "region" && within(itemBBox(it), b)).map((it) => it.id);
       to = { on, frame: [...f.frame], rot: f.rot || 0 };
       look = frameLook(look, f);
       gone = f.id;
@@ -52,7 +52,7 @@ export const calloutActions = {
     inspector.toCallout = true;   // (its panel comes into view)
     store.update("Callout", (doc) => {
       const list = store.container(doc);
-      if (gone) this.fitMargins(g, list);
+      if (gone) fitMargins(g, list);
       placeCallout(list, g);
       if (gone) list.splice(list.findIndex((it) => it.id === gone), 1);
     }, { select: [g.id] });
@@ -61,18 +61,6 @@ export const calloutActions = {
     announce(`Added a callout${n ? ` round ${n === 1 ? itemLabel(store.item(to.on[0]), store.doc) : plural(n, "object")}` : ", with an empty frame"}`
       + (ok ? "" : "; drag its frame off what it starts from to see the lines"));
     return g.id;
-  },
-  // A callout that takes an existing frame follows what's in it, as far inside it as it is
-  fitMargins(g, list) {
-    const { to } = g.callout, on = to.on.map((id) => list.find((it) => it.id === id)).filter(Boolean);
-    delete to.hand;
-    if (!on.length) return;
-    const back = invert([...rotated(to.rot)]), corners = on.flatMap((it) => { const b = itemBBox(it); return [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]]; });
-    if (to.rot) { to.hand = true; return; }   // (turned: it stays as it was drawn)
-    const xs = corners.map((p) => apply(back, ...p)[0]), ys = corners.map((p) => apply(back, ...p)[1]), [x, y, w, h] = to.frame;
-    // (as followCallouts measures them: lines by their points, not their widths)
-    const e = on.length === 1 ? endOf(on[0]) : null, box = e && e.k !== "point" && !e.rot ? geo.frameOf(e) : [Math.min(...xs), Math.min(...ys), Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)];
-    to.margin = [box[0] - x, box[1] - y, x + w - box[0] - box[2], y + h - box[1] - box[3]].map((v) => Math.round(v * 1e4) / 1e4);
   },
 
   // Make Callout: the callout drawn by hand among the selected objects as one that follows what it joins,
@@ -92,29 +80,23 @@ export const calloutActions = {
   // Callouts drawn by hand among objects, each as one live callout in the same place that looks the same;
   // null if there's none
   takeOver(sel) {
-    const found = adoptFlares(store.items(), new Set(sel.map((it) => it.id)));
-    if (!found.length) return null;
-    const scope = [...store.scope], made = [];
-    inspector.toCallout = found.length === 1;
+    const ids = new Set(sel.map((it) => it.id));
+    if (!adoptFlares(store.items(), ids).length) return null;
+    const scope = [...store.scope];
+    let got = null;
+    inspector.toCallout = true;
     store.update("Make callout", (doc) => {
       const items = doc.pages[store.pageIndex].items;
-      for (const f of found) {
-        const g = takeIn(f, items), list = items === f.list ? items : f.list;
-        list.splice(Math.max(list.indexOf(f.before), 0), 0, g);
-        removeAll(items, f.uses);
-        made.push(g);
-      }
+      got = takeOver(items, ids);
       // An area fill that followed one of the lines keeps its area
-      const gone = new Set(found.flatMap((f) => [...f.uses]));
-      for (const it of allRegions(items)) if ((it.region?.items || []).some((id) => gone.has(id))) detachRegion(it, canvas.els.get(it.id)?.regionPath);
+      for (const it of allRegions(items)) if ((it.region?.items || []).some((id) => got.gone.has(id))) detachRegion(it, canvas.els.get(it.id)?.regionPath);
     });
-    const here = new Set(store.scopeItems().map((it) => it.id));
+    const { made, gone } = got, here = new Set(store.scopeItems().map((it) => it.id));
     if (made.every((g) => here.has(g.id))) store.select(made.map((g) => g.id));
     else { store.setScope(scope); store.select(store.scopeItems().filter((it) => made.some((g) => idsWithin([it]).has(g.id))).map((it) => it.id)); }
     this.keepCalloutLook(made[0]);
-    const n = new Set(found.flatMap((f) => [...f.uses])).size;
-    announce(made.length === 1 ? `${plural(n, "object")} drawn by hand ${n === 1 ? "is" : "are"} one callout now, which follows what it joins`
-      : `${made.length} callouts, from ${plural(n, "object")} drawn by hand`);
+    announce(made.length === 1 ? `${plural(gone.size, "object")} drawn by hand ${gone.size === 1 ? "is" : "are"} one callout now, which follows what it joins`
+      : `${made.length} callouts, from ${plural(gone.size, "object")} drawn by hand`);
     return made.map((g) => g.id);
   },
 
@@ -132,9 +114,9 @@ export const calloutActions = {
   calloutTakeIn() {
     const g = this.calloutNow(), { to, from } = g.callout, round = { type: "shape", frame: to.frame, rot: to.rot || 0 }, b = itemBBox(round);
     const at = store.scopeItems().includes(g) ? store.scopeItems() : listOf(store.items(), g);
-    const on = at.filter((it) => it !== g && !it.hidden && !it.callout_of && !isCallout(it) && !from.on.includes(it.id) && within(itemBBox(it), b)).map((it) => it.id);
+    const on = at.filter((it) => it !== g && !it.hidden && !it.callout_of && it.geom !== "region" && !isCallout(it) && !from.on.includes(it.id) && within(itemBBox(it), b)).map((it) => it.id);
     if (!on.length) return announce("There’s nothing wholly inside the frame");
-    this.editCallout("Frame what’s inside", (k, it) => { k.to.on = on; this.fitMargins(it, at); });
+    this.editCallout("Frame what’s inside", (k, it) => { k.to.on = on; fitMargins(it, at); });
     announce(this.calloutNow().callout.to.hand ? `The frame is round ${plural(on.length, "object")}; turned as it is, it stays where it is` : `The frame follows the ${plural(on.length, "object")} in it`);
   },
   panelUnits() { return inspector.units(); },
@@ -193,7 +175,6 @@ export const calloutActions = {
   },
 };
 
-const rotated = (deg) => { const r = ((deg || 0) * Math.PI) / 180; return [Math.cos(r), Math.sin(r), -Math.sin(r), Math.cos(r), 0, 0]; };
 const within = (a, b, pad = 1) => a[0] >= b[0] - pad && a[1] >= b[1] - pad && a[2] <= b[2] + pad && a[3] <= b[3] + pad;
 // A look with an existing frame's own line, corners and fill
 function frameLook(look, f) {
@@ -204,30 +185,4 @@ function frameLook(look, f) {
   l.parts = { ...l.parts, frame: edge };
   if (f.fill && (f.fill.opacity ?? 1) > 0) { l.to.fill = true; l.parts.fill = { fill: clone(f.fill) }; }
   return l;
-}
-// A callout found among objects drawn by hand (adoptFlares), as a group ready to be drawn. Its fade is made
-// to look over its new area as it did over the old one, whose box was another
-export function takeIn(f, items) {
-  const g = newCallout(f.spec, f.look), c = g.callout;
-  Object.assign(c.lines, f.set);
-  if (f.bare) { c.to.show = false; return g; }
-  if (f.inside.length) calloutActions.fitMargins(g, f.inside);
-  const fade = f.area?.fill?.gradient;
-  if (fade && fade.type !== "radial") {
-    const drawn = drawCopy(g, items), area = drawn.parts.find((it) => it.part === "area"), base = drawn.g.callout.area.angle;
-    const [x0, y0, x1, y1] = itemBBox(f.area), box = [x0, y0, x1 - x0, y1 - y0], angle = (((fade.angle || 0) + (f.area.geom === "region" ? 0 : f.area.rot || 0)) % 360 + 360) % 360;
-    let turn = ((angle - base) % 360 + 360) % 360, stops = area ? remapStops({ angle, stops: fade.stops }, box, area.frame) : fade.stops;
-    if (Math.abs(turn - 180) < 3) { stops = stops.map((st) => ({ ...st, pos: Math.round((1 - st.pos) * 1e4) / 1e4 })).reverse(); turn = 0; }   // (from its other end: the same fade)
-    if (turn < 3 || turn > 357) turn = 0;
-    c.kept.area.fill = { ...c.kept.area.fill, gradient: { ...fade, angle: (base + turn) % 360, scaled: false, stops } };
-    if (turn) c.area.turn = Math.round(turn * 1e4) / 1e4;
-  }
-  return g;
-}
-function removeAll(items, ids) {
-  for (let i = items.length - 1; i >= 0; i--) {
-    const it = items[i];
-    if (ids.has(it.id)) items.splice(i, 1);
-    else if (it.type === "group" && !isCallout(it)) { removeAll(it.items, ids); if (!it.items.length) items.splice(i, 1); }
-  }
 }

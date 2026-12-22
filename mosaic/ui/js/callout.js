@@ -147,6 +147,19 @@ export function fitFrame(items, margin) {
   const c = apply(rotate(rot), (r - l) / 2, (b - t) / 2), [w1, h1] = [box[2] + l + r, box[3] + t + b];
   return { frame: [box[0] + box[2] / 2 + c[0] - w1 / 2, box[1] + box[3] / 2 + c[1] - h1 / 2, w1, h1].map(round), rot: round(rot) };
 }
+// A callout's frame, where it is, as one that follows what's in it: its margins as they are. `items`: the
+// objects to look for its panels in. A turned frame round them stays as it was put (fitFrame's are level,
+// or turned as the panels are)
+export function fitMargins(g, items) {
+  const { to } = g.callout, on = to.on.map((id) => items.find((it) => it.id === id)).filter(Boolean);
+  delete to.hand;
+  if (!on.length) return;
+  const fit = fitFrame(on, [0, 0, 0, 0]);
+  if (!fit || !near(fit.rot, to.rot || 0, 0.01)) { to.hand = true; return; }
+  const c = [to.frame[0] + to.frame[2] / 2, to.frame[1] + to.frame[3] / 2], [x, y, w, h] = fit.frame, d = apply(rotate(-fit.rot), x + w / 2 - c[0], y + h / 2 - c[1]);
+  const [l, t] = [d[0] - w / 2 + to.frame[2] / 2, d[1] - h / 2 + to.frame[3] / 2];
+  to.margin = [l, t, to.frame[2] - w - l, to.frame[3] - h - t].map(round);
+}
 export const targetEnd = (to) => (to.shape === "oval" ? geo.oval(to.frame, to.rot || 0) : geo.box(to.frame, to.r || 0, to.rot || 0));
 
 // Carried along ---------------------------------------------------------------------------------------
@@ -308,7 +321,9 @@ function draw(g, find, beside) {
   const flat = { geom: "custom", rot: 0, flip_h: false, flip_v: false };
   const ways = b.ok ? b.lines.map(linePoints) : [], drawn = b.ok ? { ...b, lines: b.lines.map((l, i) => ({ ...l, way: ways[i].way })) } : null;
   if (b.ok && c.area.show !== false) {
-    fadeAlong(c.area, part("area", "shape", { ...flat, ...asPath(geo.areaPath(drawn, s, t), { fill: true, stroke: false }) }, { fill: FADE }), b.m);
+    // (from two ticks, the lines go on along them: so does the fill between)
+    const from1 = from.at ? [] : from.on.map(find).filter(Boolean), ticks = from1.length === 2 && from1.every((it) => it.type === "line" && it.points.length === 2) && !(from.gap > 0);
+    fadeAlong(c.area, part("area", "shape", { ...flat, ...asPath(geo.areaPath(drawn, s, t, ticks), { fill: true, stroke: false }) }, { fill: FADE }), b.m);
   }
   if (to.show !== false && to.fill) part("fill", "shape", { ...frameShape(to), stroke: null }, { fill: { color: "#ffffff", opacity: 1 } });
   const joined = [], over = [];

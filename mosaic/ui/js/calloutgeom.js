@@ -327,9 +327,10 @@ function back(p, way) {
   return out;
 }
 // The area between: down one line, along the target's near edge, back up the other and along the source
-export function areaPath(g, s, t) {
+// (over: round behind it, so the area goes over what it starts from: between two ticks)
+export function areaPath(g, s, t, over = false) {
   const [a, b] = g.lines;
-  return [["M", ...a.from.p], ...a.way, ...walk(t, a.to, b.to, false), ...back(b.from.p, b.way), ...walk(s, b.from, a.from, false), ["Z"]];
+  return [["M", ...a.from.p], ...a.way, ...walk(t, a.to, b.to, false), ...back(b.from.p, b.way), ...walk(s, b.from, a.from, over), ["Z"]];
 }
 // The lines and the frame opened between them, as one path: in along one line, round the frame the far
 // way, and back out along the other
