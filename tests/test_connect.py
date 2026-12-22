@@ -70,3 +70,59 @@ def test_the_engine_returns_connection_points(tmp_path, monkeypatch):
     dash_sites = res["l"]["sites"]
     assert dash_sites[0][0] == "d0s" and dash_sites[0][1:] == pytest.approx([0, 0])   # the first dash starts at the end
     assert dash_sites[-1][0].endswith("e") and dash_sites[-1][1:] == pytest.approx([100, 0])
+
+
+# A fused group's merged outline (fuse.outline): where line ends attach to it, on the page
+
+def fused(*items, **kw):
+    return {"id": "fused-g", "type": "group", "fuse": True, "fused": True, "group": "g", "items": list(items), **kw}
+
+
+def part(i, frame, geom="rect", **kw):
+    return {"id": i, "type": "shape", "geom": geom, "frame": frame, "rot": 0, "fill": {"color": "#ffd700"},
+            "stroke": {"color": "#000000", "width": 1, "dash": "solid"}, **kw}
+
+
+def points(group, **kw):
+    out = connect.fused_sites(group, **kw)
+    assert len({k for k, _x, _y in out}) == len(out)   # (each name once)
+    return {k: (x, y) for k, x, y in out}
+
+
+def has(found, *want, kind="", tol=0.01):
+    return all(any(k.startswith(kind) and math.dist(p, q) < tol for k, p in found.items()) for q in want)
+
+
+def test_a_fused_outline_has_the_corners_and_side_middles_of_the_merged_shape():
+    s = points(fused(part("a", [0, 0, 60, 40]), part("b", [40, 20, 60, 40])))
+    # (two boxes overlapping: the L-shaped steps between them, not the corners buried inside)
+    assert has(s, (0, 0), (60, 0), (60, 20), (100, 20), (100, 60), (40, 60), (40, 40), (0, 40), kind="c")
+    assert has(s, (30, 0), (60, 10), (80, 20), (0, 20), kind="m")
+    assert not has(s, (60, 40)) and not has(s, (40, 20)) and len(s) == 16
+
+
+def test_a_fused_outline_in_pieces_or_with_a_hole_has_points_all_round():
+    apart = points(fused(part("a", [0, 0, 20, 20]), part("b", [50, 0, 20, 20], "ellipse")))
+    assert has(apart, (0, 0), (20, 20), kind="c") and has(apart, (70, 10), (60, 0), kind="p", tol=0.02)
+    frame = [part("n", [0, 0, 90, 10]), part("s", [0, 50, 90, 10]), part("w", [0, 0, 10, 60]), part("e", [80, 0, 10, 60])]
+    assert has(points(fused(*frame)), (0, 0), (90, 60), (10, 10), (80, 50), kind="c")
+
+
+def test_round_joins_move_the_points_onto_the_rounded_corner():
+    sharp, joined = (points(fused(part("a", [0, 0, 60, 40]), part("b", [40, 20, 60, 40]), **kw)) for kw in ({}, {"fuse_round": 5}))
+    assert has(sharp, (60, 20), kind="c") and not has(joined, (60, 20))
+    assert has(joined, (60 + 5 * (1 - 2 ** -0.5), 20 - 5 * (1 - 2 ** -0.5)), kind="c", tol=0.05)
+    assert has(joined, (0, 0), (100, 60), kind="c")   # (its own corners stay)
+
+
+def test_the_editor_gets_a_fused_outlines_points_dashes_too():
+    dashed = {"color": "#000000", "width": 1, "dash": "dash", "cap": "flat"}
+    a, b = part("a", [0, 0, 60, 40], stroke=dashed), part("b", [40, 20, 60, 40], stroke=dashed)
+    res = Api().resolve({}, [fused(a, b)])[0]
+    keys = [k for k, _x, _y in res["sites"]]
+    assert "c0" in keys and "m0" in keys and any(k.startswith("d") and k.endswith("s") for k in keys)
+    assert "sites" not in Api().resolve({}, [{"id": "g", "type": "group", "fuse": True, "items": [a, b]}])[0]   # (only its drawing's)
+
+
+def test_nothing_drawn_as_one_has_no_points():
+    assert connect.fused_sites(fused(part("a", [0, 0, 60, 40]))) == []

@@ -535,7 +535,8 @@ def let_go(doc: dict) -> None:
     for p in pages:
         for it in walk(p.get("items")):
             for k in ("start_link", "end_link"):
-                if isinstance(it.get(k), dict) and it[k].get("item") not in ids:
+                # (on a fused outline whose group is gone but not the object there: the editor puts it on that)
+                if isinstance(it.get(k), dict) and it[k].get("item") not in ids and it[k].get("on") not in ids:
                     del it[k]
             if isinstance(it.get("attach"), dict) and it["attach"].get("to") not in ids:
                 del it["attach"]

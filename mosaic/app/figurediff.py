@@ -20,8 +20,9 @@ import math
 KINDS = ("moved", "resized", "turned", "picture", "text", "restyled", "order", "renamed")
 GEOMETRY = {"frame", "points", "rot", "flip_h", "flip_v", "crop", "scale"}
 # (not how an object looks: what it is, its words, its file, and what the editor keeps for itself,
-# such as the crop and scale a picture had before its file changed size, to put back on request)
-SKIP = GEOMETRY | {"text", "asset", "page_index", "name", "id", "measured", "before_reload"}
+# such as the crop and scale a picture had before its file changed size, to put back on request, or
+# the point a group turns about)
+SKIP = GEOMETRY | {"text", "asset", "page_index", "name", "id", "measured", "before_reload", "pivot"}
 EPS = 1e-6
 
 
@@ -66,6 +67,12 @@ def _same(a, b) -> bool:
 def same(a, b) -> bool:
     """Two values the same (numbers to a millionth of a point)."""
     return _same(a, b)
+
+
+def _link(v):
+    """A line end's link to a fused outline as what it's attached to: which point, and where on the object
+    there, are numbered and measured afresh whenever the outline is drawn. Anything else as it is."""
+    return {"item": v.get("item"), "on": v["on"]} if isinstance(v, dict) and v.get("on") else v
 
 
 def _text_of(text) -> str:
@@ -139,7 +146,7 @@ def changes(a: dict, b: dict, assets_a: dict | None = None, assets_b: dict | Non
     if not _same(_text_look(a.get("text")), _text_look(b.get("text"))):
         out.add("restyled")
     keys = (set(a) | set(b)) - SKIP
-    if any(not _same(a.get(k), b.get(k)) for k in keys):
+    if any(not _same(_link(a.get(k)), _link(b.get(k))) for k in keys):
         out.add("restyled")
     if (a.get("name") or "") != (b.get("name") or "") and not (
             "picture" in out and _named_by_file(a, assets_a) and _named_by_file(b, assets_b)):

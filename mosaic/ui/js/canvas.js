@@ -32,6 +32,9 @@ const GRID_MIN_PX = 6;        // grid lines closer than this on screen aren't dr
 const ROT_OFFSET = 24;        // rotation handle distance above the frame, CSS px
 const ROT_SNAP = 4;           // turning by the handle pulls onto 0°, 45°, 90°… within this many degrees
 const AUTOFIT_EXTRA = 9 / 128;   // points the engine adds under a box's text (textlayout.py)
+const KIND_PT = 6;            // an end on a fused outline goes to a point of another kind only this much nearer (pt)
+const PIVOT_R = 5;            // a pivot point's circle, and how near a press takes it, CSS px
+const PIVOT_ROOM = 44;        // a pivot in the middle shows only where the outline is this big, CSS px
 const SEL_GAP = 6;            // the selection box and its handles stand this far outside the object, CSS px
 const REACH = 64;             // scrolling stops with this much of the page and its objects still in view, CSS px
 const HIT = document.createElement("canvas").getContext("2d");   // tells whether a point is on a shape's outline
@@ -723,7 +726,7 @@ export const canvas = {
     if (now && this.geomKey(now)[0] !== gk) this.pending.set(it.id, now);
     else this.pending.delete(it.id);
     // Exact connection points just arrived: attached lines take them up
-    if (JSON.stringify(e.sites) !== before && this.linkedTo(it.id)) queueMicrotask(() => { store.silent(() => {}); store.emit("doc", {}); });
+    if (JSON.stringify(e.sites) !== before && this.linkedTo(it.fused ? it.group : it.id)) queueMicrotask(() => { store.silent(() => {}); store.emit("doc", {}); });
     return true;
   },
 
@@ -794,6 +797,7 @@ export const canvas = {
       const b = itemsBBox(sel);
       if (b) o.append(this.outlineAround([[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]], "sel-outline"));
       for (const hd of this.boxHandles(resizable(sel))) {
+        if (hd.kind === "pivot") { this.drawPivot(o, hd); continue; }
         o.append(hd.kind === "rotate" ? s("circle", { class: "handle rot", cx: hd.at[0], cy: hd.at[1], r: HANDLE / 2 + 1 })
           : s("rect", { class: "handle resize", x: hd.at[0] - HANDLE / 2, y: hd.at[1] - HANDLE / 2, width: HANDLE, height: HANDLE }));
       }
@@ -972,8 +976,102 @@ export const canvas = {
       .filter((d) => (wide || !/[ew]/.test(d)) && (tall || !/[ns]/.test(d)))
       .map((dir) => ({ kind: "resize", dir, box: true, rot,
         at: at(dir.includes("w") ? -hw - SEL_GAP : dir.includes("e") ? hw + SEL_GAP : 0, dir.includes("n") ? -hh - SEL_GAP : dir.includes("s") ? hh + SEL_GAP : 0) }));
-    if (turnable(items).length) out.push({ kind: "rotate", box: true, rot, at: at(0, -hh - SEL_GAP - ROT_OFFSET) });
+    if (turnable(items).length) {
+      out.push({ kind: "rotate", box: true, rot, at: at(0, -hh - SEL_GAP - ROT_OFFSET) });
+      const pivot = this.pivotHandle(items, vis);
+      if (pivot) out.push(pivot);   // (last, so it's drawn over a handle beside it; handleAt)
+    }
     return out;
+  },
+  // Pivot point ------------------------------------------------------------------------
+  //
+  // The point a group turns about, by its round handle, its Rotation field, Rotate 90° and
+  // Transform Again (turnPoint): the middle of its outline until it's dragged elsewhere. A group
+  // keeps it (pivot: fractions of its outline along its own sides, so it moves, turns and scales
+  // with the group; absent, the middle). Several objects' is kept only while they stay selected as
+  // they are (loosePivot): select them again and it's back in the middle. A grid layout lays its
+  // parts out level whatever their turn, so it has none
+
+  // Where objects turn about, on the page: their pivot, or the middle of their outline (turnMiddle)
+  turnPoint(items) {
+    const mid = turnMiddle(items);
+    if (!mid) return null;
+    if (items.length === 1) return pivotPoint(items[0]) || mid;
+    return this.loosePivotOf(items) || mid;
+  },
+  // Several objects' pivot while they're as they were when it was set, or have only been moved (it
+  // goes with them) or turned about it (turnTogether keeps it)
+  loosePivotOf(items) {
+    const L = this.loosePivot;
+    if (!L || L.ids !== looseKey(items)) return null;
+    const b = itemsBBox(items), dx = b[0] - L.box[0], dy = b[1] - L.box[1];
+    if (Math.abs(b[2] - L.box[2] - dx) > 1e-6 || Math.abs(b[3] - L.box[3] - dy) > 1e-6) return null;
+    if (dx || dy) this.loosePivot = { ...L, at: [L.at[0] + dx, L.at[1] + dy], box: b };
+    return this.loosePivot.at;
+  },
+  // Its handle: a ringed cross. In the middle of a small outline it would be in the way of dragging
+  // the objects, so there it shows once they're big enough on screen
+  pivotHandle(items, vis) {
+    const turns = turnable(items);
+    if (!turns.length || (turns.length === 1 && !pivotable(turns[0]))) return null;
+    const turning = this.op?.type === "boxrotate", at = turning ? this.op.mid : this.turnPoint(turns);
+    if (!at) return null;
+    const centred = Math.hypot(at[0] - vis.mid[0], at[1] - vis.mid[1]) * this.k < 0.5;
+    if (centred && !turning && this.op?.type !== "pivot" && Math.min(vis.frame[2], vis.frame[3]) * this.k < PIVOT_ROOM) return null;
+    return { kind: "pivot", box: true, centred, at: this.toScreen(...at) };
+  },
+  drawPivot(o, hd) {
+    const [x, y] = hd.at, r = PIVOT_R, d = r + 3;
+    const g = s("g", { class: `pivot${this.op?.type === "pivot" && this.op.snapped ? " snapped" : ""}` });
+    g.append(s("circle", { class: "handle pivot", cx: x, cy: y, r }), s("path", { class: "pivot-cross", d: `M${x - d} ${y}H${x + d}M${x} ${y - d}V${y + d}` }));
+    o.append(g);
+  },
+  // Dragged: it follows the pointer and, with snapping on (not with ⌘/Ctrl held), pulls onto the
+  // outline's corners, side middles and middle; Escape puts it back (cancelDrag)
+  startPivot(p) {
+    const items = turnable(store.selected()), at = this.turnPoint(items), group = items.length === 1;
+    if (!at) return;
+    if (group) store.beginLive();
+    this.op = { type: "pivot", ids: items.map((it) => it.id), group, was: this.loosePivot, start: p, grab: [p[0] - at[0], p[1] - at[1]], moved: false, label: "Move pivot" };
+  },
+  pivotTo(p, e) {
+    const op = this.op, items = op.ids.map((id) => findDeep(store.items(), id)).filter(Boolean);
+    if (!op.moved && Math.hypot(p[0] - op.start[0], p[1] - op.start[1]) * this.k < 3) return;   // (a click)
+    const turned = turnedFrame(items, op.group ? groupTurn(items[0]) : 0);
+    if (!turned) return;
+    let at = [p[0] - op.grab[0], p[1] - op.grab[1]];
+    op.snapped = null;
+    if (this.snapEnabled(e)) {
+      const near = pivotSpots(turned).map((x) => ({ ...x, d: Math.hypot(x.at[0] - at[0], x.at[1] - at[1]) }))
+        .reduce((a, b) => (b.d < a.d ? b : a));
+      if (near.d * this.k <= SNAP_PX) { at = near.at; op.snapped = near.name; }
+    }
+    this.setPivot(items, at);
+    op.moved = true;
+    if (op.group) store.live(); else this.drawOverlay();
+  },
+  setPivot(items, at) {
+    if (items.length === 1) return setGroupPivot(items[0], at);
+    this.loosePivot = at && { ids: looseKey(items), at: at.slice(), box: itemsBBox(items) };
+  },
+  finishPivot(op, cancelled) {
+    if (!op.moved || cancelled) {
+      if (op.group) store.cancelLive(); else this.loosePivot = op.was;
+    } else {
+      if (op.group) store.endLive(op.label);
+      announce(`Pivot ${op.snapped ? `on the ${op.snapped}` : "moved"}: ${op.group ? "the group turns" : "they turn"} about it`);
+    }
+    this.drawOverlay();
+  },
+  // Double-clicked: back in the middle; false if it's there already
+  centrePivot() {
+    const items = turnable(store.selected()), group = items.length === 1;
+    if (group ? !items[0].pivot : !this.loosePivotOf(items)) return false;
+    if (group) store.update("Centre pivot", (doc) => { delete findDeep(doc.pages[store.pageIndex].items, items[0].id).pivot; });
+    else this.loosePivot = null;
+    announce("Pivot back in the middle");
+    this.drawOverlay();
+    return true;
   },
   // A scale bar's handles: its length comes from its picture's scale, so none to resize it; a
   // diamond where its letters start (drag it to move them nearer the bar or further off; beside
@@ -1008,7 +1106,9 @@ export const canvas = {
       o.append(this.outlineAround(itemCorners(turned || it), "sel-outline"));
     }
     for (const hd of this.handlesFor(it)) {
-      if (hd.kind === "rotate") {
+      if (hd.kind === "pivot") {
+        this.drawPivot(o, hd);
+      } else if (hd.kind === "rotate") {
         o.append(s("circle", { class: "handle rot", cx: hd.at[0], cy: hd.at[1], r: HANDLE / 2 + 1 }));
       } else if (hd.kind === "point") {
         o.append(s("circle", { class: "handle point", cx: hd.at[0], cy: hd.at[1], r: HANDLE / 2 + 1 }));
@@ -1033,10 +1133,16 @@ export const canvas = {
     if (this.cropping) return this.cropHandleAt(pt);
     if (this.pointEdit) return null;
     if (!sel.length) return null;
+    let found = null;
     for (const hd of sel.length > 1 ? this.boxHandles(resizable(sel)) : this.handlesFor(sel[0])) {
-      if (Math.abs(pt[0] - hd.at[0]) <= HANDLE && Math.abs(pt[1] - hd.at[1]) <= HANDLE) return hd;
+      if (Math.abs(pt[0] - hd.at[0]) > HANDLE || Math.abs(pt[1] - hd.at[1]) > HANDLE) continue;
+      if (hd.kind !== "pivot") { found ||= hd; continue; }
+      // (a pivot takes a press close to it alone, as a group is dragged by its middle too; on a corner
+      // of the outline, beside a handle standing just outside it, whichever is nearer)
+      const from = (x) => Math.hypot(pt[0] - x.at[0], pt[1] - x.at[1]);
+      if (from(hd) <= PIVOT_R + 1 && (!found || from(hd) < from(found))) found = hd;
     }
-    return null;
+    return found;
   },
   itemAt(p) {
     if (this.preview && !this.onPage(p)) return null;   // (Preview hides it)
@@ -1250,6 +1356,7 @@ export const canvas = {
     if (op.type === "boxresize") return this.boxResizeTo(p, e);
     if (op.type === "rotate") return this.rotateTo(p, e);
     if (op.type === "boxrotate") return this.boxTurnTo(p, e);
+    if (op.type === "pivot") return this.pivotTo(p, e);
     if (op.type === "gap") return this.gapTo(p, e);
     if (op.type === "end") return this.endTo(p, e);
     if (op.type === "adjust") return this.adjustTo(p);
@@ -1272,6 +1379,7 @@ export const canvas = {
       return this.drawOverlay();
     }
     if (op.type === "guide") return this.finishGuide(op, cancelled);
+    if (op.type === "pivot") return this.finishPivot(op, cancelled);
     if (op.type === "marquee") {
       const [ax, ay] = this.toPage(...op.start), [bx, by] = this.toPage(...op.cur);
       const box = [Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by)];
@@ -1376,7 +1484,7 @@ export const canvas = {
     else if (this.tool === "select") {
       const hd = this.handleAt(pt);
       if (hd) {
-        cursor = hd.kind === "rotate" ? "grab" : (hd.kind === "mid" || hd.kind === "adjust") ? "pointer"
+        cursor = hd.kind === "rotate" ? "grab" : hd.kind === "pivot" ? "move" : (hd.kind === "mid" || hd.kind === "adjust") ? "pointer"
           : hd.kind === "gap" ? (this.gapAcross(store.selected()[0]) ? "col-resize" : "row-resize")
           : (hd.kind === "end" || hd.kind === "point") ? "move" : resizeCursor(hd.dir, hd.box ? hd : store.selected()[0]);
       }
@@ -1425,6 +1533,9 @@ export const canvas = {
       if (hd?.kind === "point") return this.removePoint(sel[0].id, hd.index);
       if (!hd && hitItem(sel[0], p, 4 / this.k)) return this.insertPoint(sel[0].id, p);
     }
+    // A pivot dragged elsewhere goes back to the middle (in the middle already, the double-click is
+    // for what's under it: a group opens)
+    if (sel.length && this.tool === "select" && this.handleAt(pt)?.kind === "pivot" && this.centrePivot()) return;
     const hit = this.itemAt(p);
     if (!hit) {   // a double-click outside the group being edited leaves it
       if (store.scope.length && store.exitGroup()) announce("Left the group");
@@ -2017,6 +2128,8 @@ export const canvas = {
     this.op = null;
     this.snapGuides = [];
     if (op.type === "adjust") op.cancelled = true;
+    if (op.type === "pivot") { this.finishPivot(op, true); return true; }
+    if (op.type === "boxrotate") this.loosePivot = op.loose;
     if (!["pan", "marquee", "draw", "guide"].includes(op.type)) store.cancelLive();
     this.drawGuides();
     this.drawOverlay();
@@ -2028,6 +2141,7 @@ export const canvas = {
   startHandle(hd, p, e) {
     const it = store.selected()[0];
     if (hd.kind === "crop") return this.startCropHandle(hd, p);
+    if (hd.kind === "pivot") return this.startPivot(p);
     if (hd.box) return hd.kind === "rotate" ? this.startBoxTurn(hd) : this.startBoxResize(hd, p);
     store.beginLive();
     const orig = JSON.parse(JSON.stringify(it));
@@ -2184,11 +2298,12 @@ export const canvas = {
     }).filter(Boolean);
   },
   // A group, or several objects, turned together by the round handle above them (boxHandles), about
-  // the middle of their outline, as a typed Rotation turns them (turnTogether). It pulls onto 45°
+  // their pivot (turnPoint: the middle of their outline unless it's been dragged elsewhere), as a
+  // typed Rotation turns them (turnTogether). It pulls onto 45°
   // steps, and Shift keeps to 15° ones, as for one object (rotateTo): a group's own angle, which it
   // keeps (rot), or how far several objects have gone from where they were, which nothing keeps
   startBoxTurn(hd) {
-    const sel = store.selected(), group = sel.length === 1, items = turnable(sel), mid = turnMiddle(items);
+    const sel = store.selected(), group = sel.length === 1, items = turnable(sel), mid = this.turnPoint(items);
     if (!mid) return;
     store.beginLive();
     const [hx, hy] = this.toPage(...hd.at), copy = (it) => JSON.parse(JSON.stringify(it));
@@ -2198,7 +2313,7 @@ export const canvas = {
     const along = this.turnsAlong(store.items(), idsWithin(items));
     this.op = { type: "boxrotate", orig: [...items, ...along].map(copy), items: items.map(copy), ids: items.map((it) => it.id), mid,
       outline: turnedFrame(resizable(sel)), group, from: group ? items[0].rot || 0 : 0, start: Math.atan2(hy - mid[1], hx - mid[0]),
-      angle: 0, moved: false, label: "Rotate" };
+      angle: 0, moved: false, label: "Rotate", loose: this.loosePivot };
   },
   boxTurnTo(p, e) {
     const op = this.op;
@@ -2208,6 +2323,7 @@ export const canvas = {
     // (how far from the start, -180 to 180, to a millionth of a degree: what rot is kept to)
     const angle = Math.round(((((to - op.from) % 360) + 540) % 360 - 180) * 1e6) / 1e6;
     this.putBack(op.orig);
+    this.loosePivot = op.loose;
     if (angle) this.turnTogether(store.items(), op.ids.map((id) => findDeep(store.items(), id)).filter(Boolean), angle, op.mid);
     Object.assign(op, { angle, moved: !!angle, snapped: Math.abs(to - Math.round(to / 45) * 45) < 1e-9, pt: this.toScreen(...p) });
     store.live();
@@ -2222,6 +2338,7 @@ export const canvas = {
       const [cx, cy] = this.toScreen(...turn([x + w / 2, y - up]));
       o.append(s("circle", { class: "handle rot", cx, cy, r: HANDLE / 2 + 1 }));
     }
+    this.drawPivot(o, { at: this.toScreen(...op.mid) });
     this.drawRotateLabel(o, op.mid, op.angle, true);
   },
   // Turning by the round handle. Shift keeps to 15° steps; otherwise, while snapping is on (and
@@ -2382,19 +2499,109 @@ export const canvas = {
   siteNear(p, exceptId = null) {
     const reach = SITE_PX / this.k, same = 1 / this.k;
     let best = null;
-    const visit = (items) => items.forEach((it) => {
-      if (it.hidden || it.id === exceptId) return;
-      if (it.type === "group") visit(it.items);
-      for (const site of this.sitesOf(it)) {
+    this.eachAttachable(exceptId, (it, sites, fused) => {
+      for (const site of sites) {
         const d = Math.hypot(site.at[0] - p[0], site.at[1] - p[1]);
         if (d > reach) continue;
         const rank = isDashSite(site.key) ? 1 : 0, score = d + (it.type === "line" ? same : 0);
         if (!best || rank < best.rank || (rank === best.rank && score < best.score)) {
-          best = { item: it.id, site: site.key, at: site.at, d, rank, score };
+          best = { item: it.id, site: site.key, at: site.at, d, rank, score, fused };
         }
       }
     });
-    visit(store.items());
+    return best;
+  },
+  // Every object an end of a line (its id, null for a new one) can attach to, with its points on the
+  // page. A fused group counts as one thing, by its merged outline; while it's being edited inside, its
+  // lines and shapes count each on their own instead (an end can go on any of them there)
+  eachAttachable(lineId, fn) {
+    const all = store.items();
+    const visit = (items, drawn = null) => items.forEach((it) => {   // (drawn: what a fused group round these draws as one)
+      if (it.hidden || it.id === lineId || drawn?.has(it.id)) return;
+      if (it.type !== "group") return fn(it, this.sitesOf(it), false);
+      const parts = !drawn && fusedIn(it);
+      if (parts && !store.scope.includes(it.id) && !hangsOn(all, it, lineId)) {
+        fn(it, this.fusedSites(all, it) || [], true);
+        return visit(it.items, new Set([...parts, ...fusedAreas(it, parts)].map((x) => x.id)));
+      }
+      visit(it.items, parts ? new Set() : drawn);
+      if (!parts && !drawn) fn(it, this.sitesOf(it), false);
+    });
+    visit(all);
+  },
+  // Line ends on fused outlines --------------------------------------------------------
+  //
+  // An end attached to a fused group's merged outline follows that outline however it changes: the
+  // group moved, turned or resized, objects in it edited, Round joins, or the group fused into a
+  // bigger one. The outline's points are numbered afresh each time it's drawn, so the end is held by
+  // place: its link is {item: the group, site, on, at}, `on` the line or shape in the group that point
+  // of the outline belongs to and `at` where it is on that (placeOn). It takes the point nearest there,
+  // of its kind if there's one (fusedSite). Unfused, or ungrouped, the end goes to the nearest
+  // point of those objects, as a link to that one with `was`, what it had, for when they're fused again
+
+  // A fused group's connection points on the page as it is now, or null until the engine has drawn it
+  // so (only moved, they've moved with it)
+  fusedSites(items, g) {
+    const drawing = fusedDrawing(g, (id) => findDeep(items, id)), e = drawing && this.els.get(drawing.id);
+    if (!e?.sites || !e.origin) return null;
+    const [key, origin] = fusedKey(drawing), dx = origin[0] - e.origin[0], dy = origin[1] - e.origin[1];
+    return e.geomKey === key ? e.sites.map(([k, x, y]) => ({ key: k, at: [x + dx, y + dy] })) : null;
+  },
+  // Which object in a fused group a point of its outline belongs to: the nearest, a line rather than a
+  // shape where they meet (the corner there goes with the line)
+  fusedPartAt(g, p) {
+    const away = (it) => {
+      if (it.type === "line") {
+        const pts = lineSamples(it), d = Math.min(...pts.slice(1).map((b, i) => distToSegment(p, pts[i], b)));
+        return Math.max(d - (it.stroke?.width || 0) / 2, 0) - 0.5;
+      }
+      const c = itemCorners(it);
+      return Math.min(...c.map((a, i) => distToSegment(p, a, c[(i + 1) % c.length])), ...this.sitesOf(it).map((x) => Math.hypot(x.at[0] - p[0], x.at[1] - p[1])));
+    };
+    return (fusedIn(g) || []).map((it) => ({ it, d: away(it) })).reduce((a, b) => (!a || b.d < a.d ? b : a), null)?.it || null;
+  },
+  // A link as it stands among `items` now, changed in place where objects were fused or unfused since
+  // (above); null where there's nothing left to attach to
+  linkNow(items, line, key, p) {
+    const link = line[key], held = link.on ? link : link.was;
+    if (!held) return link;
+    const g = fusedRound(items, held.on, line.id);
+    if (g) {
+      if (link.on !== held.on || link.item !== g.id) line[key] = { item: g.id, site: held.site, on: held.on, at: held.at };
+      return line[key];
+    }
+    if (!link.on) return link;
+    const target = findDeep(items, link.item), on = findDeep(items, link.on), was = { site: link.site, on: link.on, at: link.at };
+    const there = target?.type === "group" && (!on || !!findDeep(target.items, link.on));   // (not taken out of the group)
+    if (there && fusedIn(target) && !hangsOn(items, target, line.id)) {   // (the object it was on is gone, or hidden: another's)
+      const part = this.fusedPartAt(target, p);
+      return (line[key] = { item: target.id, site: link.site, on: part.id, at: placeOn(part, p) });
+    }
+    const from = on ? pointOn(on, link.at) : p, near = there ? fuseMembers(target.items) : [on || target];
+    let best = null;
+    for (const it of near) {
+      if (!it || it === line || it.geom === "region" || (it.type === "line" && hangsOn(items, { type: "group", items: [it] }, line.id))) continue;
+      for (const site of this.sitesOf(it)) {
+        if (isDashSite(site.key)) continue;
+        const d = Math.hypot(site.at[0] - from[0], site.at[1] - from[1]);
+        if (!best || d < best.d - 1e-6) best = { d, item: it.id, site: site.key };
+      }
+    }
+    return (line[key] = best && { item: best.item, site: best.site, ...(on ? { was } : {}) });
+  },
+  // The point of a fused outline an end is held at: nearest its place, one of its kind (corner, side's
+  // middle, point round a curve, dash) unless another is much nearer. Until the outline is drawn as it
+  // is now, the place itself, so the end keeps up. The link takes up the point's own place, so it goes
+  // on with it as the outline changes again
+  fusedSite(items, link) {
+    const g = findDeep(items, link.item), on = findDeep(items, link.on), place = pointOn(on, link.at);
+    const sites = this.fusedSites(items, g);
+    if (!sites?.length) return { key: link.site, at: place };
+    const kind = (key) => key.replace(/\d+/, "");
+    const best = sites.map((x) => ({ x, d: Math.hypot(x.at[0] - place[0], x.at[1] - place[1]) + (kind(x.key) === kind(link.site) ? 0 : KIND_PT) }))
+      .reduce((a, b) => (b.d < a.d ? b : a)).x;
+    link.site = best.key;
+    if (Math.hypot(best.at[0] - place[0], best.at[1] - place[1]) > 1e-4) link.at = placeOn(on, best.at);
     return best;
   },
   linkedTo(id) {
@@ -2417,15 +2624,15 @@ export const canvas = {
       let moved = false;
       for (const line of lines) {
         for (const [key, idx] of [["start_link", 0], ["end_link", line.points.length - 1]]) {
-          const link = line[key];
-          if (!link) continue;
+          const link = line[key] && this.linkNow(items, line, key, line.points[idx]);
+          if (!link) { delete line[key]; continue; }
           const target = findDeep(items, link.item);
           // (an end on an area fill, from before fills had no points, is let go where it is)
           if (!target || target === line || target.geom === "region") { delete line[key]; continue; }
           // (until a shape's own points, or a line's dashes, are back from the engine, wait: the
           // stand-in frame points number a shape's corners differently)
           if (!this.sitesKnown(target, link.site)) continue;
-          const p = line.points[idx], site = this.linkSite(target, link, this.sitesOf(target), p);
+          const p = line.points[idx], site = link.on ? this.fusedSite(items, link) : this.linkSite(target, link, this.sitesOf(target), p);
           if (!site) { delete line[key]; continue; }
           if (Math.abs(p[0] - site.at[0]) > 1e-9 || Math.abs(p[1] - site.at[1]) > 1e-9) {
             line.points[idx] = [site.at[0], site.at[1]];
@@ -2473,8 +2680,9 @@ export const canvas = {
       return site;
     }
     const was = link.at ? this.linkPage(target, link.at) : p, end = link.site.slice(-1);
-    const dashes = sites.filter((x) => isDashSite(x.key) && x.key.endsWith(end));
-    const site = nearest(dashes.length ? dashes : sites.filter((x) => !isDashSite(x.key)), was);
+    // (a dot has only its middle, so an end on a dash's start or end takes the nearest dot)
+    const all = sites.filter((x) => isDashSite(x.key)), dashes = all.filter((x) => x.key.endsWith(end));
+    const site = nearest(dashes.length ? dashes : all.length ? all : sites.filter((x) => !isDashSite(x.key)), was);
     if (!site) return null;
     link.site = site.key;
     if (isDashSite(site.key)) link.at = this.linkLocal(target, site.at);
@@ -2483,6 +2691,10 @@ export const canvas = {
   },
   // A link to the connection point siteNear found; on a dash's point, with where it is (link.at)
   linkTo(near) {
+    if (near.fused) {
+      const on = this.fusedPartAt(findDeep(store.items(), near.item), near.at);
+      return { item: near.item, site: near.site, on: on.id, at: placeOn(on, near.at) };
+    }
     const link = { item: near.item, site: near.site }, target = isDashSite(near.site) && findDeep(store.items(), near.item);
     if (target) link.at = this.linkLocal(target, near.at);
     return link;
@@ -2511,6 +2723,9 @@ export const canvas = {
     for (const line of allLines(items)) {
       for (const [key, idx] of [["start_link", 0], ["end_link", line.points.length - 1]]) {
         const link = line[key], target = link && moved.has(link.item) && findDeep(items, link.item);
+        // (mirrored, a place beside a line in a fused group is on its other side: placeOn)
+        const [a, b] = [linear([1, 0]), linear([0, 1])], held = link && (link.on ? link : link.was);
+        if (held && moved.has(held.on) && a[0] * b[1] - a[1] * b[0] < 0 && findDeep(items, held.on)?.type === "line") held.at = [held.at[0], -held.at[1]];
         if (!target || target.type === "group") continue;
         if (target.type === "line" && link.at) link.at = linear(link.at);
         if (moved.has(line.id) || !this.sitesKnown(target, link.site)) continue;
@@ -2529,10 +2744,11 @@ export const canvas = {
   // among them stays attached to what turns with it and lets go of anything else (detachMoved); a
   // line left out keeps its end where the objects still have a point of that kind (keepEnds)
   turnTogether(page, items, angle, mid) {
-    const ids = idsWithin(items), turn = turner(angle, ...mid);
+    const ids = idsWithin(items), turn = turner(angle, ...mid), loose = items.length > 1 && this.loosePivotOf(items);
     this.carryFills(page, ids, turn);
     detachMoved(items);
     for (const it of items) rotateItem(it, angle, ...mid);
+    if (loose) this.loosePivot = { ids: looseKey(items), at: turn(loose), box: itemsBBox(items) };
     this.keepEnds(page, ids, turner(angle, 0, 0));
   },
   // Area fills whose lines and shapes all turn or mirror (moved: their ids): the point each fills
@@ -2553,8 +2769,8 @@ export const canvas = {
   },
   // The way out of the side of an object an end is attached to: [dx, dy], or null
   attachedSide(link, items, at) {
-    const target = link && findDeep(items, link.item);
-    if (!target || target.type === "line") return null;
+    const target = link && findDeep(items, link.on || link.item);   // (on a fused outline: the object it's on there)
+    if (!target || (target.type === "line" && !link.on)) return null;
     const b = itemBBox(target), d = [at[0] - b[0], b[2] - at[0], at[1] - b[1], b[3] - at[1]];
     return [[-1, 0], [1, 0], [0, -1], [0, 1]][d.indexOf(Math.min(...d))];
   },
@@ -2563,19 +2779,16 @@ export const canvas = {
     const p = this.sitePointer;
     if (!p) return;
     const pad = 24 / this.k;
-    const visit = (items) => items.forEach((it) => {
-      if (it.hidden || (this.op?.type === "end" && it.id === store.selection[0])) return;
-      if (it.type === "group") visit(it.items);
+    this.eachAttachable(this.op?.type === "end" ? store.selection[0] : null, (it, sites) => {
       const b = itemBBox(it);
       if (p[0] < b[0] - pad || p[0] > b[2] + pad || p[1] < b[1] - pad || p[1] > b[3] + pad) return;
-      for (const site of this.sitesOf(it)) {
+      for (const site of sites) {
         const dash = site.key[0] === "d";
         if (dash && Math.hypot(site.at[0] - p[0], site.at[1] - p[1]) > 4 * pad) continue;   // dashes only nearby
         const [x, y] = this.toScreen(...site.at);
         o.append(s("circle", { class: `site${dash ? " dash" : ""}`, cx: x, cy: y, r: dash ? 2.5 : 3.5 }));
       }
     });
-    visit(store.items());
     if (this.siteActive) {
       const [x, y] = this.toScreen(...this.siteActive.at);
       o.append(s("circle", { class: "site active", cx: x, cy: y, r: 5.5 }));
@@ -2584,6 +2797,7 @@ export const canvas = {
   // "corner 2 of Rectangle", for announcements and the properties panel
   siteLabel(link) {
     const target = findDeep(store.items(), link.item);
+    if (link.on && target) return `${siteName(link.site)} of ${target.name ? `“${target.name}”, fused` : "a fused outline"}`;
     return `${siteName(link.site)} of ${target ? describeItem(target, store.doc).split(",")[0] : "an object"}`;
   },
 
@@ -3636,6 +3850,33 @@ function areaPoints(it, ids) {
 export function turnMiddle(items) {
   return turnedFrame(items, items.length === 1 ? groupTurn(items[0]) : 0)?.mid || null;
 }
+// Whether an object has a pivot to drag and keep: a group whose outline turns with it (not a grid's)
+export function pivotable(it) { return it?.type === "group" && !it.grid; }
+// A group's own pivot on the page, or null when it's the middle of its outline: `pivot` is fractions
+// of its outline along its own sides (turnedFrame), so it holds however the group is turned
+export function pivotPoint(it) {
+  const t = pivotable(it) && it.pivot && turnedFrame([it], groupTurn(it));
+  if (!t) return null;
+  const [dx, dy] = apply(rotate(t.rot), (it.pivot[0] - 0.5) * t.frame[2], (it.pivot[1] - 0.5) * t.frame[3]);
+  return [t.mid[0] + dx, t.mid[1] + dy];
+}
+function setGroupPivot(it, at) {
+  const t = turnedFrame([it], groupTurn(it));
+  if (!t) return;
+  const [dx, dy] = apply(rotate(-t.rot), at[0] - t.mid[0], at[1] - t.mid[1]);
+  const part = (d, size) => (size > 1e-6 ? Math.round((0.5 + d / size) * 1e9) / 1e9 : 0.5), pivot = [part(dx, t.frame[2]), part(dy, t.frame[3])];
+  if (pivot.every((v) => Math.abs(v - 0.5) < 1e-6)) delete it.pivot; else it.pivot = pivot;
+}
+const looseKey = (items) => items.map((it) => it.id).sort().join(" ");
+// Where a pivot pulls to: an outline's corners, side middles and middle
+function pivotSpots({ frame: [, , w, h], rot, mid }) {
+  const across = ["left", "", "right"], down = ["top", "", "bottom"], out = [];
+  for (const [i, x] of across.entries()) for (const [j, y] of down.entries()) {
+    const [dx, dy] = apply(rotate(rot), ((i - 1) * w) / 2, ((j - 1) * h) / 2);
+    out.push({ name: x && y ? `${y} ${x} corner` : x || y ? `middle of the ${x || y} side` : "middle", at: [mid[0] + dx, mid[1] + dy] });
+  }
+  return out;
+}
 // Area fills whose lines and shapes are all among `moved` (ids)
 function followingFills(page, moved) {
   return allRegions(page).filter((it) => it.region?.items?.length && it.region.items.every((id) => moved.has(id)));
@@ -3657,7 +3898,7 @@ function turnBracket(it, quarters, turn) {
 // Mirror an object across the upright line x = at (axis 0: left to right) or the level line
 // y = at (axis 1: top to bottom), as it looks on the page. A line's points mirror; a framed
 // object's middle mirrors and it flips, its turn reversed (flips come before the turn,
-// frameMatrix); a group's parts each do, and its count of turn reverses. Text boxes keep reading
+// frameMatrix); a group's parts each do, its count of turn reverses and its pivot mirrors. Text boxes keep reading
 // the right way: they move, and a slanted one takes the mirrored slant, but they don't flip. A
 // significance bracket's label changes side (it stays level or upright), and a grid layout keeps
 // its order, each part mirrored in its cell
@@ -3665,6 +3906,7 @@ export function flipItem(it, axis, at) {
   if (it.type === "group") {
     it.items.forEach((k) => flipItem(k, axis, at));
     if (it.rot) it.rot = turnedBy(-it.rot, 0);
+    if (it.pivot) it.pivot = it.pivot.map((v, i) => (i === axis ? 1 - v : v));   // (it mirrors with what it's on)
     if (it.grid) regrid(it);
     return;
   }
@@ -3819,6 +4061,14 @@ export function reid(it, ids = null) {
   if (it.type === "group") it.items.forEach((c) => reid(c, ids));
   return it;
 }
+// A link to an object that was copied too (ids: old id to new); and to the object it's on in a fused
+// group, or was (linkNow), if that was copied
+export function copyLink(link, ids) {
+  const out = { ...link, item: ids.get(link.item) };
+  if (out.on) out.on = ids.get(out.on) || out.on;
+  if (out.was) { if (ids.has(out.was.on)) out.was = { ...out.was, on: ids.get(out.was.on) }; else delete out.was; }
+  return out;
+}
 // Copies of items with new ids; a copied line stays attached only to objects copied with it
 export function copyItems(items) {
   const ids = new Map();
@@ -3831,7 +4081,7 @@ export function copyItems(items) {
   for (const line of allLines(copies)) {
     for (const key of ["start_link", "end_link"]) {
       if (!line[key]) continue;
-      if (ids.has(line[key].item)) line[key] = { ...line[key], item: ids.get(line[key].item) };
+      if (ids.has(line[key].item)) line[key] = copyLink(line[key], ids);
       else delete line[key];
     }
   }
@@ -3913,6 +4163,49 @@ export function detachMoved(items) {
   for (const line of allLines(items)) {
     for (const key of ["start_link", "end_link"]) if (line[key] && !moving.has(line[key].item)) delete line[key];
   }
+}
+// The outermost fused group an object is drawn in as part of one outline, for a line's end to attach to;
+// null if there's none, or the line is in it itself or in its way (hangsOn)
+export function fusedRound(items, id, lineId = null) {
+  for (const g of items) {
+    if (g.type !== "group" || !findDeep(g.items, id)) continue;
+    const parts = fusedIn(g);
+    if (parts?.some((x) => x.id === id)) return hangsOn(items, g, lineId) ? null : g;
+    return fusedRound(g.items, id, lineId);
+  }
+  return null;
+}
+// Whether a group's outline depends on a line: it's in the group, or a line in the group is attached to
+// it, or to something that is. Its end on that outline would go round in a loop, each moving the other
+export function hangsOn(items, g, lineId) {
+  if (!lineId) return false;
+  const seen = new Set(), look = (it) => {
+    if (!it || seen.has(it)) return false;
+    seen.add(it);
+    if (it.id === lineId) return true;
+    if (it.type === "group") return it.items.some(look);
+    if (it.geom === "region") return (it.region?.items || []).some((id) => look(findDeep(items, id)));
+    return it.type === "line" && [it.start_link, it.end_link].some((k) => k && look(findDeep(items, k.item)));
+  };
+  return look(g);
+}
+// A place in the terms of a line or shape in a fused group, so it goes with that: a shape's as fractions
+// of its frame (before turning and flipping), a line's as how far along the way from its start to its
+// end (a fraction) and how far to its right (points). pointOn: back on the page
+function lineWay(it) {
+  const a = it.points[0], b = it.points[it.points.length - 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  return l > 1e-6 ? { a, l, u: [(b[0] - a[0]) / l, (b[1] - a[1]) / l] } : { a, l: 1, u: [1, 0] };
+}
+function placeOn(it, p) {
+  if (it.type !== "line") return canvas.linkLocal(it, p);
+  const { a, l, u } = lineWay(it), d = [p[0] - a[0], p[1] - a[1]], r = (v) => Math.round(v * 1e6) / 1e6;
+  return [r((d[0] * u[0] + d[1] * u[1]) / l), r(d[1] * u[0] - d[0] * u[1])];
+}
+function pointOn(it, at) {
+  const [s, t] = Array.isArray(at) ? at : [0.5, 0];
+  if (it.type !== "line") return canvas.linkPage(it, [s, t]);
+  const { a, l, u } = lineWay(it);
+  return [a[0] + u[0] * s * l - u[1] * t, a[1] + u[1] * s * l + u[0] * t];
 }
 // An elbow connector's points, a to b in level and upright stretches: leaving a along da and
 // reaching b against db (the ways out of the sides they're attached to; null when free, which

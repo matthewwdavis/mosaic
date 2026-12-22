@@ -2138,6 +2138,8 @@ class Api(SpellingApi, agentchat.AgentChatApi):
                     res["outline"] = {"fill": [d for p, o in own if p.get("fill") for d in o["fill"]],
                                       "line": [d for _, o in own for d in o["line"]], "even_odd": False,
                                       "reach": max(float((p.get("stroke") or {}).get("width", 0.0)) for p in pieces) / 2}
+                    if it.get("fused"):
+                        res["sites"] = connect.fused_sites(it, r.prims, resolver.context)
                 out.append(res)
             except Exception as exc:
                 out.append({"id": it.get("id"), "svg": "", "bbox": None, "warnings": [str(exc)]})

@@ -117,7 +117,10 @@ document only), `--only groupnudge` a group holding every kind of object (an are
 inset, a lifted text, a grid...) moved by arrow keys, dragging, typed X, Transform Again, copies, a
 turn and a resize, each part going the same way, `--only fuse` lines, arrows and shapes with their
 outlines fused (the switch, the one outline drawn, clicks, a drag inside the group, undo, copies, saving, Round joins and its radius, a fused group turned, flipped and resized once turned, a callout: fused lines fused again with the frame they flare to, and the area fill between them, the Fuse panel: opened by the switch, whose look, each line's colour, Copy look, Paste look and Paint look, Make permanent, and Round joins on a freeform shape by itself;
-`tests/test_fuse.py` has the engine side and the exports), `--only zoombox`
+`tests/test_fuse.py` has the engine side and the exports), `--only grouprotate` groups and several objects
+turned together, with a group's pivot and Reset angle (`selftest_pivot.js`), `--only attach` where line ends
+attach and stay, with those on fused outlines (`selftest_fusedends.js`; `tests/test_connect.py` has the
+engine side), `--only zoombox`
 the zoom percentage to type into and its ▾ list (labapp's zoombox.js), `--only resizefit` the page
 fitting the view again as its size changes (and the switch), `--only textcombo` the text size and
 font boxes' ▾ lists (labapp's zoombox.js as a combo box), `--only textmodel` the text model's

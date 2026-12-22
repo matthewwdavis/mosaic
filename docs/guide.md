@@ -1045,6 +1045,8 @@ the object when it moves, resizes or rotates.
   - 8 points round an ellipse;
   - a picture's or text box's corners and side middles;
   - a line's ends and middle;
+  - a [fused group](#fusing-outlines)'s outline: its corners, the ones where its objects meet too, the
+    middles of its sides, and points round its curves;
   - on dashed or dotted outlines, both ends and the middle of every dash.
 
   Area fills have none: a fill takes its shape from its lines, so an end let go where they meet
@@ -1057,6 +1059,12 @@ the object when it moves, resizes or rotates.
 - **An end on a dash** stays with that place on the outline: when the dashes change (another
   dash style, line width or spacing, or a resize that refits them) it moves to the dash point
   nearest where it was, and if the outline becomes solid, to the nearest corner or side middle.
+- **An end on a fused outline** stays on it as the group moves, turns, resizes or flips, as you change
+  the objects in it, and as you switch Round joins on or change its radius. Switch Fuse outlines off,
+  or ungroup it, and the end goes to the nearest point of the objects themselves; switch it on again
+  and the end is back where it was. To attach an end to one object in the group rather than to the
+  outline, double-click the group first, and drop the end on that object's own points. An end the
+  group itself depends on (one of its lines is attached to that line) can't attach to its outline.
 - An attached end is a **green** dot. The arrow's Arrange tab lists what each end is attached to,
   with **Detach** buttons.
 - Hold **⌘** while dropping an end to leave it unattached. Moving the line on its own (dragging
@@ -1129,13 +1137,30 @@ or right-click → **Elbow connector**) and it runs in level and upright stretch
   beside the pointer, with a dashed guide when it's on one of those. Hold ⌘ (Ctrl) to turn freely
   for one drag, or Shift to keep to 15° steps. Escape during the drag puts it back.
 - **Rotate a group or several objects together:** they have a round handle too, above their
-  outline. Everything goes round the middle of the outline and turns by as much, so they keep their
+  outline. Everything goes round the middle of the outline (or the pivot, below) and turns by as much, so they keep their
   places beside each other; snapping, ⌘, Shift and Escape work as for one object. A group remembers
   its angle: its outline and handles stay along its own sides, and **Rotation** in the properties
   panel shows the angle; type 0 there and it's level again. (Ungroup it and group it again to
   count from 0 where it is.) Several selected objects have no angle of their own as a whole: the
   number beside the pointer is how far they've turned in this drag, and their outline is level
   again once you let go. Locked objects stay put; a grid layout's parts turn in their cells.
+- **Reset angle**, the button in the Rotation box, turns a group back to 0° about its pivot. It's in
+  the right-click menu under **Rotate and flip** and in command search too, and grey when the group
+  is level.
+- **The pivot** is the point a group turns about: the ringed cross in its middle. Drag it anywhere, on
+  the group or off it, and the round handle, a typed Rotation, Rotate 90°, Reset angle and Transform
+  Again all turn the group about that point.
+
+  ![A group turned 25° about the middle of its left side, where its pivot is](images/pivot.png)
+
+  - With snapping on, it clicks onto the outline's corners, the middles of its sides and its middle.
+    Hold ⌘ (Ctrl) to put it anywhere for one drag. Escape during the drag puts it back.
+  - Double-click it to put it back in the middle.
+  - A group keeps its pivot: it moves, turns, resizes and flips with the group, and is saved and
+    copied with it. Several selected objects have one too, but only until you select something else.
+  - Flips still mirror a group about its middle, wherever the pivot is.
+  - A pivot in the middle of a group that's small on the screen isn't shown, so it doesn't get in the
+    way; zoom in for it. Grid layouts have none, as they stay level.
 - **Exact values:** X, Y, Width and Height at the top of the properties panel, whatever tab is
   open. They follow a drag as it happens; type a number and press Enter to set it. They're in
   centimetres (change the unit in Settings). A group's are its outline's (a turned group's along
@@ -1145,7 +1170,7 @@ or right-click → **Elbow connector**) and it runs in level and upright stretch
   objects show their outline's X, Y, Width and Height the same way: X and Y move them together,
   Width and Height resize them together. **Rotation** (degrees, clockwise) is there too, with buttons
   to rotate 90° and flip (below). A group remembers how far it has turned as a whole: type an angle and everything in it
-  turns together about its middle. With several objects selected, Rotation shows the angle they
+  turns together about its pivot, which is its middle until you drag it. With several objects selected, Rotation shows the angle they
   share and turns them all together; when their angles differ it's blank, and a typed number
   turns them all by that much. Locked objects stay put.
 - **A line's angle:** a selected line has **Angle** at the top of the properties panel: the way
@@ -1155,7 +1180,7 @@ or right-click → **Elbow connector**) and it runs in level and upright stretch
   **Flip vertically** are in the Arrange tab's **Rotate** group, in the right-click menu
   under **Rotate and flip**, and beside Rotation (or a line's Angle) at the top of the properties
   panel. They work on anything: shapes, pictures, text boxes, lines, brackets, symbols, groups,
-  and several objects at once, which turn or flip as a whole about their middle (their places
+  and several objects at once, which turn about their pivot or flip about their middle as a whole (their places
   mirror too, as if they were grouped). A flip mirrors an object as it looks on the page: a shape
   turned 30° flipped horizontally is a mirrored shape at 330°. A shape's or picture's flip button
   shows when it's flipped; click it again to flip it back.

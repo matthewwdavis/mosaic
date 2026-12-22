@@ -13,7 +13,7 @@ window.addEventListener("unhandledrejection", (e) => noteError(String(e.reason?.
 import { rpc } from "./api.js";
 import {
   canvas, copyItems, detachMoved, detachRegion, findDeep, flipItem, groupTurn, resizedText, scaleItem, scaleTogether, shiftGuides,
-  allLines, allRegions, idsWithin, noteFollowers, shiftItem, turnMiddle, turnable, turnedFrame, withRegionLines,
+  allLines, allRegions, idsWithin, noteFollowers, shiftItem, turnable, turnedFrame, withRegionLines,
 } from "./canvas.js";
 import { contextMenu } from "./contextmenu.js";
 import { ROUND_MAX, ROUND_START, areasWith, fusePlace, fuseSwitch, fusedIn, roundOf } from "./fuse.js";
@@ -2054,15 +2054,27 @@ const app = {
   turnable(sel = store.selected(), flipping = false) {
     return turnable(sel).filter((it) => !(flipping && it.type === "scalebar"));
   },
-  // Turn objects together by `angle` degrees clockwise about the middle of their outline (a turned
-  // group's own: canvas.turnMiddle), as one undo step that Transform Again (⌘⇧D) then repeats
+  // Turn objects together by `angle` degrees clockwise about their pivot (the middle of their outline
+  // unless it's been dragged elsewhere: canvas.turnPoint), as one undo step that Transform Again (⌘⇧D) then repeats
   turnItems(label, ids, angle) {
     if (!angle || !ids.length) return;
     this.noteTransform({ kind: "rotate", angle });
     store.update(label, (doc) => {
-      const page = doc.pages[store.pageIndex].items, items = ids.map((id) => findDeep(page, id)).filter(Boolean), mid = turnMiddle(items);
+      const page = doc.pages[store.pageIndex].items, items = ids.map((id) => findDeep(page, id)).filter(Boolean), mid = canvas.turnPoint(items);
       if (mid) canvas.turnTogether(page, items, angle, mid);
     });
+  },
+  // Set a turned group back to 0 about its pivot (the button beside its Rotation, the right-click
+  // menu): the group selected that's turned, or null
+  turnedGroup() {
+    const [it, more] = store.selected();
+    return !more && it?.type === "group" && !it.locked && it.rot ? it : null;
+  },
+  resetAngle() {
+    const it = this.turnedGroup();
+    if (!it) return announce("Select a turned group to set its angle back to 0");
+    this.turnItems("Reset angle", [it.id], it.rot > 180 ? 360 - it.rot : -it.rot);
+    announce("The group is back at 0 degrees");
   },
   // Mirror objects as a whole, left to right (axis 0) or top to bottom (1), across the middle of
   // their outline, as it looks on the page (flipItem), with their lines as turnItems keeps them
@@ -2606,7 +2618,7 @@ const app = {
       "-",
       c("bringToFront"), c("bringForward"), c("sendBackward"), c("sendToBack"),
       { label: "Rotate and flip", disabled: !this.turnable(sel).length,
-        items: [c("rotateRight90"), c("rotateLeft90"), "-", c("flipHorizontal"), c("flipVertical")] },
+        items: [c("rotateRight90"), c("rotateLeft90"), c("resetAngle", { disabled: !this.turnedGroup() }), "-", c("flipHorizontal"), c("flipVertical")] },
       "-",
       { label: "Lock position", checked: locked, run: () => this.setFlag("locked", !locked) },
       { label: "Hide", run: () => this.setFlag("hidden", true) },
@@ -2995,7 +3007,7 @@ const app = {
         detachMoved(items);
         for (const it of items) shiftItem(it, clone(it), t.dx, t.dy);
       } else if (t.kind === "rotate") {
-        const mid = turnMiddle(items);
+        const mid = canvas.turnPoint(items);
         if (mid) canvas.turnTogether(page, items, t.angle, mid);
       } else if (t.kind === "resize" && t.together) {   // (a group or several objects resized as one: as one again)
         scaleTogether(items, t.sx, t.sy, t.anchor, { looks: t.looks,
@@ -3461,6 +3473,7 @@ app.commands = {
   distributeBottom: cmd("Distribute bottom edges", () => app.distributeBy("bottom"), null, null, "Bottom"),
   rotateRight90: cmd("Rotate right 90°", () => app.turnSelection(90), null, null, "Right 90°"),
   rotateLeft90: cmd("Rotate left 90°", () => app.turnSelection(-90), null, null, "Left 90°"),
+  resetAngle: cmd("Reset angle", () => app.resetAngle()),
   flipHorizontal: cmd("Flip horizontally: mirror left to right, as a whole", () => app.flipSelection(0), null, null, "Horizontal"),
   flipVertical: cmd("Flip vertically: mirror top to bottom, as a whole", () => app.flipSelection(1), null, null, "Vertical"),
   distributeH: cmd("Space evenly across", () => app.distribute("h"), null, null, "Across"),

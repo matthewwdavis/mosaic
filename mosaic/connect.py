@@ -9,12 +9,13 @@ dash, so a line can meet it on a dash rather than in a gap.
 Points are named so a connection survives resizing: "c3" corner 4, "m0" the middle of side 1,
 "p5" point 6 of 8, "e0"/"e1" the ends, "d12s"/"d12m"/"d12e" dash 13's start, middle and end.
 Shapes give them as fractions of their frame (before rotation), so the editor can follow a
-resize at once; lines give their dashes' points on the page.
+resize at once; lines give their dashes' points on the page, and a fused group its merged
+outline's (fused_sites).
 """
 from __future__ import annotations
 
 from . import dashes
-from .geometry import dash_array
+from .geometry import Matrix, dash_array
 
 
 def shape_sites(item: dict) -> list[tuple[str, float, float]]:
@@ -62,6 +63,26 @@ def outline_sites(path, w: float, h: float) -> list[tuple[str, float, float]]:
     for k, (a, b) in enumerate(spans):
         out.append((f"m{k}", *sub.point(((a + b) / 2) % sub.length if sub.closed else (a + b) / 2)))
     return out
+
+
+def fused_sites(group: dict, prims=(), context: dict | None = None) -> list[tuple[str, float, float]]:
+    """(name, x, y): a fused group's connection points, on the page: those of its merged outline
+    (fuse.outline), as a shape's are of its own, numbered on from one closed curve to the next where it's
+    in several pieces or has holes; with its dashes' points when its line is dashed (`prims`: as drawn).
+    The numbers mean nothing once its objects change, so the editor holds an end by place (canvas.js)."""
+    from .fuse import outline
+    path = outline(group, context)
+    out, count = [], {}
+    for sub in path.subpaths() if path is not None else []:
+        x0, y0, x1, y1 = sub.bbox() or (0.0, 0.0, 0.0, 0.0)
+        if max(x1 - x0, y1 - y0) < 0.5:   # (a speck)
+            continue
+        found = outline_sites(sub.transformed(Matrix.translate(-x0, -y0)), x1 - x0, y1 - y0)
+        for key, x, y in found:
+            kind, k = key[0], count.get(key[0], 0)
+            count[kind] = k + 1
+            out.append((f"{kind}{k}", x + x0, y + y0))
+    return out + line_sites(prims)
 
 
 def _outline(item: dict, w: float, h: float):

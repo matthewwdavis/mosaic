@@ -110,6 +110,16 @@ pre-export check says so.
   PowerPoint's spacing. Exports carry each dash as its own subpath with a solid stroke (dots are
   0.001 pt round-capped strokes; square caps become flat ones on lengthened dashes, which PDF and
   SVG draw alike); outlines re-cut the same dashes.
+  - *The missing dot (2026-12-22, the author's choice: fixed everywhere, so an older figure may
+    gain a dot):* a stretch ends on a dash, whose start the fit works out and whose end is the
+    stretch's. For a dot the two differed by what the fit was off by, some 1e-9 pt: too long to
+    count as a dot, too short for the curve's own pieces, so it came out as a move with nothing
+    drawn after it, at a line's end or on the middle of a bend (185 of 800 random dotted lines). A
+    dot now ends where it starts, and a dash under 1e-6 pt is a dot. The same check found bunched
+    dots and gaps up to 2.4 times too wide round hairpins, where the fit never settled (straight
+    across, a gap can jump a hairpin): it is now narrowed down, then tried with a repeat more or
+    fewer, then measured along the curve. `tests/test_dashes.py` counts and spaces the dots of
+    random lines, and counts them in the PDF, SVG and PowerPoint files.
 - **Window layout (2026-10-31, as the app grew crowded):** PowerPoint-style ribbon tabs (Home,
   Arrange, View) with labelled groups, and Snap, Check, Export, Settings and Help always in view at
   the right of the tab row; the drawing tools in a vertical bar beside the page (between the
@@ -169,6 +179,17 @@ pre-export check says so.
     parts are laid out level. An area fill keeps its place as its lines turn or flip: the point
     it fills from goes with them (`carryFills`, `region.at`, dropped once the engine has found
     the area again); before, a fill in one of two crossing circles jumped to the other's part.
+  - *A group's pivot and Reset angle (2026-12-22):* every turn of a group goes about `canvas.turnPoint`:
+    its pivot, else its outline's middle. It's saved as `group.pivot`, [u, v] fractions of the outline
+    along the group's own sides, so it travels, turns and scales with it; absent is the middle, so older
+    figures are as they were. `turnTogether` gives the outline turned about the pivot, so the pivot is at the same
+    fractions after it, and back at 0 a group that only turned is exactly where it was. A drag
+    of it (`startPivot`, `pivotTo`) is one undo step and snaps like other drags (`snapEnabled`: the Snap
+    switch, ⌘/Ctrl for one drag). Several objects have a pivot only while they stay selected
+    (`loosePivot`, saved nowhere). Flips mirror about the outline's middle as before, taking the pivot
+    to its mirrored place: a flip changes which way a thing faces, not where it is. Where the pivot and
+    a resize handle overlap, a press takes the nearer. In the middle it's shown only when the outline
+    is 44 px or more across, so a small group can still be dragged by its middle.
   - *Dash spacing and dash pictures (2026-11-10, the author's choices):* `stroke.dash_spacing`
     scales a dash style's gaps (dash_pattern in geometry.py; the dashes keep their length), shown
     as a percentage in the Line section; PowerPoint gets a custDash. The Dash menu's pictures are
@@ -519,6 +540,19 @@ pre-export check says so.
   step; a link to a deleted object is dropped, one whose dash has gone takes the nearest dash.
   Holding ⌘/Ctrl drops an end unattached (the same override as snapping); moving a line on its own
   (drag, arrows, align) lets go; copies keep links only among themselves.
+  - *Ends on fused outlines (2026-12-22):* a fused group is one thing to attach to, by its merged
+    outline (`fuse.outline`, `connect.fused_sites`: every closed curve of it, holes too), so its objects' points buried
+    inside aren't offered. While the group is open for editing, its objects' own points are instead.
+    The outline's points are numbered afresh each time it's worked out, so an end is held by place:
+    {item: the group, site, on, at}, `on` being the line or shape in it the point belongs to (the line where
+    they meet) and `at` the place in that object's own terms: a shape's frame fractions, or for a line
+    how far along from start to end and how many points to its right. So the end keeps up before the
+    engine has drawn the change, then takes the outline's nearest point, one of the same kind unless
+    another is 6 pt nearer (`canvas.fusedSite`). Fused into a bigger group, the end is on the outermost outline
+    (`fusedRound`). Unfused or ungrouped, it takes the nearest point of the objects and keeps what it
+    had as `was`, for when they're fused again (`linkNow`). A line the group's outline depends on, by being in it or by one of its
+    lines being attached to it, isn't attached to it (`hangsOn`): each would move the other for ever.
+    History's Compare counts such a link as changed only when it's on another object.
 - **Recovery copies (2026-10-31):** kept per unsaved document in the settings folder's
   `autosave/`; the recovery offer and Settings can delete them (each delete warns first). A
   recovered document keeps its copy's name, so saving it clears the copy.

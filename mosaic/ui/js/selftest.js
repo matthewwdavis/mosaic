@@ -24,6 +24,8 @@ import { compareViews } from "./compare.js";
 import { RECENT, SETTLE_MS, colourTools } from "./colourtools.js";
 import { spellingChecks } from "./selftest_spelling.js";
 import { fuseChecks } from "./selftest_fuse.js";
+import { pivotChecks } from "./selftest_pivot.js";
+import { fusedEndChecks } from "./selftest_fusedends.js";
 import { lift, textAt } from "./liftedtext.js";
 
 const MMPT = 72 / 25.4;
@@ -4003,6 +4005,8 @@ async function groupRotateChecks(app, out = null) {
     check(!sameLook(dragged, was) && sameLook(dragged, typed) && sameLook(look(), was), `a picture with its scale bar and zoom inset (${what}): dragged round, it's as a typed angle leaves it`,
       q(JSON.stringify([one, dragged.find((v, i) => !sameLook([v], [typed[i]])), typed.find((v, i) => !sameLook([v], [dragged[i]]))])));
   }
+  // 10. The point it turns about, and Reset angle
+  await pivotChecks(app, { check, settle, out, pointer, key, screenOf });
   store.select([]);
 }
 
@@ -7292,7 +7296,7 @@ async function turnFlipChecks(app) {
   store.select(["tfA"]);
   const entry = app.objectMenu({}).find((e) => e?.label === "Rotate and flip");
   check(entry && !entry.disabled && entry.items.filter((e) => e !== "-").map((e) => e.label).join(", ")
-    === "Rotate right 90°, Rotate left 90°, Flip horizontally, Flip vertically", "the right-click menu has them under Rotate and flip",
+    === "Rotate right 90°, Rotate left 90°, Reset angle, Flip horizontally, Flip vertically" && entry.items.find((e) => e.label === "Reset angle").disabled, "the right-click menu has them under Rotate and flip",
   JSON.stringify(entry?.items?.map((e) => e.label)));
 
   // 2. A turned shape flips as it looks on the page: flipped, its turn reversed, in the same place;
@@ -7500,7 +7504,7 @@ async function turnFlipChecks(app) {
 // takes the dash point nearest where it was (with no dashes, the nearest main point), old links
 // without a place included. Until a shape's own points are back from the engine, ends wait rather
 // than going to its frame's corners
-async function linkChecks(app) {
+async function linkChecks(app, out = null) {
   store.setDoc(await rpc("new_document"));
   canvas.zoom = 1;
   canvas.panX = 40;
@@ -7603,6 +7607,8 @@ async function linkChecks(app) {
   check(dist(atOnce, apex) < 1e-6 && dist(endOf("lkF"), apex) < 1e-6 && store.item("lkF").end_link?.site === "c0",
     "a change before a shape's points are back leaves its ends where they are", `${JSON.stringify(apex)} → ${JSON.stringify(atOnce)}`);
   store.select([]);
+  // 6. Ends on fused outlines (selftest_fusedends.js)
+  await fusedEndChecks(app, { check, settle, wait, out, drag, pointer, screenOf });
 }
 
 // Colour vision side by side: the page five ways at once, each view through its own filter over a
@@ -9221,7 +9227,7 @@ export async function run(app, params) {
     if (params.get("only") === "editanchor") { await editAnchorChecks(); throw ONLY; }
     if (params.get("only") === "duptype") { await dupTypeChecks(app); throw ONLY; }
     if (params.get("only") === "crops") { await cropChecks(app); throw ONLY; }
-    if (params.get("only") === "attach") { await linkChecks(app); throw ONLY; }
+    if (params.get("only") === "attach") { await linkChecks(app, out); throw ONLY; }
     if (params.get("only") === "turnflip") { await turnFlipChecks(app); throw ONLY; }
     if (params.get("only") === "dashspacing") { await dashSpacingChecks(app); throw ONLY; }
     if (params.get("only") === "multilook") { await multiLookChecks(app); throw ONLY; }
@@ -10560,7 +10566,7 @@ export async function run(app, params) {
     await part("editanchor", editAnchorChecks);
     await part("duptype", dupTypeChecks, app);
     await part("crops", cropChecks, app);
-    await part("attach", linkChecks, app);
+    await part("attach", linkChecks, app, out);
     await part("turnflip", turnFlipChecks, app);
     await part("dashspacing", dashSpacingChecks, app);
     await part("multilook", multiLookChecks, app);
