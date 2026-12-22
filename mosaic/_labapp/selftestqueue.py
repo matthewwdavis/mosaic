@@ -43,7 +43,7 @@ from . import oslock, platform
 
 NAME = "suite-selftest-queue"
 WAIT_MINUTES = 120.0   # (a whole run takes 10 to 30 minutes on a Mac in use)
-STUCK_MINUTES = 90.0   # (the longest limit a whole run is given is 45 minutes)
+STUCK_MINUTES = 120.0   # (the longest a whole run is given, mosaic's at night, is 100 minutes)
 SHARE = 2
 POLL = 1.0   # seconds between looks
 GUARD_SECONDS = 60.0   # (held for a moment; on a computer at its limit a moment can be long)

@@ -3,22 +3,53 @@
 //
 //   fitPane(pane, {labels, group})   the few labels still too wide at their pane's scale: each made
 //        just small enough (those beside it in its row, `group`, with it, so a row matches), no
-//        smaller than LEAST_PX; one that's still too wide is cut off with "…" (its own CSS) and
+//        smaller than the least; one that's still too wide is cut off with "…" (its own CSS) and
 //        marked data-cut, and its callout or title gives the whole of it. Kept up as the pane changes
 //        width and as what's in it changes. {now(), stop()}. keep: labels only marked when they're cut
 //        off, never made smaller (a folder's own name, in a list of them); skip: parts whose changes
 //        don't matter (a chat's messages)
 //   fitRow(row), fitRows(rows)       one scale for a row that must stay a row (a ribbon's tab):
-//        --fit and --fit-small set on it; whether it fits at that. A few measurements at most, none
+//        --fit and --fit-small set on it; whether it fits at that. A few measurements as a rule, none
 //        but the first when it fits
+//   setFitLeast(percent), fitLeast() the least the words may get, of their usual size, as the person
+//        sets it ("Smallest pane text", FIT_CHOICES, in each app's settings): kept on the page as --fit-least, so
+//        the style sheet follows at once and the panes are fitted again; onFitLeast(fn) for what an app
+//        fits itself (its ribbon). The app keeps the number with its settings
 //   fitScale(need1, needLeast, room, least), shrunk(...): the sums, for tests
 //
 // Everything is measured first and then written, never by turns: a pane being dragged is fitted once a
 // frame, before it's drawn, so nothing jumps, and a pane whose labels all fit is only measured.
 
-export const LEAST = 0.75;         // the least a pane's or row's scale (--fit; fittext.css has it too)
+export const LEAST = 0.75;         // the least a pane's or row's scale unless the person sets another (--fit-least; fittext.css has it too)
 export const LEAST_SMALL = 0.9;    // the least of a row's small words (a ribbon's 10 px names: 9 px)
-export const LEAST_PX = 9;         // no label is made smaller than this
+export const LEAST_PX = 9;         // no label is made smaller than this, unless a least under LEAST is chosen
+export const FIT_CHOICES = [100, 95, 90, 85, 80, 75, 70, 65, 60];   // (percent; 100: never smaller)
+
+// A setting as kept (anything but a number: the usual), within the choices
+export function fitPercent(v) {
+  const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN;
+  return Number.isFinite(n) ? Math.max(60, Math.min(100, Math.round(n))) : LEAST * 100;
+}
+// What small words and pixels stop at, for a least: as usual from LEAST up (never under the least
+// itself), in proportion below it
+export const leastSmall = (least, usual = LEAST_SMALL) => Math.max(least, Math.min(usual, usual * least / LEAST));
+export const leastPx = (least) => Math.min(LEAST_PX, LEAST_PX * least / LEAST);
+
+const CHANGED = "labapp-fit-least";
+export function fitLeast(doc = document) {
+  const v = parseFloat(doc.defaultView.getComputedStyle(doc.documentElement).getPropertyValue("--fit-least"));
+  return v > 0 && v <= 1 ? v : LEAST;
+}
+export function setFitLeast(percent, doc = document) {
+  const least = fitPercent(percent) / 100, now = fitLeast(doc);
+  if (least === now) return;
+  doc.documentElement.style.setProperty("--fit-least", String(least));
+  doc.dispatchEvent(new Event(CHANGED));
+}
+export function onFitLeast(fn, doc = document) {
+  doc.addEventListener(CHANGED, fn);
+  return () => doc.removeEventListener(CHANGED, fn);
+}
 
 const round = (x) => Math.floor(x * 1000 + 1e-6) / 1000;
 
@@ -41,9 +72,9 @@ export function shrunk(words, room, px, { floor = Math.min(px, Math.max(LEAST_PX
 }
 
 const setVar = (el, k, v) => { if (el.style.getPropertyValue(k) !== v) { if (v) el.style.setProperty(k, v); else el.style.removeProperty(k); } };
-function scaleRow(row, s) {
+function scaleRow(row, s, small) {
   setVar(row, "--fit", s === 1 ? "" : `calc(${s} * var(--fit-unit))`);
-  setVar(row, "--fit-small", s === 1 ? "" : `calc(${Math.max(LEAST_SMALL, s)} * var(--fit-unit))`);
+  setVar(row, "--fit-small", s === 1 ? "" : `calc(${Math.max(small, s)} * var(--fit-unit))`);
 }
 
 // What a row's children need side by side: their widths and side margins, its gaps and padding (a row
@@ -62,25 +93,35 @@ export function rowNeed(row) {
   return need + px(cs.columnGap) * Math.max(0, n - 1);
 }
 
+// How much wider than its room a row may be and still fit: nothing for one that wraps, as the browser
+// puts its last child on a second line for a sixty-fourth of a pixel (22 Dec 2026: half a pixel was
+// let through, and at a few widths a ribbon's tab took two lines); half a pixel, too little to
+// see, for one that doesn't
+const spare = (row) => (getComputedStyle(row).flexWrap === "nowrap" ? 0.5 : 0.001);
+const STEPS = 200;   // the scales tried when the sums' own is too large: 1/200 apart
+
 // Rows fitted, together (a ribbon's tabs, the hidden ones too): [{scale, fits}]. need(row): what it
 // needs at its scale now; room(row): what it has. All are measured at once at each step, so it's the
 // same few layouts for one row or ten. A row whose app has it give way further when it doesn't fit
 // (icons alone) keeps the least scale while it does, so its words don't grow and shrink again as the
-// window narrows
+// window narrows. A row said to fit was measured at its scale, and does
 export function fitRows(rows, { need = rowNeed, room = (r) => r.getBoundingClientRect().width } = {}) {
   const its = [...rows].map((row) => ({ row, scale: 1, fits: true }));
-  for (const it of its) scaleRow(it.row, 1);
-  for (const it of its) { it.has = room(it.row); it.need1 = need(it.row); }
-  let left = its.filter((it) => it.has && it.need1 > it.has + 0.5);
-  for (const it of left) scaleRow(it.row, it.scale = LEAST);
-  for (const it of left) { it.least = need(it.row); it.fits = it.least <= it.has + 0.5; }
+  const doc = its[0]?.row.ownerDocument, least = doc ? fitLeast(doc) : LEAST, small = leastSmall(least);
+  for (const it of its) scaleRow(it.row, 1, small);
+  for (const it of its) { it.has = room(it.row) + spare(it.row); it.need1 = need(it.row); }
+  let left = its.filter((it) => it.has >= 1 && it.need1 > it.has);
+  for (const it of left) scaleRow(it.row, it.scale = least, small);
+  for (const it of left) { it.least = need(it.row); it.fits = it.least <= it.has; }
   left = left.filter((it) => it.fits);
-  for (const it of left) scaleRow(it.row, it.scale = fitScale(it.need1, it.least, it.has + 0.25));
-  // (the system's own font spaces its letters out a little as it gets smaller, so a row can need a
-  // hair more than the sums say: a step smaller then)
-  for (let i = 0; i < 4 && left.length; i++) {
-    left = left.filter((it) => it.scale > LEAST && need(it.row) > it.has + 0.5);
-    for (const it of left) scaleRow(it.row, it.scale = Math.max(LEAST, round(it.scale - 0.01)));
+  for (const it of left) scaleRow(it.row, it.scale = Math.max(least, Math.floor(fitScale(it.need1, it.least, it.has, least) * STEPS) / STEPS), small);
+  // (letters don't get narrower exactly as they get smaller: the Mac's own font spaces small ones out a
+  // little, and Linux draws each on whole pixels, so a row can need as much at one size as at a larger
+  // one. So a scale is measured, and one still too large goes down the steps to the first that fits, the
+  // least at worst, which was measured above. The steps are the same at every width, so a row made
+  // narrower never has its words grow)
+  while ((left = left.filter((it) => it.scale > least && need(it.row) > it.has)).length) {
+    for (const it of left) scaleRow(it.row, it.scale = Math.max(least, Math.round(it.scale * STEPS - 1) / STEPS), small);
   }
   return its.map(({ scale, fits }) => ({ scale, fits }));
 }
@@ -88,7 +129,7 @@ export const fitRow = (row, opts) => fitRows([row], opts)[0];
 
 export function fitPane(pane, { labels, group = null, skip = null, keep = null } = {}) {
   if (!pane) return { now() {}, stop() {} };
-  const win = pane.ownerDocument.defaultView;
+  const doc = pane.ownerDocument, win = doc.defaultView;
   let done = [];   // the labels made smaller last time
   const words = (el) => el.textContent.replace(/\s+/g, " ").trim();
   const now = () => {
@@ -111,14 +152,29 @@ export function fitPane(pane, { labels, group = null, skip = null, keep = null }
       return { size: px("fontSize"), words: range.getBoundingClientRect().width,
         room: el.getBoundingClientRect().width - px("paddingLeft") - px("paddingRight") - px("borderLeftWidth") - px("borderRightWidth") };
     };
+    // The least is of a label's usual size, not of the size its pane's scale has it at already: that
+    // is read with the scale off (once, and only when a label is too wide)
+    const least = fitLeast(doc), usual = new Map();
+    const usualSizes = (els) => {
+      const ask = els.filter((el) => !usual.has(el));
+      if (!ask.length) return;
+      const own = pane.style.getPropertyValue("--fit-least");
+      const at = ask.map((el) => el.style.fontSize);
+      for (const el of ask) el.style.fontSize = "";
+      pane.style.setProperty("--fit-least", "1");
+      for (const el of ask) usual.set(el, parseFloat(win.getComputedStyle(el).fontSize) || 0);
+      if (own) pane.style.setProperty("--fit-least", own); else pane.style.removeProperty("--fit-least");
+      ask.forEach((el, i) => { el.style.fontSize = at[i]; });
+    };
+    const floorOf = (el, first) => Math.min(first, Math.max(leastPx(least), usual.get(el) * least));
     const was = new Map();
     let list = [...pane.querySelectorAll(labels)].filter((el) => el.clientWidth);
     for (let pass = 0; pass < 3 && list.length; pass++) {
       const wide = [], rows = new Map();
-      for (const el of list) {
-        const { size, words: w, room } = look(el);
-        if (w <= room + 0.05) continue;
-        const first = was.get(el) ?? size, got = shrunk(w, room, size, { floor: keep && el.matches(keep) ? size : Math.min(first, Math.max(LEAST_PX, first * LEAST)) });
+      const over = list.map((el) => ({ el, ...look(el) })).filter((x) => x.words > x.room + 0.05);
+      usualSizes(over.map((x) => x.el));
+      for (const { el, size, words: w, room } of over) {
+        const first = was.get(el) ?? size, got = shrunk(w, room, size, { floor: keep && el.matches(keep) ? size : floorOf(el, first) });
         wide.push({ el, first, size, k: got.px / first, cut: got.cut });
         const row = group && el.closest(group);
         if (row) rows.set(row, Math.min(rows.get(row) ?? 1, got.px / first));
@@ -131,9 +187,10 @@ export function fitPane(pane, { labels, group = null, skip = null, keep = null }
           else { const size = look(el).size, first = was.get(el) ?? size; if (size > first * k + 0.01) wide.push({ el, first, size, k, cut: false }); }
         }
       }
+      usualSizes(wide.map((x) => x.el));   // (the others in its row too)
       for (const { el, first, k, cut } of wide) {
         was.set(el, first);
-        el.style.fontSize = `${Math.min(first, Math.max(LEAST_PX, first * k))}px`;
+        el.style.fontSize = `${Math.min(first, Math.max(keep && el.matches(keep) ? leastPx(least) : floorOf(el, first), first * k))}px`;
         if (!cut || el.hasAttribute("data-cut")) continue;
         el.setAttribute("data-cut", "");
         if (!el.hasAttribute("title") && !el.closest("[title]")) { el.dataset.cutTitle = "1"; el.setAttribute("title", words(el)); }
@@ -156,6 +213,7 @@ export function fitPane(pane, { labels, group = null, skip = null, keep = null }
   }) : null;
   sized?.observe(pane);
   win.addEventListener("resize", now);
+  const unset = onFitLeast(now, doc);
   now();
-  return { now, stop() { seen?.disconnect(); sized?.disconnect(); win.removeEventListener("resize", now); } };
+  return { now, stop() { seen?.disconnect(); sized?.disconnect(); win.removeEventListener("resize", now); unset(); } };
 }
