@@ -309,3 +309,14 @@ def test_a_page_is_drawn_once_for_the_figure_as_it_is_and_its_own_checkpoint():
     assert figuresides.page_key(d, 0) == figuresides.page_key(saved, 0)
     saved["assets"]["as_1"]["variants"]["svg"]["sha256"] = "b" * 64
     assert figuresides.page_key(d, 0) != figuresides.page_key(saved, 0)
+
+
+def test_what_the_editor_keeps_for_itself_is_no_change():
+    """A group's pivot, and which point of a fused outline a line's end is held at."""
+    from mosaic.app.figurediff import changes
+    group = {"id": "g", "type": "group", "items": [], "fuse": True}
+    assert changes(group, {**group, "pivot": [0, 1]}) == []
+    line = {"id": "l", "type": "line", "points": [[0, 0], [9, 9]], "end_link": {"item": "g", "site": "c2", "on": "a", "at": [0.5, -3]}}
+    again = {**line, "end_link": {"item": "g", "site": "c7", "on": "a", "at": [0.51, -3.2]}}
+    assert changes(line, again) == []
+    assert changes(line, {**line, "end_link": {"item": "g", "site": "c2", "on": "b", "at": [0.5, -3]}}) == ["restyled"]

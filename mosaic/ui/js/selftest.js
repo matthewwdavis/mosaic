@@ -7160,7 +7160,7 @@ async function turnFlipChecks(app) {
   store.select(["tfA"]);
   const entry = app.objectMenu({}).find((e) => e?.label === "Rotate and flip");
   check(entry && !entry.disabled && entry.items.filter((e) => e !== "-").map((e) => e.label).join(", ")
-    === "Rotate right 90°, Rotate left 90°, Flip horizontally, Flip vertically", "the right-click menu has them under Rotate and flip",
+    === "Rotate right 90°, Rotate left 90°, Reset angle, Flip horizontally, Flip vertically" && entry.items.find((e) => e.label === "Reset angle").disabled, "the right-click menu has them under Rotate and flip",
   JSON.stringify(entry?.items?.map((e) => e.label)));
 
   // 2. A turned shape flips as it looks on the page: flipped, its turn reversed, in the same place;
