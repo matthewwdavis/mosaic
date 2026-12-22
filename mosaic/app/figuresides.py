@@ -5,27 +5,25 @@ drawn on request and the box each object takes.
 A session is {"sides": {name: doc}, "t": when last used}; the app keeps a few (`Sessions`) and
 the editor asks for one side's page at a width (`page_png`) or its objects' boxes (`boxes`).
 Pages are drawn as the PNG export draws them (export.run.page_thumbnail), from only that page's
-pictures, once: kept in <settings folder>/history-thumbs/pages/<what the page is drawn from>-<width>.png,
-so the same page in two checkpoints, or drawn again, isn't drawn twice. A big figure's page takes
-a second or two the first time.
+pictures, once: a checkpoint's is kept in <settings folder>/history-thumbs/pages/<what the page is
+drawn from>-<width>.png, so the same page in two checkpoints, or drawn again, isn't drawn twice (a
+big figure's page takes a second or two the first time). It goes with its checkpoints, as the
+panel's pictures do (_labapp/historypictures.py). The figure as it is in the editor, and every page
+while Settings ▸ History ▸ Show a picture of each checkpoint is off, is drawn for the session only:
+held with it, never written.
 """
 from __future__ import annotations
 
 import hashlib
-import os
+import io
 import threading
 import time
 import uuid
 
 from .._labapp.history import json_bytes
-from ..fonts import config_dir
 
 KEEP = 6                 # sessions kept (the oldest goes)
 WIDTHS = (240, 480, 960, 1920)   # the widths a page is drawn at (the nearest at or above the one asked)
-
-
-def pages_root() -> str:
-    return os.path.join(config_dir(), "history-thumbs", "pages")
 
 
 PLACE = ("src", "src_rel", "held")   # (a picture variant's keys that say where its file is, not what it draws)
@@ -54,23 +52,34 @@ def width_for(px: int) -> int:
     return next((w for w in WIDTHS if w >= px), WIDTHS[-1])
 
 
-def page_png(doc: dict, index: int, px: int, fonts=None) -> str | None:
-    """Page `index` drawn about `px` wide (WIDTHS): its PNG's path, drawn once. None if there's no
-    such page."""
+def page_png(doc: dict, index: int, px: int, fonts=None, *, pictures=None, origin=None, held: dict | None = None) -> bytes | None:
+    """Page `index` drawn about `px` wide (WIDTHS), as a PNG's bytes. None if there's no such page.
+    Drawn once: a checkpoint's (origin: (document id, checkpoint id)) kept among History's `pictures`;
+    any other, or with those turned off, in `held`, the session's own ({name: bytes})."""
     pages = doc.get("pages") or []
     if not 0 <= index < len(pages):
         return None
     w = width_for(px)
-    out = os.path.join(pages_root(), f"{page_key(doc, index)}-{w}.png")
-    if os.path.isfile(out):
-        return out
+    name = f"pages/{page_key(doc, index)}-{w}.png"
+    if held is not None and name in held:
+        return held[name]
+    who = pictures.of(*origin) if pictures is not None and origin else None
+    # (the figure as it is, when a checkpoint's page is the same: that one's picture read)
+    path = pictures.find(name, who) if who else pictures.path(name) if pictures is not None and pictures.wanted() else None
+    if path:
+        try:
+            with open(path, "rb") as fh:
+                return fh.read()
+        except OSError:   # (none kept, or it went just now with its checkpoint)
+            pass
     from ..export.run import page_thumbnail
     im = page_thumbnail(doc, index, w, fonts=fonts)
-    os.makedirs(os.path.dirname(out), exist_ok=True)
-    tmp = out + f".{os.getpid()}-{threading.get_ident()}.tmp.png"
-    im.save(tmp, "PNG", optimize=False)
-    os.replace(tmp, out)
-    return out
+    buf = io.BytesIO()
+    im.save(buf, "PNG", optimize=False)
+    data = buf.getvalue()
+    if not (who and pictures.keep(name, who, data)) and held is not None:
+        held[name] = data
+    return data
 
 
 def boxes(doc: dict, index: int, fonts=None) -> dict:

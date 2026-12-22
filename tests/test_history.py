@@ -588,6 +588,73 @@ def test_thumbnails_are_page_one_drawn_once(on, docs, tmp_path):
     assert len(os.listdir(os.path.join(figurehistory.thumbs_root(), ident))) == 2
 
 
+def pictures() -> list:
+    """Every picture kept of a checkpoint: "<id or pages>/<name>.png"."""
+    root = figurehistory.thumbs_root()
+    return sorted(f"{os.path.basename(w)}/{n}" for w, _, names in os.walk(root) for n in names if n.endswith(".png"))
+
+
+def three_checkpoints(api, docs, tmp_path):
+    """A figure saved three times: the first two with the same page 1. (its id, the checkpoints' ids)."""
+    path = str(docs / "fig.mff")
+    d, _, _ = linked_figure(tmp_path)
+    ident = api.save_document(d, path)["document_id"]
+    d["meta"]["document_id"] = ident
+    ids = [entries(api, ident)[0]["id"]]
+    d["pages"].append(model.new_document("p2")["pages"][0])
+    api.save_document(d, path)
+    ids.append(entries(api, ident)[0]["id"])
+    d["pages"][0]["items"].append(model.text_item("new", 5, 5))
+    api.save_document(d, path)
+    ids.append(entries(api, ident)[0]["id"])
+    return ident, ids
+
+
+def test_a_deleted_checkpoints_pictures_go_at_once_unless_another_shares_them(on, docs, tmp_path):
+    api = on
+    ident, (a, b, c) = three_checkpoints(api, docs, tmp_path)
+    assert all(api.history_thumbnail(ident, cid) for cid in (a, b, c))
+    token = api.history_sides_open({"left": {"doc": ident, "id": c}, "right": {"doc": ident, "id": a}})["token"]
+    assert api.history_side_png(token, "left", 0, 240) and api.history_side_png(token, "right", 0, 240)
+    api.history_sides_close(token)
+    assert len(pictures()) == 4, "two for the panel, two of Compare's"
+    api.history("delete", {"doc": ident, "ids": [a]})
+    assert len([p for p in pictures() if p.startswith(ident)]) == 2, "the second checkpoint has the first's page 1 too"
+    assert len([p for p in pictures() if p.startswith("pages/")]) == 1, "Compare's page of it was only the first's"
+    api.history("delete", {"doc": ident, "ids": [b]})
+    assert len([p for p in pictures() if p.startswith(ident)]) == 1
+    assert api.history_thumbnail(ident, c)
+
+
+def test_pictures_turned_off_are_removed_and_none_drawn_but_compare_still_shows_its_pages(on, docs, tmp_path, monkeypatch):
+    api = on
+    ident, (a, b, c) = three_checkpoints(api, docs, tmp_path)
+    assert api.history_thumbnail(ident, c) and pictures()
+    assert api.history("settings", {})["rules"]["pictures"] is True, "on unless turned off"
+    api.history("set_settings", {"changes": {"pictures": False}})
+    assert pictures() == []
+    assert api.history_thumbnail(ident, c) is None
+    from mosaic.export import run
+    drawn, real = [], run.page_thumbnail
+    monkeypatch.setattr(run, "page_thumbnail", lambda *x, **k: drawn.append(1) or real(*x, **k))
+    token = api.history_sides_open({"left": {"doc": ident, "id": c}})["token"]
+    png = api.history_side_png(token, "left", 0, 240)
+    assert png.startswith(b"\x89PNG") and api.history_side_png(token, "left", 0, 240) == png
+    assert len(drawn) == 1 and pictures() == [], "drawn once for the comparison, and not kept"
+
+
+def test_pictures_an_earlier_mosaic_left_behind_go_when_it_starts(on, docs, tmp_path):
+    api = on
+    ident, (a, b, c) = three_checkpoints(api, docs, tmp_path)
+    for old in (ident, "pages", "a-figure-long-gone"):
+        os.makedirs(os.path.join(figurehistory.thumbs_root(), old), exist_ok=True)
+        with open(os.path.join(figurehistory.thumbs_root(), old, "0" * 32 + ".png"), "wb") as fh:
+            fh.write(b"old")
+    assert api.history_thumbnail(ident, c)
+    api._history_service().tidy_pictures()
+    assert [p.split("/")[0] for p in pictures()] == [ident], "only the one drawn for a checkpoint that's there"
+
+
 def test_the_draft_open_is_said_unless_it_is_the_first(on, docs):
     api = on
     path = str(docs / "fig.mff")

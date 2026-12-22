@@ -578,6 +578,7 @@ class Api(SpellingApi, agentchat.AgentChatApi):
 
             def start():
                 try:
+                    svc.tidy_pictures()   # (what an earlier mosaic, or one that was stopped, left of checkpoints gone)
                     svc.resume_import(go_on=lambda: not self._history_quitting)
                     if not self.hidden_windows and not self._history_quitting:
                         svc.welcome(existing=not self._first_run or figurehistory.kept_before() > 0)
@@ -1615,10 +1616,11 @@ class Api(SpellingApi, agentchat.AgentChatApi):
 
     def history_thumbnail(self, ident: str, cid: str) -> str | None:
         """Page 1 of a checkpoint, small, as a PNG data URL (drawn once, then kept on disk:
-        figurehistory.thumbnail); None if it can't be drawn. One at a time, beside saving."""
+        while the checkpoint is: figurehistory.thumbnail); None if it can't be drawn, or pictures are
+        turned off (Settings ▸ History). One at a time, beside saving."""
         try:
             with self._thumb_lock:
-                out = figurehistory.thumbnail(self._history_service().store, ident, cid, fonts=get_font_index())
+                out = figurehistory.thumbnail(self._history_service(), ident, cid, fonts=get_font_index())
             if not out:
                 return None
             with open(out, "rb") as fh:
@@ -1678,12 +1680,14 @@ class Api(SpellingApi, agentchat.AgentChatApi):
             done.add((name, index))
         return doc
 
-    def history_side_png(self, token: str, name: str, index: int, px: int) -> str | None:
-        """A held state's page drawn about px wide: the PNG's path (the server's sides/ URL)."""
+    def history_side_png(self, token: str, name: str, index: int, px: int) -> bytes | None:
+        """A held state's page drawn about px wide: the PNG (the server's sides/ URL)."""
         from . import figuresides
         doc = self._side_pictures(token, name, index)
+        s = self.sides.get(token)
         with self._side_lock:
-            return figuresides.page_png(doc, int(index), int(px), fonts=get_font_index())
+            return figuresides.page_png(doc, int(index), int(px), fonts=get_font_index(), pictures=self._history_service().pictures,
+                                        origin=(s.get("origins") or {}).get(name), held=s.setdefault("drawn", {}))
 
     def history_side_boxes(self, token: str, name: str, index: int) -> dict:
         """A held state's page: {"size": [w, h] in points, "boxes": {object id: [x0, y0, x1, y1]}}."""
