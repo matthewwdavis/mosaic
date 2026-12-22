@@ -454,8 +454,10 @@ class Account:
 
     # What the person is shown -------------------------------------------------------------------------
     def not_set_up_text(self) -> str:
-        return (f"Backing up to a private backup on GitHub isn't set up in this copy of {self.app} yet: "
-                "it has no GitHub app to sign in with.")
+        # (what it means for the person, and what they can do meanwhile: prose and mosaic have that command)
+        return (f"Backing up to a private backup on GitHub isn't set up in this copy of {self.app} yet, so there is "
+                "nothing for you to sign in to or turn on, and nothing is sent. What History keeps is on this computer "
+                "only. To keep it somewhere else too, File ▸ Export with History… saves a file with its whole history inside.")
 
     def check(self, force: bool = True) -> dict:
         """Ask GitHub who is signed in and whether the App is installed on their account with what

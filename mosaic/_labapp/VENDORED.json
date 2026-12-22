@@ -1,8 +1,8 @@
 {
  "note": "A copy of labapp. Don't edit it here: change labapp and run its tools/vendor.py.",
  "version": "0.1.0",
- "commit": "2902063",
- "branch": "main",
+ "commit": "b9501b2",
+ "branch": "lo2-integrate",
  "files": {
   "__init__.py": "31a5f079dced0670595cd1e2d977994f631cca696ddcd2e3eca56fa2aaf8b09a",
   "agentchat.py": "2923eb1e6110277a40c36da2079dc892c642db1f2aecf8b3d02012d748c04322",
@@ -16,7 +16,7 @@
   "fakegithub.py": "51dbe805c836b7dd85cdcebffe5c08f613fb27cdd85d198795e739bb7ae0cb85",
   "fakelibrary.py": "3211ae4e659b895b5e03609cb2abf2bb6e933b3aad963a2ae4a737491a76d278",
   "fakeplaces.py": "797cbb4c9c1e616756a8ba03c5e297025fe51178a9cc15e4bed7df5fb8e0668b",
-  "githubaccount.py": "6233e445727944dd18153e2a9b7ee3b206c881e3083b15231d34bc6fac3706c4",
+  "githubaccount.py": "4ed250b148a4911d79325d32458d289ca94ee12f87039bc6133e59bdd3c7644e",
   "githubapp.json": "8003dbb6c8c849c5b94f168ceee80d9c92e1115489e42bb5ed2517bdf550a678",
   "glass.py": "647f23f35108866f15c481581dc9b0a0f9af826643be7448d2050864af36b43f",
   "guidelines.py": "e95e4702aa7dab7853910c0328c502676aa12942a42bd93eaf7004706e22ea1d",
@@ -126,7 +126,7 @@
   "web/cmdsearch.js": "77209e3dd77ae06c89e93fc6e7542235af420e237fcf3a2f2b623237044f53f1",
   "web/fittext.css": "bb2e72bb1e9ed7a645effa44477276f6ea223fc6266a8b2ef155fd913163d1b9",
   "web/fittext.js": "dc831e542b80da7d36923cac735ecba62c40fc1498f4a9fd8352bbaa01d59e45",
-  "web/history.css": "9895b880401ca0be940eaa58e1789e05229659e211a9948f20df3c787d08ed7f",
+  "web/history.css": "9c6ba5fc198d4112b8367d68de010f8e27a381e7f792b741c6ba049f9e53f6b8",
   "web/history.js": "d3fa23c177b7165894e94725ae647660eee4ef1cd53b278346d08793af707817",
   "web/i18n.js": "3074b4d7f6d54a4cff156970a6cef1f61eef2d0d0347fd13ecc71d43fecce7d2",
   "web/panes.css": "382d4754ed2a3786d99f1b66cc6f5e9437a1d1b2e76793079d01a09bcf4549c1",
