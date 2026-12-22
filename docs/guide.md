@@ -112,7 +112,11 @@ resize** on the View tab (or View > Fit on Window Resize, or Settings): Fit's zo
 
 **Panel widths:** drag the inner edge of either side panel to make it wider or narrower (or
 focus the edge and use the arrow keys). Double-click the edge to put the panel back. mosaic
-remembers the widths.
+remembers the widths. In a narrow panel the labels, buttons and headings get smaller together, so
+each stays on one line, and go back to their usual size when there's room; a label still too long
+ends in "…", with all of it in its callout. Descriptions still wrap, and what you type keeps its
+size. The ribbon does the same in a narrow window: a tab's words get smaller first, and only then do
+its last groups show icons alone.
 
 **Selection:** the box around a selected object, and its handles, stand a few pixels outside the
 object, so you can see the object's own edges while you move and resize it.

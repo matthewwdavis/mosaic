@@ -3,11 +3,21 @@
 // in rem so they follow the interface text size, and the page area always keeps some room.
 
 import { splitterInset } from "../../labapp/panes.js";   // (over the glass: the room beside a panel, labapp's web/panes.js)
+import { fitPane } from "../../labapp/fittext.js";   // (a panel's words smaller in a narrow one, never wrapped: shared by the suite)
 import { h } from "./util.js";
 
 const SIDES = {
   left: { name: "Pages and Objects panel", usual: 15, min: 10, max: 30, cssVar: "--left-w" },
   right: { name: "properties panel", usual: 19, min: 15, max: 34, cssVar: "--right-w" },
+};
+// What a side panel keeps on one line: its words shrink with the panel (app.css --fit), and these, the
+// few still too wide for it, a little more, those in a row together. The hints wrap; the chat's own words
+// are left alone
+export const FIT = {
+  labels: ".field > label, .radio-group > legend, .radio > span:last-child, .btn:not(.icon-btn), .pic-label, .insp-tab, .pane-tab, "
+    + ".insp-kind, .swatch-link, .panel-head h2, .panel-head .hint, .agents-pane button",
+  group: ".row, .radio-group, .insp-tabs, .pane-tabs, .panel-head",
+  skip: ".agentchat-log",
 };
 const PAGE_ROOM = 320;   // CSS px the page area keeps, however wide the panels
 
@@ -33,6 +43,7 @@ export const splitters = {
     window.addEventListener("resize", () => this.show());
     document.addEventListener("fa-prefs", () => this.show());   // the interface text size changes rem
     this.show();
+    this.fits = [...document.querySelectorAll(".sidebar")].map((panel) => fitPane(panel, FIT));
   },
   rem() { return parseFloat(getComputedStyle(document.documentElement).fontSize) || 14; },
   wanted(side) { return this.widths[side] ?? SIDES[side].usual; },

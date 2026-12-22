@@ -1,8 +1,8 @@
 {
  "note": "A copy of labapp. Don't edit it here: change labapp and run its tools/vendor.py.",
  "version": "0.1.0",
- "commit": "0543606",
- "branch": "main",
+ "commit": "2902063",
+ "branch": "fit-text",
  "files": {
   "__init__.py": "31a5f079dced0670595cd1e2d977994f631cca696ddcd2e3eca56fa2aaf8b09a",
   "agentchat.py": "2923eb1e6110277a40c36da2079dc892c642db1f2aecf8b3d02012d748c04322",
@@ -124,6 +124,8 @@
   "web/carrier.js": "b9c9fe91e5495d63fc5ce796ff882cde82923b4011bd605a89ba0cbcba0920c3",
   "web/cmdsearch.css": "ad5992afe03888395ba139e4721720da49116691b04b9c4402417a7adcc1ccf9",
   "web/cmdsearch.js": "77209e3dd77ae06c89e93fc6e7542235af420e237fcf3a2f2b623237044f53f1",
+  "web/fittext.css": "bb2e72bb1e9ed7a645effa44477276f6ea223fc6266a8b2ef155fd913163d1b9",
+  "web/fittext.js": "dc831e542b80da7d36923cac735ecba62c40fc1498f4a9fd8352bbaa01d59e45",
   "web/history.css": "9895b880401ca0be940eaa58e1789e05229659e211a9948f20df3c787d08ed7f",
   "web/history.js": "d3fa23c177b7165894e94725ae647660eee4ef1cd53b278346d08793af707817",
   "web/i18n.js": "3074b4d7f6d54a4cff156970a6cef1f61eef2d0d0347fd13ecc71d43fecce7d2",
@@ -134,7 +136,7 @@
   "web/themes.css": "c500d51277bb816f8b654ee43840bc586e499a843cf49cbfc6bf3d373ca5e98a",
   "web/themes.js": "1425ff107f9303626905dc87161bbb890b293c2fabd89bcee66dff8e76edc23b",
   "web/tips.css": "f454497164b7d8ccb5b86245cce3eda078654fc7949e0ac2f7e9a04f651a08da",
-  "web/tips.js": "e7a0c4a946f2f08928fcf36f2c92a12e5e9f1fe08d0cd7d16663eb8f6053451b",
+  "web/tips.js": "f3b524c6511cc2f105c36b5e1a59b5010dc2149e0ef7c2c648ef1f42a33f51a6",
   "web/workprogress.css": "465c8b0037ee55549ecd655f73b8b2911117c93ac6d2b6184936e01eac769943",
   "web/workprogress.js": "779784a5f5d153d3453f549d3833b1badf825683aa0a5a4dd2044a5cd4dea54a",
   "web/zoombox.css": "b53c7af11558d0e07e9b5bad24c4f57cb8358a933a03c7878e56090f8ba9046a",

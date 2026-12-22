@@ -1025,7 +1025,7 @@ export const inspector = {
       this.app.setPictureScale(it.id, v > 0 ? (ppp ? v * ppp : v) : 0, unit, "typed");
     });
     size.addEventListener("keydown", (e) => { if (e.key === "Enter") size.blur(); keepFieldKeys(e); });
-    const kids = [row(h("div", { class: "field" }, label(ppp ? "Size of one pixel" : "Length of one point of the original", id), size),
+    const kids = [row(h("div", { class: "field", title: ppp ? null : "The length of one point of the original" }, label(ppp ? "Size of one pixel" : "Size of one point", id), size),
       selectField("Scale unit", unit, UNIT_CHOICES, (u) => { if (sc) this.app.setPictureScale(it.id, convert(sc.per_pt, sc.unit, u), u, sc.how); }))];
     const how = { typed: "typed", measured: "measured", file: "from the file" }[sc?.how] || "";
     kids.push(h("p", { class: "hint" }, sc ? `Scale${how ? ` (${how})` : ""}: ${scaleText(it, a)}.` : "No scale yet."));
@@ -1576,10 +1576,11 @@ export const inspector = {
       checkField("Wrap text in the box", body.wrap !== false, (on) => this.edit("Wrap", (o) => { o.text.wrap = on; })),
       checkField("Resize the box to fit the text", body.autofit === "shape", (on) => this.edit("Autofit", (o) => { o.text.autofit = on ? "shape" : "none"; })),
       // Kerning: on for text made since mosaic kerned; text from before keeps its spacing until turned on
-      checkField("Kerning (letter pairs such as Ty and AV set closer, as the font says)",
+      checkField("Kerning",
         body.paragraphs.some((p) => (p.runs || []).some((r) => r.kern)),
         (on) => canvas.changeText(on ? "Kerning on" : "Kerning off", { run: (r) => { if (on) r.kern = true; else delete r.kern; } },
           canvas.editing?.id === it.id ? { typing: true, id: it.id, whole: true } : { ids: [...store.selection] })),
+      h("p", { class: "hint" }, "Kerning sets letter pairs such as Ty and AV closer, as the font says."),
     ]);
   },
 

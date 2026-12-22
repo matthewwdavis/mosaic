@@ -1,0 +1,33 @@
+/* Text that shrinks to fit instead of wrapping (fittext.js has the measuring part). A side pane or a
+   ribbon made narrower keeps each label, button and heading on one line: the pane's words, and the
+   room round its controls, get smaller together, smoothly, and grow back to their usual size (never
+   larger) as the room comes back. Below a size that still reads, a label is cut off with "…" and its
+   callout gives the whole of it (tips.js). Only the app's own one-line words: what a person wrote,
+   what they type and text of several lines (hints, notes, abstracts) keep their size and wrap.
+
+   One scale for a whole pane, from its width alone, so it's the same whatever the pane shows and
+   follows a splitter in the same frame (container units: nothing measured, no transform, so nothing
+   blurs in WebKit).
+
+   An app opts a pane in with a class and says its sizes in these units:
+     .labapp-fit            the pane (a container: its children take the scale)
+     .labapp-one-line       a label kept to one line, cut off with "…" when even the smallest is too
+                            wide (an app may give its own labels these three rules instead)
+     --fit                  the unit for sizes in it: 1rem (or 1px) at the usual width, 75% of that at
+                            the narrowest: font-size: calc(0.92 * var(--fit))
+     --fit-small            the same for small words, which stop at 85%: font-size: calc(0.82 * var(--fit-small))
+   Set by the app:
+     --fit-unit             (on :root) what the unit is, for a page laid out in pixels: 1px (else 1rem)
+     --fit-usual            (on the pane) the width of its content, in those units (a plain number),
+                            below which its words begin to shrink: a little under the usual width
+   Outside a pane --fit is the plain unit, so a rule shared with a dialog is as it was there. In a row
+   that fitRow() (fittext.js) fits, such as a ribbon's tab, --fit and --fit-small come from the row. */
+
+:root { --fit-unit: 1rem; --fit: var(--fit-unit); --fit-small: var(--fit-unit); }
+@supports (width: 1cqw) {
+  .labapp-fit { container-type: inline-size; }
+  .labapp-fit > * {
+    --fit: clamp(0.75 * var(--fit-unit), 100cqw / var(--fit-usual, 1), var(--fit-unit));
+    --fit-small: max(0.85 * var(--fit-unit), var(--fit)); }
+}
+.labapp-one-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }

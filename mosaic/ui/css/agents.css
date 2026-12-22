@@ -7,10 +7,12 @@
 #inspector.has-pane-tabs > .inspector-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0.5rem 0.75rem 2rem; }
 #inspector.has-pane-tabs > [hidden] { display: none; }
 .inspector-body > .section:first-child { border-top: none; }
+/* (the panel's own padding is its box's now: 1.5rem more of its width counts towards its words' size, app.css) */
+#inspector.has-pane-tabs { --fit-usual: 17.5; }
 
 /* The two tabs, as the properties panel's own (Arrange, Style…) look */
 .pane-tabs { flex: none; display: flex; gap: 0.15rem; padding: 0.35rem 0.75rem 0; border-bottom: 1px solid var(--line); }
-.pane-tab { padding: 0.3rem 0.75rem; border: 1px solid transparent; border-bottom: none; border-radius: 0.35rem 0.35rem 0 0;
+.pane-tab { padding: 0.3rem calc(0.75 * var(--fit)); font-size: calc(1 * var(--fit)); border: 1px solid transparent; border-bottom: none; border-radius: 0.35rem 0.35rem 0 0;
   background: transparent; color: var(--muted); font-weight: 600; cursor: pointer; margin-bottom: -1px; }
 .pane-tab:hover { color: var(--text); background: var(--hover); }
 .pane-tab[aria-selected="true"] { color: var(--text); background: var(--panel); border-color: var(--line); }
@@ -21,12 +23,12 @@
   --agentchat-accent: var(--accent); --agentchat-panel: var(--panel); }
 #rpanel-agents .rgroup-items { align-items: center; }
 #rpanel-agents .agents-ribbon-pick { display: flex; align-items: center; }
-#rpanel-agents .agentchat-picker { width: 9.5rem; min-height: 1.9rem; padding: 0.15rem 0.3rem; font-size: 0.8rem;
+#rpanel-agents .agentchat-picker { width: calc(9.5 * var(--fit)); min-height: 1.9rem; padding: 0.15rem 0.3rem; font-size: calc(0.8 * var(--fit-small));
   border: 1px solid var(--line); border-radius: 0.3rem; background: var(--panel); color: var(--text); }
-#rpanel-agents .agentchat-level-ribbon { font-size: 0.72rem; line-height: 1.2; }
+#rpanel-agents .agentchat-level-ribbon { --agentchat-ribbon-width: calc(17.7 * var(--fit)); font-size: calc(0.72 * var(--fit-small)); line-height: 1.2; }
 /* Model: the model and the effort, one small row each (the effort's row goes with its menu, for an
    agent program without one); Other… swaps the model's menu for a box of the same width */
-#rpanel-agents .agentchat-model, #rpanel-agents .agentchat-effort, #rpanel-agents .agentchat-model-other { width: 9.5rem; }
+#rpanel-agents .agentchat-model, #rpanel-agents .agentchat-effort, #rpanel-agents .agentchat-model-other { width: calc(9.5 * var(--fit)); }
 #rpanel-agents .text-row:has(> .agentchat-effort[hidden]) { display: none; }
 #rpanel-agents .tool:disabled { opacity: 0.4; cursor: default; }
 #rpanel-agents .tool:disabled:hover { background: transparent; }
@@ -40,8 +42,8 @@
   --agentchat-note-bg: color-mix(in srgb, var(--warn) 16%, transparent); }
 .agents-pane .agentchat-main { padding: 0.5rem 0.75rem 0.75rem; }
 .agents-pane .agentchat-level { border: 1px solid var(--line); }
-.agents-pane button { border: 1px solid var(--line); background: var(--panel-2); border-radius: 0.35rem; padding: 0.25rem 0.6rem;
-  min-height: 1.9rem; cursor: pointer; }
+.agents-pane button { border: 1px solid var(--line); background: var(--panel-2); border-radius: 0.35rem; padding: 0.25rem calc(0.6 * var(--fit));
+  min-height: 1.9rem; font-size: calc(1 * var(--fit)); white-space: nowrap; cursor: pointer; }
 .agents-pane button:hover:not(:disabled) { background: var(--hover); }
 .agents-pane button:disabled { opacity: 0.55; cursor: default; }
 .agents-pane .agentchat-send, .agents-pane .agentchat-allow { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }

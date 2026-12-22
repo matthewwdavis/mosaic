@@ -1,5 +1,6 @@
 // Toolbar, pages and objects lists, status bar and dialogs.
 
+import { fitRows } from "../../labapp/fittext.js";   // (a tab's words smaller in a narrow window, shared by the suite)
 import { rpc } from "./api.js";
 import { ZOOM_MAX, ZOOM_MIN, canvas, visionMatrix } from "./canvas.js";
 import { makeZoomBox } from "../../labapp/zoombox.js";   // (the zoom percentage to type into, shared with prose: labapp's web/zoombox.js)
@@ -822,19 +823,24 @@ export const panels = {
     window.addEventListener("resize", refit);
     this.fitRibbon();
   },
-  // A tab wider than the window (a laptop's, 14 Dec 2026: Home, Arrange and View took two rows below
-  // about 1400 px): its groups give way from the last, showing their buttons' icons alone, their names
-  // still in the callouts and for screen readers, until the tab is one row again (or every group has
-  // given way). Wider again, the names come back. Every tab's panel, the hidden ones too, as they
-  // share one place as tall as the tallest
+  // A tab wider than the window: first its words, buttons and fields get smaller together, on one
+  // scale for the tab (labapp's fittext.js; 21 Dec 2026: the text dynamically smaller, never wrapped),
+  // down to the least that still reads. Narrower still (a laptop's window, 14 Dec 2026), its groups give
+  // way from the last, showing their buttons' icons alone, their names still in the callouts and for
+  // screen readers, until the tab is one row again (or every group has given way). Wider again, the
+  // names and their size come back. Every tab's panel, the hidden ones too, as they share one place as
+  // tall as the tallest. The row of tabs too, with what's beside them
   fitRibbon() {
     if (!this.ribbonPanelsEl) return;
-    for (const panel of this.ribbonPanelsEl.children) {
+    const tabs = [...this.ribbonPanelsEl.children];
+    for (const g of this.ribbonPanelsEl.querySelectorAll(".gave-way")) g.classList.remove("gave-way");
+    const fitted = fitRows([...tabs, this.ribbonTabRow.parentElement]);
+    for (const [i, panel] of tabs.entries()) {
+      if (fitted[i].fits) continue;
       const groups = [...panel.children].filter((g) => g.classList.contains("rgroup"));
-      for (const g of groups) g.classList.remove("gave-way");
       const rows = () => new Set([...panel.children].filter((g) => g.offsetParent !== null || g.getClientRects().length)
         .map((g) => Math.round(g.getBoundingClientRect().top))).size;
-      for (let i = groups.length - 1; i >= 0 && rows() > 1; i--) groups[i].classList.add("gave-way");
+      for (let j = groups.length - 1; j >= 0 && rows() > 1; j--) groups[j].classList.add("gave-way");
     }
   },
   // One of the ribbon's labelled groups

@@ -30,6 +30,9 @@ export function keyLabel(k, mac = IS_MAC) {
 
 export const TIP_DELAY = 750;
 const TARGET = 'button, [role="button"], select, summary, a[href], [data-tip-name], [data-tip-desc]';
+// A label cut off with "…" (marked by fittext.js, its pane too narrow for it even at the smallest
+// size): its callout gives the whole of it, a button's own callout too when it's its words that are cut
+const CUT = "[data-cut]";
 // (a shortcut in brackets in a title: "(⌘B)", "(⇧⌘E)", "(⇧F7)", "(Ctrl+B)", "(⌘L puts in the next one)" isn't)
 const KEY = String.raw`(?:[⌃⌥⇧⌘]+(?:[^\s()]+)|(?:Ctrl|Alt|Shift|Cmd)\+[^\s()]+|F\d{1,2})`;
 const KEYS_IN = new RegExp(String.raw`\s*\((${KEY}(?:\s*(?:,|or)\s*${KEY})*)\)`);
@@ -39,30 +42,31 @@ const same = (a, b) => clean(a).toLowerCase() === clean(b).toLowerCase();
 
 // What a button's callout says, from what it has: {title (its tooltip), name, keys, desc (set for
 // it), aria (its aria-label), text (the words it shows)}: {name, keys, desc}, or null when there's
-// nothing to say that it doesn't show already
-export function tipFrom({ title = "", name = "", keys = "", desc = null, aria = "", text = "" } = {}, label = keyLabel) {
+// nothing to say that it doesn't show already. cut: the words it shows are cut off, so they're said
+export function tipFrom({ title = "", name = "", keys = "", desc = null, aria = "", text = "", cut = false } = {}, label = keyLabel) {
   let rest = clean(title);
   if (!keys) {
     const m = KEYS_IN.exec(rest);
     if (m) { keys = m[1]; rest = clean(rest.slice(0, m.index) + rest.slice(m.index + m[0].length)); }
   }
   const shown = clean(text);
-  name = clean(name) || clean(aria) || (shown.length <= 40 ? shown : "");
+  name = clean(name) || clean(aria) || (cut || shown.length <= 40 ? shown : "");
   desc = clean(desc === null ? rest : desc);
   // (the description only where it adds to the name: not "Bold" again, nor "Track Changes" under "Track Changes: On")
   if (desc && name && (same(desc, name) || clean(name).toLowerCase().includes(clean(desc).toLowerCase()))) desc = "";
   if (!name && desc) { name = desc; desc = ""; }
   if (!name) return null;
-  if (!keys && !desc && same(name, shown)) return null;
+  if (!cut && !keys && !desc && same(name, shown)) return null;
   return { name, keys: label(keys), desc };
 }
 
 // The same from a button in the page
 export function tipOf(el, label = keyLabel) {
   const d = el.dataset || {};
-  const text = el.querySelector && el.querySelector("svg") && !clean(el.textContent) ? "" : el.textContent;
+  const cut = el.matches?.(CUT) ? el : el.querySelector?.(CUT) || null;
+  const text = cut ? cut.textContent : el.querySelector && el.querySelector("svg") && !clean(el.textContent) ? "" : el.textContent;
   return tipFrom({ title: d.tipTitle ?? el.getAttribute("title") ?? "", name: d.tipName || "", keys: d.tipKeys || "",
-    desc: d.tipDesc ?? null, aria: el.getAttribute("aria-label") || "", text }, label);   // i18n-ignore (an attribute's name)
+    desc: d.tipDesc ?? null, aria: el.getAttribute("aria-label") || "", text, cut: !!cut }, label);   // i18n-ignore (an attribute's name)
 }
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -119,7 +123,7 @@ export function installTips(doc = document, { enabled = () => true, delay = TIP_
   };
   const leave = () => { hide(); if (el) giveBack(el); el = null; clicked = false; };
   doc.addEventListener("mouseover", (e) => {
-    const t = e.target && e.target.closest ? e.target.closest(TARGET) : null;
+    const t = e.target && e.target.closest ? e.target.closest(TARGET) || e.target.closest(CUT) : null;
     if (t === el) return;
     if (el) leave();
     if (!t || !enabled() || !tipOf(t, keys)) return;

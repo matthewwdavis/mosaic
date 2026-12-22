@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>mosaic</title>
+  <link rel="stylesheet" href="../labapp/fittext.css">
   <link rel="stylesheet" href="css/app.css">
   <link rel="stylesheet" href="css/glass.css">
   <link rel="stylesheet" href="../labapp/panes.css">
@@ -24,7 +25,7 @@
     <div id="ribbon" class="ribbon"></div>
   </header>
   <div class="workspace labapp-panes">
-    <nav class="sidebar left labapp-pane" aria-label="Pages and objects">
+    <nav class="sidebar left labapp-pane labapp-fit" aria-label="Pages and objects">
       <section id="pages" class="panel" aria-labelledby="pages-title"></section>
       <section id="layers" class="panel layers" aria-label="Objects on this page"></section>
     </nav>
@@ -39,7 +40,7 @@
       </p>
       <div class="drop-hint" aria-hidden="true">Drop to place at true size</div>
     </main>
-    <aside id="inspector" class="sidebar right inspector labapp-pane" aria-label="Properties"></aside>
+    <aside id="inspector" class="sidebar right inspector labapp-pane labapp-fit" aria-label="Properties"></aside>
   </div>
   <footer id="status" class="statusbar labapp-pane-bottom"></footer>
 </body>

@@ -62,6 +62,7 @@ export function listDrag(list, owner) {
     d.held.setAttribute("aria-hidden", "true");
     d.held.append(copy);
     d.held.style.width = `${lr.width}px`;
+    d.held.style.setProperty("--fit", getComputedStyle(got.row).fontSize);   // (its words the size they are in a narrow panel: app.css --fit)
     d.held.style.left = `${lr.left}px`;
     document.body.append(d.held);
     document.body.classList.add("list-dragging");

@@ -2256,9 +2256,10 @@ async function groupNudgeChecks(app) {
 // picture stored in the document only
 // The ribbon in a narrower window than the app's own 1440 px (a laptop's: 14 Dec 2026, Home, Arrange
 // and View took two rows in a 1291 px window): every tab one row at 1291 px (that laptop's window
-// beside Stage Manager), 1280 px (a 1280 px screen's window) and 1240 px, the groups from the last giving way to icons alone, their names still in their
-// callouts and for screen readers; widened again, every name back. (Narrower than about 1240 px the
-// Arrange tab takes two rows again, icons alone.) The ribbon as narrow as such a window's: its width set, as a window
+// beside Stage Manager), 1280 px (a 1280 px screen's window), 1240 px and 1100 px: first the tab's words
+// get smaller together (21 Dec 2026; no smaller than 9 px at the usual interface size), then the groups
+// from the last give way to icons alone, their names still in their callouts and for screen readers;
+// widened again, every name back at its size, and the ribbon as tall as it was all along. The ribbon as narrow as such a window's: its width set, as a window
 // resize gives it (panels.js fitRibbon follows the ribbon's size)
 async function ribbonFitChecks(app) {
   const ribbon = document.getElementById("ribbon");
@@ -2269,7 +2270,15 @@ async function ribbonFitChecks(app) {
   const named = () => [...document.querySelectorAll(".ribbon-panels .rgroup.gave-way .tool-label")].map((l) => l.closest("button"))
     .every((b) => b && b.getAttribute("aria-label") && b.dataset.tipName);
   const out = {};
-  const sizeKey = () => tabPanels().map((p) => `${rows(p)}:${gave(p).join("")}`).join("|");
+  const sizeKey = () => tabPanels().map((p) => `${rows(p)}:${gave(p).join("")}:${p.style.getPropertyValue("--fit")}`).join("|");
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize), tall = ribbon.offsetHeight;
+  const nameSize = () => parseFloat(getComputedStyle(document.querySelector('#rpanel-home [data-cmd="copy"] .tool-label')).fontSize);
+  const usual = nameSize();
+  // (its words all on one line, and one size for a tab's buttons)
+  const evenly = () => tabPanels().every((p) => {
+    const names = [...p.querySelectorAll(".tool:not(.mini) .tool-label")].filter((l) => !l.closest(".gave-way"));
+    return names.every((l) => l.getBoundingClientRect().height < rem * 1.1) && new Set(names.map((l) => getComputedStyle(l).fontSize)).size <= 1;
+  });
   // (as the window's own width has it, before: a laptop's window may need some groups to give way
   // already; widened back to it, the same again)
   const before = sizeKey();
@@ -2285,7 +2294,8 @@ async function ribbonFitChecks(app) {
   out.view = {};
   // (at the app's own width, 1440 px, no View group gives way: every button keeps its name)
   if (ribbon.offsetWidth >= 1440) out.view.own = viewFits() && !gave(viewPanel).some(Boolean);
-  for (const w of [1291, 1280, 1240]) {
+  out.size = {};
+  for (const w of [1291, 1280, 1240, 1100]) {
     ribbon.style.width = `${w}px`;
     window.dispatchEvent(new Event("resize"));   // (as a window made narrower sends)
     // (the fit runs just after the ribbon's size changes: waited for until it settles)
@@ -2294,6 +2304,7 @@ async function ribbonFitChecks(app) {
     out[w] = tabPanels().map((p) => `${p.id.replace("rpanel-", "")} ${rows(p)}`).filter((s) => !s.endsWith(" 1"));
     out[`order${w}`] = tabPanels().every((p) => { const g = gave(p), i = g.indexOf(true); return i < 0 || g.slice(i).every(Boolean); });
     out.view[w] = viewFits();
+    out.size[w] = evenly() && ribbon.offsetHeight === tall ? nameSize() : `uneven, ${ribbon.offsetHeight} px tall for ${tall}`;
   }
   const someGave = document.querySelectorAll(".ribbon-panels .rgroup.gave-way").length > 0;
   const names = named();
@@ -2301,9 +2312,13 @@ async function ribbonFitChecks(app) {
   window.dispatchEvent(new Event("resize"));
   await until(() => sizeKey() === before, 3000);
   const back = sizeKey() === before && tabPanels().every((p) => rows(p) === 1);
-  check([1291, 1280, 1240].every((w) => !out[w].length && out[`order${w}`] && out.view[w]) && out.view.own !== false && someGave && names && back,
-    "in a narrower window (1291 px, 1280 px, 1240 px) every ribbon tab stays one row, the View tab with every button (SVG copies too): groups from the last show icons alone, their names in the callouts; wider again, the names come back",
+  const widths = [1291, 1280, 1240, 1100];
+  check(widths.every((w) => !out[w].length && out[`order${w}`] && out.view[w]) && out.view.own !== false && someGave && names && back,
+    "in a narrower window (1291 px, 1280 px, 1240 px, 1100 px) every ribbon tab stays one row, the View tab with every button (SVG copies too): groups from the last show icons alone, their names in the callouts; wider again, the names come back",
     JSON.stringify({ ...out, someGave, names, back, before, width: ribbon.offsetWidth }).replace(/"/g, "'"));   // (no double quotes: the headless runner reads the line between them)
+  check(widths.every((w, i) => out.size[w] < usual && out.size[w] >= 0.9 * usual - 0.05 && (!i || out.size[w] <= out.size[widths[i - 1]] + 0.01)) && nameSize() === usual,
+    "a ribbon tab too wide for the window: its words get smaller together, on one line, no smaller than still reads, before any gives way; the ribbon stays as tall; wider again, their usual size",
+    JSON.stringify({ ...out.size, usual, back: nameSize() }).replace(/"/g, "'"));
   // The Grid group's Settings button, moved out of the View tab to make room: View ▸ Grid Settings…
   // (and command search) opens Settings at the grid's part
   const viewMenu = app.menuSpec().find((m) => m.title === "View").items.map((i) => i?.title || i);
@@ -2319,6 +2334,112 @@ async function ribbonFitChecks(app) {
   document.querySelector("dialog[open]")?.close();
   check(!document.querySelector('#ribbon [data-cmd="gridSettings"]') && viewMenu[viewMenu.indexOf("Grid") + 1] === "Grid Settings…" && atGrid,
     "Grid Settings… is in the View menu after Grid (not the View tab) and opens Settings at the grid", q(`${JSON.stringify(viewMenu)} ${where}`));
+}
+
+// The side panels' words in a narrow panel (21 Dec 2026: "I don't want the text to wrap when panes
+// shrink. Can the text size dynamically decrease and increase?"): for the page and each kind of object,
+// every tab, at the panel's usual width, narrower and its narrowest: each label, button and heading on one
+// line (measured from its own words), smaller together and never below 9 px or 64% of its usual size, back
+// to its usual size when the panel is wide again; a label cut off even so marked, with the whole of it in
+// its callout. What's typed in the fields keeps its size, and the hints still wrap
+async function fitTextChecks(app) {
+  const { FIT, splitters } = await import("./splitters.js");
+  const { LEAST_PX } = await import("../../labapp/fittext.js");
+  const was = { widths: { ...splitters.widths }, tabs: app.prefs.inspector_tabs, closed: app.prefs.inspector_closed };
+  const right = document.querySelector(".sidebar.right"), left = document.querySelector(".sidebar.left");
+  const stroke = { color: "#000000", width: 1, dash: "dash", cap: "round", join: "round", opacity: 1 };
+  store.setDoc(await rpc("new_document"));
+  store.update("One of each", (doc) => doc.pages[0].items.push(
+    { id: "ftS", type: "shape", geom: "roundRect", frame: [40, 40, 80, 50], rot: 0, stroke, outline: { color: "#ffffff", width: 1, type: "both" },
+      fill: { color: "#56b4e9", opacity: 1 }, text: null },
+    { id: "ftL", type: "line", points: [[40, 120], [200, 150]], arrow_start: null, arrow_end: { type: "triangle", w: "med", len: "med" }, stroke, outline: null },
+    { id: "ftT", type: "shape", geom: "rect", textbox: true, frame: [40, 180, 80, 20], rot: 0, stroke: null, fill: null, text: { paragraphs: [{ align: "l",
+      runs: [{ t: "A label", font: "Helvetica", size: 8, bold: false, italic: false, color: "#000000" }] }], insets: [0, 0, 0, 0], wrap: false, anchor: "t", autofit: "shape" } }), { select: [] });
+  await settle();
+  const range = document.createRange(), size = (el) => parseFloat(getComputedStyle(el).fontSize);
+  const shown = (panel) => [...panel.querySelectorAll(`${FIT.labels}, .section > summary, .unit`)].filter((el) => el.getClientRects().length && el.textContent.trim() && !el.matches(".symbol"));   // (the Symbols buttons: a character each, as icons)
+  // (its words' lines: the tops of their boxes that are more than half a line apart)
+  const lines = (el) => {
+    range.selectNodeContents(el);
+    const tops = [];
+    for (const r of [...range.getClientRects()].filter((b) => b.width && b.height).sort((a, b) => a.top - b.top)) {
+      if (!tops.length || r.top - tops[tops.length - 1] > size(el) * 0.7) tops.push(r.top);
+    }
+    return tops.length;
+  };
+  const name = (el) => `${el.className || el.tagName.toLowerCase()} ${el.textContent.trim().slice(0, 30)}`;
+  const kinds = [["page", []], ["shape", ["ftS"]], ["line", ["ftL"]], ["text", ["ftT"]], ["several", ["ftS", "ftL", "ftT"]]];
+  // Every label there is, by kind, tab and place in it: its size at a width
+  const measure = async () => {
+    const got = new Map(), bad = [];
+    for (const [kind, ids] of kinds) {
+      store.select(ids);
+      inspector.render();
+      const tabs = [...right.querySelectorAll(".insp-tab")].map((t) => t.id);
+      for (const tab of tabs.length ? tabs : [null]) {
+        if (tab) document.getElementById(tab).click();
+        for (const d of right.querySelectorAll("details")) d.open = true;
+        for (const f of splitters.fits) f.now();   // (as the panel's change makes it, waited for elsewhere: a hidden window draws no frames)
+        shown(right).forEach((el, i) => {
+          got.set(`${kind} ${tab} ${i}`, size(el));
+          if (lines(el) > 1) bad.push(`${name(el)}: ${lines(el)} lines`);
+          range.selectNodeContents(el);
+          const own = el.matches(FIT.labels) && range.getBoundingClientRect().right > el.getBoundingClientRect().right + 0.6;
+          if (own && !el.hasAttribute("data-cut")) bad.push(`${name(el)}: cut off, not marked`);
+          if (el.hasAttribute("data-cut") && !el.closest("[title]")) bad.push(`${name(el)}: cut off, no callout`);
+        });
+      }
+    }
+    shown(left).forEach((el, i) => { got.set(`left ${i}`, size(el)); if (lines(el) > 1) bad.push(`left ${name(el)}`); });
+    return { got, bad };
+  };
+  splitters.set("right", 19, false);
+  splitters.set("left", 15, false);
+  await wait(30);
+  const usual = await measure();
+  store.select(["ftS"]);
+  inspector.render();
+  const fieldWas = size(right.querySelector("[data-bind=x]"));
+  let ratios = [], last = usual.got;
+  const steps = [];
+  for (const [w, l] of [[18, 14], [17, 13], [16, 11.5], [15, 10]]) {
+    splitters.set("right", w, false);
+    splitters.set("left", l, false);
+    await wait(30);
+    const m = await measure();
+    ratios = [...m.got].map(([k, v]) => v / usual.got.get(k));
+    steps.push({ w, bad: m.bad, same: m.got.size === usual.got.size, least: Math.min(...m.got.values()), ratio: Math.min(...ratios), most: Math.max(...ratios),
+      grew: [...m.got].filter(([k, v]) => v > last.get(k) + 0.3).map(([k]) => k) });
+    last = m.got;
+  }
+  store.select(["ftS"]);
+  inspector.render();
+  const fieldNow = size(right.querySelector("[data-bind=x]")), kindNow = size(right.querySelector(".insp-kind"));
+  // The scale is the pane's own: whatever's selected, the same tabs and buttons are one size
+  const buttons = async (id) => { store.select([id]); inspector.render(); await wait(0); return size(right.querySelector(".insp-tab")); };
+  const even = await buttons("ftS") === await buttons("ftL");
+  // A hint is still several lines
+  store.select([]);
+  inspector.render();
+  const hints = [...right.querySelectorAll("p.hint")].some((p) => p.getClientRects().length && p.offsetHeight > 2 * size(p));
+  splitters.set("right", 19, false);
+  splitters.set("left", 15, false);
+  await wait(30);
+  const back = await measure();
+  const px = document.documentElement ? parseFloat(getComputedStyle(document.documentElement).fontSize) / 14 : 1;
+  check(!usual.bad.length && steps.every((st) => !st.bad.length && st.same), "a side panel made narrower: every label, button and heading stays on one line; one cut off even so says the whole of it in its callout",
+    q(JSON.stringify({ usual: usual.bad, steps: steps.map((st) => [st.w, st.bad.slice(0, 6), st.same]) })));
+  check(steps.every((st) => st.least >= Math.min(LEAST_PX, LEAST_PX * px) - 0.01 && st.ratio >= 0.64 && st.most <= 1.001 && !st.grew.length) && steps[3].most < 0.9 && kindNow < 14 * px,
+    "its words get smaller with it, together, no smaller than 9 px", q(JSON.stringify(steps.map((st) => [st.w, st.least, st.ratio, st.most, st.grew.slice(0, 4)]))));
+  check([...back.got].every(([k, v]) => Math.abs(v - usual.got.get(k)) < 0.01) && back.got.size === usual.got.size && !right.querySelector("[data-cut]"),
+    "and go back to their usual size when it's wide again");
+  check(even && fieldNow === fieldWas && hints, "the panel's size, not what's selected, decides them; what's typed in a field keeps its size, and a hint still wraps",
+    `${even} ${fieldWas} ${fieldNow} ${hints}`);
+  splitters.widths = was.widths;
+  splitters.show();
+  app.rememberUi({ inspector_tabs: was.tabs || {}, inspector_closed: was.closed || [] });
+  store.setDoc(await rpc("new_document"));   // (a blank page again, as the checks after it start from)
+  await settle();
 }
 
 // What the page shows of a plot saved as PDF and SVG is what its exports draw (canvas.previewVariant):
@@ -8967,6 +9088,7 @@ export async function run(app, params) {
     if (params.get("only") === "groupnudge") { await groupNudgeChecks(app); throw ONLY; }
     if (params.get("only") === "copyname") { await copyNameChecks(app); throw ONLY; }
     if (params.get("only") === "ribbonfit") { await ribbonFitChecks(app); throw ONLY; }
+    if (params.get("only") === "fittext") { await fitTextChecks(app); throw ONLY; }
     if (params.get("only") === "previewperf") { await previewPerfChecks(app, params); throw ONLY; }
     if (params.get("only") === "previewexport") { await previewExportChecks(app, params, out); throw ONLY; }
     // In a 1440 px window (the app's own size) each ribbon tab is one row, the drawing tools fit
@@ -8987,6 +9109,7 @@ export async function run(app, params) {
       && document.body.scrollWidth <= window.innerWidth + 1, "each ribbon tab fits on one row and the tools fit down the side",
     `rows ${tabRows}; tools ${toolbox.scrollHeight}/${toolbox.clientHeight}; width ${document.body.scrollWidth}`);
     await ribbonFitChecks(app);   // (and in a narrower window: a laptop's)
+    await fitTextChecks(app);   // (and the side panels made narrower)
     check(near(store.page().width, 210 * MMPT) && near(store.page().height, 297 * MMPT), "new pages are A4", pageSize());
     canvas.setZoom(1);
     check(document.querySelector("#status .zoom-box input")?.value === "100%", "zoom readout shows 100% at true size",
@@ -10323,7 +10446,7 @@ export async function run(app, params) {
     const sbWas = JSON.parse(JSON.stringify(store.item(pics[0].id)));
     store.select([pics[0].id]);
     inspector.render();
-    const scaleLabel = [...document.querySelectorAll("#inspector label")].find((l) => /^(Size of one pixel|Length of one point of the original)$/.test(l.textContent));
+    const scaleLabel = [...document.querySelectorAll("#inspector label")].find((l) => /^(Size of one pixel|Size of one point)$/.test(l.textContent));
     const scaleInput = scaleLabel && document.getElementById(scaleLabel.htmlFor);
     scaleInput.value = "2";
     scaleInput.dispatchEvent(new Event("change", { bubbles: true }));
@@ -10614,12 +10737,12 @@ export async function run(app, params) {
     await settle();
     const kerned = store.item(tb.id).text.paragraphs[0].runs.every((r) => r.kern === true), wideOn = store.item(tb.id).frame[2];
     store.select([tb.id]);
-    const kernBox = fieldByLabel("Kerning (letter pairs such as Ty and AV set closer, as the font says)");
+    const kernBox = fieldByLabel("Kerning");
     const ticked = kernBox?.checked;
     kernBox?.click();
     await settle();
     const off = store.item(tb.id).text.paragraphs[0].runs.every((r) => !r.kern), wideOff = store.item(tb.id).frame[2];
-    fieldByLabel("Kerning (letter pairs such as Ty and AV set closer, as the font says)")?.click();
+    fieldByLabel("Kerning")?.click();
     await settle();
     check(kerned && ticked && off && wideOff > wideOn + 0.3 && store.item(tb.id).text.paragraphs[0].runs.every((r) => r.kern)
       && Math.abs(store.item(tb.id).frame[2] - wideOn) < 1e-6,
