@@ -265,6 +265,14 @@ export async function calloutChecks(app, h) {
     await press2("Swap ends");
     check(now() && callouts().find((x) => x.id === g.id).callout.to.show === false, "its ends swapped, it goes right up to the bracket");
 
+    // 9b2. Two ticks under a picture, selected: a press on one starts from both
+    await start(line("coT", [[100, 100], [100, 106]]), line("coU", [[160, 100], [160, 106]]), rect("coS", 40, 40, 180, 80), rect("coA", 60, 180, 200, 80));
+    store.select(["coT", "coU"]);
+    key("c");
+    await drag([100, 103], [150, 220]);
+    g = store.selected()[0];
+    check(isCallout(g) && g.callout.from.on.join() === "coT,coU" && g.callout.to.on.join() === "coA", "several selected, a press on one starts from all of them, whatever lies over it", J(g?.callout));
+
     // 9c. Working inside a group, to a panel outside it
     await start({ id: "coG", type: "group", name: "", items: [rect("coS", 60, 90, 30, 60), rect("coT", 60, 170, 30, 20)] }, rect("coA", 200, 60, 90, 80), rect("coB", 200, 150, 90, 60));
     store.enterGroup("coG");

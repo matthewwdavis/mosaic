@@ -50,6 +50,9 @@ export const calloutTool = {
   },
   // The object under p a callout can join (not another callout). up: outside the group being worked in too
   calloutHit(p, up = false) {
+    const sel = store.selected().filter((it) => !it.locked && !isCallout(it));   // (several selected: one of them, whatever lies over it)
+    const mine = sel.length > 1 && sel.findLast((it) => this.hits(it, p, 4 / this.k));
+    if (mine) return mine;
     for (const list of up ? levels(store.items(), store.scope) : [store.scopeItems()]) {
       const hit = list.findLast((it) => !it.locked && !it.hidden && !isCallout(it) && it.geom !== "region" && this.hits(it, p, 4 / this.k));
       if (hit) return hit;
