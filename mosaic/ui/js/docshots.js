@@ -93,6 +93,21 @@ export async function run(app, params) {
     return finish();
   }
 
+  if (scene === "pivot") {
+    // A group turned about its pivot, dragged onto a corner of its outline
+    const line = (color, width) => ({ color, width, dash: "solid", cap: "round", join: "round", opacity: 1 });
+    const part = (id, frame, fill) => ({ id, type: "shape", geom: "roundRect", frame, rot: 0, flip_h: false, flip_v: false, fill: { color: fill }, stroke: line("#1b4f72", 1) });
+    store.update("Parts", (doc) => doc.pages[0].items.push({ id: "arm", type: "group", name: "", pivot: [0, 0.5], items: [
+      part("arm1", [90, 140, 60, 24], "#56b4e9"), part("arm2", [170, 140, 60, 24], "#f2c14e"),
+      { id: "arm3", type: "line", points: [[150, 152], [170, 152]], arrow_start: null, arrow_end: null, stroke: line("#1b4f72", 1.5) }] }), { select: ["arm"] });
+    await settle();
+    app.turnItems("Rotate", ["arm"], 25);
+    await settle();
+    centreOn(160, 190, 2.2);
+    inspector.render();
+    return finish();
+  }
+
   // Step 1: a Nature double-column page
   store.select([]);
   await choose("Journal", "Nature");

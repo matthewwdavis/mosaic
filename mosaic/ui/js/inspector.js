@@ -5,7 +5,7 @@ import { rpc } from "./api.js";
 // (a font field: type a name, or ▾ for every font; labapp's zoom box as a combo box)
 import { makeComboBox, sameFont } from "../../labapp/zoombox.js";
 import {
-  angleOf, canvas, detachMoved, findDeep, groupTurn, lineAngle, pageGuides, resizable, scaleTogether, shiftItem, sizeFactor,
+  angleOf, canvas, detachMoved, findDeep, groupTurn, lineAngle, pageGuides, pivotable, resizable, scaleTogether, shiftItem, sizeFactor,
   turnedFrame, withRegionLines,
 } from "./canvas.js";
 import { icon } from "./panels.js";
@@ -238,6 +238,8 @@ export const inspector = {
       const v = this.bound(one, input.dataset.bind);
       if (v !== undefined) input.value = v;
     }
+    const reset = this.root.querySelector(".reset-angle");
+    if (reset) reset.disabled = !one.rot || !!one.locked;
   },
   bound(it, key) {
     const u = this.units();
@@ -632,7 +634,7 @@ export const inspector = {
     return section("Transparency", [
       transparencyField("Transparency", it.opacity, (op) => this.edit("Transparency", (o) => { o.opacity = op; }))]);
   },
-  // Turn objects together by `angle` degrees clockwise about the middle of their outline, as one
+  // Turn objects together by `angle` degrees clockwise about their pivot (canvas.turnPoint), as one
   // undo step that Transform Again (⌘⇧D) then repeats (app.turnItems)
   turnTogether(label, ids, angle) { this.app.turnItems(label, ids, angle); },
   // Rotate left or right 90° and flip, the ribbon's commands. A shape, picture or symbol shows
@@ -650,13 +652,21 @@ export const inspector = {
       flip("flipHorizontal", "flipH", "flip_h"), flip("flipVertical", "flipV", "flip_v"));
   },
   // The Rotation row of the strip above the tabs, with turn and flip buttons: a shape, picture,
-  // text box or symbol turns about its own middle; a group turns as a whole about its middle (rot
-  // keeps count of how far). A significance bracket has no Rotation: it stays level or upright,
+  // text box or symbol turns about its own middle; a group turns as a whole about its pivot (rot
+  // keeps count of how far), and has a button beside the field that sets it back to 0. A significance bracket has no Rotation: it stays level or upright,
   // and a quarter turn or a flip moves its label to another side
   rotationRow(it) {
     if (it.type === "bracket") return row(this.turnFlipButtons(it));
     const setRot = (v) => this.turnTogether("Rotate", [it.id], turnFrom(store.item(it.id).rot || 0, v));
-    return row(numField("Rotation", it.rot || 0, "deg", setRot, { bind: "rot", step: 1 }), this.turnFlipButtons(it));
+    const field = numField("Rotation", it.rot || 0, "deg", setRot, { bind: "rot", step: 1 });
+    if (it.type !== "group") return row(field, this.turnFlipButtons(it));
+    const reset = iconButton(this.app, "resetAngle", "resetAngle");
+    reset.classList.add("small", "reset-angle");
+    Object.assign(reset.dataset, { tipName: "Reset angle", tipDesc: "Turns the group back to 0°, about its pivot: the point its round handle turns it about." });
+    reset.disabled = !it.rot || !!it.locked;
+    field.querySelector(".with-unit").append(reset);
+    return h("div", {}, row(field, this.turnFlipButtons(it)),
+      it.pivot && pivotable(it) ? h("p", { class: "hint" }, "Turns about its pivot, the ringed cross on the page. Double-click that to put it back in the middle.") : null);
   },
   // A scale bar's strip: where it is and how far it's turned (about its middle; its label turns
   // with it). Its size comes from its picture's scale and its look, and it doesn't flip

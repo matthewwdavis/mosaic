@@ -366,6 +366,8 @@ body.list-dragging, body.list-dragging * { cursor: grabbing !important; user-sel
   background: var(--panel); min-height: 2rem; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.8rem;
   text-transform: uppercase; }
 .with-unit { display: flex; align-items: center; gap: calc(0.25 * var(--fit)); }
+/* (Reset angle, inside a group's Rotation field) */
+.with-unit .reset-angle { flex: none; min-width: 0; min-height: 0; padding: 0.1rem; }
 .with-unit input { flex: 1; min-width: 0; font-variant-numeric: tabular-nums; }
 .unit { color: var(--muted); font-size: calc(0.8 * var(--fit-small)); min-width: calc(1.4 * var(--fit)); }
 .row { display: grid; grid-template-columns: 1fr 1fr; gap: calc(0.5 * var(--fit)); align-items: end; }
@@ -439,6 +441,12 @@ body.list-dragging, body.list-dragging * { cursor: grabbing !important; user-sel
 .crop-full { fill: none; stroke: #777; stroke-width: 1; stroke-dasharray: 5 3; }
 .handle { fill: #fff; stroke: var(--sel); stroke-width: 1.5; }
 .handle.rot { fill: var(--sel); stroke: #fff; }
+/* A pivot point: what's selected turns about it (canvas.js drawPivot); filled while it's on a corner,
+   side middle or the middle it pulls to */
+.handle.pivot { fill: color-mix(in srgb, #fff 75%, transparent); }
+.pivot-cross { fill: none; stroke: var(--sel); stroke-width: 1.2; }
+.pivot.snapped .handle.pivot { fill: var(--sel); }
+.pivot.snapped .pivot-cross { stroke: var(--sel); }
 .handle.end { fill: var(--sel); stroke: #fff; }
 .handle.point { fill: var(--sel); stroke: #fff; stroke-width: 1.5; }
 .handle.mid { fill: #fff; stroke: var(--sel); stroke-width: 1.5; }

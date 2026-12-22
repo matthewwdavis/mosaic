@@ -147,6 +147,7 @@ const ICONS = {
   scaleText: "M3 4h9M7.5 4v10M14 14l6 6M20 15.5V20h-4.5M3 19.5h7",
   closed: "M9 6l6 6-6 6", open: "M6 9l6 6 6-6",
   pagesize: "M5 3h14v18H5zM9 15l6-6M11 9h4v4M9 11v4h4", compare: "M2 6h6v12H2zM9 6h6v12H9zM16 6h6v12h-6z",
+  resetAngle: "M3 20h18M3 20L12 4.5M10.8 9.5a13 13 0 015.7 7.6M13.2 15.2l3.4 2.3 1.9-3.6",
   rotateRight: "M4.5 13a7.5 7.5 0 0115 0M16.8 10.5l2.7 2.7 2.7-2.7M6.5 21L12 15.5l5.5 5.5z",
   rotateLeft: "M19.5 13a7.5 7.5 0 00-15 0M7.2 10.5l-2.7 2.7-2.7-2.7M6.5 21L12 15.5l5.5 5.5z",
   flipH: "M12 2.5v19M9.5 5L3 19h6.5zM14.5 5L21 19h-6.5z", flipV: "M2.5 12h19M5 9.5L19 3v6.5zM5 14.5l14 6.5v-6.5z",

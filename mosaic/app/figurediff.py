@@ -20,8 +20,9 @@ import math
 KINDS = ("moved", "resized", "turned", "picture", "text", "restyled", "order", "renamed")
 GEOMETRY = {"frame", "points", "rot", "flip_h", "flip_v", "crop", "scale"}
 # (not how an object looks: what it is, its words, its file, and what the editor keeps for itself,
-# such as the crop and scale a picture had before its file changed size, to put back on request)
-SKIP = GEOMETRY | {"text", "asset", "page_index", "name", "id", "measured", "before_reload"}
+# such as the crop and scale a picture had before its file changed size, to put back on request, or
+# the point a group turns about)
+SKIP = GEOMETRY | {"text", "asset", "page_index", "name", "id", "measured", "before_reload", "pivot"}
 EPS = 1e-6
 
 

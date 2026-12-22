@@ -24,6 +24,7 @@ import { compareViews } from "./compare.js";
 import { RECENT, SETTLE_MS, colourTools } from "./colourtools.js";
 import { spellingChecks } from "./selftest_spelling.js";
 import { fuseChecks } from "./selftest_fuse.js";
+import { pivotChecks } from "./selftest_pivot.js";
 import { lift, textAt } from "./liftedtext.js";
 
 const MMPT = 72 / 25.4;
@@ -3867,6 +3868,8 @@ async function groupRotateChecks(app, out = null) {
     check(!sameLook(dragged, was) && sameLook(dragged, typed) && sameLook(look(), was), `a picture with its scale bar and zoom inset (${what}): dragged round, it's as a typed angle leaves it`,
       q(JSON.stringify([one, dragged.find((v, i) => !sameLook([v], [typed[i]])), typed.find((v, i) => !sameLook([v], [dragged[i]]))])));
   }
+  // 10. The point it turns about, and Reset angle
+  await pivotChecks(app, { check, settle, out, pointer, key, screenOf });
   store.select([]);
 }
 

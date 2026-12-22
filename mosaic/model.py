@@ -55,11 +55,13 @@ Every item has an `id` and a `type`:
             whole label's font, size, bold and italic (label is then its letters); a quick-set
             p-value keeps pset {v: "0.05", sig} while it's as set, and is re-lettered as each
             page's journal writes P values (house_style.p), or as meta.p_letter (p or P) says
-- group    {items: [...], clip, rot, fuse, fuse_round}   children keep page coordinates; with clip true it's a clipping
+- group    {items: [...], clip, rot, pivot, fuse, fuse_round}   children keep page coordinates; with clip true it's a clipping
             mask: its last item, a shape, clips the others and isn't drawn. rot: how far the group
             has turned as a whole since it was made (degrees clockwise), for the editor only: its
             Rotation field, and its outline, handles and size along its own sides
-            (canvas.turnedFrame); its children already carry the turn, so nothing draws it. fuse
+            (canvas.turnedFrame); its children already carry the turn, so nothing draws it. pivot:
+            [u, v], the point it turns about in the editor, as fractions of its outline along its
+            own sides ([0, 0] its top left before it was turned; absent, the middle). fuse
             true: its lines, arrows and shapes (those of groups in it too) are drawn as one, their
             outlines merged, with the top shape's line and the top filled one's fill (fuse.py);
             they stay as they are here, and without it they overlap as ever.
