@@ -24,6 +24,7 @@ import { compareViews } from "./compare.js";
 import { RECENT, SETTLE_MS, colourTools } from "./colourtools.js";
 import { spellingChecks } from "./selftest_spelling.js";
 import { calloutChecks } from "./selftest_callout.js";
+import { tabChecks } from "./selftest_tabs.js";
 import { calloutDraftChecks } from "./selftest_calloutparts.js";
 import { newCallout } from "./callout.js";
 import { fuseChecks } from "./selftest_fuse.js";
@@ -9417,6 +9418,7 @@ export async function run(app, params) {
     if (params.get("only") === "areagap") { await areaGapChecks(app); throw ONLY; }
     if (params.get("only") === "objectstyles") { await objectStyleChecks(app, out); throw ONLY; }
     if (params.get("only") === "fuse") { await fuseChecks(app, { check, until, settle, drag, pointer, screenOf, out }); throw ONLY; }
+    if (params.get("only") === "tabs") { await tabChecks(app, { check, until, settle, drag, pointer, key, screenOf, picture: given.find((f) => f.endsWith(".svg")) || given[0], out, random: params.get("random") }); throw ONLY; }
     if (params.get("only") === "callout") { await calloutChecks(app, { check, until, settle, drag, pointer, key, screenOf, picture: given.find((f) => f.endsWith(".svg")) || given[0], out, random: params.get("random") }); throw ONLY; }
     if (params.get("only") === "groupnudge") { await groupNudgeChecks(app); throw ONLY; }
     if (params.get("only") === "copyname") { await copyNameChecks(app); throw ONLY; }
@@ -10759,6 +10761,7 @@ export async function run(app, params) {
     await part("groupnudge", groupNudgeChecks, app);
     await part("fuse", fuseChecks, app, { check, until, settle, drag, pointer, screenOf, out });
     await part("callout", calloutChecks, app, { check, until, settle, drag, pointer, key, screenOf, picture: given.find((f) => f.endsWith(".svg")) || given[0], out, random: params.get("random") });
+    await part("tabs", tabChecks, app, { check, until, settle, drag, pointer, key, screenOf, picture: given.find((f) => f.endsWith(".svg")) || given[0], out, random: params.get("random") });
     await part("copyname", copyNameChecks, app);
     await part("previewexport", previewExportChecks, app, params, out);
     await part("objectstyles", objectStyleChecks, app, out);

@@ -10,7 +10,7 @@ import { finishEdits } from "./symbols.js";
 import { fitFreehand, moveHandle, moveNode, nearestOn, ringsOf, segments, splitAt, toLocal, toPageOf, toggleSmooth, writeRings } from "./pen.js";
 import { barPreview, beside, followScaleBars, gapEdge, gapHandleAt, keepBar, measuredText, sourceToPage } from "./scalebar.js";
 import { followZooms, noteZooms } from "./zoom.js";
-import { calloutsIn, carryCallout, followCallouts, isBracket, isCallout, isLeader, isZoom, labelOf, partOf, wordsOf } from "./callout.js";
+import { calloutsIn, carryCallout, followCallouts, isBracket, isCallout, isLeader, isZoom, labelOf, listed, partOf, wordsOf } from "./callout.js";
 import { calloutTool } from "./callouttool.js";
 import { spanTool } from "./calloutspan.js";
 import { cutTool } from "./calloutcuttool.js";
@@ -25,8 +25,9 @@ import {
   itemBBox, itemLabel, itemCorners, itemsBBox, keepFieldKeys, lengthText, lineMidpoints, lineSamples, mul, nearestStretch,
   fmt, pointInPoly, rotate, roundStep, s, shapeCatalog, svgMatrix, tabBase, translate, uid,
 } from "./util.js";
-import { followTabs, isTabbed, mirrorTabs, remapTabs, scaleRows, scaleTab } from "./tabs.js";
-import { tabTool } from "./tabtool.js";
+import { sideOf as tabSide } from "./tabgeom.js";
+import { followTabs, isTabbed, mirrorTabs, remapTabs, scaleRows, scaleTab, setOut, tabsOf } from "./tabs.js";
+import { frameEnd, tabTool } from "./tabtool.js";
 
 // The zoom's limits: 5% to 4000% (the top raised from 3200% on 27 Nov 2026)
 export const ZOOM_MIN = 0.05, ZOOM_MAX = 40;
@@ -2499,6 +2500,21 @@ export const canvas = {
   // line's: 2026-11-25); an end there takes the line instead
   sitesOf(it) {
     if (it.geom === "region") return [];
+    if (it.tab) return boxSites(it);   // (its own shape changes as it goes along its frame)
+    if (it.part === "base") return this.pastTabs(it, this.ownSites(it));
+    return this.ownSites(it);
+  },
+  // A frame's points where a title tab stands on them are on the tab's outer edge: the frame's outline goes round it
+  pastTabs(base, sites) {
+    const g = [...listed(store.items())].map(([x]) => x).find((x) => isTabbed(x) && x.items.includes(base));
+    if (!g) return sites;
+    const e = frameEnd(g), set = [...setOut(e, tabsOf(g), g.tabs.rows).values()].filter((s) => s.hi > 0);
+    return sites.map((site) => {
+      for (const s of set) { const side = tabSide(e, s.side), [a, y] = side.to(site.at); if (Math.abs(y) < 0.02 && a > s.a0 && a < s.a1) return { ...site, at: side.at(a, s.hi) }; }
+      return site;
+    });
+  },
+  ownSites(it) {
     const e = this.els.get(it.id);
     if (it.type === "line") {
       const out = [{ key: "e0", at: it.points[0] }, { key: "e1", at: it.points[it.points.length - 1] },
@@ -2543,6 +2559,7 @@ export const canvas = {
     const visit = (items, drawn = null) => items.forEach((it) => {   // (drawn: what a fused group round these draws as one)
       if (it.hidden || it.id === lineId || drawn?.has(it.id)) return;
       if (it.type !== "group") return fn(it, this.sitesOf(it), false);
+      if (isTabbed(it) && !drawn) return [tabBase(it), ...tabsOf(it)].forEach((x) => fn(x, this.sitesOf(x), false));   // (its outline is drawn from those)
       const parts = !drawn && fusedIn(it);
       if (parts && !store.scope.includes(it.id) && !hangsOn(all, it, lineId)) {
         fn(it, this.fusedSites(all, it) || [], true);

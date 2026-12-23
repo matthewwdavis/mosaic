@@ -31,7 +31,7 @@
 import { apply, clone, frameMatrix, invert, tabBase, uid } from "./util.js";
 import * as geo from "./calloutgeom.js";
 import * as tg from "./tabgeom.js";
-import { endOf, fitFrame, hasWords, listed, lineLook, round } from "./callout.js";
+import { endOf, fitFrame, hasWords, listed, lineLook, radiusOf, round } from "./callout.js";
 
 export const SIDES = ["Top", "Right", "Bottom", "Left"];
 export const SITS = [["out", "Outside, on the edge"], ["across", "Across the edge"], ["in", "Inside, hanging from the edge"]];
@@ -127,12 +127,19 @@ export function opened(g) {
 // place; the tabs and the rest are drawn again after (followTabs)
 const FLAGS = ["locked", "hidden"];
 export function changeFrame(g, fn) {
-  const base = opened(g);
+  const base = opened(g), corners = g.tabs.on ? radiusOf(base) : 0;
   for (const k of FLAGS) if (g[k]) base[k] = g[k];
   const was = base.name, out = fn(base);
   for (const k of FLAGS) { if (base[k]) g[k] = base[k]; else delete g[k]; delete base[k]; }
   if (base.name !== was) g.name = base.name || "Frame with title tabs";
+  if (g.tabs.on && Math.abs(radiusOf(base) - corners) > 1e-3) g.tabs.r = round(radiusOf(base));
   return out;
+}
+// That frame by itself, as a copy to look at: its line on itself, and locked, hidden and named as its group is
+export function frameAlone(g) {
+  const base = opened(clone(g));
+  for (const k of FLAGS) if (g[k]) base[k] = g[k];
+  return base;
 }
 
 // Drawing them ----------------------------------------------------------------------------------------
@@ -209,8 +216,12 @@ export function dress(g, it) {
 function follow(T, base, find) {
   if (!T.on) return;
   const on = T.on.map(find).filter((it) => it && !it.hidden), now = [...base.frame, base.rot || 0], off = (a, b) => a.some((v, i) => Math.abs(v - b[i]) > 0.02);
-  const fit = on.length && !T.hand ? fitFrame(on, T.margin || [4, 4, 4, 4]) : null, to = fit && [...fit.frame, fit.rot || 0];
-  if (to && T.at && off(now, T.at) && off(now, to)) T.hand = true;
+  let fit = on.length && !T.hand ? fitFrame(on, T.margin || [4, 4, 4, 4]) : null, to = fit && [...fit.frame, fit.rot || 0];
+  if (to && T.at && off(now, T.at) && off(now, to)) {   // (made larger or smaller, still round them: more or less room inside. Moved off them, it stays there)
+    const [x, y, w, h] = fitFrame(on, [0, 0, 0, 0]).frame, [X, Y, W, H] = base.frame, m = [x - X, y - Y, X + W - x - w, Y + H - y - h].map(round);
+    if (!(base.rot || 0) && !fit.rot && m.every((v) => v >= -0.01)) { T.margin = m; fit = fitFrame(on, m); to = [...fit.frame, 0]; } else T.hand = true;
+  }
+  if (T.hand) to = null;
   else if (to) {
     Object.assign(base, { frame: fit.frame, rot: fit.rot || 0 });
     if (T.r && base.geom === "rect") base.rounding = Math.min(round((2 * T.r) / Math.min(...fit.frame.slice(2))), 1);
@@ -220,7 +231,7 @@ function follow(T, base, find) {
 function draw(g, find, fused) {
   const base = tabBase(g), T = g.tabs, had = edgeOf(g);
   follow(T, base, find);
-  const line = frameLine(g, base, had), fill = base.type === "picture" ? null : base.fill || null, e = endOf(base), apart = fused && base.type !== "picture";
+  const line = frameLine(g, base, had), fill = base.type === "picture" ? null : base.fill || null, e = endOf(base), apart = (fused && base.type !== "picture") || !canTab({ ...base, part: undefined });   // (made another shape since: the tabs stand by it)
   const { joined, own, ways } = layTabs(g, e, { line, fill, was: T.seen, fused: apart });
   let edge = null;
   if (ways.length && !bare(line)) {

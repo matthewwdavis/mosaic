@@ -17,6 +17,8 @@ import {
 } from "./canvas.js";
 import { calloutActions, newBracketTo } from "./calloutapp.js";
 import { followCallouts, isCallout, partOf } from "./callout.js";
+import { tabActions } from "./tabapp.js";
+import { followTabs, isTabbed } from "./tabs.js";
 import { contextMenu } from "./contextmenu.js";
 import { ROUND_MAX, ROUND_START, areasWith, fusePlace, fuseSwitch, fusedIn, roundOf } from "./fuse.js";
 import { gridFor } from "./gridlayout.js";
@@ -54,7 +56,7 @@ import { cropToDrawnShape, drawnPair, ratioEntries, selectedPicture } from "./cr
 import { previousAdjustments, restoreAdjustments, sourceSize, takeNewFile } from "./reloadreset.js";
 import {
   MOD, UNIT_LABEL, announce, clone, describeItem, display, fmt, h, isMac, itemBBox, itemLabel, itemsBBox, lengthText, lineMidpoints,
-  roundStep, shapeCatalog, toUnit, uid,
+  roundStep, shapeCatalog, tabBase, toUnit, uid,
 } from "./util.js";
 
 // Settings each window keeps for itself, though saved for the next window to start with: the
@@ -576,7 +578,7 @@ const app = {
     store.update(label, (doc) => {
       for (const k of Object.keys(doc)) delete doc[k];
       Object.assign(doc, finishEdits(res.doc));
-      for (const p of doc.pages) followCallouts(p.items);   // (each goes where what it joins is now)
+      for (const p of doc.pages) { followTabs(p.items); followCallouts(p.items); }   // (each goes where what it's on or joins is now)
       doc.meta = { ...(doc.meta || {}), document_id: ident };
       if (autosave === undefined) delete doc.meta.autosave;
       else doc.meta.autosave = autosave;
@@ -1413,6 +1415,8 @@ const app = {
   // Arranging -----------------------------------------------------------------------
 
   nudge(dx, dy, resize = false) {
+    const tab = canvas.pickedTab();
+    if (tab && !tab.g.locked) return resize ? announce("A title tab is as big as its words. Drag its handles for more room round them") : canvas.nudgeTab(tab, dx, dy);
     let sel = store.selected().filter((it) => !it.locked);
     if (!sel.length) return;
     if (!resize) sel = withRegionLines(sel);   // an area fill moves with its lines and shapes
@@ -1420,7 +1424,7 @@ const app = {
     store.update(resize ? "Resize" : "Move", (doc) => {
       if (!resize) detachMoved(sel.map((x) => findDeep(doc.pages[store.pageIndex].items, x.id)));
       for (const s of sel) {
-        const it = findDeep(doc.pages[store.pageIndex].items, s.id);
+        const g = findDeep(doc.pages[store.pageIndex].items, s.id), it = (resize && tabBase(g)) || g;
         if (resize && it.frame) {
           it.frame[2] = Math.max(it.frame[2] + dx, 0.5);
           it.frame[3] = Math.max(it.frame[3] + dy, 0.5);
@@ -2571,6 +2575,7 @@ const app = {
         const i = items.findIndex((it) => it.id === g.id);
         if (isCallout(items[i])) { childIds.push(...this.ungroupCallout(items, items[i])); continue; }
         const gg = items[i];
+        if (isTabbed(gg)) { childIds.push(...this.ungroupTabs(doc, items, gg)); continue; }
         items.splice(i, 1, ...gg.items);
         childIds.push(...gg.items.map((c) => c.id));
       }
@@ -2619,6 +2624,8 @@ const app = {
     const sel = store.selected(), one = sel.length === 1 ? sel[0] : null;
     const locked = sel.length > 0 && sel.every((it) => it.locked);
     const asset = one?.type === "picture" ? store.doc.assets[one.asset] : null, tip = this.copyNote(sel);
+    const tab = canvas.pickedTab();
+    if (tab) return this.tabMenu(tab, clip, at);
     return [
       c("cut", { tip }), c("copy", { tip }), ...this.pasteEntries(clip, at), c("duplicate"), c("delete"),
       "-",
@@ -2630,6 +2637,7 @@ const app = {
       this.fuseNow()?.on && c("fusePermanent"),
       sel.some((it) => it.inset || it.zoom || it.zoomline) ? c("zoomToCallout") : c("makeCallout", { disabled: !sel.some((it) => !it.locked && !isCallout(it)) }),
       this.calloutNow() && this.calloutHasOutline() && c("calloutCut", { label: "Leave out lines…" }),
+      c("titleTab", { disabled: !sel.some((it) => !it.locked) }), sel.length + (one?.items?.length || 0) > 1 && !this.tabsNow() && c("makeTitleTab"),
       c("gridLayout", { disabled: sel.filter((it) => !it.attach).length < 2 }),
       "-",
       c("bringToFront"), c("bringForward"), c("sendBackward"), c("sendToBack"),
@@ -2703,13 +2711,14 @@ const app = {
   contextMenuAt(x, y) {
     const r = canvas.stage.getBoundingClientRect();
     const p = canvas.toPage(x - r.left, y - r.top);
-    const hit = canvas.itemAt(p);
+    const hit = canvas.itemAt(p), tab = canvas.tabAt(p);
     // A guide has a menu of its own, over objects too (canvas.guideOver)
     const guide = canvas.guideOver([x - r.left, y - r.top], hit);
     if (guide) return this.guideMenu(guide.axis, guide.index, x, y);
-    if (!hit) store.select([]);
+    if (tab && !(store.selection.length > 1 && store.selection.includes(tab.g.id))) canvas.takeTab(tab);
+    else if (canvas.dropTab()) { /* the frame, not the tab in hand */ } else if (!hit) store.select([]);
     else if (!store.selection.includes(hit.id)) store.select([hit.id]);
-    return this.showMenu((clip) => (hit ? this.objectMenu(clip, p) : this.pageMenu(clip, p)), x, y, canvas.stage);
+    return this.showMenu((clip) => (hit || tab ? this.objectMenu(clip, p) : this.pageMenu(clip, p)), x, y, canvas.stage);
   },
   // A guide's menu, from a right-click on it or on its mark on a ruler: remove it, remove all the
   // page's guides, or hide them
@@ -2760,6 +2769,8 @@ const app = {
     announce("Detached: the line's ends no longer follow other objects");
   },
   deleteSelection() {
+    const tab = canvas.pickedTab();
+    if (tab) return tab.g.locked ? announce("It’s locked") : this.removeTab(tab.it.id);
     const ids = new Set(store.selection);
     if (!ids.size) return;
     const asked = ids.size;
@@ -2822,6 +2833,7 @@ const app = {
   },
   copy(cut = false) {
     if (panels.pageList?.contains(document.activeElement)) return this.copyPages(cut);   // (the Pages list has the keys)
+    if (canvas.pickedTab()) return this.copyTab(cut);
     const sel = store.selected();
     if (!sel.length) return;
     const assets = {};
@@ -2913,6 +2925,7 @@ const app = {
   // (or in another document, at another version) comes in as a picture of its own, as copied, and
   // if it's linked takes the new file as any linked picture does
   pasteObjects(clip) {
+    if (clip.items.length === 1 && clip.items[0].tab) return this.pasteTab(clip.items[0], clip.line);
     const items = copyItems(clip.items), assets = {}, renamed = {};
     for (const [id, a] of Object.entries(clip.assets || {})) {
       const here = store.doc.assets[id];
@@ -2959,6 +2972,7 @@ const app = {
   // Duplicate, as in PowerPoint: the copy goes 10 pt down and right, but once a copy has been
   // moved, duplicating it again puts the next copy at that same offset from it
   duplicate() {
+    if (canvas.pickedTab()) return this.duplicateTab();
     const sel = store.selected();
     if (!sel.length) return;
     let [dx, dy] = [10, 10];
@@ -2988,7 +3002,7 @@ const app = {
   },
   // Styles: Copy style (⌘⇧C) takes the selected object's look; Paste style (⌘⇧V) puts it on
   // what's selected; the Format Painter takes it and paints it on the next object clicked
-  copyStyle(src = store.selected()[0]) {
+  copyStyle(src = canvas.pickedTab()?.it || store.selected()[0]) {
     const style = src && styleOf(src);
     if (!style) { announce("Select an object to copy its style"); return false; }
     this.styleClipboard = style;
@@ -2997,6 +3011,8 @@ const app = {
   },
   pasteStyle(ids = store.selection) {
     if (!this.styleClipboard) { announce("Copy a style first"); return; }
+    const tab = ids === store.selection && canvas.pickedTab();
+    if (tab) return this.pasteOnTab(tab.it.id);
     const targets = ids.map((id) => findDeep(store.items(), id)).filter((it) => it && !it.locked);
     if (!targets.length) return;
     store.update("Paste style", (doc) => {
@@ -3352,7 +3368,7 @@ const key = (k, { shift = false } = {}) => (e) => mod(e) && e.shiftKey === shift
 const tool = (t, label, k, short) => cmd(label, () => canvas.setTool(t), k ? k.toUpperCase() : null,
   k ? (e) => plain(e) && !e.shiftKey && e.key.toLowerCase() === k : null, short);
 
-Object.assign(app, calloutActions);
+Object.assign(app, calloutActions, tabActions);
 
 app.commands = {
   new: cmd("New document", () => app.newDocument(), `${M}N`, key("n"), "New"),
@@ -3455,6 +3471,12 @@ app.commands = {
     null, null, "Enlarge a circle"),
   toolEnlargeEllipse: cmd("Zoom with enlarged copy, ellipse: drag one round an area of a picture to show it enlarged beside it (a zoom inset)", () => canvas.startCallout("ellipse", null, true),
     null, null, "Enlarge an ellipse"),
+  titleTab: cmd("Title tab: a small tab with words on the edge of the selected frame, picture or callout, or of a frame round the objects selected", () => app.titleTab(),
+    null, null, "Title tab"),
+  makeTitleTab: cmd("Make title tab: from a small box and its words drawn by hand on a frame’s edge, selected with the frame", () => app.makeTitleTab(),
+    null, null, "Make title tab"),
+  releaseTab: cmd("Release title tab: the one in hand as an ordinary box or text box where it is", () => app.releaseTab(), null, null, "Release tab"),
+  matchTabs: cmd("Match title tabs: the page’s others look like the one in hand", () => app.matchTabs(), null, null, "Match tabs"),
   makeCallout: cmd("Make callout: from the smallest object selected to the others, or from lines and a frame drawn by hand", () => app.makeCallout(),
     null, null, "Make callout"),
   calloutCut: cmd("Leave out lines of a callout: click the parts of its frame, or of the outline round what it starts from", () => app.calloutCut(),
@@ -3702,6 +3724,7 @@ document.addEventListener("keydown", (e) => {
     else if (canvas.cropping) canvas.endCrop();
     else if (canvas.dropCalloutFrom()) announce("Click or drag from what the callout starts from");
     else if (canvas.tool !== "select") canvas.setTool("select");
+    else if (canvas.dropTab()) announce(`Selected ${itemLabel(store.selected()[0], store.doc)}`);
     else if (store.selection.length) { store.select([]); announce("Nothing selected"); }
     else if (store.scope.length && store.exitGroup()) announce("Left the group");
     return;
@@ -3714,8 +3737,9 @@ document.addEventListener("keydown", (e) => {
   }
   if (e.key === "Enter" && store.selection.length === 1) {
     e.preventDefault();
-    const it = store.selected()[0];
+    const it = store.selected()[0], tab = canvas.pickedTab();
     if (canvas.cropping) canvas.endCrop();
+    else if (tab) { if (!tab.g.locked) canvas.startEdit(tab.it.id); } else if (isTabbed(it)) canvas.openFrame(it);
     else if (it.equation) app.editEquation(it.id);
     else if (it.type === "picture") canvas.startCrop(it.id);
     else if (it.geom === "custom" && !it.text?.paragraphs?.some((p) => p.runs?.some((r) => r.t))) canvas.startPointEdit(it.id);
@@ -3726,6 +3750,7 @@ document.addEventListener("keydown", (e) => {
   }
   if (e.key === "Tab" && onCanvas && store.scopeItems().length) {
     e.preventDefault();
+    if (app.cycleTabs(e.shiftKey)) return;
     app.cycleSelection(e.shiftKey);
     return;
   }
@@ -3984,6 +4009,7 @@ async function start() {
   canvas.onScaleBarCorner = (id) => app.addScaleBar(id);   // (Enter with the tool)
   canvas.onCallout = (ends) => app.addCallout(ends);
   canvas.onCut = (end, choice) => app.calloutCutAt(end, choice);
+  canvas.onEmptyTab = (id) => app.removeTab(id);
   canvas.calloutLook = (kind) => app.calloutLook(kind);
   canvas.calloutBracket = (from, to) => newBracketTo(from, to, app.calloutLook("bracket"));
   canvas.onContextMenu = (x, y) => app.contextMenuAt(x, y);
@@ -4025,6 +4051,7 @@ async function start() {
   store.on((what, detail) => {
     if (what === "selection" || what === "page") app.followKeySelection();
     app.noteCallout(what, detail);
+    app.noteTab(what, detail);
     if (what === "doc" || what === "saved") {
       const title = `${docName()}${store.dirty ? " — edited" : ""} — mosaic`;
       if (document.title !== title) {

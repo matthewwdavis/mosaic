@@ -6,11 +6,13 @@
 // their transparency, border and its outline to pictures.
 // A fused group (fuse.js) has the look it's drawn with, and how its outlines are fused goes with it to
 // other groups that can fuse. A callout's look (callout.js) goes whole to other callouts, and its line to
-// anything else; onto one, a line's look goes to its lines and frame.
+// anything else; onto one, a line's look goes to its lines and frame. A title tab's look (tabs.js) goes whole to other
+// title tabs, and a frame's to a frame as if it had none.
 import { clone, shapeCatalog } from "./util.js";
 import { canFuse, filled, fuseLook, fuseMembers, fusedIn, isLine, roundOf } from "./fuse.js";
 import { isBracket, isCallout, isLeader, lookOf, partOf, wearLook } from "./callout.js";
 import { bracketStroke, keepBar, setLabelKey, upgradeItems } from "./brackets.js";
+import { changeFrame, dress, frameAlone, isTabbed, tabLook, tabsOf, wearTab } from "./tabs.js";
 
 const RUN_KEYS = ["font", "size", "bold", "italic", "color", "swatch", "underline"];
 const PARA_KEYS = ["align", "line_spacing", "space_before", "space_after", "style"];   // with swatch and text style links
@@ -31,6 +33,11 @@ const lineOutline = (o) => {
 // with: {fuse: whether it's fused, its Round joins, whether its lines keep their colours, and their
 // look (null: it has none)} beside that, for other groups
 export function styleOf(it) {
+  if (it.tab) {   // (its line, where it isn't the frame's; its words)
+    const { tab, stroke, outline, ...rest } = it, { fill, text } = styleOf(rest);   // eslint-disable-line no-unused-vars
+    return { ...(tab.join === false ? { stroke: clone(stroke ?? null), outline: clone(outline ?? null) } : {}), fill, ...(text ? { text } : {}), tab: tabLook(it) };
+  }
+  if (isTabbed(it)) return styleOf(frameAlone(it));
   if (isCallout(it)) {
     const line = partOf(it, "line1") || partOf(it, "open") || partOf(it, "frame") || partOf(it, "brace1") || partOf(it, "brace2");
     return { ...(line ? { stroke: clone(line.stroke), outline: clone(line.outline ?? null) } : {}), ...(line && isLeader(it) ? { arrow_start: clone(line.arrow_start ?? null), arrow_end: clone(line.arrow_end ?? null) } : {}), callout: lookOf(it) };
@@ -71,6 +78,8 @@ export function styleOf(it) {
 
 // Paints a style onto an object (a group's parts each)
 export function applyStyle(it, st) {
+  if (st.tab && it.type === "group" && tabsOf(it).length) return tabsOf(it).forEach((x) => wearTab(it, x, st.tab));
+  if (isTabbed(it)) return changeFrame(it, (base) => applyStyle(base, st));
   if (it.type === "scalebar") return onScaleBar(it, st);
   if (it.type === "bracket") return onBracket(it, st);
   if (isCallout(it)) return onCallout(it, st);
@@ -132,6 +141,19 @@ export function applyStyle(it, st) {
     it.arrow_start = clone(st.arrow_start);
     it.arrow_end = clone(st.arrow_end);
   }
+}
+
+// Onto a title tab of a group: another's look, or what a shape or a text box has that one can take: its fill, its words'
+// look and, on one that isn't joined to its frame, its line
+export function applyToTab(g, it, st) {
+  if (st.tab) return wearTab(g, it, st.tab);
+  const { geom, path, rounding, stroke, outline } = it, had = clone(it.fill ?? null);
+  applyStyle(it, st);
+  for (const [k, v] of Object.entries({ geom, path, rounding, ...(it.tab.join === false && st.stroke !== undefined ? {} : { stroke, outline }) })) if (v === undefined) delete it[k]; else it[k] = v;
+  for (const k of ["object_style", "round_joins", "arrow_start", "arrow_end"]) delete it[k];
+  if (it.tab.join === false && st.stroke !== undefined) it.tab.line = { ...(it.stroke ? { stroke: clone(it.stroke) } : {}), ...(it.outline ? { outline: clone(it.outline) } : {}) };
+  if (st.fill !== undefined && JSON.stringify(had) !== JSON.stringify(it.fill ?? null)) it.tab.fill = "own";
+  return dress(g, it);
 }
 
 // Onto a callout: another's look, or a line's on its lines and frame

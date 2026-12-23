@@ -23,7 +23,7 @@ import { listDrag } from "./listdrag.js";
 import { updates } from "./updates.js";
 import { spelling } from "./spelling.js";
 import { intoPlace, locate, moveItems, moveToPage, slotPlaces, treeRows } from "./layers.js";
-import { bracePicture, flarePicture, leaderPicture, zoomKindPicture } from "./pictures.js";
+import { bracePicture, flarePicture, leaderPicture, tabPicture, zoomKindPicture } from "./pictures.js";
 import { cropMenu } from "./crop.js";
 import { textRibbon } from "./textribbon.js";
 import { fontChoices } from "./textformat.js";
@@ -461,7 +461,9 @@ export const panels = {
         { label: "Zoom rounded box and lines", picture: zoomKindPicture("round"), run: () => this.app.run("toolCalloutRound") },
         { label: "Zoom circle and lines", picture: zoomKindPicture("circle"), run: () => this.app.run("toolCalloutOval") },
         { label: "Zoom ellipse and lines", picture: zoomKindPicture("ellipse"), run: () => this.app.run("toolCalloutEllipse") }, "-",
-        { label: "Make callout from the selection", disabled: !sel.length, run: () => this.app.run("makeCallout") }],
+        { label: "Make callout from the selection", disabled: !sel.length, run: () => this.app.run("makeCallout") }, "-",
+        { label: "Title tab", picture: tabPicture(0), disabled: !sel.length, run: () => this.app.run("titleTab") },
+        { label: "Make title tab from one drawn by hand", disabled: !sel.length, run: () => this.app.run("makeTitleTab") }],
       r.left, r.bottom + 2, more, { label: "Callout" });
     });
     return h("div", { class: "tool-split" }, this.toolButton("toolCallout", "callout"), more);

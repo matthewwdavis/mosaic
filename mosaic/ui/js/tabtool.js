@@ -39,6 +39,9 @@ export const tabTool = {
     this.tabPick = id;
     store.select([g.id]);
   },
+  takeTab({ g, it, inside }) {   // (inside: its group is the one open)
+    if (inside) store.select([it.id]); else this.pickTab(g, it.id);
+  },
   dropTab() {
     if (!this.pickedTab() || !this.tabPick) return false;
     this.tabPick = null;
@@ -63,8 +66,7 @@ export const tabTool = {
 
   // Dragging one along -----------------------------------------------------------------------------
   tabDown({ g, it, inside }, p, e) {
-    if (inside) store.select([it.id]);
-    else { this.tabPick = it.id; store.select([g.id]); }
+    this.takeTab({ g, it, inside });
     const m = [it.frame[0] + it.frame[2] / 2, it.frame[1] + it.frame[3] / 2];
     store.beginLive();
     this.op = { type: "tab", g: g.id, id: it.id, inside, start: p, grab: [p[0] - m[0], p[1] - m[1]], side: sideOf(it.tab), copy: e.altKey, moved: false, label: "Move title tab",

@@ -10,6 +10,7 @@
 // The properties panel's Text section works through the same methods (inspector.js).
 
 import { canvas } from "./canvas.js";
+import { isTabbed } from "./tabs.js";
 import { SUBSCRIPT, SUPERSCRIPT } from "./richtext.js";
 import { contextMenu } from "./contextmenu.js";
 import { store } from "./store.js";
@@ -169,8 +170,9 @@ export const textRibbon = {
     // (typing in a text box, in any other shape, or in a bracket's label: everything the editor
     // opens on)
     if (ed) return ["shape", "bracket"].includes(store.item(ed.id)?.type) ? { typing: true, id: ed.id, range: canvas.editorRange() } : null;
-    const sel = store.doc ? store.selected() : [];
-    return sel.length && sel.every(isTextBox) ? { typing: false, ids: sel.map((it) => it.id) } : null;
+    // (a title tab in hand, or a frame's title tabs, all of them, with any words the frame has itself)
+    const tab = canvas.pickedTab(), sel = store.doc ? store.selected() : [], texts = tab ? [[tab.it]] : sel.map((it) => (isTabbed(it) ? it.items.filter((x) => x.tab || (x.part === "base" && x.text)) : isTextBox(it) ? [it] : []));
+    return texts.length && texts.every((list) => list.length) ? { typing: false, ids: texts.flat().map((it) => it.id) } : null;
   },
   // What it would change: the runs (for the caret, the look typing there would have), the
   // paragraphs and the texts

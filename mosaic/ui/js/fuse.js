@@ -1,7 +1,7 @@
 // Fused outlines (fuse.py): a group with `fuse` on is drawn as one merged outline of its lines,
 // arrows and shapes, which stay objects of their own to edit. Switching it off gives back their
 // overlapping look.
-import { itemCorners, lineSamples, pointInPoly, shapeCatalog } from "./util.js";
+import { itemCorners, lineSamples, pointInPoly, shapeCatalog, tabBase } from "./util.js";
 
 // Whether an object's outline can fuse: a line, or a shape that draws something (not a text box,
 // nor an area fill, which takes its area from its lines). fuse.fusable's twin
@@ -18,8 +18,9 @@ export function fuseMembers(items) {
 // A group's objects, less a clipping mask's shape
 const inside = (g) => (g.clip && g.items.length > 1 ? g.items.slice(0, -1) : g.items);
 const flat = (items) => items.flatMap((it) => (it.type === "group" ? (it.clip || it.hidden ? [] : flat(it.items)) : [it]));
-// Whether a group has the Fuse outlines switch: two or more in it can fuse (a clipping mask has none)
-export const canFuse = (g) => g?.type === "group" && !g.clip && fuseMembers(g.items).length > 1;
+// Whether a group has the Fuse outlines switch: two or more in it can fuse (a clipping mask has none, nor a frame with
+// title tabs: each of those says whether it's joined to the frame)
+export const canFuse = (g) => g?.type === "group" && !g.clip && !tabBase(g) && fuseMembers(g.items).length > 1;
 // The Fuse outlines switch for the objects selected (`within`: the groups being edited inside,
 // outermost first): {on, mixed, groups (the ones it switches), loose (the objects aren't one group
 // yet: switching it on groups them), inside (the groups are ones being edited inside), look

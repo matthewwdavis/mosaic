@@ -238,6 +238,12 @@ export function zoomKindPicture(shape = "rect", copy = false) {
 export function framePicture(shape) {
   return drawing([20, 18], shape === "oval" ? s("ellipse", { cx: 10, cy: 9, rx: 8, ry: 5.5, class: "pic-line" }) : s("rect", { x: 2.5, y: 3.5, width: 15, height: 11, rx: 1.5, class: "pic-line" }));
 }
+// A title tab on one side of a frame (0 the top, 1 the right, 2 the bottom, 3 the left), outside it, across its edge or in it
+export function tabPicture(side, sit = "out") {
+  const [x, y, w, h] = side % 2 ? [6.5, 2.5, 15, 13] : [3.5, 4, 21, 10.5], tall = 4.5, off = { out: 0, across: tall / 2, in: tall }[sit], wide = side % 2 ? 7 : 9;
+  const at = [[x + (w - wide) / 2, y - tall + off, wide, tall], [x + w - off, y + (h - wide) / 2, tall, wide], [x + (w - wide) / 2, y + h - off, wide, tall], [x - tall + off, y + (h - wide) / 2, tall, wide]][side];
+  return drawing([28, 18], s("rect", { x, y, width: w, height: h, rx: 1.5, class: "pic-line" }), s("rect", { x: at[0], y: at[1], width: at[2], height: at[3], rx: 0.8, class: "pic-line pic-tab" }));
+}
 // A shape's icon, as in the Shapes menu
 export function shapePicture(geom) {
   return geom ? pathIcon(shapeCatalog.shapes[geom]?.icon || "M4 6h16v12H4z") : drawing([16, 16], s("rect", { x: 2, y: 2,

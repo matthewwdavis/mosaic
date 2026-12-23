@@ -10,6 +10,8 @@ import {
 } from "./canvas.js";
 import { icon } from "./panels.js";
 import { calloutSection } from "./calloutpanel.js";
+import { refreshTabs, tabsSection } from "./tabpanel.js";
+import { canTab, changeFrame, frameAlone, isTabbed } from "./tabs.js";
 import { contextMenu } from "./contextmenu.js";
 import { store } from "./store.js";
 import { MIXED as MIXED_LOOK, common, fontChoices, lookOf, switchState } from "./textformat.js";
@@ -155,7 +157,7 @@ export const inspector = {
     if (active && this.root.contains(active) && active.matches("input[type=text], input[type=number], textarea")) {
       return this.refreshValues();
     }
-    const sel = store.selected();
+    const sel = this.shown();
     this.textLook = null;   // (set again by a Text section)
     let parts;
     if (sel.length === 0) parts = this.pageSections();
@@ -166,6 +168,13 @@ export const inspector = {
     if (at && this.root.scrollTop !== at) this.root.scrollTop = at;   // (WebKit goes to the top as it's drawn again)
     if (this.toFuse && this.root.querySelector(".fuse-section .fuse-round")) this.showFuse();
     if (this.toCallout && this.root.querySelector(".callout-section")) this.showCallout();
+    if (this.toTabs && this.root.querySelector(".tabs-section .tab-list")) this.showTabs();
+  },
+  // What it's for: the objects selected; the title tab in hand; a frame with title tabs as the frame it is, its line on
+  // itself (a copy: edit() changes the frame)
+  shown() {
+    const tab = canvas.pickedTab(), sel = store.selected();
+    return tab ? [tab.it] : sel.length === 1 && isTabbed(sel[0]) ? [frameAlone(sel[0])] : sel;
   },
   // Tabs (Arrange, Style, Text...) over folding sections, like PowerPoint's Format pane; the tab
   // last used for each kind of object opens next time. Above the tabs (strip), kept in view as
@@ -202,7 +211,7 @@ export const inspector = {
     show(active);
     const now = this.app.fuseNow(), fuse = this.fuseField(now);
     const head = strip || fuse || entries.length > 1 ? h("div", { class: "insp-head labapp-pane-head" }, strip, fuse, entries.length > 1 ? list : null) : null;
-    return [h("p", { class: "insp-kind" }, title), head, ...entries.map((e) => e.panel), calloutSection(this.app), this.fuseSection(now)];
+    return [h("p", { class: "insp-kind" }, title), head, ...entries.map((e) => e.panel), tabsSection(this.app), calloutSection(this.app), this.fuseSection(now)];
   },
   // Fuse outlines (fuse.js), above the tabs so it's in view whatever tab is open: for several lines,
   // arrows and shapes, a group of them, or one of them in a group that has it on. Ticked, it opens
@@ -215,6 +224,7 @@ export const inspector = {
   },
   showFuse() { this.toFuse = false; this.showPanel(".fuse-section", "Fuse"); },
   showCallout() { this.toCallout = false; this.showPanel(".callout-section", "Callout"); },   // (a callout just made)
+  showTabs() { this.toTabs = false; this.showPanel(".tabs-section", "Title tabs"); },   // (a title tab just made)
   // One of the panels under the tabs', opened and scrolled to
   showPanel(which, title) {
     const panel = this.root.querySelector(which), head = this.root.querySelector(".insp-head");
@@ -296,6 +306,7 @@ export const inspector = {
   refreshValues() {
     const sel = store.selected();
     if (!sel.length) return;
+    refreshTabs(this.root, this.app);
     // (several objects: their outline's, as their strip shows it)
     const one = sel.length === 1 ? sel[0] : { type: "group", items: resizable(sel) };
     for (const input of this.root.querySelectorAll("[data-bind]")) {
@@ -323,11 +334,14 @@ export const inspector = {
   // Editing helpers --------------------------------------------------------------------
 
   edit(label, fn) {
-    const ids = [...store.selection];
+    const tab = canvas.pickedTab(), ids = tab ? [tab.it.id] : [...store.selection];
     store.update(label, (doc) => {
       for (const id of ids) {
         const it = findDeep(doc.pages[store.pageIndex].items, id);
-        if (it) fn(it, doc);
+        if (!it) continue;
+        const lined = it.stroke || it.outline;
+        if (isTabbed(it)) changeFrame(it, (x) => fn(x, doc)); else fn(it, doc);
+        if (it.tab?.join === false && lined && !it.stroke && !it.outline) it.tab.line = {};   // (its line taken off)
       }
     });
   },
@@ -490,6 +504,10 @@ export const inspector = {
 
   // [key, tab name, sections] for one object
   itemTabs(it) {
+    if (it.tab) {
+      return [["style", "Style", [this.fillSection(it), ...(it.tab.join === false ? [this.strokeSection(it), this.outlineSection(it)]
+        : [section("Line", [h("p", { class: "hint" }, "The frame’s line goes round them both. For a line of its own, clear One outline with the frame, below.")])])]], ["text", "Text", [this.textSection(it)]]];
+    }
     const arrange = ["arrange", "Arrange", [this.objectSection(it), this.arrangeSection(it), ...this.alignSections(1)]];
     if (it.lifted && liftedFrom(it)) arrange[2].splice(1, 0, this.liftedSection(it));
     if (it.type === "picture" && it.equation) {
@@ -833,7 +851,7 @@ export const inspector = {
     if (it.type === "line") return this.lineStrip(it);
     if (it.type === "scalebar") return this.scaleBarStrip(it);
     const isGroup = it.type === "group";
-    if ((!it.frame && !isGroup) || it.geom === "region" || it.type === "scalebar") return null;
+    if ((!it.frame && !isGroup) || it.geom === "region" || it.type === "scalebar" || it.tab) return null;
     const u = this.units();
     const now = () => store.item(it.id);
     const note = (t) => this.app.noteTransform?.(t);
@@ -1359,8 +1377,8 @@ export const inspector = {
     const info = shapeCatalog.shapes[it.geom];
     const kids = [];
     if (it.geom !== "custom") {
-      const groups = shapeCatalog.groups.map((g) => [g.title, g.shapes]);
-      if (!shapeCatalog.groups.some((g) => g.shapes.includes(it.geom))) groups.push(["From PowerPoint", [it.geom]]);
+      const groups = it.part === "base" ? [["With title tabs", ["rect", "ellipse"]]] : shapeCatalog.groups.map((g) => [g.title, g.shapes]);
+      if (it.part !== "base" && !shapeCatalog.groups.some((g) => g.shapes.includes(it.geom))) groups.push(["From PowerPoint", [it.geom]]);
       kids.push(pictureField("Shape", it.geom, groups.flatMap(([heading, geoms]) => [{ heading },
         ...geoms.map((geom) => ({ value: geom, label: shapeName(geom), picture: () => shapePicture(geom) }))]), (v) => this.edit("Change shape", (o) => {
         o.geom = v;
@@ -1606,7 +1624,7 @@ export const inspector = {
     // What it works on: while typing in it, the words highlighted (or, with only the caret, what's
     // typed next), as the Home tab's Text section; otherwise all the text of the objects selected.
     // Its fields and buttons show that text's look, "Mixed" where it differs (textRibbon.look)
-    const target = () => (canvas.editing?.id === it.id ? textRibbon.target() : { ids: [...store.selection] });
+    const ids = it.tab || it.part === "base" ? [it.id] : [...store.selection], target = () => (canvas.editing?.id === it.id ? textRibbon.target() : { ids });
     const runs = () => { const t = target(); return t ? textRibbon.look(t).runs : []; };
     const look = lookOf(runs()), now = runs();
     const mixed = (k) => look[k] === MIXED_LOOK;
@@ -1659,15 +1677,15 @@ export const inspector = {
       this.symbolsField(),
       radioField("Align", align, [["l", "Left"], ["ctr", "Centre"], ["r", "Right"]],
         (v) => canvas.changeText("Align text", { para: (p) => { p.align = v; } }, target())),
-      radioField("Vertical position", body.anchor || "t", [["t", "Top"], ["ctr", "Middle"], ["b", "Bottom"]],
-        (v) => canvas.changeText("Text position", { body: (x) => { x.anchor = v; } }, canvas.editing?.id === it.id ? { typing: true, id: it.id, whole: true } : { ids: [...store.selection] })),
+      ...(it.tab ? [] : [radioField("Vertical position", body.anchor || "t", [["t", "Top"], ["ctr", "Middle"], ["b", "Bottom"]],
+        (v) => canvas.changeText("Text position", { body: (x) => { x.anchor = v; } }, canvas.editing?.id === it.id ? { typing: true, id: it.id, whole: true } : { ids })),
       checkField("Wrap text in the box", body.wrap !== false, (on) => this.edit("Wrap", (o) => { o.text.wrap = on; })),
-      checkField("Resize the box to fit the text", body.autofit === "shape", (on) => this.edit("Autofit", (o) => { o.text.autofit = on ? "shape" : "none"; })),
+      checkField("Resize the box to fit the text", body.autofit === "shape", (on) => this.edit("Autofit", (o) => { o.text.autofit = on ? "shape" : "none"; }))]),
       // Kerning: on for text made since mosaic kerned; text from before keeps its spacing until turned on
       checkField("Kerning",
         body.paragraphs.some((p) => (p.runs || []).some((r) => r.kern)),
         (on) => canvas.changeText(on ? "Kerning on" : "Kerning off", { run: (r) => { if (on) r.kern = true; else delete r.kern; } },
-          canvas.editing?.id === it.id ? { typing: true, id: it.id, whole: true } : { ids: [...store.selection] })),
+          canvas.editing?.id === it.id ? { typing: true, id: it.id, whole: true } : { ids })),
       h("p", { class: "hint" }, "Kerning sets letter pairs such as Ty and AV closer, as the font says."),
     ]);
   },
@@ -1913,7 +1931,7 @@ function mixedLooks(lined, filled, headed, shaped, all) {
 
 const DEFAULT_TAB = { shape: "style", textbox: "text", line: "style", picture: "picture", group: "arrange", multi: "arrange",
   region: "style", scalebar: "scalebar", bracket: "bracket" };
-function kindKey(it) { return it.geom === "region" ? "region" : it.type === "shape" && it.textbox ? "textbox" : it.type; }
+function kindKey(it) { return it.tab ? "titletab" : it.geom === "region" ? "region" : it.type === "shape" && it.textbox ? "textbox" : it.type; }
 
 // Field builders ---------------------------------------------------------------------------
 
@@ -2013,6 +2031,7 @@ export function standardOptions(standards = [], len) {
 
 function digits(u) { return u === "in" || u === "cm" ? 3 : 2; }
 function kindName(it) {
+  if (it.tab) return "Title tab";
   if (it.geom === "region") return "Area fill";
   if (it.type === "picture") return it.equation ? "Equation" : "Picture";
   if (it.type === "line") return `${isCurved(it) ? "Curved " : ""}${it.arrow_start || it.arrow_end ? "arrow" : "line"}`.replace(/^./, (c) => c.toUpperCase());
@@ -2097,7 +2116,7 @@ export function textField(text, value, onCommit, opts = {}) {
   input.addEventListener("keydown", (e) => { if (e.key === "Enter") input.blur(); keepFieldKeys(e); });
   return h("div", { class: "field" }, label(text, id), input);
 }
-function textArea(text, value, onCommit) {
+export function textArea(text, value, onCommit) {
   const id = `f${++fieldId}`;
   const ta = h("textarea", { id, rows: 2 }, value || "");
   ta.addEventListener("change", () => onCommit(ta.value.trim()));

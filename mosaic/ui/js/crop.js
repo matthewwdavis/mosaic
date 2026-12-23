@@ -6,7 +6,7 @@ import { rpc } from "./api.js";
 import { canvas, findDeep } from "./canvas.js";
 import { store } from "./store.js";
 import { shapePicture } from "./pictures.js";
-import { announce, apply, clamp, frameMatrix, invert, pathIcon, shapeCatalog, shapeName } from "./util.js";
+import { announce, apply, clamp, frameMatrix, invert, pathIcon, shapeCatalog, shapeName, tabBase } from "./util.js";
 
 // PowerPoint's Crop ▸ Aspect Ratio list, width to height
 export const RATIOS = [
@@ -43,8 +43,8 @@ const picture = (id) => {
   return it?.type === "picture" ? it : null;
 };
 export const selectedPicture = () => {
-  const sel = store.selected();
-  return sel.length === 1 && sel[0].type === "picture" ? sel[0] : null;
+  const sel = store.selected(), it = sel.length === 1 ? tabBase(sel[0]) || sel[0] : null;   // (one with title tabs is the frame of its group)
+  return it?.type === "picture" ? it : null;
 };
 
 // The largest window of that shape the picture holds, about the middle of what shows now; then
