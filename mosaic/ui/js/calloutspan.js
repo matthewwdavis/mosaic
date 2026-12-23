@@ -26,7 +26,7 @@ export const spanTool = {
   // which the bracket goes. flat: 0 for a stretch that's level, 1 upright (null: it isn't known yet)
   spanSnap(p, targets, e, flat = null) {
     const q = this.snapPoint(p, targets, e), t = this.snapEnabled(e) ? this.tickNear(p, flat) : null;
-    if (!t || (q[t.axis] !== p[t.axis] && Math.abs(q[t.axis] - p[t.axis]) < Math.abs(t.v - p[t.axis]))) return q;
+    if (!t) return q;   // (else the tick: a plot has edges all round it, a fraction of a point from one)
     const across = 1 - t.axis, end = t.outer !== null && Math.abs(p[across] - t.outer) * this.k < LINE;
     q[t.axis] = t.v;
     if (end) q[across] = t.outer;
@@ -42,6 +42,16 @@ export const spanTool = {
     }
     return best;
   },
+  // The picture whose axis a drag went along, from tick to tick, though it may have been over the one beside it
+  ticked(p, q) {
+    const axis = Math.abs(p[1] - q[1]) < 1e-6 ? 0 : Math.abs(p[0] - q[0]) < 1e-6 ? 1 : null, near = (it) => {
+      const own = this.plotSnaps(it, true).filter((t) => t.axis === axis), hit = [p, q].map((v) => own.find((t) => Math.abs(t.v - v[axis]) < 1e-3));
+      return hit.every(Boolean) && geo.outBy(endOf(it), p) < 5 && geo.outBy(endOf(it), q) < 5 ? Math.max(...hit.map((t) => Math.max(t.span[0] - p[1 - axis], p[1 - axis] - t.span[1], 0))) : Infinity;
+    };
+    if (axis === null) return null;
+    const best = store.scopeItems().filter((it) => holds(it) && !it.hidden && !it.locked).map((it) => [near(it), it]).sort((a, b) => a[0] - b[0])[0];
+    return best && best[0] * this.k <= ACROSS ? best[1] : null;
+  },
   // Where a drag's other end is: from `start`, level or upright if it's nearly that or Shift is held, and on what's near
   spanEnd(start, p, targets, e) {
     const d = sub(p, start), long = Math.hypot(...d);
@@ -54,7 +64,7 @@ export const spanTool = {
   spanDragged({ start, cur, keys = {} }) {
     const [p, q] = inOrder(start, cur), free = { on: [], at: null, seen: stretchOf(p, q) };
     if (keys.metaKey || keys.ctrlKey) return free;
-    const at = [p, q].map((v) => this.calloutHit(v)), on = [start, cur].map((v) => this.calloutHit(v)).find((it) => it && holds(it));
+    const at = [p, q].map((v) => this.calloutHit(v)), on = this.ticked(p, q) || [start, cur].map((v) => this.calloutHit(v)).find((it) => it && holds(it));
     if (on && [p, q].every((v) => geo.outBy(endOf(on), v) < 5)) {
       const c = { from: { on: [on.id], at: null } };
       setStretch(c, p, q, find);

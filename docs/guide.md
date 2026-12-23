@@ -1035,9 +1035,22 @@ outlined lines join an outlined frame it's a group of them: the fill, the outlin
 
 ## Callouts
 
-A callout joins something on the page to the panels that show more of it: two lines flare from the
-one to a frame round the others, with a fade between them. It's one object, and it follows what it
-joins.
+A callout joins something on the page to what explains it or shows more of it. It's one object, and it follows
+what it joins. There are four kinds, all from **Callout** on the Figure tab and **▾** beside it:
+
+| To… | Use |
+|---|---|
+| show more of one thing in a panel or several | [Flaring lines to a frame](#flaring-lines-to-a-frame) (C) |
+| show part of a picture larger | [Zoom box or circle and lines](#zoom-callouts) |
+| name something | [Leader line to a label](#leader-lines) (⇧C) |
+| group several things, or mark a stretch of one | [Bracket or brace](#brackets-and-braces) |
+
+One kind can become another at any time: choose it under **Kind**, at the top of the Callout panel. It goes from and to the same places
+and keeps its looks.
+
+### Flaring lines to a frame
+
+Two lines flare from one thing to a frame round others, with a fade between them.
 
 ![A growth curve with a callout from one point on it to a frame round two more plots, opened towards the point, selected, with the Callout panel in the properties](images/callout.png)
 
@@ -1065,7 +1078,7 @@ on the panel it goes to. (Or click one, then the other.) An outline shows what y
 A new callout looks like the last one you made or changed. The first is plain: thin black lines, a
 closed frame and a grey fade.
 
-![Four callouts: plain, from a square to a frame round two panels; with a bend, a double line and an open frame; dashed, from two ticks; and to a bracket, with no frame](images/calloutlooks.png)
+![Four callouts with flaring lines: plain, from a square to a frame round two panels; with a bend, a double line and an open frame; dashed, from two ticks; and to a bracket, with no frame](images/calloutlooks.png)
 
 ### Zoom callouts
 
@@ -1091,9 +1104,8 @@ a panel you already have.
 - **Show enlarged copy** (in the Callout panel, under Frame) fills the frame with the area itself, enlarged. It's
   the picture's own PDF or SVG, so it stays sharp. It follows the area, and the frame keeps the
   area's proportions. It's there for an area of one picture, while the frame isn't following panels.
-- **Change the kind** at the top of the panel: flaring lines, a zoom box or a zoom circle. The callout goes from
-  and to the same places and keeps its looks. **Area** changes the shape of the mark by itself, and **Mark has its
-  own line** lets its line differ from the others.
+- **Area**, in the panel, changes the shape of the mark by itself, and **Line of its own** under it lets its line differ from the
+  others.
 
 ![A growth curve with a circle on it joined to a larger circle that shows the area enlarged, selected, with the Callout panel in the properties](images/calloutzoom.png)
 
@@ -1125,7 +1137,7 @@ on light and dark pictures alike. After that, each looks like the last one you m
 - **The Callout panel** also has the line's shape, curve or elbow angle; an arrowhead, a dot or nothing **At the point** and
   **At the label**; the gap at each end; and the line's colour, width, dashes and **Double line**. **Leaves from** takes the
   middle of a side or the nearest place on it.
-- **Match the page's leaders** gives every other leader line on the page this one's look. Their words and what they point at stay.
+- **Match leaders** gives every other leader line on the page this one's look. Their words and what they point at stay.
 - **Arrows you drew yourself** become leader lines with **Make callout**: straight, elbow or curved, lines and arcs. They stay just where they
   are, and from then on they follow the label and the place they join. Text beside the whole of an arrow, rather than at its
   tail, isn't taken as its label.
@@ -1143,7 +1155,7 @@ first one is a thin black square bracket by itself. After that, each looks like 
 
 1. Choose **Bracket or brace** from **▾** beside **Callout** on the Figure tab.
 2. Drag along what it spans, from one end to the other. Beside a row of objects it takes in all of them; on a picture, the stretch you
-   drag; elsewhere, a place on the page. Its ends pull onto edges and ticks, and a nearly level drag comes out level. Hold **⌘** (Ctrl on
+   drag; elsewhere, a place on the page. Its ends pull onto edges and onto the ticks of a plot's axes, and a nearly level drag comes out level. Hold **⌘** (Ctrl on
    Windows) for exactly where you drag, on nothing. Or click an object for a whole side of it.
 3. Click the side it goes on, or click a panel for it to open towards. **Enter** puts it where there's more room.
 
@@ -1162,13 +1174,35 @@ first one is a thin black square bracket by itself. After that, each looks like 
   words are an object of their own.
 - **Match brackets** gives every other bracket callout on the page this one's look. What they span, and their words, stay.
 - **Brackets you drew yourself** become callouts with **Make callout**, square or curly, turned or flipped, in just the same place. A line from
-  its tip and words at its tip come with it if you select them too. Words in a box of their own stay in that.
+  its tip and words at its tip come with it if you select them too. Words in a box of their own stay in that, and go with the
+  bracket as its label.
 - **Change the kind** at the top of the panel, and back. As a leader line, it points at the middle of what the bracket spanned. As flaring
   lines, it starts there.
 
 [Significance brackets](#significance-brackets), over the bars of a chart, are something else, and stay as they are.
 
 ![Rows of coloured bars with a curly brace beside three of them, labelled Same clone, selected, with the Callout panel in the properties](images/bracket.png)
+
+### Leaving out parts of the outlines
+
+Any part of a callout's frame, and of the outline round what it starts from, can be left out: a whole side, a corner, a
+stretch of a side, or the part between the two lines.
+
+![Four callouts with parts left out: one open into its lines at both ends; one without the far side of the box it starts from; one whose frame has no far side; and a circle open into its zoom](images/calloutparts.png)
+
+- **Open between the lines**, under Starts from and under Frame, leaves out the part between the two lines at that end, so
+  that the outline and the lines are one.
+- **Sides drawn** has a button for each side. Click one to leave that side out, and again to draw it.
+- **Choose on the page** shows every part of both outlines. Click one to leave it out, or a dotted one to draw it again. The
+  parts stop at the corners and where the lines land. Drag a round dot to move where a line stops along a side. Press Escape,
+  or click away, when you're done.
+- **Show all lines** draws the whole outline again.
+
+![A growth curve joined to a frame round two plots, its parts being chosen on the page: the left side of the outline round the curve and the frame's side between the lines are dotted, left out, and the frame's right side is lit up under the pointer](images/calloutcut.png)
+
+What's left out stays left out as things move, turn and change size. Fills and fades stay whole, and dashes run evenly along
+what's drawn. To have a picture's or panel's own outline open like this, turn its border off and set **Mark** to **Outline**:
+the callout draws the outline, and any part of that can be left out.
 
 ### Changing a callout
 
@@ -1191,29 +1225,35 @@ inside**, which keeps the frame where it is and follows everything in it from no
 
 - **Starts from:** all of the object or a point, box or circle on it; a **Mark** there (a dot or a
   ring on a point; an outline, a bracket or ticks round anything else); a **Gap** before the lines; and
-  **Swap ends**.
-- **Frame:** shown or not, its margin, corners and shape, and **Open between the lines**, which leaves out the
-  side the lines come to. The lines and the rest of the frame are then one line, so dashes run evenly
-  all the way round. **Fill** puts a colour behind the panels. **Line of its own** lets the frame's line differ
+  **Swap ends**. With an outline there, which parts of it are [drawn](#leaving-out-parts-of-the-outlines).
+- **Frame:** shown or not, its margin, corners and shape, and which parts of it are
+  [drawn](#leaving-out-parts-of-the-outlines). Opened between the lines, the lines and the rest of the frame are one line, so
+  dashes run evenly all the way round. **Fill** puts a colour behind the panels. **Line of its own** lets the frame's line differ
   from the others.
 - **Lines:** straight, with a bend, or curved; to the side that faces or to the outside edges; where
-  each one leaves and lands; colour, width, dashes, and a **Double line**.
-- **Between the lines:** nothing, a fade or a plain colour. **Darkest** says at which end.
+  each one leaves and lands; colour, width and dashes; **Line ends** (round, flat or square) and **Line corners**. **Double
+  line** adds an edge along both sides, black or white to stand out from the line, or the **Edge colour** you choose.
+- **Between the lines:** nothing, a fade or a plain colour. **Darkest** says at which end, and **Fades to** whether the other
+  end is clear or a colour.
 - **Fuse outlines** and **Round joins** decide how the lines meet the frame, as in the [Fuse
   panel](#fusing-outlines).
 
+**Match** gives every other callout of its kind on the page this one's look. What they join, their words and the parts
+left out stay.
+
 **In front and behind.** The callout goes just in front of what it starts from, so its lines show over a
-picture, and behind anything already in front of that. The frame's fill always goes behind the panels it
+picture, and behind anything already in front of that. To have a point on a plot cover the callout's tip, choose **Lies:
+Behind it** under Starts from. The frame's fill always goes behind the panels it
 frames, even when the callout is in front of them, so it never hides them. Change the order as for any
 object.
 
 **A callout you drew yourself**, from lines and a frame, can become one of these. Select its pieces and
-choose **Make callout**. It looks the same and takes the pieces' place, including white shapes used to hide a side
-of the frame, and from then on it follows what it joins. Two circles or boxes joined by two lines become a zoom, with
-its lines moved to where they touch exactly. mosaic never does this without being asked.
+choose **Make callout**. It looks the same and takes the pieces' place, and from then on it follows what it joins. Two circles or boxes joined by two lines become a zoom, with
+its lines moved to where they touch exactly. White shapes that hide part of an outline become [parts left
+out](#leaving-out-parts-of-the-outlines), if you select them too. An area fill between the pieces goes on following them. mosaic never does this without being asked.
 
 **Taking it apart:** **Ungroup** gives you ordinary objects that look the same. The lines and frame stay
-fused, so nothing shifts. A leader line becomes an arrow and a text box, and a bracket is a shape again, with its line and words beside it. **Make permanent** merges those into one shape.
+fused, so nothing shifts. A leader line becomes an arrow and a text box, and a bracket is a shape again, with its line and words beside it. **Make permanent** merges the lines and the frame into one shape.
 
 Everything else works as for other objects: copy a callout with what it joins and the copy joins the copies;
 **Copy style** and **Paste style** give one callout another's look. In PowerPoint it arrives as shapes

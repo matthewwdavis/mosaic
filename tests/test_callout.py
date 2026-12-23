@@ -563,6 +563,18 @@ def test_powerpoint_gets_shapes(tmp_path):
     assert len(a) == 4 and all(_differ(x, y, 64) == 0 for x, y in zip(a, b))
 
 
+def test_powerpoint_gets_what_is_left_of_an_outline(tmp_path):
+    """Parts left out: still shapes, no pictures."""
+    from mosaic.export.run import export_document
+    cases = json.loads(_run("cuts"))
+    got = export_document(_doc(*[c["items"] for c in cases]), str(tmp_path / "deck"), formats=("pptx",))
+    assert not got.get("errors") and not [w for w in got.get("warnings", []) if "exact picture" in w], got.get("warnings")
+    with zipfile.ZipFile(got["files"][0]) as z:
+        for i, c in enumerate(cases):
+            xml = z.read(f"ppt/slides/slide{i + 1}.xml").decode()
+            assert "<p:pic" not in xml and "<a:custGeom>" in xml, c["name"]
+
+
 def test_copied_to_powerpoint_as_shapes(tmp_path):
     import io
     from mosaic.assets import AssetCache
