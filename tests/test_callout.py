@@ -333,8 +333,9 @@ def _wrong_bracket(c):
             outline, wide = LineString(_outline(c[name])), c["go"] == "flare" and c["wide"] and k["shape"] != "brace"
             if (outline.distance(Point(touch)) if wide else far(touch, at["tip"])) > .02:
                 bad.add("a line starts off its tip")
-            cut = path.intersection(outline.buffer(.002)).difference(Point(touch).buffer(1))
-            if cut.length > .01 and path.crosses(outline):
+            # (leaving along the round of a corner it may be a hair inside that, much thinner than a line)
+            within = path.difference(Point(touch).buffer(1)).intersection(Polygon(outline))
+            if any(outline.distance(Point(p)) > .15 for part in getattr(within, "geoms", [within]) for p in part.segmentize(.5).coords):
                 bad.add("a line goes over a bracket")
     return bad
 

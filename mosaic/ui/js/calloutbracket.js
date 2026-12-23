@@ -81,8 +81,9 @@ function linesOf(g, p, words = null) {
   const s = p.from ? at(p.from) : geo.grown(p.end, c.from.gap || 0), t = p.to ? at(p.to) : p.target || (p.label ? lettersOf(p.label, words || c.label?.words) : null);
   if (!t) return { b: none, s, t };
   const gap = p.to ? 0 : p.target ? p.gap : to.gap ?? (onlyWords(p.label) ? WORDS_GAP : 0);
-  // (over a bracket, or back from its tip through what it's on)
-  const over = (ways, froms, tos) => ways.some((way) => [[p.from, way[0], way[1]], [p.to, way.at(-1), way.at(-2)]].some(([b, at, next]) => b && dot(sub(next, at), b.n) < 0.03 * dist(at, next) && (dist(at, b.tip) < 0.3 || (dot(sub(next, at), b.n) < 0 && dot(sub(next, at), sub(at, b.spine.c)) <= 0)))) || [[p.from, froms], [p.to, tos]].some(([b, ends]) => b && ways.some((way) => crosses(way, points(b, 24), ends)));
+  // (back through what a bracket's on, from its tip, or from an end of its straight part towards the other)
+  const back = (b, at, next) => { const d = sub(next, at); return dot(d, b.n) < -1e-3 * Math.hypot(...d) && (dist(at, b.tip) < 0.3 || dot(d, sub(at, b.spine.c)) <= 0); };
+  const over = (ways, froms, tos) => [[p.from, froms, (w) => [w[0], w[1]]], [p.to, tos, (w) => [w.at(-1), w.at(-2)]]].some(([b, ends, start]) => b && ways.some((way) => back(b, ...start(way)) || crosses(way, points(b, 24), ends)));
   if (flare) {
     const one = [s, t].every((e) => e.k === "point" || Math.max(e.w, e.h) < 0.01), b = geo.between(s, t, lines, { open: to.show !== false && !!to.open && !p.to, was: c.side });
     if (!b.ok) return { b, s, t };

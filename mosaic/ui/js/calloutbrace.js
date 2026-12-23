@@ -102,7 +102,8 @@ export function outline({ geom, frame: [x, y, w, h], rot = 0, adj = {}, flip_h =
 }
 export const points = (shape, per = 16) => samples(outline(shape), per);
 
-// Whether a path (points) goes across a bracket (points), but right where it starts from it or ends at it (`at`)
+// Whether a path (points) goes across a bracket (points, from one of its ends to the other), or in between it and what
+// it's on: but right where it starts from it or ends at it (`at`), and a hair inside the round of a corner it leaves along
 export function crosses(path, bracket, at) {
   const cut = (p, q, a, b) => {
     const r = sub(q, p), s = sub(b, a), d = r[0] * s[1] - r[1] * s[0], v = sub(a, p);
@@ -110,9 +111,18 @@ export function crosses(path, bracket, at) {
     const t = (v[0] * s[1] - v[1] * s[0]) / d, u = (v[0] * r[1] - v[1] * r[0]) / d;
     return t >= -1e-9 && t <= 1 + 1e-9 && u >= -1e-9 && u <= 1 + 1e-9 ? add(p, r, t) : null;
   };
-  for (let i = 1; i < path.length; i++) for (let j = 1; j < bracket.length; j++) {
-    const x = cut(path[i - 1], path[i], bracket[j - 1], bracket[j]);
-    if (x && at.every((p) => len(sub(x, p)) > 1)) return true;
+  const off = (p) => Math.min(...bracket.slice(1).map((b, i) => { const a = bracket[i], d = sub(b, a), t = clamp(dot(sub(p, a), d) / (dot(d, d) || 1), 0, 1); return len(sub(p, add(a, d, t))); }));
+  const inside = (p) => bracket.reduce((odd, b, i) => { const a = bracket[(i || bracket.length) - 1]; return (a[1] > p[1]) !== (b[1] > p[1]) && p[0] < a[0] + ((p[1] - a[1]) / (b[1] - a[1])) * (b[0] - a[0]) ? !odd : odd; }, false);
+  const xs = bracket.map((p) => p[0]), ys = bracket.map((p) => p[1]), box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  for (let i = 1; i < path.length; i++) {
+    const [p, q] = [path[i - 1], path[i]], [x0, x1, y0, y1] = [Math.min(p[0], q[0]), Math.max(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[1], q[1])];
+    if (x1 < box[0] || x0 > box[2] || y1 < box[1] || y0 > box[3]) continue;
+    for (let j = 1; j < bracket.length; j++) {
+      const x = cut(p, q, bracket[j - 1], bracket[j]);
+      if (x && at.every((e) => len(sub(x, e)) > 1)) return true;
+    }
+    const n = Math.min(Math.ceil(len(sub(q, p))), 200);
+    for (let k = 0; k <= n; k++) { const x = add(p, sub(q, p), k / (n || 1)); if (inside(x) && off(x) > 0.15) return true; }
   }
   return false;
 }
