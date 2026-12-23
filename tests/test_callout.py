@@ -3,6 +3,7 @@ with shapely, and what a callout is to the rest of mosaic (an ordinary group). T
 in the self-test (selftest_callout.js)."""
 import copy
 import json
+import math
 import os
 import pathlib
 import re
@@ -10,6 +11,7 @@ import subprocess
 import zipfile
 
 import pytest
+import shapely
 from shapely import affinity
 from shapely.geometry import LineString, Point, Polygon, box
 
@@ -93,6 +95,70 @@ def test_lines_never_cross_or_run_through_or_miss_an_end():
             bad.setdefault(name, []).append(c)
     assert drawn > 1000
     assert not bad, {k: (len(v), {x: v[0][x] for x in ("i", "s", "t", "lines", "open", "sides", "touch")}) for k, v in bad.items()}
+
+
+def _reach(e, nx, ny):
+    """How far an end reaches in the direction (nx, ny), exactly, by its own formula (not the app's)."""
+    c, r = math.cos(math.radians(e.get("rot") or 0)), math.sin(math.radians(e.get("rot") or 0))
+    a, b = nx * c + ny * r, ny * c - nx * r   # (the direction in its own axes)
+    w, h = e["w"] / 2, e["h"] / 2
+    far = math.hypot(a * w, b * h) if e["k"] == "oval" else abs(a) * (w - e["r"]) + abs(b) * (h - e["r"]) + e["r"]
+    return e["c"][0] * nx + e["c"][1] * ny + far
+
+
+def _wrong_zoom(c):
+    """What's wrong with one random zoom, by name. An oval's line has to touch it as a tangent, and so has a
+    line along the outside of both ends; one that goes to the side of a box that faces starts at its corner."""
+    bad, lines = set(), [LineString(p) for p in c["lines"]]
+    if lines[0].crosses(lines[1]):
+        bad.add("the lines cross")
+    for e, name, k in ((c["s"], "source", 0), (c["t"], "target", 1)):
+        body = _body(e)
+        for p in c["lines"]:
+            dx, dy = p[1][0] - p[0][0], p[1][1] - p[0][1]
+            n = math.hypot(dx, dy)
+            if n < 1:   # (too short, once its ends are rounded as they're kept, to have a direction)
+                continue
+            nx, ny = dy / n, -dx / n
+            off = min(abs(_reach(e, s * nx, s * ny) - s * (nx * p[0][0] + ny * p[0][1])) for s in (1, -1))
+            if (e["k"] == "oval" or c["over"] or c["run"] == "outside") and off > .01:
+                bad.add(f"a line isn't a tangent of the {name}")
+            if body.exterior.distance(Point(p[k])) > .01 + 1e-4 * max(e["w"], e["h"]):   # (shapely's circles have 512 sides)
+                bad.add(f"a line ends off the {name}")
+            if LineString(p).intersection(body.buffer(-.02)).length > .02:
+                bad.add(f"a line runs through the {name}")
+        for area in c["area"]:
+            if len(area) > 2 and Polygon(area).buffer(0).intersection(body.buffer(-.03)).area > .05:
+                bad.add(f"the area between covers the {name}")
+    if c["over"]:   # between them, all that's between the lines and neither end has
+        between = shapely.union_all([Polygon(a).buffer(0) for a in c["area"]])
+        s, t = _body(c["s"]), _body(c["t"])
+        if any(g.geom_type == "MultiPolygon" for g in (s.difference(t), t.difference(s))):   # (they cross like a plus: more than two such lines and areas)
+            return bad
+        want = shapely.union_all([s, t]).convex_hull.difference(s.union(t))
+        if want.symmetric_difference(between).buffer(-.02).area > .02 * want.area + .3:
+            bad.add("the area between isn't what's between")
+    return bad
+
+
+def test_zoom_lines_are_exact():
+    """Random circles, ellipses and boxes with sharp or round corners, turned or not, apart or overlapping: tangents
+    within 0.01 pt, never crossing or through an end; no lines only where one end is in the other."""
+    drawn, overlapping, bad = 0, 0, {}
+    for row in _run("zooms", int(os.environ.get("CALLOUT_CASES", 4000)), 7).splitlines():
+        c = json.loads(row)
+        s, t = _body(c["s"]), _body(c["t"])
+        if not c["ok"]:   # (or they cross like a plus: four lines go along the outside, not two)
+            if s.difference(t.buffer(.05)).area > .3 and t.difference(s.buffer(.05)).area > .3:
+                if not any(g.geom_type == "MultiPolygon" for g in (s.difference(t), t.difference(s))):
+                    bad.setdefault("no lines", []).append(c)
+            continue
+        drawn += 1
+        overlapping += c["over"]
+        for name in _wrong_zoom(c):
+            bad.setdefault(name, []).append(c)
+    assert drawn > 1000 and overlapping > 200, (drawn, overlapping)
+    assert not bad, {k: (len(v), {x: v[0][x] for x in ("i", "run", "s", "t", "over", "sides", "gap", "lines") if x in v[0]}) for k, v in bad.items()}
 
 
 def test_a_callout_follows_what_it_joins():

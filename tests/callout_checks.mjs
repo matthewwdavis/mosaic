@@ -2,6 +2,8 @@
 //
 //   node callout_checks.mjs <calloutgeom.js url> cases <how many> <seed>   random callouts, one JSON a line,
 //                                                                          for shapely to check
+//   node callout_checks.mjs <calloutgeom.js url> zooms <how many> <seed>   random zooms: circles, ellipses and boxes, turned
+//                                                                          and overlapping, as drawn on the page
 //   node callout_checks.mjs <calloutgeom.js url> checks                    {check name: true or what's wrong}
 //   node callout_checks.mjs <calloutgeom.js url> drawn                     callouts drawn by hand, each {name, before, after:
 //                                                                          a page's objects, made} once Make Callout took it over
@@ -39,6 +41,29 @@ if (mode === "cases") {
       area: g.samples(g.areaPath(b, s, t), 24), outline: g.samples(g.openPath(b, t), 24),
       near: g.samples([["M", ...b.lines[0].to.p], ...g.walk(t, b.lines[0].to, b.lines[1].to, false)], 24),
       far: g.samples([["M", ...b.lines[0].to.p], ...g.walk(t, b.lines[0].to, b.lines[1].to, true)], 24) } : {}) }));
+  }
+  process.stdout.write(out.join("\n") + "\n");
+}
+
+if (mode === "zooms") {
+  const co = await import(new URL("callout.js", moduleUrl).href), out = [];
+  const end = (i, x, y, size) => {
+    const w = R(0.2, 1) * size, h = pick([w, w, R(0.2, 1) * size]), at = [x - w / 2, y - h / 2, w, h], rot = i % 3 ? 0 : R(-180, 180);
+    return pick([() => g.oval(at, rot), () => g.oval([x - w / 2, y - w / 2, w, w]), () => g.box(at, 0, rot), () => g.box(at, R(0, Math.min(w, h) / 2), rot)])();
+  };
+  for (let i = 0; i < Number(count); i++) {
+    const s = end(i, 200, 200, R(6, 60)), far = i % 2 ? R(5, 60) : R(60, 260), a = R(0, 2 * Math.PI), t = end(i + 1, 200 + far * Math.cos(a), 200 + far * Math.sin(a), R(15, 150));
+    const kind = s.k === "oval" ? "zoomcircle" : "zoombox", run = pick(["near", "outside"]), look = co.plainLook(kind);
+    look.lines.run = run;
+    // As a callout draws it: the points on the page, rounded as they're kept
+    const c = co.newCallout({ kind, from: { on: [], seen: s }, to: { frame: g.frameOf(t), rot: t.rot } }, look);
+    Object.assign(c.callout.to, t.k === "oval" ? { shape: "oval" } : { r: t.r });
+    delete c.callout.to.like;
+    co.followCallouts([c]);
+    const part = (p) => co.partOf(c, p), state = co.calloutState(c, () => null), b = state.b, area = part("area");
+    out.push(JSON.stringify({ i, run, s: state.s, t: state.t, ok: b.ok, over: !!b.over, sides: b.sides, gap: g.apart(s, t).gap, ...(b.ok ? {
+      lines: ["line1", "line2"].map((k) => part(k).points),
+      area: area ? area.path.subpaths.map((q) => g.samples(q.cmds, 24).map(([x, y]) => [x + area.frame[0], y + area.frame[1]])) : [] } : {}) }));
   }
   process.stdout.write(out.join("\n") + "\n");
 }

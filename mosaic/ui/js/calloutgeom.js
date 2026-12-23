@@ -90,6 +90,26 @@ export function apart(s, t) {
   return best;
 }
 
+// Whether a page point is in an end, not just on its outline
+export function holds(e, p) {
+  const d = sub(p, e.c), x = Math.abs(dot(d, across(e))), y = Math.abs(dot(d, down(e)));
+  if (e.k === "point") return false;
+  if (e.k === "oval") return (x / (e.w / 2 || EPS)) ** 2 + (y / (e.h / 2 || EPS)) ** 2 < 1 - EPS;
+  const [a, b] = [x - e.w / 2 + e.r, y - e.h / 2 + e.r];
+  return e.r > 0 ? Math.hypot(Math.max(a, 0), Math.max(b, 0)) < e.r - EPS && a < e.r - EPS && b < e.r - EPS : a < -EPS && b < -EPS;
+}
+// The way from one end to another it overlaps: the direction in which the second reaches past the first by
+// the most, and the first past the second the other way. null: one is inside the other, or they cross like
+// a plus, so no two lines go along the outside of both
+function past(s, t, a, b) {
+  const by = (x) => { const n = at(x), o = [-n[0], -n[1]]; return Math.min(reach(b, n) - reach(a, n), reach(a, o) - reach(b, o)); };
+  const d = sub(t.c, s.c);
+  let x = Math.atan2(d[1], d[0]), far = by(x);
+  for (let i = 0; i < 72; i++) { const v = by((i * TAU) / 72); if (v > far + 1e-6) { far = v; x = (i * TAU) / 72; } }
+  for (let step = TAU / 144; step > 1e-9; step /= 2) for (const k of [-step, step]) { const v = by(x + k); if (v > far + 1e-9) { far = v; x += k; } }
+  return far > 0.01 ? at(x) : null;
+}
+
 // How far in front of each of a box's sides all of the other end is (under 0: not in front of it)
 const inFront = (e, other) => { const ps = pieces(other); return [0, 1, 2, 3].map((i) => {
   const n = normal(e, i);
@@ -234,6 +254,44 @@ export function walk(e, from, to, clockwise = true) {
   return out;
 }
 
+// An outline as places by how far round they are, clockwise, as a share of the whole: at(share) is the place
+// there, of(place) its share
+function ring(e) {
+  if (e.k === "oval") {
+    const [piece] = pieces(e), u = across(e), v = down(e);
+    return { at: (f) => { const w = at(f * TAU); return spot(piece, add(add(e.c, u, (w[0] * e.w) / 2), v, (w[1] * e.h) / 2)); }, of: (q) => inOval(e, q.p) / TAU };
+  }
+  const ps = pieces(e), u = across(e), v = down(e), long = (i) => (i % 2 ? e.h : e.w) - 2 * e.r, quarter = (e.r * Math.PI) / 2;
+  const stretches = [0, 1, 2, 3].flatMap((i) => [{ i, l: quarter }, { i, l: long(i), edge: true }]), all = stretches.reduce((n, k) => n + k.l, 0) || 1;
+  const before = (k) => stretches.slice(0, k).reduce((n, x) => n + x.l, 0);
+  return {
+    at: (f) => {
+      let d = (((f % 1) + 1) % 1) * all, k = 0;
+      while (k < 7 && d > stretches[k].l) d -= stretches[k++].l;
+      const { i, edge } = stretches[k];
+      if (!edge) { const w = at(Math.PI + ((i + (e.r ? d / quarter : 0)) * Math.PI) / 2); return spot(ps[i], add(add(ps[i].c, u, w[0] * e.r), v, w[1] * e.r)); }
+      const n = normal(e, i), dir = normal(e, (i + 1) % 4), along = e.r + d;
+      return { p: add(add(add(e.c, n, (i % 2 ? e.w : e.h) / 2), dir, -(i % 2 ? e.h : e.w) / 2), dir, along), i, edge: i, along, n };
+    },
+    of: (q) => {
+      if (q.edge !== undefined) return (before(2 * q.edge + 1) + q.along - e.r) / all;
+      const d = sub(q.p, ps[q.i].c), a = e.r > 0 ? clamp(wrap(Math.atan2(dot(d, v), dot(d, u)) - (Math.PI + (q.i * Math.PI) / 2)), 0, Math.PI / 2) : 0;
+      return (before(2 * q.i) + a * e.r) / all;
+    },
+  };
+}
+// Where an outline, walked from a place on it, first goes into another end (null: it doesn't)
+function goesIn(e, from, other, clockwise) {
+  const r = ring(e), a = r.of(from), k = clockwise ? 1 : -1, n = 720;
+  for (let i = 1; i <= n; i++) {
+    if (!holds(other, r.at(a + (k * i) / n).p)) continue;
+    let [lo, hi] = [(i - 1) / n, i / n];
+    for (let j = 0; j < 40; j++) { const m = (lo + hi) / 2; if (holds(other, r.at(a + k * m).p)) hi = m; else lo = m; }
+    return r.at(a + k * lo);
+  }
+  return null;
+}
+
 // The callout -----------------------------------------------------------------------------------------
 
 // The two lines, and what they go between, for ends s (the source) and t (the target). lines: {shape
@@ -241,12 +299,17 @@ export function walk(e, from, to, clockwise = true) {
 // both), bend (how far along a bent line turns, 0 to 1), opening (how far apart the bends are), shift
 // (how far the bends are to the side of the source's middle), leave and land ([left, right]: shares set
 // by hand along the sides that face, null where mosaic sets them)}; open: the frame's opened between the
-// lines; was: the side of the target the lines came to before.
+// lines; was: the side of the target the lines came to before; over: ends that overlap have lines too, straight
+// ones along the outside of both (a zoom's), and `over` in what this gives says so.
 // {ok: false} if the ends overlap (nothing goes between them), else {ok, m, sides, lines: [left, right]
 // each {from, to (places), way (path commands from one to the other), bend (its bend, if bent)}}
-export function between(s, t, lines = {}, { open = false, was = null } = {}) {
+export function between(s, t, lines = {}, { open = false, was = null, over = false } = {}) {
   const gap = apart(s, t);
-  if (!(gap.gap > 0.01)) return { ok: false };
+  if (!(gap.gap > 0.01)) {
+    const [a, b] = [pieces(s), pieces(t)], m = over && s.k !== "point" ? past(s, t, a, b) : null;
+    if (!m) return { ok: false };
+    return { ok: true, over: true, m, sides: { s: null, t: null }, gap: gap.gap, lines: [true, false].map((left) => { const [from, to] = bridge(a, b, m, left); return { from, to, way: [["L", ...to.p]] }; }) };
+  }
   const sides = facing(s, t, was), out = lines.run === "outside";
   const [ps, pt] = [pieces(s), pieces(t)];
   // Which way across: square to a side that faces, so a turned callout's bends turn with it
@@ -327,9 +390,16 @@ function back(p, way) {
   return out;
 }
 // The area between: down one line, along the target's near edge, back up the other and along the source
-// (over: round behind it, so the area goes over what it starts from: between two ticks)
+// (over: round behind it, so the area goes over what it starts from: between two ticks). Between ends that
+// overlap, what's left of it on each side of them, as far as where their outlines meet
 export function areaPath(g, s, t, over = false) {
   const [a, b] = g.lines;
+  if (g.over) {
+    return [[a, false], [b, true]].flatMap(([l, clockwise]) => {
+      const [p, q] = [goesIn(t, l.to, s, clockwise), goesIn(s, l.from, t, !clockwise)];
+      return p && q ? [["M", ...l.from.p], ...l.way, ...walk(t, l.to, p, clockwise), ["L", ...q.p], ...walk(s, q, l.from, clockwise), ["Z"]] : [];
+    });
+  }
   return [["M", ...a.from.p], ...a.way, ...walk(t, a.to, b.to, false), ...back(b.from.p, b.way), ...walk(s, b.from, a.from, over), ["Z"]];
 }
 // The lines and the frame opened between them, as one path: in along one line, round the frame the far
