@@ -3921,7 +3921,7 @@ export function turnMiddle(items) {
   return turnedFrame(items, items.length === 1 ? groupTurn(items[0]) : 0)?.mid || null;
 }
 // Whether an object has a pivot to drag and keep: a group whose outline turns with it (not a grid's)
-export function pivotable(it) { return it?.type === "group" && !it.grid; }
+export function pivotable(it) { return it?.type === "group" && !it.grid && !tabBase(it); }   // (a frame with title tabs turns as a frame does)
 // A group's own pivot on the page, or null when it's the middle of its outline: `pivot` is fractions
 // of its outline along its own sides (turnedFrame), so it holds however the group is turned
 export function pivotPoint(it) {

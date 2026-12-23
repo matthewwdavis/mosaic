@@ -57,7 +57,7 @@ export async function tabChecks(app, h) {
     store.select(["tb1"]);
     app.run("titleTab");
     await until(() => canvas.editing);
-    check(isTabbed(now()) && canvas.editing?.id === tab().id && String(window.getSelection()) === "Title", "Title tab puts a tab on the rectangle, its word ready to be typed over", J([!!now(), canvas.editing?.id, String(window.getSelection())]));
+    check(isTabbed(now()) && canvas.editing?.id === tab().id && String(window.getSelection()).trim() === "Title", "Title tab puts a tab on the rectangle, its word ready to be typed over", J([!!now(), canvas.editing?.id, String(window.getSelection())]));
     const small = tab().frame[2], steps0 = store.version;
     document.execCommand("insertText", false, "Wild");
     await until(() => tab().frame[2] !== small);
@@ -84,6 +84,7 @@ export async function tabChecks(app, h) {
     await click(mid(tab()));
     check(canvas.pickedTab()?.it.id === tab().id && store.selection[0] === now().id && document.querySelectorAll(".overlay .tab-end, .tab-end").length === 2 && !document.querySelector(".handle.rotate"), "a click on a tab takes it in hand, with handles of its own", J([canvas.tabPick, store.selection, document.querySelectorAll(".tab-end").length]));
     const x0 = mid(tab())[0], px = 1 / canvas.k;
+    panel();
     const live = await go(mid(tab()), [mid(tab())[0] - 40, mid(tab())[1] + 1], {}, 8, () => { inspector.refreshValues(); return [mid(tab())[0], document.querySelector(".tabs-section [data-tab=along]")?.value, edgeOf(now()).path.subpaths[0].cmds.length]; });
     check(near(mid(tab())[0], x0 - 40, 0.3) && near(live[0], x0 - 40, 0.3) && near(+live[1], tab().tab.at * 100, 0.06), "dragged, it goes along its side as it's dragged, and the panel's Along with it", J([x0, mid(tab()), live, tab().tab]));
     await undo();
@@ -213,7 +214,7 @@ export async function tabChecks(app, h) {
     store.select([now().id]); canvas.tabPick = null; await settle();
     const rel = () => { const s = setOut(frameEnd(now()), tabs(), now().tabs.rows).get(tab()); return [s.lo, s.c / s.long].map((v) => +v.toFixed(3)); }, was = rel();
     await go([180, 130], [200, 170]);
-    check(near(tabBase(now()).frame[0], 140, 1.5) && J(rel()) === J(was), "the frame moved, its tab goes too", J([tabBase(now()).frame, rel()]));
+    check(near(tabBase(now()).frame[0], 140, 1.5) && J(rel()) === J(was), "the frame moved, its tab goes too", J([tabBase(now()).frame, rel(), canvas.op, canvas.tool, canvas.editing?.id, store.selection, canvas.itemAt([180, 130])?.id, store.items().map((x) => x.id)]));
     inspector.render();
     document.querySelector("#inspector [data-bind=rot]").value = "30"; document.querySelector("#inspector [data-bind=rot]").dispatchEvent(new Event("change", { bubbles: true })); await settle();
     check(near(tabBase(now()).rot, 30) && near(tab().rot, 30) && J(rel()) === J(was), "turned, it turns", J([tabBase(now()).rot, tab().rot, rel()]));
@@ -397,7 +398,7 @@ async function moreTabChecks(app, h, t) {
   store.select([now().id]);
   // Locked, it stays; saved and opened again, it's the same document; the panel's tick takes them off
   store.select([now().id]); app.setFlag("locked", true); await settle();
-  { const was2 = J(store.items()); await go(mid(tab()), [mid(tab())[0] + 20, mid(tab())[1]]); check(J(store.items()) === was2, "locked, its tab stays too", J(tab().tab)); }
+  { const was2 = J(store.items()), a = [tab().frame[0] + tab().frame[2] - 3, mid(tab())[1]]; await go(a, [a[0] + 20, a[1]]); check(J(store.items()) === was2, "locked, its tab stays too", was2 + " NOW " + J(store.items())); }
   app.setFlag("locked", false); await settle();
   { const before = J(store.items()); if (h.out) { const path = `${h.out}/tabs.mff`; await rpc("save_document", store.doc, path).catch(() => null); const back = await rpc("open_document", path).catch(() => null); if (back?.doc) { store.setDoc(back.doc); await settle(); await settle(); check(J(store.items()) === before, "saved and opened again, the same", J([before.length, J(store.items()).length])); } } }
   store.select([now().id]); await settle();

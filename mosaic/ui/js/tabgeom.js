@@ -126,7 +126,7 @@ export function tabOn(e, t) {
   const own = { on: false, box: box.filter((c, i) => i === 0 || c[0] !== "L" || far(c.slice(-2), box[i - 1].slice(-2)) > 1e-5) };
   if (t.gap > EPS || a0 < -1e-4 || a1 > s.long + 1e-4 || !(w > EPS)) return own;
   const fa = footAt(e, s, a0), fb = footAt(e, s, a1), ya = s.to(fa.p)[1], yb = s.to(fb.p)[1], up = t.sit !== "in" && hi > EPS, low = Math.min(ya, yb), under = lo < low - EPS;
-  if (!up && !under) return own;
+  if ((!up && !under) || (!under && t.sit === "across" && lo < -EPS)) return own;   // (across a round corner deeper than it reaches: it can't stand there)
   let [a, b, left, right, way] = [fa, fb, null, null, null];
   if (up) {
     const top = Math.min(r, hi), most = Math.min(t.round || 0, hi - top);
