@@ -996,6 +996,20 @@ pre-export check says so.
   *A mark with a line unlike the frame's* is drawn beside the fused group, since a fused outline has one look.
   *Zoom insets converted* (`calloutFromInset`): the box, lines and inset become the callout's parts with their ids, so what's
   attached to them stays attached. Nothing is converted without being asked, and the inset code is untouched.
+  *Leader lines* (kind `leader`; the author's choices: a white curved arrow with a black outline first, then like the last) have one
+  line, `line1`, whose first point is what it points at, so `arrow_start` is always the mark there. Its geometry is calloutlead.js: the label
+  is a box round its letters (the engine measures them, `Resolved.words`, as a text box is often much larger than its words), and
+  the line leaves its outline along the normal, by a gap. A curve is one cubic: a circle's arc, leaned (`lean`) or an ellipse's (`pull`). The
+  side it curves to and the side of the label it leaves are the ones that keep it off the label, and change only when another is clearly
+  better, so neither flickers. If the bow asked for would cross the label, it's drawn with less. An elbow leaves the label straight and
+  turns by the angle set.
+  *The label* is the leader's own text box (`to.label`, part `label`), an object of the page's (`to.on`), a place on one (`to.spot`), or
+  nothing. Its own one is user data inside a drawn group: Combine takes its place from the side that moved it, as it does an end on nothing.
+  As it's typed in, the edge the line is at stays put.
+  *Taking arrows over* (calloutleader.js): a line or an arc's own path has to come out within 0.2 pt of where it was, or it's left alone.
+  *Kinds:* a leader made a flare or a zoom frames its label, which becomes an object of the page's; a flare made a leader goes to its
+  first panel, and an empty frame becomes a label. Arrowheads wait in `kept.ends`.
+  *PowerPoint:* a line with an outline, or an arrowhead of a size PowerPoint hasn't got, goes in as what it paints, two filled shapes.
 - **Clicking through empty shapes (2026-11-03, the author's choices):** a shape with no fill, or a
   fully clear one, is picked only by its line (and its text: the author's choice), so a click inside it
   reaches what's underneath; a fill you can see catches clicks (the author's choice over faint fills too).

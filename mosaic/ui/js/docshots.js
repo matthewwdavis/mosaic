@@ -132,6 +132,55 @@ export async function run(app, params) {
     return finish();
   }
 
+  if (scene === "leader") {
+    // A white curved arrow from its label to a point on a curve, with the Callout panel
+    await app.placeFiles([`${dir}/growth_curves.svg`], [20, 20], false);
+    await settle();
+    const [pic] = store.items();
+    store.update("Arrange", () => { const f = pic.frame; store.item(pic.id).frame = [30, 30, 170, (170 * f[3]) / f[2]]; });
+    app.prefs.callout_looks = {};
+    app.addCallout({ kind: "leader", from: { on: [pic.id], at: { k: "point", p: [0.622, 0.475] } }, to: { at: [158, 104] } });
+    await new Promise((r) => setTimeout(r, 300));
+    document.execCommand("insertText", false, "Still growing");
+    canvas.commitEdit();
+    await settle();
+    store.select([store.items().find((it) => it.callout).id]);
+    app.prefs.callout_looks = {};
+    centreOn(124, 88, 2.2);
+    inspector.render();
+    document.getElementById("itab-arrange")?.click();
+    inspector.showCallout();
+    return finish();
+  }
+
+  if (scene === "leaderlooks") {
+    // Leader lines as they look with other settings, round a drawing of a plant
+    const line = (color, width) => ({ color, width, dash: "solid", cap: "round", join: "round", opacity: 1 });
+    const leaf = (id, x, y, rot) => ({ id, type: "shape", geom: "ellipse", frame: [x - 26, y - 9, 52, 18], rot, flip_h: false, flip_v: false, fill: { color: "#009e73", opacity: 1 }, stroke: line("#00533c", 1) });
+    const plain = (id, geom, frame, fill, edge) => ({ id, type: "shape", geom, frame, rot: 0, flip_h: false, flip_v: false, fill: { color: fill, opacity: 1 }, stroke: line(edge, 1) });
+    store.update("Plant", (doc) => doc.pages[0].items.push(plain("soil", "rect", [110, 190, 140, 40], "#d9b48f", "#7a5230"), plain("stem", "rect", [176, 70, 8, 126], "#66b98f", "#00533c"),
+      leaf("l1", 154, 96, 25), leaf("l2", 206, 116, -25), leaf("l3", 152, 142, 20), plain("bud", "ellipse", [170, 48, 20, 28], "#e69f00", "#8a5f00"), plain("root", "ellipse", [172, 198, 16, 24], "#f3e3c3", "#7a5230")), { select: [] });
+    const text = (words) => ({ paragraphs: [{ align: "l", runs: [{ t: words, font: "Helvetica", size: 9, color: "#000000", kern: true }] }], insets: [0, 0, 0, 0], wrap: false, anchor: "ctr", autofit: "shape" });
+    const say = (id, x, y, words) => ({ id, type: "shape", geom: "rect", textbox: true, frame: [x, y, 60, 11], rot: 0, stroke: null, fill: null, text: text(words) });
+    const add = (from, x, y, words, change = () => {}) => {
+      const id = `t${words}`;
+      store.update("Words", (doc) => doc.pages[0].items.push(say(id, x, y, words)), { select: [] });
+      app.prefs.callout_looks = {};
+      app.addCallout({ kind: "leader", from, to: { on: [id] } });
+      app.editCallout("Look", (k, g) => change(k, g.items.find((it) => it.part === "line1")));
+    };
+    const spot = (x, y) => ({ on: [], seen: { k: "point", c: [x, y] } }), black = (it, w = 0.75) => { it.stroke = line("#1b1b1b", w); it.outline = null; };
+    add(spot(196, 118), 262, 84, "Second leaf");
+    add(spot(180, 58), 92, 42, "Bud", (k, it) => { black(it); k.lines = { shape: "bent", angle: 45 }; it.arrow_start = { type: "oval", w: "med", len: "med" }; });
+    add(spot(140, 142), 60, 156, "First leaf", (k, it) => { black(it, 1); k.lines = { shape: "straight" }; it.arrow_start = { type: "triangle", w: "med", len: "med" }; });
+    add({ on: ["root"] }, 264, 176, "Root tip", (k, it) => { black(it); k.from.mark = "outline"; k.from.gap = 3; it.arrow_start = null; });
+    app.prefs.callout_looks = {};
+    await settle();
+    store.select([]);
+    centreOn(186, 134, 1.8);
+    return finish();
+  }
+
   if (scene === "calloutzoom") {
     // A zoom circle on a plot, its area shown enlarged in the frame, with the Callout panel
     await app.placeFiles([`${dir}/growth_curves.svg`], [20, 20], false);

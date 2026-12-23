@@ -381,7 +381,10 @@ The author's choices are in brackets.
 - [x] Callouts, zooms (asked 2026-12-22): a box, rounded box, circle or ellipse on a picture joined to an empty frame, or
       to a panel that's clicked, by lines that touch both exactly; the area shown enlarged in it if wanted; zooms drawn by hand
       and zoom insets turned into them on request; the kind switched on a callout there is
-- [ ] Callouts, more kinds, one at a time: a line to a label (a white curved arrow), then a bracket or brace to a panel
+- [x] Callouts, leader lines (asked 2026-12-22): one line from a place to a label, straight, with an elbow or curved, an
+      arrowhead or a dot at either end, the first a white curved arrow with a black outline; drawn with ⇧C and typed
+      in, or made from a selection; arrows drawn by hand taken over on request; Match the page's leaders
+- [ ] Callouts, the last kind: a bracket or brace to a panel
 - [ ] The Zoom inset button replaced by the zoom callouts, once they've been tried
 - [ ] Title tabs joined to a frame
 - [ ] Release the above as the next version

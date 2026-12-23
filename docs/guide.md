@@ -1055,8 +1055,10 @@ on the panel it goes to. (Or click one, then the other.) An outline shows what y
   line gets no frame: the lines run right up to it.
 - **From an area of a picture:** **▾** beside **Callout** on the Figure tab has the [zooms](#zoom-callouts), which
   start with a box or a circle that you drag on the picture.
+- **To a label:** **⇧C** (Shift+C) draws a [leader line](#leader-lines) instead: one line from a place to its label.
 - **From what's selected:** select what it starts from and its panels, and choose **Make callout**
-  (Figure tab, the right-click menu, or command search). It goes from the smallest to the rest.
+  (Figure tab, the right-click menu, or command search). It goes from the smallest to the rest. With a text box and
+  one other object selected, it's a leader line from the object to the text.
 
 A new callout looks like the last one you made or changed. The first is plain: thin black lines, a
 closed frame and a grey fade.
@@ -1092,6 +1094,43 @@ a panel you already have.
   own line** lets its line differ from the others.
 
 ![A growth curve with a circle on it joined to a larger circle that shows the area enlarged, selected, with the Callout panel in the properties](images/calloutzoom.png)
+
+### Leader lines
+
+A leader line goes from a place to its label. The first one is a white curved arrow with a black outline, which shows
+on light and dark pictures alike. After that, each looks like the last one you made or changed.
+
+![Four leader lines on a drawing of a plant: a white curved arrow with a black outline, a thin black elbow with a dot, a straight arrow, and a curved line with an outline round what it points at](images/leaderlooks.png)
+
+1. Press **⇧C** (Shift+C), or choose **Leader line to a label** from **▾** beside **Callout** on the Figure tab.
+2. Drag from the place it points at to where the label goes. (Or click one, then the other.) On a picture or a line,
+   it points at the spot you press on. Anything else is pointed at as a whole, with the line ending at its edge; hold **⌘**
+   (Ctrl on Windows) to point at the exact place instead.
+3. Let go on the page, or on the same picture, and a text box is there to type in. Let go on a text box or another
+   object, and the line goes to that. Hold **⌘** to get a new label whatever is there. Click away without typing for a line
+   with no label.
+
+- **It keeps up.** Move, turn or resize the label or what the line points at, and the line follows. It leaves the
+  side of the label that faces the point, a small gap from the letters, and never runs over them. Text you add grows
+  away from the line.
+- **Curve it** with the diamond on the line: further out for a stronger curve, along the line to lean it, and across it to curve
+  the other way. On an elbow, the diamond moves the corner. It pulls onto 30°, 45°, 60° and 90°; hold **⌘** for any other angle.
+- **Choose where it leaves the label** with the diamond at its end, anywhere round the label. Hold **⌘** to put it over the label, such as
+  beside the shorter of two lines of text. Drag it right off to send the line to something else. Double-click a diamond to put
+  it back.
+- **Its label** is part of it, so the two move, copy and delete together. Double-click the label to type. Untick **Label moves with
+  the line** in the Callout panel to make it an object of its own, which the line still follows.
+- **The Callout panel** also has the line's shape, curve or elbow angle; an arrowhead, a dot or nothing **At the point** and
+  **At the label**; the gap at each end; and the line's colour, width, dashes and **Double line**. **Leaves from** takes the
+  middle of a side or the nearest place on it.
+- **Match the page's leaders** gives every other leader line on the page this one's look. Their words and what they point at stay.
+- **Arrows you drew yourself** become leader lines with **Make callout**: straight, elbow or curved, lines and arcs. They stay just where they
+  are, and from then on they follow the label and the place they join. Text beside the whole of an arrow, rather than at its
+  tail, isn't taken as its label.
+- **Change the kind** at the top of the panel to flaring lines or a zoom, and back. Those frame the label, which becomes an object
+  of its own. An arrowhead is kept for when it's a leader again.
+
+![A growth curve with a white curved arrow from its label to a point on the curve, selected, with the Callout panel in the properties](images/leader.png)
 
 ### Changing a callout
 
@@ -1136,7 +1175,7 @@ of the frame, and from then on it follows what it joins. Two circles or boxes jo
 its lines moved to where they touch exactly. mosaic never does this without being asked.
 
 **Taking it apart:** **Ungroup** gives you ordinary objects that look the same. The lines and frame stay
-fused, so nothing shifts. **Make permanent** merges those into one shape.
+fused, so nothing shifts. A leader line becomes an arrow and a text box. **Make permanent** merges those into one shape.
 
 Everything else works as for other objects: copy a callout with what it joins and the copy joins the copies;
 **Copy style** and **Paste style** give one callout another's look. In PowerPoint it arrives as shapes
@@ -2264,6 +2303,7 @@ Press **?** in mosaic for this list.
 | Shapes menu | S | S |
 | Fill an enclosed area | F | F |
 | Callout | C | C |
+| Leader line to a label | ⇧C | Shift+C |
 | Insert picture | I | I |
 | Eyedropper: pick a colour from the page (Escape cancels) | ⇧I | Shift+I |
 | Add page | ⌘⇧N | Ctrl+Shift+N |
