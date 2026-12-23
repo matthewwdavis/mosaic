@@ -421,6 +421,9 @@ if (mode === "arrows" || mode === "hand") {
     take("a brace mirrored, its tip off the middle", [...rows(), hand("x", "rightBrace", [20, 20, 7, 110], { flip_h: true, flip_v: true, adj: { adj1: 0.3, adj2: 0.7 } })], ["x"]);
     take("a dashed one at an angle, by itself", [hand("x", "rightBracket", [100, 40, 12, 90], { rot: 33, stroke: stroke(1.5, { dash: "dash" }), adj: { adj: 0.5 } })], ["x"]);
     take("a brace and its words", [...rows(), hand("x", "rightBrace", [113, 20, 7, 110]), words("t", 114, 67, "Clone")], ["x", "t"]);
+    take("a bracket, the line from its middle and its words", [...rows(), hand("x", "rightBracket", [114, 20, 4, 110], { adj: { adj: 0 } }), line("l", [[118.4, 76], [150, 90]]), words("t", 141, 82, "Clone", { frame: [141, 82, 60, 16] })], ["x", "l", "t"]);
+    take("a brace and words in a box", [...rows(), hand("x", "rightBrace", [113, 20, 7, 110]), { id: "b", type: "group", name: "", items: [shape("bx", "rect", [126, 62, 50, 26], { fill: plain("#eeeeee") }), words("t", 121, 67, "Clone")] }], ["x", "b"]);
+    take("a brace, a box and its words", [...rows(), hand("x", "rightBrace", [113, 20, 7, 110]), shape("bx", "rect", [126, 62, 50, 26], { fill: plain("#eeeeee") }), words("t", 121, 67, "Clone")], ["x", "bx", "t"]);
     take("a significance bracket", [...rows(), { id: "x", type: "bracket", frame: [30, 4, 60, 12], rot: 0, stroke: stroke(0.75), label: "***", size: 8, font: "Helvetica" }], ["x"]);
     process.stdout.write(JSON.stringify(out));
     process.exit(0);

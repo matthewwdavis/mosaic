@@ -185,7 +185,7 @@ export const calloutActions = {
     const ids = new Set(sel.map((it) => it.id)), words = (id) => canvas.els.get(id)?.words, found = adoptCallouts(store.items(), ids, words);
     if (!found.length) return null;
     // (a bracket chosen with something it isn't on or its label: a callout from it to that)
-    const spans = new Set(found.flatMap((f) => [...f.uses, ...f.spec.from.on]));
+    const spans = new Set(found.flatMap((f) => [...f.uses, ...f.spec.from.on, ...(f.spec.to.on || [])]));
     if (found.every((f) => f.bracket) && sel.some(isBracketShape) && !sel.every((it) => isBracketShape(it) || [...idsWithin([it])].some((id) => spans.has(id)))) return null;
     const scope = [...store.scope];
     let got = null;

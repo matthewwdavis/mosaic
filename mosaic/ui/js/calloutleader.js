@@ -153,7 +153,7 @@ export function adoptLeaders(items, ids, not = new Set(), words = null) {
       const lines = wayOf(pts, it, n);
       if (!lines) continue;
       const { way, lean, pull, ...look } = lines;
-      const f = { spec: { kind: "leader", from, to }, uses: new Set([it.id]), list, before: it, set: { ...(way ? { way } : {}), ...(lean ? { lean } : {}), ...(pull ? { pull } : {}) }, inside: [], area: null, leader,
+      const f = { spec: { kind: "leader", from, to }, uses: new Set([it.id]), list, before: it, pts, set: { ...(way ? { way } : {}), ...(lean ? { lean } : {}), ...(pull ? { pull } : {}) }, inside: [], area: null, leader,
         look: { kind: "leader", from: { mark: "none" }, to: {}, lines: look, area: { show: false }, parts: { line1: line }, join: { fuse: true } } };
       // (drawn, it has to be where the arrow is: its ends as they are may put it elsewhere)
       const now = drawCopy(leaderFrom(f), items, words).parts.find((x) => x.part === "line1");

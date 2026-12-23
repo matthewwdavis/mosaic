@@ -18,7 +18,7 @@
 //   framed      with no flare, the frame that one had
 // `to` is a flare's, or a leader's; with no object there the line goes to the label, or to the place in to.frame.
 // Its objects: brace1 and brace2 (the shapes), line1 and the rest of a flare's, and label.
-import { apply, clone, frameMatrix, invert } from "./util.js";
+import { apply, clone, distToSegment, frameMatrix, invert, itemBBox, lineSamples } from "./util.js";
 import * as geo from "./calloutgeom.js";
 import { lead, wordsEnd } from "./calloutlead.js";
 import { alongOf, brace, crosses, endsOf, inOrder, longOf, outline, points, sideTo, stretchOf } from "./calloutbrace.js";
@@ -423,6 +423,7 @@ export function letLabelGo(g, items) {
 const BESIDE = 20, ROW = 12;     // a bracket this near an object spans that; this near each of a row, all of those (pt)
 const TIP = 15;                  // text this near its tip is its label
 const SAME = 0.05;               // how far off the one drawn new may be (pt)
+const STARTS = 1.6;              // a line drawn from this near its tip goes on from it, and may be this far off (pt)
 export const isBracketShape = (it) => it.type === "shape" && ["leftBracket", "rightBracket", "leftBrace", "rightBrace"].includes(it.geom) && !!it.stroke && !(it.fill && (it.fill.opacity ?? 1) > 0) && !hasWords(it) && !it.arrow_start && !it.arrow_end;
 
 // What a stretch from p to q goes along: {on: ids, at, side, gap}. n: the way out from that (none: either). items: the
@@ -473,10 +474,28 @@ function readShape(it) {
   const tip = p === ends[0] ? share : 1 - share, look = { shape: curly ? "brace" : curve > 0.4 * h ? "round" : "square", depth: round(w), curve: round(curve) };
   return { p, q, n, tip: Math.abs(tip - 0.5) > 1e-6 ? tip : null, look, on: outline(left ? { ...it, geom: `right${it.geom.slice(4)}`, flip_h: !it.flip_h } : it) };
 }
+// Text as a bracket's label: which of the two the callout takes the place of, so that neither goes under or over
+// something it wasn't; null where it can't be one: in another group, or in a box, which wouldn't go with it
+function labelPlace(list, it, label, letters, words) {
+  const [i, j] = [list.indexOf(it), list.indexOf(label)], meets = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+  if (i < 0 || j < 0 || list.some((x) => boxes(x, label, letters))) return null;
+  // (what's drawn of each: a text box is bigger than its words)
+  const box = (x) => {
+    if (!onlyWords(x)) return itemBBox(x);
+    const e = lettersOf(x, words?.(x.id)), [a, b] = [reachOf(e, [1, 0]), reachOf(e, [0, 1])];
+    return [e.c[0] - a, e.c[1] - b, e.c[0] + a, e.c[1] + b];
+  };
+  const between = list.slice(Math.min(i, j) + 1, Math.max(i, j)).filter((x) => !x.hidden).map(box), over = (x) => between.some((b) => meets(b, box(x)));
+  return !over(label) ? it : !over(it) ? label : null;
+}
+// Whether one object is a box round another's letters
+const boxes = (x, label, letters) => x !== label && x.type === "shape" && x.geom !== "region" && !x.hidden && !isBracketShape(x) && (!!x.fill || !!x.stroke)
+  && geo.outBy(endOf(x), letters.c) < 0 && x.frame[2] * x.frame[3] < 9 * Math.max(letters.w * letters.h, 1);
 // Every bracket and brace drawn by hand among objects, but what other callouts found start from or go to (not): as
 // adoptFlares gives a flare, with `bracket`: the shape itself, which stays what's drawn. Text chosen with it at its tip
-// becomes its label
-export function adoptBrackets(items, ids, not = new Set(), words = null) {
+// becomes its label; words in a box there are what it opens towards. stems: leaders found that point at one
+// (calloutleader.adoptLeaders), each the line that goes on from its tip if it starts there
+export function adoptBrackets(items, ids, not = new Set(), words = null, stems = []) {
   const all = leaves(items), chosen = all.filter(({ it, groups }) => ids.has(it.id) || groups.some((g) => ids.has(g.id))), found = [], taken = new Set(not);
   for (const { it, list } of chosen) {
     if (!isBracketShape(it) || taken.has(it.id) || it.locked) continue;
@@ -490,15 +509,36 @@ export function adoptBrackets(items, ids, not = new Set(), words = null) {
     const now = drawCopy(bracketFrom({ ...f, bracket: clone(it) }), items, words).parts.find((x) => x.part === "brace1"), a = geo.samples(on, 16), b = now && geo.samples(outline(now), 16);
     const same = (v) => v.every((x, i) => dist(x, a[i]) < SAME);
     if (!b || b.length !== a.length || !(same(b) || same([...b].reverse()))) continue;
-    const at = brace(stretchOf(p, q), dot(geo.faceOf(stretchOf(p, q), 0), n) > 0 ? 0 : 2, { ...look, gap: 0, tip: tip ?? 0.5 });
-    const label = chosen.filter((x) => x.it !== it && !taken.has(x.it.id) && hasWords(x.it) && !x.it.locked && !x.it.panel_label && !isBracketShape(x.it)).map((x) => ({ it: x.it, e: lettersOf(x.it, words?.(x.it.id)) }))
-      .map((x) => ({ ...x, d: Math.max(geo.outBy(x.e, at.tip), 0) })).filter((x) => x.d <= TIP && dot(sub(x.e.c, at.tip), n) > 0).sort((x, y) => x.d - y.d)[0]?.it;
-    if (label) { f.label = label; f.uses.add(label.id); taken.add(label.id); }
+    const at = brace(stretchOf(p, q), dot(geo.faceOf(stretchOf(p, q), 0), n) > 0 ? 0 : 2, { ...look, gap: 0, tip: tip ?? 0.5 }), before = JSON.stringify(f.more);
+    // The line from its tip, which moves along to where that starts
+    for (const l of stems) {
+      if (l.spec.from.on[0] !== it.id || l.list !== list || f.stem) continue;
+      const start = l.pts[0], dir = [q[0] - p[0], q[1] - p[1]].map((v) => v / dist(p, q)), along = dot(sub(start, at.tip), dir), share = tip === null ? 0.5 + along / dist(p, q) : tip;
+      if (dist(start, at.tip) > STARTS + (tip === null && look.shape === "square" ? 0.4 * dist(p, q) : 0) || Math.abs(dot(sub(start, at.tip), n)) > STARTS) continue;
+      const near = Math.abs(share - (tip ?? 0.5)) * dist(p, q) > 0.05 ? { tip: mirrored ? 1 - share : share } : {};
+      Object.assign(f, { stem: l, more: { ...f.more, ...near } });
+      const line = drawCopy(bracketFrom({ ...f, bracket: clone(it) }), items, words).parts.find((x) => x.part === "line1"), pts = line && lineSamples(line);
+      if (pts && dist(pts.at(-1), l.pts.at(-1)) < 0.1 && pts.every((v) => Math.min(...l.pts.slice(1).map((b, i) => distToSegment(v, l.pts[i], b))) < STARTS)) f.uses = new Set([it.id, ...l.uses]);
+      else { delete f.stem; f.more = JSON.parse(before); }
+    }
+    const ends = f.stem ? f.stem.spec.to.on || [] : null;
+    const label = chosen.filter((x) => x.it !== it && !taken.has(x.it.id) && hasWords(x.it) && !x.it.locked && !x.it.panel_label && !isBracketShape(x.it)).map((x) => ({ it: x.it, list: x.list, e: lettersOf(x.it, words?.(x.it.id)) }))
+      .map((x) => ({ ...x, d: Math.max(geo.outBy(x.e, at.tip), 0) })).filter((x) => (ends ? ends.includes(x.it.id) : x.d <= TIP && dot(sub(x.e.c, at.tip), n) > 0)).sort((x, y) => x.d - y.d)[0];
+    const seatOf = label && label.list === list && !(f.stem?.spec.to.spot) ? labelPlace(list, it, label.it, label.e, words) : null;
+    if (seatOf) { Object.assign(f, { label: label.it, before: seatOf }); f.uses.add(label.it.id); taken.add(label.it.id); }
+    // (words in a box at its tip: what it opens towards)
+    else if (!f.stem) {
+      const boxed = [...listed(items)].map(([x]) => x).filter((x) => ids.has(x.id) && x !== it && x.id !== label?.it.id && !x.locked && !isBracketShape(x) && boxOfWords(x) && !f.spec.from.on.includes(x.id)).map((x) => ({ x, d: Math.max(geo.outBy(endOf(x), at.tip), 0), c: endOf(x).c }))
+        .filter((v) => v.d <= TIP && dot(sub(v.c, at.tip), n) > 0).sort((x, y) => x.d - y.d)[0]?.x;
+      if (boxed) f.spec.to.on = [boxed.id];
+    }
     taken.add(it.id);
     found.push(f);
   }
   return found;
 }
+// Words in a box: a group of nothing but that, or a shape with words in it
+const boxOfWords = (x) => (x.type === "group" ? x.items.some(hasWords) && x.items.every((k) => k.type === "shape" && k.geom !== "region") : hasWords(x) && !onlyWords(x));
 function turned(items, { on, at }) {
   if (at?.k !== "stretch" || on.length !== 1) return false;
   const m = ownMatrix(leaves(items).find(({ it }) => it.id === on[0]).it);
@@ -507,11 +547,14 @@ function turned(items, { on, at }) {
 // One of those as a callout, ready to be drawn. items: the page's, where lines attached to a place on the bracket let
 // go of it if it was mirrored (its places are the other way about now)
 export function bracketFrom(f, items = []) {
-  const g = newBracket(f.spec.from, f.spec.to, clone(f.look)), it = f.bracket;
+  const { stem } = f, look = clone(f.look), it = f.bracket;
+  if (stem) { look.bracket.go = "line"; look.lines = { ...clone(stem.look.lines), ...stem.set }; look.parts.line1 = clone(stem.look.parts.line1); }
+  const g = newBracket(f.spec.from, { ...f.spec.to, ...(stem ? clone(stem.spec.to) : {}) }, look);
+  if (stem) { Object.assign(g.callout.lines, stem.set); Object.assign(g.callout.to, clone(stem.leader)); }
   if (it.flip_h || it.flip_v || it.geom.startsWith("left")) for (const [line] of listed(items)) for (const k of ["start_link", "end_link"]) if (line[k]?.item === it.id) delete line[k];
   Object.assign(g.callout.bracket, f.more);
   delete g.callout.kept.brace1;
   g.items = [Object.assign(f.bracket, { part: "brace1" })];
-  if (f.label) { delete f.label.attach; g.items.push(Object.assign(f.label, { part: "label" })); g.callout.label = { hold: true }; }
+  if (f.label) { delete f.label.attach; g.items.push(Object.assign(f.label, { part: "label" })); g.callout.label = { hold: true }; if (stem) g.callout.to.on = []; }
   return g;
 }

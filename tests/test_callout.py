@@ -463,6 +463,12 @@ def test_make_callout_takes_over_brackets_drawn_by_hand(tmp_path):
     for name, on in (("a square bracket beside rows", ["r0", "r1", "r2"]), ("a left bracket", ["r0", "r1"]), ("a brace turned under them, cased", ["r2"]), ("a dashed one at an angle, by itself", [])):
         assert by[name]["made"][0]["from"]["on"] == on, (name, by[name]["made"])
     assert by["a brace and its words"]["made"][0]["parts"] == ["brace1", "label"]
+    # (the line from it is its own, and starts from its tip; words in a box stay in that)
+    [m] = by["a bracket, the line from its middle and its words"]["made"]
+    assert m["parts"] == ["join", "label"] and by["a bracket, the line from its middle and its words"]["gone"] == ["l"] and m["from"]["on"] == ["r0", "r1", "r2"]
+    [m] = by["a brace and words in a box"]["made"]
+    assert m["parts"] == ["brace1"] and m["to"]["on"] == ["b"]
+    assert by["a brace, a box and its words"]["made"][0]["parts"] == ["brace1"]
 
 
 def test_a_zoom_inset_converted_looks_the_same(tmp_path):

@@ -50,9 +50,13 @@ const holdsPicture = (it) => it.type === "picture" || it.type === "symbol";
 export function adoptCallouts(items, ids, words = null) {
   const zooms = adoptZooms(items, ids), taken = new Set(zooms.flatMap((z) => [...z.uses])), flares = adoptFlares(items, ids, taken);
   for (const f of flares) for (const id of f.uses) taken.add(id);
-  const leaders = adoptLeaders(items, ids, taken, words), found = [...zooms, ...flares, ...leaders];
-  // (brackets last: one that another callout starts from or goes to is part of that, and stays an object)
-  return [...found, ...adoptBrackets(items, ids, new Set([...taken, ...leaders.flatMap((f) => [...f.uses]), ...found.flatMap((f) => [...(f.spec.from.on || []), ...(f.spec.to.on || [])])]), words)];
+  const lines = adoptLeaders(items, ids, taken, words), of = (list) => list.flatMap((f) => [...f.uses, ...(f.spec.from.on || []), ...(f.spec.to.on || [])]);
+  // (brackets last: one that another callout starts from or goes to is part of that, and stays an object; but a line
+  // from the tip of a bracket chosen with it is the bracket's)
+  const from = lines.filter((f) => f.spec.from.on.length === 1 && ids.has(f.spec.from.on[0])), free = lines.filter((f) => !from.includes(f));
+  const stemmed = adoptBrackets(items, new Set(from.map((f) => f.spec.from.on[0])), new Set([...taken, ...of([...zooms, ...flares, ...free])]), words, from).filter((f) => f.stem).map((f) => f.stem);
+  const leaders = lines.filter((f) => !stemmed.includes(f)), found = [...zooms, ...flares, ...leaders];
+  return [...found, ...adoptBrackets(items, ids, new Set([...taken, ...of(found)]), words, stemmed)];
 }
 
 // Two outlines joined by two straight lines, the smaller on a picture (or round): as adoptFlares gives a flare. Its
