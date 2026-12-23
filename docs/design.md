@@ -1061,6 +1061,8 @@ pre-export check says so.
   resized as a text box is, then placed again.
   *In hand:* `canvas.tabPick` with the frame's group selected, not a mode one goes into. `inspector.shown()` gives the panel the tab, or the frame with its line back on
   it (`frameAlone`), and an edit there goes through `changeFrame`, so the Style tab, styles and the eyedropper need to know nothing of the group.
+  Handles are drawn again on each press, and Chromium (the window on Windows) makes no click of a press whose element has gone, so the overlay lets the pointer through
+  (`.overlay` in app.css) and handles are found by where they are; the key check double-clicks and drags with real mouse events.
   *What a tab inherits* is noted as last drawn (`seen`), so a colour given to a tab itself, by any means, is told from the frame's changing.
   *A frame made for its tabs* goes round `on` with a `margin`, like a callout's, till it's moved (`hand`). What goes by that frame itself is left out, or
   each would send the other off; frames round callouts and attached lines are drawn again once those have moved (`tabsBehind`).

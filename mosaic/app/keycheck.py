@@ -106,10 +106,11 @@ def press(win, spec: str) -> None:
     on_main(deliver)
 
 
-def click(win, at, flags: int = 0) -> None:
+def click(win, at, flags: int = 0, count: int = 1, to=None) -> None:
     """A real left click at a point in the web view (CSS px from its top left, as the page
     measures), handed to the view under it as AppKit hands a click in a window in front (a hidden
-    window would take it as a click to bring it to the front)."""
+    window would take it as a click to bring it to the front). `count` 2 is the second click of a
+    double-click; with `to`, the button stays down as the pointer goes there."""
     import AppKit
     import Foundation
 
@@ -117,12 +118,15 @@ def click(win, at, flags: int = 0) -> None:
         # (from the bottom of the window; the web view's top is the content layout area's, below the
         # title bar, also when glass makes the content view the whole window: _labapp/mac/glass.py)
         top = win.contentLayoutRect()
-        loc = Foundation.NSMakePoint(at[0], top.origin.y + top.size.height - at[1])
-        view = win.contentView().hitTest_(loc)
-        for kind, pressure in ((AppKit.NSEventTypeLeftMouseDown, 1.0), (AppKit.NSEventTypeLeftMouseUp, 0.0)):
-            event = AppKit.NSEvent.mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure_(
-                kind, loc, flags, AppKit.NSProcessInfo.processInfo().systemUptime(), win.windowNumber(), None, 0, 1, pressure)
-            (view.mouseDown_ if kind == AppKit.NSEventTypeLeftMouseDown else view.mouseUp_)(event)
+        where = lambda p: Foundation.NSMakePoint(p[0], top.origin.y + top.size.height - p[1])   # noqa: E731
+        view = win.contentView().hitTest_(where(at))
+        way = [[at[i] + (to[i] - at[i]) * n / 8 for i in (0, 1)] for n in range(1, 9)] if to else []
+        for kind, p, send in [(AppKit.NSEventTypeLeftMouseDown, at, view.mouseDown_),
+                              *((AppKit.NSEventTypeLeftMouseDragged, p, view.mouseDragged_) for p in way),
+                              (AppKit.NSEventTypeLeftMouseUp, to or at, view.mouseUp_)]:
+            send(AppKit.NSEvent.mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure_(
+                kind, where(p), flags, AppKit.NSProcessInfo.processInfo().systemUptime(), win.windowNumber(), None, 0, count,
+                0.0 if kind == AppKit.NSEventTypeLeftMouseUp else 1.0))
         return str(view.className())
     return on_main(deliver)
 
@@ -150,6 +154,37 @@ OFF_PAGE_JS = """JSON.stringify((() => {
   const r = c.stage.getBoundingClientRect(), [x, y] = c.toScreen(-20, 75);
   return [x + r.left, y + r.top];
 })())"""
+
+# A frame with a title tab in hand, wider than its words need, and a group with its pivot moved: what
+# to press on them, and how they are
+TAB_JS = """(() => {
+  const { store: s, canvas: c, app } = window.FA, line = { color: "#1b1b1b", width: 1, dash: "solid", cap: "flat", join: "round", opacity: 1 };
+  const box = (id, x, y, w, h) => ({ id, type: "shape", geom: "rect", frame: [x, y, w, h], rot: 0, stroke: line, fill: { color: "#ffffff", opacity: 1 } });
+  const find = (id) => s.items().find((it) => it.id === id || it.items?.some((x) => x.id === id));
+  const onStage = ([x, y]) => { const r = c.stage.getBoundingClientRect(); return [x + r.left, y + r.top]; };
+  const tab = () => find("tabFrame")?.items.find((x) => x.tab), mid = (f) => onStage(c.toScreen(f[0] + f[2] / 2, f[1] + f[3] / 2));
+  window.__tabs = {
+    async start() {
+      c.commitEdit();
+      s.update("To put a tab on", (d) => d.pages[s.pageIndex].items.push(box("tabFrame", 60, 150, 120, 50),
+        { id: "tabGroup", type: "group", pivot: [0.8, 0.8], items: [box("tabA", 60, 230, 60, 40), box("tabB", 140, 230, 60, 40)] }), { select: ["tabFrame"] });
+      delete app.prefs.tab_look;
+      await app.titleTab();
+      if (c.editing) c.commitEdit();
+      await c.resolveNow();
+      app.editTab("Wider", (k) => { k.pad = k.pad.map((v, i) => (i % 2 ? v : v + 8)); });
+      await c.resolveNow();
+      delete app.prefs.tab_look;
+      window.__tabs.wide = tab()?.frame[2];
+    },
+    handle: () => onStage(c.tabHandles(c.pickedTab()).find((h) => h.part === "end" && h.end === 1).at),
+    mid: () => mid(tab().frame),
+    pivot: () => { s.select(["tabGroup"]); const r = c.stage.getBoundingClientRect(); for (let y = 0; y < r.height; y += 3) for (let x = 0; x < r.width; x += 3) if (c.handleAt([x, y])?.kind === "pivot") return onStage([x + 3, y + 3]); return null; },
+    state: () => ({ wide: window.__tabs.wide, width: tab()?.frame[2], at: tab()?.tab.at ?? 0.5, editing: c.editing === tab()?.id || c.editing?.id === tab()?.id, pivot: find("tabGroup")?.pivot || null }),
+  };
+  window.__tabs.start();
+  return true;
+})()"""
 
 
 def save_clipboard() -> list:
@@ -560,6 +595,36 @@ def run(window, ns_window) -> dict:
         if got != "offPage":
             failed.append({"keys": "click", "wanted": "a click on the part of an object outside the page selects it", "ran": [],
                            "keydown": [], "selection": got, "view": view})
+        # A title tab worked with the mouse: its handles drawn again on each press must not cost the
+        # double-click (nor the pivot's)
+        window.evaluate_js(TAB_JS)
+        tabs = lambda: json.loads(window.evaluate_js("JSON.stringify(window.__tabs.state())"))   # noqa: E731
+        spot = lambda what: json.loads(window.evaluate_js(f"JSON.stringify(window.__tabs.{what}())"))   # noqa: E731
+
+        def comes(cond):
+            for _ in range(60):
+                time.sleep(0.05)
+                if cond(tabs()):
+                    return True
+            return False
+
+        def twice(at):
+            click(ns_window, at)
+            click(ns_window, at, count=2)
+        comes(lambda s: s["wide"])
+        clicks = (("a double-click on a title tab's handle puts it back as it was", lambda: twice(spot("handle")),
+                   lambda s: s["width"] < s["wide"] - 10),
+                  ("a title tab dragged moves along its side",
+                   lambda: click(ns_window, spot("mid"), to=[spot("mid")[0] - 40, spot("mid")[1]]), lambda s: s["at"] < 0.45),
+                  ("a double-click on a title tab opens its words", lambda: twice(spot("mid")), lambda s: s["editing"]),
+                  ("a double-click on a moved pivot puts it back in the middle",
+                   lambda: (window.evaluate_js("window.FA.canvas.commitEdit(); true"), twice(spot("pivot"))), lambda s: not s["pivot"]))
+        for what, act, cond in clicks:
+            act()
+            ok = comes(cond)
+            passed += ok
+            if not ok:
+                failed.append({"keys": "mouse", "wanted": what, "ran": [], "keydown": [], "state": tabs()})
         # ⌘V with what other apps copy
         import tempfile
         with tempfile.TemporaryDirectory() as folder:
@@ -580,4 +645,4 @@ def run(window, ns_window) -> dict:
                     failed.append({"keys": f"cmd+v with {what}", "wanted": what, "ran": [], "keydown": [], "pasted": new})
     finally:
         restore_clipboard(clipboard)
-    return {"passed": passed, "total": len(STEPS) + len(FIELD_STEPS) + 3 + len(samples), "failed": failed}
+    return {"passed": passed, "total": len(STEPS) + len(FIELD_STEPS) + 3 + len(clicks) + len(samples), "failed": failed}

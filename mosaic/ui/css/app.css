@@ -436,6 +436,9 @@ body.list-dragging, body.list-dragging * { cursor: grabbing !important; user-sel
 .page-edge { fill: none; stroke: var(--page-edge); stroke-width: 1; vector-effect: non-scaling-stroke; shape-rendering: crispEdges;
   pointer-events: none; }
 .off-page-veil.off, .page-edge.off { display: none; }
+/* (drawn again on each press, and in Chromium a press whose element goes is no click: what is under it gets the pointer; handles are found by where they are) */
+.overlay { pointer-events: none; }
+.overlay .callout-cut { pointer-events: visiblePainted; }   /* (its tip) */
 .overlay * { vector-effect: non-scaling-stroke; }
 .sel-outline { fill: none; stroke: var(--sel); stroke-width: 1.5; }
 .sel-outline.thin { stroke-width: 1; stroke-dasharray: 3 2; }
