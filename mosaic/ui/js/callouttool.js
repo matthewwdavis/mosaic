@@ -294,7 +294,9 @@ export const calloutTool = {
   // The handle a press takes: the nearest within reach (some of a callout's stand close together)
   calloutHandleAt(g, pt) {
     const far = (hd) => Math.max(Math.abs(pt[0] - hd.at[0]), Math.abs(pt[1] - hd.at[1]));
-    const near = this.calloutHandles(g).filter((hd) => far(hd) <= GRAB).sort((a, b) => far(a) - far(b))[0];
+    // (over a leader's own label, a press anywhere moves that)
+    const label = isLeader(g) ? partOf(g, "label") : null, onLabel = label && this.inside(label, this.toPage(...pt)), reach = (hd) => (onLabel && hd.part === "place" ? 0 : GRAB);
+    const near = this.calloutHandles(g).filter((hd) => far(hd) <= reach(hd)).sort((a, b) => far(a) - far(b))[0];
     if (near || !isArea(g.callout.from) || g.callout.from.mark !== "outline") return near || null;
     // An area's outline moves the area, as its round handle does
     const mark = partOf(g, "mark"), p = this.toPage(...pt), on = mark && Math.abs(geo.outBy(sourceEnd({ ...g.callout.from, gap: 0 }, (id) => store.item(id)).end, p) - (g.callout.from.gap || 0)) * this.k;

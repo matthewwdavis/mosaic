@@ -2,7 +2,7 @@
 // handles, the Callout panel, Make callout, following, stacking, Ungroup and Make permanent, in the editor.
 // h: the self-test's helpers {check, until, settle, drag, pointer, key, screenOf}
 import { rpc } from "./api.js";
-import { calloutState, isCallout, joinOf, partOf } from "./callout.js";
+import { calloutState, calloutsIn, isCallout, joinOf, partOf } from "./callout.js";
 import { canvas, findDeep } from "./canvas.js";
 import { contextMenu } from "./contextmenu.js";
 import { fusedId } from "./fuse.js";
@@ -51,6 +51,181 @@ export async function calloutChecks(app, h) {
     await settle();
   };
   const plainPage = () => start(rect("coS", 40, 145, 34, 40), rect("coA", 220, 80, 90, 80, { fill: { color: "#f5ddcf", opacity: 1 } }), rect("coB", 330, 80, 60, 80));
+
+  // 12. Leaders: one line from a place to a label, typed right away; its handles, its panel, other kinds, arrows
+  // drawn by hand taken over
+  const text = (id, x, y, words, extra = {}) => ({ id, type: "shape", geom: "rect", textbox: true, stroke: null, fill: null, rot: 0, frame: [x, y, 30, 8],
+    text: { paragraphs: [{ align: "l", runs: [{ t: words, font: "Helvetica", size: 6, color: "#000000", kern: true }] }], insets: [0, 0, 0, 0], wrap: false, anchor: "t", autofit: "shape" }, ...extra });
+  const type = async (words) => { await until(() => canvas.editing); canvas.editor.focus(); document.execCommand("insertText", false, words); canvas.commitEdit(); await settle(); await settle(); };
+  const leaders = async () => {
+    const lineOf = (g = now()) => partOf(g, "line1"), labelOf = (g = now()) => partOf(g, "label"), tip0 = () => lineOf().points[0], tail = () => lineOf().points.at(-1);
+    const flat = (p) => canvas.els.get(p)?.words, free = () => start(rect("coA", 60, 60, 60, 80), rect("coB", 330, 80, 60, 80));
+    // Where its letters are on the page: [left, top, right, bottom]
+    const letters = (id) => { const x = it(id), [l, t, r, b] = flat(id) || [0, 0, 0, 0], [x0, y0, w, h] = x.frame; return [x0 + l, y0 + t, x0 + w - r, y0 + h - b]; };
+    await free();
+    key("c", { shiftKey: true });
+    check(canvas.tool === "callout" && canvas.calloutKind === "leader", "Leader line: ⇧C starts it", canvas.calloutKind);
+    await drag([200, 150], [260, 110]);
+    let g = now();
+    check(g?.callout.kind === "leader" && labelOf() && canvas.editing?.id === labelOf().id || await until(() => canvas.editing?.id === labelOf()?.id), "a drag from a place to where its label goes draws it, its label ready to type in", J(g?.callout));
+    await type("Graft union");
+    g = now();
+    const st = lineOf().stroke, o = lineOf().outline;
+    check(st.color === "#ffffff" && o.color === "#000000" && lineOf().curve === "smooth" && lineOf().arrow_start?.type === "triangle" && !lineOf().arrow_end, "the first one: a white curved arrow with a black outline", J([st, o, lineOf().arrow_start]));
+    let w = letters(labelOf().id);
+    check(near(tip0()[0], 200) && near(tip0()[1], 150) && near(tail()[0], w[0] - 1.5, 0.05) && near(tail()[1], (w[1] + w[3]) / 2, 0.05), "its arrowhead on the point, its other end just left of the middle of the letters", J([tip0(), tail(), w]));
+    check(store.undo() && store.undo() && !now() && store.redo() && store.redo() && labelOf().text.paragraphs[0].runs[0].t === "Graft union", "drawn and typed: two steps to undo", "");
+    await settle();
+
+    // Its label moves with it, and its point stays on an object; words added keep the end the line is at
+    store.select([now().id]);
+    const [lx, ly] = labelOf().frame;
+    await drag([w[0] + 8, (w[1] + w[3]) / 2], [w[0] + 38, (w[1] + w[3]) / 2 + 20]);
+    check(near(labelOf().frame[0], lx + 30, 8) && near(labelOf().frame[0] - lx, tip0()[0] - 200, 0.01) && near(labelOf().frame[1] - ly, tip0()[1] - 150, 0.01), "dragged, a leader from a place on the page moves whole", J([labelOf().frame, tip0()]));
+    await free();
+    key("c", { shiftKey: true });
+    await drag([90, 100], [40, 180], {});
+    await type("Jar");
+    check(now().callout.from.on.join() === "coA" && !now().callout.from.at && near(lineOf().points[0][1], 140, 1) || J(now()?.callout.from), "from a shape, it points at the whole of it, its end on the outline", J([now().callout.from, tip0()]));
+    const right = letters(labelOf().id);
+    store.select([now().id]);
+    await drag([(right[0] + right[2]) / 2, (right[1] + right[3]) / 2], [(right[0] + right[2]) / 2 + 160, (right[1] + right[3]) / 2 - 80]);
+    check(near(tip0()[0], 120, 1) && tail()[0] > 150, "its label dragged to the other side, the line leaves its shape and its label on the sides that face", J([tip0(), tail(), labelOf().frame]));
+    store.update("Move", () => { it("coA").frame = [60, 20, 60, 80]; });
+    await settle();
+    check(near(tip0()[0], 120, 1) && tip0()[1] < 100 && tip0()[1] > 20, "the shape moved, the line follows it", J(tip0()));
+
+    // Text growing where it's right of its line: the end at the line stays
+    await start(rect("coB", 330, 80, 60, 80));
+    key("c", { shiftKey: true });
+    await drag([260, 100], [180, 104]);
+    await type("Rootstock of the tree");
+    w = letters(labelOf().id);
+    check(near(w[2], 178.5, 1.6) && w[0] < 150 && near(tail()[0], w[2] + 1.5, 0.05), "a label left of its point grows to the left as it's typed", J([w, tail()]));
+
+    // The curve by its handle: more, to the other side, and back by a double-click
+    store.select([now().id]);
+    let hd = handle("bow"), was = clone(now().callout.lines), down = tail()[1];
+    await pull(hd, 0, 30);
+    check(now().callout.lines.way && canvas.calloutHandles(now()).find((x) => x.part === "bow").at[1] > hd.at[1] + 8, "the curve's handle dragged across the line curves it the other way", J([was, now().callout.lines]));
+    canvas.resetCalloutHandle(now(), handle("bow"));
+    await settle();
+    check(!now().callout.lines.way && near(now().callout.lines.bow, 0.18, 1e-6), "double-clicked, it's an even curve again", J(now().callout.lines));
+    hd = handle("place");
+    await pull(hd, -20, -12, { metaKey: true });
+    check(now().callout.to.place?.[0] === 0 && tail()[1] < w[1], "its end dragged round over the label leaves from there", J([now().callout.to.place, tail(), w]));
+    canvas.resetCalloutHandle(now(), handle("place"));
+    await settle();
+    check(!now().callout.to.place && near(tail()[1], down, 0.1), "and double-clicked, from the middle of the side again", J(tail()));
+
+    // Its panel: an elbow at an angle, a dot, the gap, the way of the curve
+    await set("Line", "bent");
+    await set("Elbow", "60");
+    const p = lineOf().points, turn = (Math.abs(Math.atan2(p[0][1] - p[1][1], p[0][0] - p[1][0]) - Math.atan2(p[1][1] - p[2]?.[1], p[1][0] - p[2]?.[0])) * 180) / Math.PI;
+    check(p.length === 3 && near(turn, 60, 0.05) && near(p[1][1], p[2][1]), "an elbow: straight out of its label, then at the angle chosen", J([p, turn]));
+    await pull(handle("bow"), 8, 0, { metaKey: true });
+    check(Number.isFinite(now().callout.lines.stub) && now().callout.lines.angle === undefined, "the elbow dragged with ⌘ held takes any angle", J(now().callout.lines));
+    await set("At the point", "oval");
+    check(lineOf().arrow_start?.type === "oval", "a dot at the point", J(lineOf().arrow_start));
+    await set("Gap at the label", "4");
+    w = letters(labelOf().id);
+    check(near(tail()[0], w[2] + 4, 0.05), "the gap at its label as set", J([tail(), w]));
+    await set("Line", "curved");
+    const side = Math.sign(now().callout.way);
+    await press2("Curve the other way");
+    check(Math.sign(now().callout.way) === -side, "Curve the other way", J(now().callout));
+    // The next one looks like it
+    key("c", { shiftKey: true });
+    await drag([260, 220], [300, 200]);
+    await type("Second");
+    g = store.selected()[0];
+    check(isCallout(g) && lineOf(g).arrow_start?.type === "oval" && near(g.callout.to.gap, 4) && callouts().length === 2, "the next leader looks like the last", J([g?.callout, lineOf(g)?.arrow_start]));
+    app.run("copyStyle");
+    store.update("Red", () => { lineOf(store.item(g.id)).stroke.color = "#ff0000"; });
+    await settle();
+    await press2("Match leaders");
+    check(callouts().every((x) => lineOf(x).stroke.color === "#ff0000") && callouts().some((x) => labelOf(x).text.paragraphs[0].runs[0].t === "Rootstock of the tree"), "Match leaders gives the others on the page its look, their words as they are", "");
+
+    // To a label that's there: it follows it; taken in and let out again; Escape without typing leaves no label
+    await start(rect("coA", 60, 60, 60, 80), text("coT", 200, 60, "Break"));
+    key("c", { shiftKey: true });
+    await drag([90, 100], [206, 64]);
+    g = now();
+    check(g.callout.to.on.join() === "coT" && !labelOf() && near(tail()[0], letters("coT")[0] - 1.5, 0.05), "let go on a text box, it goes to its letters", J([g.callout.to, tail()]));
+    store.update("Move", () => { it("coT").frame[1] = 150; });
+    await settle();
+    check(near(tail()[1], (letters("coT")[1] + letters("coT")[3]) / 2, 0.05) || tail()[1] < letters("coT")[1], "and follows it", J(tail()));
+    await set("Label moves with the line", true);
+    check(labelOf()?.id === "coT" && now().callout.to.label && store.items().length === 2, "its label taken in moves with it", J(store.items().map((x) => x.id)));
+    await set("Label moves with the line", false);
+    check(!labelOf() && it("coT") && store.items().length === 3 && now().callout.to.on.join() === "coT", "and let out, it's an object of its own again", J(store.items().map((x) => x.id)));
+    const kept = J(lineOf().points);
+    store.undo(); store.undo(); await settle();
+    check(J(lineOf().points) === kept, "nothing else changed by either", "");
+
+    // Other kinds and back
+    await app.calloutKind("flare");
+    await settle();
+    check(now().callout.kind === "flare" && now().callout.to.on.join() === "coT" && partOf(now(), "frame") && !partOf(now(), "line1").arrow_start && lineOf().stroke.color === "#ffffff", "as flaring lines: a frame round its label, its line's look without the arrowhead", J([now().callout, lineOf()]));
+    app.calloutKind("leader");
+    await settle();
+    check(now().callout.kind === "leader" && now().callout.to.on.join() === "coT" && lineOf().arrow_start?.type === "triangle" && now().items.length === 1, "and back: the line to the label, with its arrowhead", J([now().callout, now().items.map((x) => x.part)]));
+    app.calloutKind("zoombox");
+    await settle();
+    check(now().callout.kind === "zoombox" && partOf(now(), "line2"), "as a zoom", J(now().callout));
+    app.calloutKind("leader");
+    await settle();
+    check(partOf(now(), "line1") && !partOf(now(), "line2"), "and a leader again", J(now().callout));
+
+    await free();
+    key("c", { shiftKey: true });
+    await drag([200, 150], [260, 110]);
+    await until(() => canvas.editing);
+    canvas.commitEdit();
+    await settle();
+    check(now() && !labelOf() && !now().callout.to.label && lineOf() && store.items().length === 3, "Escape before typing leaves the line, without a label", J(now()?.callout));
+    store.select([now().id]);
+    await press2("Add a label");
+    await type("Here");
+    check(labelOf()?.text.paragraphs[0].runs[0].t === "Here", "and its panel adds one", "");
+    store.select([now().id]);
+    app.run("duplicate");
+    await settle();
+    check(callouts().length === 2 && partOf(callouts()[1], "label").id !== partOf(callouts()[0], "label").id, "duplicated with its label", "");
+    app.run("ungroup");
+    await settle();
+    check(store.selected().length === 2 && store.selected().map((x) => x.type).join() === "line,shape" && store.selected().every((x) => !x.part), "Ungroup: an arrow and its label, ordinary objects", J(store.selected().map((x) => [x.type, x.part])));
+
+    // Make callout: text and an object; an arrow drawn by hand, in the same place
+    await start(rect("coA", 60, 60, 60, 80), text("coT", 200, 60, "Break"));
+    store.select(["coA", "coT"]);
+    app.run("makeCallout");
+    await settle();
+    check(now()?.callout.kind === "leader" && now().callout.from.on.join() === "coA" && now().callout.to.on.join() === "coT", "Make callout on an object and its text: a leader between them", J(now()?.callout));
+    const arc = { id: "coX", type: "shape", geom: "arc", frame: [118, 62, 70, 60], rot: 12, flip_h: false, flip_v: false, fill: null, stroke: stroke(0.75, { color: "#ffffff" }), outline: { color: "#000000", width: 0.75, opacity: 1 }, adj: { adj1: 200, adj2: 300 }, arrow_start: { type: "triangle", w: "xs", len: "xs" }, arrow_end: null };
+    await start(rect("coA", 60, 60, 60, 80), text("coT", 200, 60, "Break"), arc);
+    const drawn0 = canvas.els.get("coX").bbox;
+    store.select(["coX"]);
+    app.run("makeCallout");
+    await settle();
+    const drawn1 = canvas.els.get(lineOf()?.id)?.bbox;
+    check(now()?.callout.kind === "leader" && !it("coX") && drawn1 && drawn0.every((v, i) => near(v, drawn1[i], 0.25)), "an arrow drawn by hand becomes a leader in the same place", J([drawn0, drawn1, now()?.callout]));
+    // The menu, and a leader's label found by a double-click
+    await start(rect("coB", 330, 80, 60, 80));
+    app.run("toolLeader");
+    await click([200, 150]);
+    check(canvas.calloutFrom && canvas.tool === "callout", "a click chooses what it points at", "");
+    await click([240, 120]);
+    await type("Two clicks");
+    w = letters(labelOf().id);
+    const mid = screenOf((w[0] + w[2]) / 2, (w[1] + w[3]) / 2);
+    canvas.doubleClick({ clientX: mid[0], clientY: mid[1], target: canvas.stage, preventDefault() {}, shiftKey: false });
+    await settle();
+    check(canvas.editing?.id === labelOf().id, "a double-click on its label types in it", J(canvas.editing?.id));
+    canvas.commitEdit();
+    await settle();
+    check(calloutsIn(store.items()).length === 1 && canvas.els.get(labelOf().id)?.g.isConnected, "and leaves it there", "");
+  };
 
   // 11. Zooms: an area of a picture marked with a box or a circle, an empty frame of its shape, and lines along the
   // outside of both; the area enlarged in the frame; Zoom insets converted
@@ -462,6 +637,8 @@ export async function calloutChecks(app, h) {
     await settle();
     await press2("Frame what’s inside");
     check(findDeep(store.items(), g.id).callout.to.on.join() === "coA,coB" && !findDeep(store.items(), g.id).callout.to.hand, "and Frame what's inside finds the panels there", J(findDeep(store.items(), g.id).callout.to));
+
+    await leaders();
 
     // 10. From a point of a picture, and from a box dragged on one: they keep their place on it
     if (picture) {
