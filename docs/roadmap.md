@@ -387,6 +387,10 @@ The author's choices are in brackets.
 - [x] Callouts, brackets and braces (asked 2026-12-22): square, round or curly along a row of objects, a side or part of one, or a
       place on the page; on what it spans, on the panel it goes to, or both (his choice for each); from its tip nothing, a line or
       flaring lines; an optional label; ones drawn by hand taken over on request; significance brackets kept separate
+- [x] Callouts, finishing (asked 2026-12-22): parts of the outlines at either end left out (a side, a corner, a stretch, or the part
+      between the lines), chosen in the panel or on the page; line ends and corners, an edge colour of its own, a fade that ends
+      clear or in a colour; in front of what it starts from or behind; a box with words or a group as a label; area fills kept
+      when a drawing's taken over; brackets that pull onto a plot's ticks; Match for every kind
 - [ ] The Zoom inset button replaced by the zoom callouts, once they've been tried
 - [ ] Title tabs joined to a frame
 - [ ] Release the above as the next version

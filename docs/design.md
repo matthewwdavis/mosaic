@@ -981,6 +981,19 @@ pre-export check says so.
   line for, goes in as what it paints (`fuse.fused` on the one path): filled shapes, not a picture.
   *Combine:* where a callout's objects are isn't a change of its own (`figurecombine._settled`), so a panel moved on each
   side is no conflict; the figure put together is followed once.
+  *Parts left out* (calloutcut.js; asked for by the author, who had hidden them under white shapes): an outline is eight stretches, a corner
+  and a side in turn from the top left, and `hide` lists parts of them, `[which, from, to]`, a number along the stretch or the line that lands
+  there (`"1"`, `"2"`), so a part that ends at a line follows that. `open` is the part between the lines. A frame's are by its own
+  sides; the source outline's by the sides of the object it's round, so they turn and mirror with that. What's left is drawn as open paths, never covered: the
+  fuse, dashes, second lines, exports and PowerPoint need nothing new, and fills are shapes of their own. A piece that meets a line runs on
+  a little along it unless both have round ends, so the corner between them is closed. Only the callout's own outlines can be cut: a picture's border and
+  a shape's line are drawn whole, so to open a panel the callout draws its outline (`mark`) in place of the panel's. White
+  shapes over an outline drawn by hand become parts left out when it's taken over, if they hide nothing else.
+  *Order:* `followCallouts` draws a callout after any it starts from or frames (in a group too), so one pass settles all of them.
+  *Area fills* name the lines round them. Taken over, the fill is found again among the callout's lines (`regions.carried`): the same area, or it
+  becomes an ordinary shape. A fill goes when the last of its lines does, by itself or with a callout.
+  *A plot's ticks* (`vectors.plot_lines`): short marks that stand on an axis line, or, where a plot has no axis lines, rows of them. A bracket's ends pull onto
+  ticks before anything else beside an axis, as plots have edges all round them.
   *More kinds* go in the same key: `kind` picks how the target end and the lines are made; ends, marks, look, area, following and
   the panel's parts are shared, so switching kind keeps what both have.
   *Zooms* (kinds `zoombox` and `zoomcircle`, calloutzoom.js; the author's choices: the frame starts empty, a clicked panel is framed
