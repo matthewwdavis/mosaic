@@ -9,6 +9,7 @@ import { fusedId } from "./fuse.js";
 import { inspector } from "./inspector.js";
 import { store } from "./store.js";
 import { tipOf } from "../../labapp/tips.js";
+import { clone } from "./util.js";
 
 const stroke = (width = 1, extra = {}) => ({ color: "#000000", width, dash: "solid", cap: "round", join: "round", opacity: 1, ...extra });
 const rect = (id, x, y, w, h, extra = {}) => ({ id, type: "shape", geom: "rect", frame: [x, y, w, h], rot: 0, flip_h: false, flip_v: false,
@@ -50,6 +51,147 @@ export async function calloutChecks(app, h) {
     await settle();
   };
   const plainPage = () => start(rect("coS", 40, 145, 34, 40), rect("coA", 220, 80, 90, 80, { fill: { color: "#f5ddcf", opacity: 1 } }), rect("coB", 330, 80, 60, 80));
+
+  // 11. Zooms: an area of a picture marked with a box or a circle, an empty frame of its shape, and lines along the
+  // outside of both; the area enlarged in the frame; Zoom insets converted
+  const zooms = async (pic) => {
+    const [px, py, pw, ph] = pic.frame, only = () => start(clone(pic), rect("coA", 330, 60, 80, 80), rect("coR", 330, 160, 60, 60, { geom: "ellipse" })), part = (name) => partOf(now(), name);
+    const kids = () => now().items.map((k) => k.part).join(), square = (f) => near(f[2], f[3], 0.02), ratio = (f) => f[3] / f[2];
+    const doc = store.doc.assets;   // (a new document's own has none)
+    const again = async () => { await only(); Object.assign(store.doc.assets, doc); store.changed?.(); await settle(); };
+    const mark = async (cmd, x = 10, y = 10, w = 40, hh = 24) => { app.run(cmd); await drag([px + x, py + y], [px + x + w, py + y + hh], { metaKey: true }); };
+
+    // A box, and Enter: the frame goes beside the picture
+    await again();
+    await mark("toolCalloutBox");
+    const ghosts = document.querySelectorAll(".callout-ghost").length;
+    check(canvas.calloutFrom?.on.join() === pic.id && ghosts >= 4, "a zoom's area marked, it shows where its frame goes by itself", `${J(canvas.calloutFrom)} ${ghosts}`);
+    key("Enter");
+    await settle();
+    let g = now(), f = g?.callout.to.frame;
+    check(g?.callout.kind === "zoombox" && !g.callout.to.on.length && (f[0] >= px + pw || f[1] >= py + ph) && near(ratio(f), 0.6, 0.01) && kids() === "area,join" && canvas.tool === "select",
+      "Enter puts an empty frame beside the picture, in the area's proportions", J(g?.callout));
+    const l = ends(), m = part("mark").frame, sq = part("frame");
+    check(all(m, [px + 10, py + 10, 40, 24], 1) && sq.geom === "rect" && !sq.fill && l.every((p) => near(p[0][0], m[0], 0.05) || near(p[0][0], m[0] + m[2], 0.05)) && part("mark").stroke.width === 0.75,
+      "the first is plain: the area outlined, a frame with the same square corners, lines from corner to corner", `${m} ${J(l)}`);
+
+    // Its panel: the area's shape changes the frame's while that's empty, and the kind
+    await set("Area", "circle");
+    check(now().callout.kind === "zoomcircle" && square(now().callout.from.seen.w ? [0, 0, now().callout.from.seen.w, now().callout.from.seen.h] : []) && part("frame").geom === "ellipse" && square(part("frame").frame), "a circle for its area: its empty frame's a circle too, and it's a zoom circle", J(now().callout));
+    await set("Area", "round");
+    check(now().callout.kind === "zoombox" && part("mark").geom === "roundRect" && near(part("mark").adj.adj, part("frame").adj.adj, 0.002), "rounded, both have corners rounded alike", J([part("mark").adj, part("frame").adj]));
+    await set("Shape", "oval");
+    await set("Area", "rect");
+    check(part("frame").geom === "ellipse" && part("mark").geom === "rect" && !now().callout.to.like, "a frame given a shape of its own keeps it", part("frame").geom);
+    await set("Shape", "like");
+    check(part("frame").geom === "rect", "and takes the area's again");
+
+    // On the page: the area's round handle and its outline move it, its corners resize it
+    const was = [...now().callout.from.at.b], u = 1 / pw;
+    await pull(handle("from"), 20, 0, { metaKey: true });
+    check(near(now().callout.from.at.b[0] - was[0], 20 * u, 0.01) && near(now().callout.from.at.b[2] - now().callout.from.at.b[0], was[2] - was[0], 1e-4) && now().callout.from.on.join() === pic.id, "its round handle moves the area on the picture, as large as it was", J(now().callout.from.at));
+    const edge = part("mark").frame, at = canvas.toScreen(edge[0] + edge[2] / 2, edge[1] + edge[3]);
+    check(canvas.calloutHandleAt(now(), at)?.part === "from", "and so does its outline", J([canvas.calloutHandleAt(now(), at), canvas.toPage(...at), edge]));
+    await pull(handle("area", 2), 8, 4, { metaKey: true });
+    check(near(part("mark").frame[2], edge[2] + 8, 1) && near(part("mark").frame[3], edge[3] + 4, 1), "a corner resizes it", part("mark").frame.join());
+
+    // The area enlarged in the frame, kept in step
+    check(!!box("Show enlarged copy") && !box("Show enlarged copy").checked, "the frame's empty until it's told to show the area enlarged");
+    await set("Show enlarged copy", true);
+    const copy = () => part("copy"), b = () => now().callout.from.at.b, shows = () => copy()?.type === "picture" && copy().asset === it(pic.id).asset && all(copy().crop, [b()[0], b()[1], 1 - b()[2], 1 - b()[3]], 0.001) && all(copy().frame, now().callout.to.frame, 0.01)
+      && near(ratio(copy().frame), part("mark").frame[3] / part("mark").frame[2], 0.01);
+    check(shows() && kids() === "area,copy,join", "Show enlarged copy fills it with the area of the picture, under its line", J(copy()));
+    await pull(handle("area", 2), 10, -6, { metaKey: true });
+    check(shows(), "the area resized, the copy shows it, and the frame has its proportions", J([copy().crop, b(), copy().frame]));
+    const f0 = [...now().callout.to.frame];
+    await pull(handle("frame", "se"), 30, 0, { metaKey: true });
+    check(shows() && now().callout.to.frame[2] > f0[2] + 20 && near(now().callout.to.frame[0], f0[0], 0.05), "the frame resized by a corner enlarges it more", J(now().callout.to.frame));
+    await pull(handle("from"), -400, 0, { metaKey: true });
+    check(near(b()[0], 0, 1e-6) && shows(), "the area stays on its picture while it's shown enlarged", J(b()));
+    await set("Area", "circle");
+    check(copy()?.mask?.geom === "ellipse" && square(copy().frame) && shows(), "a circle's copy is cropped to a circle", J(copy()?.mask));
+    store.update("Move it", () => { it(pic.id).frame[1] += 15; });
+    await settle();
+    check(near(part("mark").frame[1], now().callout.from.seen.c[1] - now().callout.from.seen.h / 2, 0.05) && shows(), "the picture moved, the area goes with it");
+    store.undo();
+    await settle();
+    await press2("Ungroup");
+    check(!now() && store.selected().some((x) => x.type === "picture" && x.mask?.geom === "ellipse") && !J(store.items()).includes('"part"'), "Ungroup leaves the copy as a picture, with the outlines and lines", store.selected().map((x) => x.type).join());
+    store.undo();
+    await settle();
+
+    // The kind changed, and back
+    store.select([now().id]);
+    const seen = J(now().callout.from.at), to = J(now().callout.to.frame);
+    await set("Kind", "flare");
+    check(now().callout.kind === "flare" && J(now().callout.from.at) === seen && J(now().callout.to.frame) === to && !copy() && !part("mark"), "as flaring lines it goes from and to the same places", J(now().callout));
+    await set("Kind", "zoombox");
+    check(now().callout.kind === "zoombox" && now().callout.from.at.k === "box" && part("mark")?.geom === "rect", "and as a zoom box its area's a box as large, outlined", J(now().callout.from));
+    await set("Mark has its own line", true);
+    await set("Mark width", 2);
+    check(part("mark").stroke.width === 2 && part("line1").stroke.width === 0.75 && now().items.some((x) => x.part === "mark"), "the mark can have a line of its own", J(part("mark").stroke));
+    check(app.calloutLook("zoombox").parts.mark.stroke.width === 2 && app.prefs.callout_looks.flare?.parts?.mark?.stroke?.width !== 2, "each kind keeps its own look for the next");
+
+    // A click on a panel frames that; on the empty page, an empty frame goes there; a drag draws it
+    await again();
+    await mark("toolCalloutOval");
+    check(canvas.calloutFrom?.at.k === "oval" && !canvas.calloutFrom.at.ellipse, "a circle dragged on the picture", J(canvas.calloutFrom));
+    await click([360, 190]);
+    check(now()?.callout.kind === "zoomcircle" && now().callout.to.on.join() === "coR" && part("frame").geom === "ellipse" && !now().callout.to.copy, "a click on a round panel frames it with a circle", J(now()?.callout));
+    store.undo();
+    await mark("toolCalloutOval");
+    await click([360, 100]);
+    check(now()?.callout.to.on.join() === "coA" && part("frame").geom !== "ellipse", "and on a square one with a box", J(now()?.callout));
+    store.undo();
+    await mark("toolCalloutOval");
+    await click([300, 300]);
+    check(!now()?.callout.to.on.length && near(now()?.callout.to.frame[0] + now()?.callout.to.frame[2] / 2, 300, 1) && square(now().callout.to.frame), "on the empty page, an empty circle goes there", J(now()?.callout.to));
+    store.undo();
+    await mark("toolCalloutOval");
+    await drag([280, 260], [340, 300], { metaKey: true });
+    check(near(now()?.callout.to.frame[2], 60, 1) && square(now().callout.to.frame), "a drag there draws the circle", J(now()?.callout.to));
+    const [p1, p2] = ends(), tangent = (p, e) => { const [x, y, w] = e.frame, n = Math.hypot(p[1][0] - p[0][0], p[1][1] - p[0][1]); return Math.abs(Math.abs((x + w / 2 - p[0][0]) * (p[1][1] - p[0][1]) - (y + w / 2 - p[0][1]) * (p[1][0] - p[0][0])) / n - w / 2); };
+    check([p1, p2].every((p) => tangent(p, part("mark")) < 0.01 && tangent(p, part("frame")) < 0.01), "its lines touch both circles", J([p1, p2].map((p) => [tangent(p, part("mark")), tangent(p, part("frame"))])));
+    // The frame over the area's edge: the lines go on along the outside of both
+    const mk = part("mark").frame;
+    store.update("Overlap", () => { const c = now().callout; c.to.frame = [mk[0] + mk[2] * 0.6, mk[1] - 10, mk[2] * 2, mk[2] * 2]; c.set = 1; });
+    await settle();
+    check(!!part("line1") && calloutState(now(), it).b.over && !canvas.calloutHandles(now()).some((hd) => hd.part === "land") && field("Line 1 lands") === null, "over each other, both ends still have their lines");
+    store.undo();
+    await settle();
+    await press2("Swap ends");
+    check(now().callout.kind === "zoomcircle" && !now().callout.from.on.length && part("frame").geom === "ellipse" && part("mark")?.geom === "ellipse", "Swap ends: from the frame's circle to one where the area was", J(now().callout));
+
+    // Zoom insets, converted: in the same place, looking the same
+    for (const shape of ["rect", "round", "ellipse", "circle"]) {
+      await again();
+      app.addZoomInset(pic.id, [px + 12, py + 12, 36, 26], shape);
+      await settle();
+      const inset = store.items().find((x) => x.inset), bx = store.items().find((x) => x.zoom), ls = store.items().filter((x) => x.zoomline).map((x) => J(x.points.map((q) => q.map((v) => Math.round(v * 20) / 20)))).sort(), fr = [...inset.frame], crop = [...inset.crop];
+      inspector.render();
+      const there = [...document.querySelectorAll("#inspector button")].some((e) => e.textContent.trim() === "Convert to callout");
+      await app.run("zoomToCallout");
+      await settle();
+      const c = now(), got = c && ends().map((p) => J(p.map((q) => q.map((v) => Math.round(v * 20) / 20)))).sort();
+      check(there && c?.callout.kind === (shape === "ellipse" || shape === "circle" ? "zoomcircle" : "zoombox") && part("copy").id === inset.id && part("mark").id === bx.id && all(part("copy").frame, fr, 0.02) && all(part("copy").crop, crop, 1e-4)
+        && part("mark").stroke.color === "#e69f00" && store.items().length === 4 && !J(store.items()).includes("zoomline"), `a zoom inset (${shape}) becomes a callout in its place`, J(c?.callout));
+      check(got?.every((p, i) => p === ls[i] || JSON.parse(p).flat().every((v, k) => near(v, JSON.parse(ls[i]).flat()[k], 0.11))), `with its lines where they were (${shape})`, `${got} ${ls}`);
+      if (shape === "rect") check(!app.prefs.callout_looks.zoombox, "the next callout doesn't take its look");
+      store.undo();
+      await settle();
+      check(!now() && store.items().some((x) => x.inset), `undone, it's a zoom inset again (${shape})`);
+    }
+
+    // Drawn by hand: two circles and two lines are one callout, its area on the picture
+    await again();
+    const c1 = [px + 40, py + 30], c2 = [px + pw + 90, py + 60];
+    store.update("By hand", (d) => d.pages[store.pageIndex].items.push(rect("h1", c1[0] - 8, c1[1] - 8, 16, 16, { geom: "ellipse", fill: null, stroke: stroke(0.75, { dash: "sysDash" }) }), rect("h2", c2[0] - 40, c2[1] - 40, 80, 80, { geom: "ellipse", fill: null, stroke: stroke() }),
+      line("h3", [[c1[0] + 1, c1[1] - 8], [c2[0] - 4, c2[1] - 40]]), line("h4", [[c1[0] - 2, c1[1] + 7], [c2[0] - 12, c2[1] + 38]])), { select: ["h1", "h2", "h3", "h4"] });
+    await app.run("makeCallout");
+    await settle();
+    check(now()?.callout.kind === "zoomcircle" && now().callout.from.on.join() === pic.id && part("mark").stroke.dash === "sysDash" && part("frame").stroke.dash === "solid" && ends().every((p) => tangent(p, part("mark")) < 0.01 && tangent(p, part("frame")) < 0.01),
+      "Make callout takes over a zoom drawn by hand, its lines exact now", J(now()?.callout));
+  };
 
   try {
     // 1. The tool: C, then a drag from an object to a panel
@@ -336,8 +478,7 @@ export async function calloutChecks(app, h) {
       check(canvas.tool === "callout" && canvas.calloutFrom?.at?.k === "box", "from an area: a box dragged on the picture marks what it starts from", J(canvas.calloutFrom));
       await click([360, 100]);
       check(now()?.callout.from.at?.k === "box" && now().callout.to.on.join() === "coA" && near(now().callout.from.seen.w, 30, 1), "then a click on a panel frames it", J(now()?.callout.from));
-      await set("Where", "oval");
-      check(now().callout.from.at.k === "oval" && near(now().callout.from.seen.w, now().callout.from.seen.h, 0.5) && calloutState(now(), it).ok, "the panel changes the box to a circle", J(now().callout.from));
+      await zooms(it(pic.id));
     }
   } finally {
     contextMenu.close?.();

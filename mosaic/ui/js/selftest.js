@@ -9318,7 +9318,7 @@ export async function run(app, params) {
     if (params.get("only") === "areagap") { await areaGapChecks(app); throw ONLY; }
     if (params.get("only") === "objectstyles") { await objectStyleChecks(app, out); throw ONLY; }
     if (params.get("only") === "fuse") { await fuseChecks(app, { check, until, settle, drag, pointer, screenOf, out }); throw ONLY; }
-    if (params.get("only") === "callout") { await calloutChecks(app, { check, until, settle, drag, pointer, key, screenOf, picture: params.get("svg") || params.getAll("path")[0] }); throw ONLY; }
+    if (params.get("only") === "callout") { await calloutChecks(app, { check, until, settle, drag, pointer, key, screenOf, picture: given.find((f) => f.endsWith(".svg")) || given[0] }); throw ONLY; }
     if (params.get("only") === "groupnudge") { await groupNudgeChecks(app); throw ONLY; }
     if (params.get("only") === "copyname") { await copyNameChecks(app); throw ONLY; }
     if (params.get("only") === "ribbonfit") { await ribbonFitChecks(app); throw ONLY; }
@@ -10657,7 +10657,7 @@ export async function run(app, params) {
     await part("areagap", areaGapChecks, app);
     await part("groupnudge", groupNudgeChecks, app);
     await part("fuse", fuseChecks, app, { check, until, settle, drag, pointer, screenOf, out });
-    await part("callout", calloutChecks, app, { check, until, settle, drag, pointer, key, screenOf, picture: params.get("svg") || params.getAll("path")[0] });
+    await part("callout", calloutChecks, app, { check, until, settle, drag, pointer, key, screenOf, picture: given.find((f) => f.endsWith(".svg")) || given[0] });
     await part("copyname", copyNameChecks, app);
     await part("previewexport", previewExportChecks, app, params, out);
     await part("objectstyles", objectStyleChecks, app, out);

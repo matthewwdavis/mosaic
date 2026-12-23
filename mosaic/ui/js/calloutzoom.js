@@ -81,10 +81,11 @@ export function adoptZooms(items, ids) {
   }
   return found;
 }
-// The picture an outline is over: the topmost one below it that its middle is on
+// The picture an outline goes round part of: the topmost one its middle is on, below it if there's one (above it,
+// that hides the outline where the two cross)
 function pictureUnder(all, it) {
-  const { c } = endOf(it), at = all.findIndex((x) => x.it === it);
-  return all.findLast((x, i) => i < at && holdsPicture(x.it) && geo.outBy(endOf(x.it), c) < 0)?.it || null;
+  const { c } = endOf(it), at = all.findIndex((x) => x.it === it), on = (x) => holdsPicture(x.it) && geo.outBy(endOf(x.it), c) < 0;
+  return (all.findLast((x, i) => i < at && on(x)) || all.findLast(on))?.it || null;
 }
 // An outline as an area of the picture under it, where the two are turned alike; null if not
 function asArea(pic, it) {
@@ -100,10 +101,10 @@ function zoomFrom({ s, under, run, a, b, g }, t, chosen, all, items) {
   const top = lookOver([t, ...again].sort((x, y) => all.indexOf(y) - all.indexOf(x)).map(({ it }) => it)), filled = [t, ...again].map(({ it }) => it).findLast(seen);
   const areas = areasBetween(chosen, uses, new Set([...uses, s.it.id]), [a.from, b.from], [a.to, b.to]);
   areas.forEach((it) => uses.add(it.id));
-  // Its mark's the callout's own, unless something white over it hides part of it: then it stays an object
+  // Its mark's the callout's own, unless something white, or the picture, is over part of it: then it stays an object
   const [x0, y0, x1, y1] = itemBBox(s.it), at = all.indexOf(s);
   const hidden = all.some(({ it }, i) => { const o = itemBBox(it); return i > at && !uses.has(it.id) && it.type === "shape" && it.geom !== "region" && white(it) && o[0] < x1 && o[2] > x0 && o[1] < y1 && o[3] > y0; });
-  const area = hidden ? null : under ? asArea(under, s.it) : { on: [], seen: endOf(s.it) };
+  const area = hidden || (under && all.findIndex(({ it }) => it === under) > at) ? null : under ? asArea(under, s.it) : { on: [], seen: endOf(s.it) };
   if (area) uses.add(s.it.id);
   const from = area || { on: [s.it.id] };
   const { list, before, inside } = seat(uses, chosen, items, new Set([...from.on, ...(under ? [under.id] : [])]), box, rot);
