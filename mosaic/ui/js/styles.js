@@ -9,7 +9,7 @@
 // anything else; onto one, a line's look goes to its lines and frame.
 import { clone, shapeCatalog } from "./util.js";
 import { canFuse, filled, fuseLook, fuseMembers, fusedIn, isLine, roundOf } from "./fuse.js";
-import { isCallout, lookOf, partOf, wearLook } from "./callout.js";
+import { isCallout, isLeader, lookOf, partOf, wearLook } from "./callout.js";
 import { bracketStroke, keepBar, setLabelKey, upgradeItems } from "./brackets.js";
 
 const RUN_KEYS = ["font", "size", "bold", "italic", "color", "swatch", "underline"];
@@ -33,7 +33,7 @@ const lineOutline = (o) => {
 export function styleOf(it) {
   if (isCallout(it)) {
     const line = partOf(it, "line1") || partOf(it, "open") || partOf(it, "frame");
-    return { ...(line ? { stroke: clone(line.stroke), outline: clone(line.outline ?? null) } : {}), callout: lookOf(it) };
+    return { ...(line ? { stroke: clone(line.stroke), outline: clone(line.outline ?? null) } : {}), ...(line && isLeader(it) ? { arrow_start: clone(line.arrow_start ?? null), arrow_end: clone(line.arrow_end ?? null) } : {}), callout: lookOf(it) };
   }
   if (it.type === "group") {
     const parts = fusedIn(it), first = it.items.map(styleOf).find(Boolean) || null;
@@ -136,12 +136,13 @@ export function applyStyle(it, st) {
 
 // Onto a callout: another's look, or a line's on its lines and frame
 function onCallout(g, st) {
-  if (st.callout) return wearLook(g, st.callout);
+  if (st.callout && isLeader(g) === isLeader(st.callout.kind)) return wearLook(g, st.callout);   // (a leader and the others share their lines' look)
   const outline = st.kind ? lineOutline(st.outline) : st.outline;
   for (const name of ["frame", "open", "line1", "line2", "mark", "mark2"]) {
     const it = partOf(g, name);
     if (!it?.stroke) continue;
     if (st.stroke) it.stroke = { ...(st.partial ? it.stroke : {}), ...clone(st.stroke) };
+    if (isLeader(g) && name === "line1" && !st.callout && st.arrow_start !== undefined) Object.assign(it, { arrow_start: clone(st.arrow_start), arrow_end: clone(st.arrow_end) });
     if (outline !== undefined) it.outline = outline && { ...clone(outline), ...(name === "frame" ? { type: "both_filled" } : {}) };
   }
 }

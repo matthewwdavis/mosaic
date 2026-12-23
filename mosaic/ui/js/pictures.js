@@ -214,6 +214,12 @@ export function flarePicture(shape = "straight") {
   const up = { straight: "L22 2.5", bent: "L11 4.5L22 2.5", curved: "C12 9 13 2.5 22 2.5" }[shape] || "L22 2.5", down = { straight: "L22 15.5", bent: "L11 13.5L22 15.5", curved: "C12 9 13 15.5 22 15.5" }[shape] || "L22 15.5";
   return drawing([38, 18], s("rect", { x: 22, y: 2.5, width: 13, height: 13, rx: 1.5, class: "pic-line" }), s("path", { d: `M3 9${up}M3 9${down}`, class: "pic-line" }));
 }
+// A leader: a line with an arrowhead from a point to words
+export function leaderPicture(shape = "curved") {
+  const way = { straight: "L23 6", bent: "L15 6H23", curved: "C6 8 14 4 23 6" }[shape] || "L23 6", back = { straight: [0.86, -0.51], bent: [0.71, -0.71], curved: [0.3, -0.95] }[shape] || [0.86, -0.51];
+  const [x, y] = [4, 15], barb = [2.5, -2.5].map((k) => `M${x} ${y}l${(back[0] * 4.5 - back[1] * k).toFixed(2)} ${(back[1] * 4.5 + back[0] * k).toFixed(2)}`).join("");
+  return drawing([38, 18], s("path", { d: `M${x} ${y}${way}${barb}M26 4H36M26 8H33`, class: "pic-line" }));
+}
 // A zoom callout: a small mark, its lines along the outside, and a larger frame of the same shape
 export function zoomKindPicture(shape = "rect") {
   const oval = shape === "circle" || shape === "ellipse", flat = shape === "ellipse" ? 0.75 : 1;

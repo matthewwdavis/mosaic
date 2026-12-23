@@ -8,6 +8,7 @@
 // the list and place it goes in (`list`, `before`: an object of it).
 import { apply, clone, invert, itemBBox, frameMatrix, luminance, parseHex } from "./util.js";
 import * as geo from "./calloutgeom.js";
+import { leaderFrom } from "./calloutleader.js";
 import { FADE, MARGIN, drawCopy, endOf, fitMargins, isCallout, newCallout, placeOnItem, radiusOf } from "./callout.js";
 
 const JOINED = 1.3;      // line ends this near each other are one corner (pt)
@@ -359,6 +360,7 @@ export function takeOver(items, found) {
 // A callout found among objects drawn by hand (adoptFlares), as a group ready to be drawn. Its fade is made
 // to look over its new area as it did over the old one, whose box was another
 function takeIn(f, items) {
+  if (f.leader) return leaderFrom(f);
   const g = newCallout(f.spec, f.look), c = g.callout;
   Object.assign(c.lines, f.set);
   if (f.bare) { c.to.show = false; return g; }

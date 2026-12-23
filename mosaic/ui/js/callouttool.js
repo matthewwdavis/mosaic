@@ -7,10 +7,14 @@
 // it goes round it; on a bracket or a line, straight to that; on an empty frame, it takes the frame's place; on the empty page, it gets a frame there.
 // The tool's other ways to start are the zooms (calloutzoom.js): the first drag marks an area of a picture, with
 // a box or a circle. Then an empty frame of the same shape goes where a click is, or where a drag draws it; a
-// click on a panel frames that instead. Enter puts the frame beside the picture.
+// click on a panel frames that instead. Enter puts the frame beside the picture. The leader goes from a place (a press
+// on a picture or a line is that place on it, on anything else the whole of it) to an object, or to the empty page or
+// another place on what it points at, where it gets a label to type in.
 import { store } from "./store.js";
-import { areaAt, calloutState, copyable, drawCopy, endOf, isCallout, isRound, isThin, isZoom, mayCopy, newCallout, ownMatrix, partOf, placeOnItem, sourceEnd, targetEnd } from "./callout.js";
+import { areaAt, calloutState, copyable, drawCopy, endOf, isCallout, isLeader, isRound, isThin, isZoom, mayCopy, newCallout, ownMatrix, partOf, placeOnItem, sourceEnd, targetEnd } from "./callout.js";
 import * as geo from "./calloutgeom.js";
+import { ANGLES, bowAt, outlineAt, placeNear, stubAt } from "./calloutlead.js";
+import { labelAt } from "./calloutleader.js";
 import { AREAS, areaOf, framePlace, frameSize, kindOf } from "./calloutzoom.js";
 import { announce, apply, clone, distToSegment, frameMatrix, invert, itemCorners, lineSamples, rotate, s } from "./util.js";
 
@@ -19,6 +23,7 @@ const NEW_FRAME = [110, 80];     // a frame on the empty page, pt
 const GRAB = 8, GAP = 6;         // the handles' reach, and how far a frame's stand outside it, CSS px (canvas.js's)
 const TURN = 30;                 // the turn handle's distance above the frame, CSS px
 const TURN_SNAP = 4;             // turning pulls onto 0°, 45°, 90°… within this many degrees
+const LET_GO = 16;               // a leader's end dragged this far off its object goes somewhere else, CSS px
 const CORNER = 6;                // a landing this near a frame's corner goes to it, CSS px
 
 const holdsPicture = (it) => it.type === "picture" || it.type === "symbol" || (it.type === "group" && it.items.some(holdsPicture));
@@ -55,7 +60,7 @@ export function levels(items, path) {
 }
 
 export const calloutTool = {
-  // Start the tool. how: "point" (a press on a picture starts from there), or a zoom's area, which the first
+  // Start the tool. how: "point" (a press on a picture starts from there), "leader", or a zoom's area, which the first
   // drag marks (AREAS: rect, round, ellipse or circle); from: what it starts from, chosen already
   startCallout(how = "point", from = null) {
     this.setTool("callout");
@@ -64,7 +69,8 @@ export const calloutTool = {
     this.calloutFrom = from;
     this.calloutAim = null;
     this.drawOverlay();
-    announce(from ? (isZoom(this.calloutKind) ? "Click where its frame goes, or a panel to frame that; Enter puts it beside the picture" : "Click the panel the callout goes to, or the empty page for a frame there")
+    announce(how === "leader" ? (from ? "Click where its label goes, or the label it goes to" : "Drag from what the leader points at to where its label goes")
+      : from ? (isZoom(this.calloutKind) ? "Click where its frame goes, or a panel to frame that; Enter puts it beside the picture" : "Click the panel the callout goes to, or the empty page for a frame there")
       : how === "point" ? "Drag from what the callout starts from to the panel it goes to"
         : `Drag ${AREAS[how]} round the area to show more of`);
   },
@@ -79,16 +85,21 @@ export const calloutTool = {
     }
     return null;
   },
-  calloutSource(p, e) {
+  calloutSource(p, e, leader = this.calloutKind === "leader") {
     const free = { on: [], seen: geo.point(...p) }, hit = e?.metaKey || e?.ctrlKey ? null : this.calloutHit(p);
     if (!hit) return free;
     const sel = store.selected().filter((it) => !it.locked && !isCallout(it));
     if (sel.length > 1 && sel.includes(hit)) return { on: sel.map((it) => it.id) };
+    if (leader) return !e?.altKey && (holdsPicture(hit) || hit.type === "line") ? { on: [hit.id], at: placeOnItem(hit, p) } : { on: [hit.id] };
     const edge = itemCorners(hit).some((q, i, poly) => distToSegment(p, q, poly[(i + 1) % poly.length]) * this.k <= NEAR_EDGE);
     return holdsPicture(hit) && !edge && !e?.altKey ? { on: [hit.id], at: placeOnItem(hit, p) } : { on: [hit.id] };
   },
   // What a callout from `from` goes to at p: {on: panels}, {adopt: an empty frame's id} or {frame}
-  calloutTarget(p, e, from) {
+  calloutTarget(p, e, from, leader = this.calloutKind === "leader") {
+    if (leader) {   // (over what it points at, or with ⌘, a place)
+      const hit = e?.metaKey || e?.ctrlKey ? null : this.calloutHit(p, true);
+      return hit && !from.on.includes(hit.id) ? { on: [hit.id] } : { at: p };
+    }
     const hit = e?.metaKey || e?.ctrlKey ? null : this.calloutHit(p, true), [w, h] = NEW_FRAME;
     if (!hit || from.on.includes(hit.id)) {   // (inside an empty frame, it's that)
       const round = !(e?.metaKey || e?.ctrlKey) && store.scopeItems().findLast((it) => isFrame(it) && !it.locked && !it.hidden && !from.on.includes(it.id) && this.inside(it, p));
@@ -108,6 +119,7 @@ export const calloutTool = {
   // The frame a drag draws once what it starts from is chosen, round for a circle; null if it began on something
   // else, unless that was with ⌘
   calloutDrawn(op) {
+    if (this.calloutKind === "leader") return null;
     const hit = op?.type === "calloutto" && op.moved && !(op.keys?.metaKey || op.keys?.ctrlKey) ? this.calloutHit(op.start) : null;
     if (op?.type !== "calloutto" || !op.moved || (hit && !op.from.on.includes(hit.id))) return null;
     const [x0, y0, x1, y1] = this.calloutHow === "circle" ? this.roundDrag(op)
@@ -126,7 +138,7 @@ export const calloutTool = {
   },
   calloutDown(p, e) {
     if (this.calloutFrom) { this.op = { type: "calloutto", start: p, cur: p, from: this.calloutFrom, keys: e }; return; }
-    if (this.calloutHow !== "point") {
+    if (AREAS[this.calloutHow]) {
       const on = this.calloutHit(p);   // (on the empty page, that place on it)
       this.op = { type: "calloutarea", on: on && !isThin(on) ? on.id : null, start: p, cur: p };
       return;
@@ -157,7 +169,7 @@ export const calloutTool = {
       this.calloutFrom = op.from;
       this.calloutAim = null;
       this.drawOverlay();
-      announce("Now click the panel the callout goes to, or the empty page for a frame there");
+      announce(this.calloutKind === "leader" ? "Now click where its label goes, or the label it goes to" : "Now click the panel the callout goes to, or the empty page for a frame there");
       return;
     }
     // From an area already marked, a drag on the empty page draws the frame itself
@@ -204,11 +216,12 @@ export const calloutTool = {
     }
     const waiting = !p && this.calloutFrom && isZoom(this.calloutKind);
     if (!p && !waiting) { if (this.calloutFrom) this.drawCalloutEnd(o, this.calloutFrom); return; }
-    const keys = op?.keys || this.calloutKeys, from = op?.from || this.calloutFrom || (this.calloutHow === "point" ? this.calloutSource(p, keys) : null);
+    const keys = op?.keys || this.calloutKeys, from = op?.from || this.calloutFrom || (AREAS[this.calloutHow] ? null : this.calloutSource(p, keys));
     if (!from) return;
     this.drawCalloutEnd(o, from);
     if (!this.calloutFrom && !op?.moved) return;
     let to = waiting ? this.calloutBeside(from) : this.calloutDrawn(op) || this.calloutTarget(p, keys, from);
+    if (to.at) to = { label: labelAt(p, this.calloutEnd(from), this.calloutLook?.("leader"), this.defaults?.text) };
     if (to.adopt) { const f = store.item(to.adopt); to = { frame: f.frame, rot: f.rot || 0 }; }
     for (const id of to.on || []) { const it = store.item(id); if (it) o.append(this.outline(itemCorners(it), "callout-end")); }
     for (const it of drawCopy(newCallout({ from, to, kind: this.calloutKind }, this.calloutLook?.(this.calloutKind)), items).parts) this.drawCalloutGhost(o, it);
@@ -249,7 +262,11 @@ export const calloutTool = {
   calloutHandles(g) {
     const c = g.callout, find = (id) => store.item(id), { ok, s: src, b, t, end } = calloutState(g, find), out = [];
     const at = (p) => this.toScreen(...p), co = (part, p, more = {}) => out.push({ kind: "callout", part, at: at(p), ...more });
-    if (ok) {
+    if (isLeader(g)) {
+      if (ok && b.handle && (c.lines.shape === "curved" || Math.hypot(b.handle[0] - b.from[0], b.handle[1] - b.from[1]) * this.k > 2)) co("bow", b.handle);
+      if (ok) co(t.k === "point" ? "to" : "place", b.to); else if (t.k === "point") co("to", t.c);
+      co("from", ok && !isArea(c.from) ? b.from : end.c);
+    } else if (ok) {
       const [l, r] = b.lines, apartBy = Math.hypot(l.from.p[0] - r.from.p[0], l.from.p[1] - r.from.p[1]) * this.k;
       b.lines.forEach((line, k) => { if (line.bend) co("bend", line.bend, { k }); });
       if (!b.over) b.lines.forEach((line, k) => co("land", line.to.p, { k }));   // (over each other, their lines go along the outside)
@@ -285,21 +302,23 @@ export const calloutTool = {
   },
   overFrame(g, p) { return g.callout.to.show !== false && Math.abs(geo.outBy(targetEnd(g.callout.to), p)) * this.k <= 4; },
   drawCalloutHandles(o, g) {
-    const to = g.callout.to;
+    const to = g.callout.to, own = isLeader(g) ? partOf(g, "label") : null;
+    if (own) o.append(this.outlineAround(itemCorners(own), "sel-outline thin"));
     if (to.show !== false) o.append(this.outlineAround(itemCorners({ type: "shape", frame: to.frame, rot: to.rot || 0 }), "sel-outline"));
     for (const hd of this.calloutHandles(g)) {
       const [x, y] = hd.at, d = 5;
-      if (hd.part === "land" || hd.part === "leave" || hd.part === "bend") {
-        const set = hd.part === "bend" || Number.isFinite(g.callout.lines[hd.part]?.[hd.k]);
+      if (["land", "leave", "bend", "bow", "place"].includes(hd.part)) {
+        const l = g.callout.lines, set = hd.part === "place" ? !!to.place : hd.part === "bow" ? !!l.way || Number.isFinite(l.lean) || Number.isFinite(l.stub) : hd.part === "bend" || Number.isFinite(g.callout.lines[hd.part]?.[hd.k]);
         o.append(s("path", { class: `handle adjust${set ? "" : " auto"}`, d: `M${x} ${y - d}L${x + d} ${y}L${x} ${y + d}L${x - d} ${y}Z` }));
-      } else if (hd.part === "from") o.append(s("circle", { class: `handle end${g.callout.from.on.length ? " linked" : ""}`, cx: x, cy: y, r: 5 }));
+      } else if (hd.part === "to") o.append(s("circle", { class: `handle end${to.on.length ? " linked" : ""}`, cx: x, cy: y, r: 5 }));
+      else if (hd.part === "from") o.append(s("circle", { class: `handle end${g.callout.from.on.length ? " linked" : ""}`, cx: x, cy: y, r: 5 }));
       else if (hd.kind === "rotate") o.append(s("circle", { class: "handle rot", cx: x, cy: y, r: 5 }));
       else o.append(s("rect", { class: "handle resize", x: x - 4, y: y - 4, width: 8, height: 8 }));
     }
   },
   startCalloutDrag(hd, p) {
     const g = store.selected()[0], c = g.callout, label = { from: "Move callout's start", area: "Resize callout's start", land: "Move where a line lands", leave: "Move where a line leaves",
-      bend: "Move callout's bend", frame: "Resize callout's frame", turn: "Turn callout's frame" }[hd.part];
+      bend: "Move callout's bend", bow: c.lines.shape === "bent" ? "Move leader's elbow" : "Curve leader", place: "Move where leader ends", to: "Move leader's end", frame: "Resize callout's frame", turn: "Turn callout's frame" }[hd.part];
     store.beginLive();
     const local = apply(invert(frameMatrix(c.to.frame, c.to.rot || 0)), ...p), [, , w, h] = c.to.frame, d = hd.dir || "";
     this.op = { type: "callout", part: hd.part, k: hd.k, dir: d, orig: clone(g), start: p, moved: false, label,
@@ -317,11 +336,12 @@ export const calloutTool = {
     if (op.part === "from" && isArea(op.orig.callout.from) && !e.altKey) {
       this.dragCalloutPlace(c, op, p, e, state.end);
     } else if (op.part === "from") {
-      const { on, at, seen } = this.calloutSource(p, e);
+      const { on, at, seen } = this.calloutSource(p, e, isLeader(g));
       Object.assign(c.from, { on, at: at || null, ...(seen ? { seen } : {}) });
       if (!["none", "dot", "ring"].includes(c.from.mark) && (at?.k === "point" || !on.length)) c.from.mark = "none";
       delete c.lines.leave;
-    } else if (op.part === "area") this.dragCalloutArea(c, op, p, e);
+    } else if (["bow", "place", "to"].includes(op.part)) this.dragLeader(c, op, p, e, state);
+    else if (op.part === "area") this.dragCalloutArea(c, op, p, e);
     else if (op.part === "bend") {
       const one = e.altKey;
       Object.assign(c.lines, geo.bendAt(src, t, { ...c.lines }, op.k, this.snapPoint(p, op.targets, e), c.side, one));
@@ -348,6 +368,35 @@ export const calloutTool = {
     }
     op.moved = true;
     store.live();
+  },
+  // A leader's curve or elbow, and its end at the label: along the label's outline, or right off an object of the
+  // page's, onto another one or the empty page
+  dragLeader(c, op, p, e, { ok, b, t }) {
+    const { lines, to } = c, snaps = this.snapEnabled(e);
+    if (op.part === "bow") {
+      if (!ok) return;
+      if (lines.shape === "bent") {
+        const stub = stubAt(b, p), out = [b.middle[0] - b.to[0], b.middle[1] - b.to[1]], a = out[0] * b.n[0] + out[1] * b.n[1], across = Math.abs(out[0] * b.n[1] - out[1] * b.n[0]);
+        const turn = (Math.atan2(across, a - Math.min(stub, a)) * 180) / Math.PI, angle = snaps ? ANGLES.find((x) => Math.abs(x - turn) < 2.5) : null;
+        delete lines.angle;
+        delete lines.stub;
+        if (angle) lines.angle = angle; else lines.stub = Math.round(Math.min(stub, a) * 1e3) / 1e3;
+        return;
+      }
+      const long = Math.hypot(b.to[0] - b.middle[0], b.to[1] - b.middle[1]) * this.k, { bow, lean, way } = bowAt(b.middle, b.to, p);
+      Object.assign(lines, { bow: bow * long < 2 && snaps ? 0 : Math.round(bow * 1e5) / 1e5, way });
+      if (snaps && Math.abs(lean - 0.5) * long < CORNER) delete lines.lean; else lines.lean = Math.round(lean * 1e5) / 1e5;
+      return;
+    }
+    const end = t.k === "point" ? null : t, on = to.on.length ? store.item(to.on[0]) : null, [side, share] = end ? placeNear(end, p) : [];
+    if (end && (to.label || Math.hypot(...[0, 1].map((i) => p[i] - outlineAt(end, side, share).p[i])) * this.k < LET_GO || (on && this.hits(on, p, 0)))) {
+      const long = (side % 2 ? end.h : end.w) * this.k, mid = snaps && Math.abs(share - 0.5) * long < CORNER;
+      to.place = [side, mid ? 0.5 : Math.round(share * 1e5) / 1e5];
+      return;
+    }
+    const next = this.calloutTarget(p, e, c.from, true);
+    for (const k of ["place", "spot", "words", "gap"]) delete to[k];
+    Object.assign(to, next.on ? { on: next.on } : { on: [], frame: [...this.snapPoint(p, op.targets, e), 0, 0], rot: 0 });
   },
   dragCalloutArea(c, op, to, e) {
     const { from } = op.orig.callout, find = (id) => store.item(id), { m, b: was, at } = areaPlace(from, find), b = [...was];
@@ -403,10 +452,12 @@ export const calloutTool = {
   },
   // A handle double-clicked goes back to where mosaic puts it; false for one that has nothing to put back
   resetCalloutHandle(g, hd) {
-    if (!["land", "leave", "bend"].includes(hd?.part)) return false;
+    if (!["land", "leave", "bend", "bow", "place"].includes(hd?.part)) return false;
     store.update("Line back in place", (doc) => {
       const c = store.container(doc).find((it) => it.id === g.id).callout;
-      if (hd.part === "bend") for (const k of ["bend", "opening", "shift"]) delete c.lines[k];
+      if (hd.part === "place") delete c.to.place;
+      else if (hd.part === "bow") { for (const k of ["lean", "way", "stub"]) delete c.lines[k]; if (c.lines.shape === "bent") c.lines.angle ??= ANGLES[1]; else c.lines.bow = 0.18; }
+      else if (hd.part === "bend") for (const k of ["bend", "opening", "shift"]) delete c.lines[k];
       else {
         const list = [...(c.lines[hd.part] || [null, null])];
         list[hd.k] = null;

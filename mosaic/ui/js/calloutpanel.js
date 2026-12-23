@@ -1,12 +1,14 @@
 // The Callout panel (Properties, under the tabs): everything a selected callout has, or the one being
 // edited inside. Its changes go through app.editCallout, which marks the key as the one to draw from.
-import { FADE, KINDS, LEGS, LINE, calloutState, copyable, isZoom, marksFor, mayCopy, partOf } from "./callout.js";
+import { FADE, KINDS, LEGS, LINE, calloutState, copyable, isLeader, isZoom, marksFor, mayCopy, partOf } from "./callout.js";
 import * as geo from "./calloutgeom.js";
+import { ANGLES, BOW } from "./calloutlead.js";
+import { mayTakeIn } from "./calloutleader.js";
 import { isArea } from "./callouttool.js";
 import { areaName } from "./calloutzoom.js";
 import { ROUND_MAX, ROUND_START } from "./fuse.js";
-import { DASHES, button, checkField, colorField, inspector, numField, pictureField, row, section, selectField, tip } from "./inspector.js";
-import { dashPicture, fillPicture, framePicture, flarePicture, zoomKindPicture, zoomShapePicture } from "./pictures.js";
+import { DASHES, HEADS, SIZES, button, checkField, colorField, inspector, numField, pictureField, row, section, selectField, tip } from "./inspector.js";
+import { dashPicture, fillPicture, framePicture, flarePicture, headPicture, leaderPicture, zoomKindPicture, zoomShapePicture } from "./pictures.js";
 import { store } from "./store.js";
 import { linked } from "./swatches.js";
 import { clone, fmt, h, itemLabel, luminance, parseHex } from "./util.js";
@@ -36,23 +38,25 @@ export function calloutSection(app) {
   const g = app.calloutNow();
   if (!g) return null;
   const c = g.callout, find = (id) => store.item(id), state = calloutState(g, find), edit = (label, fn) => app.editCallout(label, fn);
-  const kids = [tip(pictureField("Kind", c.kind, KINDS.map(([value, name]) => ({ value, label: name, picture: () => (value === "flare" ? flarePicture(c.lines.shape) : zoomKindPicture(value === "zoombox" ? "rect" : "circle")) })),
-    (v) => app.calloutKind(v)), "Kind", "Lines that flare out from one place to a frame round others, or a box or circle round an area of a picture joined to a frame for more of it. Changed, the callout goes from and to the same places and keeps its looks")];
+  const kids = [tip(pictureField("Kind", c.kind, KINDS.map(([value, name]) => ({ value, label: name, picture: () => (value === "leader" ? leaderPicture(isLeader(c.kind) ? c.lines.shape : "curved") : value === "flare" ? flarePicture(c.lines.shape) : zoomKindPicture(value === "zoombox" ? "rect" : "circle")) })),
+    (v) => app.calloutKind(v)), "Kind", "Lines that flare out from one place to a frame round others; a box or circle round an area of a picture joined to a frame for more of it; or one line from what it points at to a label. Changed, the callout goes from and to the same places and keeps its looks")];
   if (state.missing) kids.push(h("p", { class: "hint why" }, "What it started from has gone, so it starts from where that was. Drag its round handle onto something else."));
+  else if (!state.ok && isLeader(c.kind)) kids.push(h("p", { class: "hint why" }, "What it points at is in its label, so there’s no room for the line. Move one of them, or drag the round handle to the place it should point at."));
   else if (!state.ok && isZoom(c.kind)) kids.push(h("p", { class: "hint why" }, "One of its ends is inside the other, so no lines go between them. Move the frame away from where it starts."));
   else if (!state.ok) kids.push(h("p", { class: "hint why" }, "Its two ends overlap, so there’s no room for the lines. Move the frame away from where it starts."));
-  kids.push(from(app, g, state, edit), frame(app, g, edit), lines(app, g, state, edit), between(app, g, edit));
+  if (isLeader(c.kind)) kids.push(from(app, g, state, edit), label(app, g, state, edit), leader(app, g, state, edit));
+  else kids.push(from(app, g, state, edit), frame(app, g, edit), lines(app, g, state, edit), between(app, g, edit));
   if (partOf(g, "open")) kids.push(joins(g, edit));
   kids.push(h("div", { class: "button-row" },
     tip(button("Ungroup", () => app.run("ungroup"), "Ungroup"), "Ungroup", "Takes the callout apart into ordinary objects that look the same. They no longer follow anything"),
-    tip(button("Make permanent", () => app.run("fusePermanent"), "Make permanent"), "Make permanent", "Takes the callout apart, with the lines and the frame merged into one ordinary shape")));
+    isLeader(c.kind) ? tip(button("Match the page’s leaders", () => app.matchLeaders(), "Match leaders"), "Match leaders", "Gives every other leader line on this page this one’s line, ends, bend and label look. Each keeps its words and what it points at") : tip(button("Make permanent", () => app.run("fusePermanent"), "Make permanent"), "Make permanent", "Takes the callout apart, with the lines and the frame merged into one ordinary shape")));
   const panel = section("Callout", kids);
   panel.classList.add("callout-section");
   return panel;
 }
 
 function from(app, g, { end, missing }, edit) {
-  const { kind, from: f } = g.callout, zoom = isZoom(kind), on = f.on.map((id) => store.item(id)).filter(Boolean), one = on.length === 1 ? on[0] : null, kids = [];
+  const { kind, from: f } = g.callout, zoom = isZoom(kind), one1 = isLeader(kind), on = f.on.map((id) => store.item(id)).filter(Boolean), one = on.length === 1 ? on[0] : null, kids = [];
   const what = !on.length ? "A place on the page" : one ? itemLabel(one, store.doc) : `${on.length} objects`;
   kids.push(h("p", { class: "hint callout-on" }, what));
   if (one && !missing && zoom) {
@@ -71,11 +75,12 @@ function from(app, g, { end, missing }, edit) {
         "Area corners", "How round the area’s corners are, from square at 0% to as round as they go at 100%"));
     }
   }
-  const marks = marksFor(end);
-  kids.push(row(tip(selectField("Mark", f.mark || "none", marks.map((m) => [m, MARKS[m]]), (v) => edit("Callout’s mark", (k) => { k.from.mark = v; })),
+  const marks = marksFor(end, kind), gap = tip(numField(one1 ? "Gap at the point" : "Gap", f.gap || 0, "pt", (v) => edit("Callout’s gap", (k) => { if (v > 0) k.from.gap = v; else delete k.from.gap; }), { min: 0, step: 0.5 }),
+    one1 ? "Gap at the point" : "Gap", one1 ? "Space left between what it points at and the line’s end" : "Space left between what it starts from and the lines");
+  if (marks.length < 2) kids.push(gap);
+  else kids.push(row(tip(selectField("Mark", f.mark || "none", marks.map((m) => [m, MARKS[m]]), (v) => edit("Callout’s mark", (k) => { k.from.mark = v; })),
     "Mark", end.k === "point" ? "What’s drawn on the point it starts from" : "What’s drawn where it starts: an outline round it, or a bracket or two ticks on the side the lines leave"),
-  tip(numField("Gap", f.gap || 0, "pt", (v) => edit("Callout’s gap", (k) => { if (v > 0) k.from.gap = v; else delete k.from.gap; }), { min: 0, step: 0.5 }),
-    "Gap", "Space left between what it starts from and the lines")));
+  gap));
   if (["bracket", "ticks"].includes(f.mark)) {
     kids.push(tip(numField(f.mark === "ticks" ? "Tick length" : "Bracket ends", f.legs || LEGS, "pt", (v) => edit("Mark’s length", (k) => { k.from.legs = hold(v, 0.25, 72); }), { min: 0.25, step: 0.5 }),
       "Length", "How long the ticks, or the bracket’s two ends, are"));
@@ -92,8 +97,65 @@ function from(app, g, { end, missing }, edit) {
     })), "Mark has its own line", "Off: the outline round where it starts has the same line as the lines"));
     if (own) kids.push(...lineFields(g, [mark], "Mark", edit));
   }
+  if (one1) return part("Points at", ...kids);
   kids.push(h("div", { class: "button-row" }, tip(button("Swap ends", () => app.swapCallout(), "Swap ends"), "Swap ends", "The callout goes the other way: from what it framed, to a frame round what it started from")));
   return part("Starts from", ...kids);
+}
+
+// A leader's label: whose it is, and how the line meets it
+function label(app, g, { label: it, lost, t, gap, b, ok }, edit) {
+  const { to } = g.callout, own = !!partOf(g, "label"), kids = [];
+  kids.push(h("p", { class: "hint callout-on" }, lost ? "Its label has gone. Drag the line’s end onto another, or add one." : !it ? "A place on the page" : own ? "Its own label. Double-click it to type" : itemLabel(it, store.doc)));
+  if (!it) kids.push(h("div", { class: "button-row" }, tip(button("Add a label", () => app.addLeaderLabel(), "Add a label"), "Add a label", "A text box where the line ends, ready to type in")));
+  else if (own || (mayTakeIn(it) && !to.spot)) {
+    kids.push(tip(checkField("Label moves with the line", own, (v) => app.leaderLabel(v)), "Label moves with the line",
+      "On: the label is part of the leader, so they move, copy and delete together. Off: it’s an object of its own, which the line follows"));
+  }
+  if (t.k !== "point") {
+    kids.push(tip(numField("Gap at the label", gap, "pt", (v) => edit("Gap at the label", (k) => { k.to.gap = Math.max(v, 0); }), { min: 0, step: 0.5 }),
+      "Gap at the label", "Space left between the line and the label’s letters, or the edge of its box or picture"));
+    kids.push(tip(selectField("Leaves from", to.place && ok && b.hand ? "hand" : to.near ? "near" : "middle", [["middle", "Middle of a side"], ["near", "Nearest place"], ...(to.place ? [["hand", "Where you put it"]] : [])],
+      (v) => { if (v !== "hand") edit("Where the line leaves its label", (k) => { delete k.to.place; if (v === "near") k.to.near = true; else delete k.to.near; }); }),
+    "Leaves from", "The middle of the label’s side that faces what it points at, or the place on that side nearest to it. Drag the diamond at the line’s end to put it anywhere round the label; double-click it to put it back"));
+  }
+  return part("Label", ...kids);
+}
+// A leader's line: its way, its ends and its look
+function leader(app, g, { ok, b }, edit) {
+  const { lines: l } = g.callout, shape = l.shape || "straight", it = partOf(g, "line1"), kids = [];
+  kids.push(tip(pictureField("Line", shape, [["straight", "Straight"], ["bent", "With an elbow"], ["curved", "Curved"]].map(([value, name]) => ({ value, label: name, picture: () => leaderPicture(value) })),
+    (v) => edit("Leader’s line", (k) => { k.lines.shape = v; })), "Line", "Straight from the point to the label, with one elbow, or curved"));
+  if (shape === "bent") {
+    const free = !Number.isFinite(l.angle) && Number.isFinite(l.stub), angle = free ? "hand" : String(l.angle ?? 45);
+    kids.push(tip(selectField("Elbow", angle, [...ANGLES.map((a) => [String(a), `${a}°`]), ["hand", "Any angle"]], (v) => edit("Leader’s elbow", (k) => {
+      delete k.lines.angle;
+      delete k.lines.stub;
+      if (v === "hand") k.lines.stub = Math.max(ok ? Math.hypot(b.handle[0] - b.to[0], b.handle[1] - b.to[1]) : 10, 2); else k.lines.angle = +v;
+    })), "Elbow", "How far the line turns at its elbow, after it comes straight out of the label. Dragging the elbow pulls onto these angles; hold ⌘ (Ctrl on Windows) for any other"));
+    if (free) kids.push(tip(numField("Straight part", l.stub, "pt", (v) => edit("Leader’s elbow", (k) => { k.lines.stub = Math.max(v, 0); }), { min: 0, step: 1 }), "Straight part", "How far straight out of the label the line goes before its elbow"));
+    if (ok && !b.fits) kids.push(h("p", { class: "hint" }, "There’s no room for this angle here, so the line goes straight."));
+  }
+  if (shape === "curved") {
+    kids.push(tip(numField("Curve", ((l.bow ?? 0.18) / BOW) * 100, "%", (v) => edit("Leader’s curve", (k) => { k.lines.bow = Math.round(((hold(v, 0, 100) * BOW) / 100) * 1e5) / 1e5; }), { min: 0, max: 100, step: 5 }),
+      "Curve", "How strongly the line curves: 0% is straight. Drag the diamond on the line to change it on the page, across the line to curve it the other way"));
+    if (ok && !b.fits) kids.push(h("p", { class: "hint" }, "Curved this much it would run over its label, so it curves less."));
+    kids.push(h("div", { class: "button-row" }, tip(button("Curve the other way", () => edit("Curve the other way", (k) => { k.lines.way = -(k.lines.way || k.way || 1); }), "Curve the other way"), "Curve the other way", "Turns the curve over to the other side of the line’s ends")));
+  }
+  if (["lean", "way"].some((k) => l[k] !== undefined)) {
+    kids.push(h("div", { class: "button-row" }, tip(button("Put the line back", () => edit("Line back in place", (k) => { for (const x of ["lean", "way"]) delete k.lines[x]; }), "Put the line back"),
+      "Put the line back", "An even curve again, to whichever side keeps it off its label")));
+  }
+  if (!it) return part("Line", ...kids);
+  const set = (text, fn) => edit(text, (k, now) => fn(partOf(now, "line1")));
+  for (const [key, name] of [["arrow_start", "At the point"], ["arrow_end", "At the label"]]) {
+    const head = it[key];
+    kids.push(row(tip(pictureField(name, head?.type || "none", HEADS.map(([value, words]) => ({ value, label: value === "oval" ? "Dot" : words, picture: () => headPicture(it, key, value, head?.w || "med") })),
+      (v) => set("Leader’s end", (x) => { x[key] = v === "none" ? null : { ...(x[key] || {}), type: v, w: x[key]?.w || "xs", len: x[key]?.len || "xs" }; })), name, "What the line’s end has: an arrowhead, a dot or nothing"),
+    tip(pictureField(key === "arrow_start" ? "Point size" : "Label end size", head?.w || "xs", SIZES.map(([value, words]) => ({ value, label: words, picture: () => headPicture(it, key, head?.type || "triangle", value) })),
+      (v) => set("Leader’s end size", (x) => { if (x[key]) x[key] = { ...x[key], w: v, len: v }; }), { disabled: head ? null : "Choose an end first" }), "Size", "How large the arrowhead or dot is")));
+  }
+  kids.push(...lineFields(g, [it], "Line", edit));
+  return part("Line", ...kids);
 }
 
 function frame(app, g, edit) {

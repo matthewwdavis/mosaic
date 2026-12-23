@@ -10,7 +10,7 @@ import { finishEdits } from "./symbols.js";
 import { fitFreehand, moveHandle, moveNode, nearestOn, ringsOf, segments, splitAt, toLocal, toPageOf, toggleSmooth, writeRings } from "./pen.js";
 import { barPreview, beside, followScaleBars, gapEdge, gapHandleAt, keepBar, measuredText, sourceToPage } from "./scalebar.js";
 import { ZOOM_ROUNDING, followZooms, noteZooms } from "./zoom.js";
-import { calloutsIn, carryCallout, followCallouts, isCallout, isZoom } from "./callout.js";
+import { calloutsIn, carryCallout, followCallouts, isCallout, isLeader, isZoom, labelOf, partOf } from "./callout.js";
 import { calloutTool } from "./callouttool.js";
 import { followLifted, isLifted, isPlot, lift, noteLifted, plotTexts, plotTextsNow, quadOnPage, remapCopies, shownVariants, textAt } from "./liftedtext.js";
 import { across, bracketGapEdge, bracketStroke, keepBar as keepBracketBar, labelLook, labelRoom, plainOf, setPlainLabel, syncLabels, trimRuns,
@@ -720,13 +720,18 @@ export const canvas = {
       evenOdd: r.outline.even_odd, reach: r.outline.reach || 0 } : null;
     // (a merged outline just drawn takes the place of its objects' own drawings)
     if (it.fused && r.svg) for (const c of it.items) this.els.get(c.id)?.g.classList.add("fused-part");
-    const before = JSON.stringify(e.sites || null);
+    const before = JSON.stringify(e.sites || null), letters = JSON.stringify(e.words || null);
+    e.words = r.words || null;
     e.sites = r.sites || null;
     // Changed again while the engine drew it: drawn again as it is now (7 Dec 2026: two quick
     // changes to a text, say Bold on and off, left the first one drawn until something else changed)
     const now = this.pending.get(it.id) || (it.fused ? this.fusedNow(findDeep(store.items(), it.group)) : findDeep(store.items(), it.id));
     if (now && this.geomKey(now)[0] !== gk) this.pending.set(it.id, now);
     else this.pending.delete(it.id);
+    // Where its letters are has changed: a leader line to them goes there
+    if (e.words && JSON.stringify(e.words) !== letters && calloutsIn(store.items()).some((g) => isLeader(g) && labelOf(g, (id) => store.item(id))?.id === it.id)) {
+      queueMicrotask(() => { store.silent(() => {}); store.emit("doc", {}); });
+    }
     // Exact connection points just arrived: attached lines take them up
     if (JSON.stringify(e.sites) !== before && this.linkedTo(it.fused ? it.group : it.id)) queueMicrotask(() => { store.silent(() => {}); store.emit("doc", {}); });
     return true;
@@ -1563,7 +1568,9 @@ export const canvas = {
       textAt(hit, p, prefer).then((t) => (t ? lift(hit, t, (id) => this.startEdit(id)) : this.startCrop(hit.id)));
       return;
     }
-    if (hit.type === "group") this.enterGroup(hit.id);
+    const label = isLeader(hit) ? partOf(hit, "label") : null;
+    if (label && this.hits(label, p, 4 / this.k)) this.startEdit(label.id);   // (a leader's own label: its words)
+    else if (hit.type === "group") this.enterGroup(hit.id);
     else if (hit.type === "symbol") this.onEditSymbol?.(hit.id);
     else if (hit.equation) this.onEditEquation?.(hit.id);
     else if (hit.type === "picture") this.startCrop(hit.id);
@@ -2641,7 +2648,7 @@ export const canvas = {
     followScaleBars(items, doc.assets);   // scale bars keep their length and place on their pictures
     syncLabels(items);                    // brackets' labels as their letters; quick-sets changed by hand let go
     followLabels(items);                  // panel labels go with their panels
-    followCallouts(items);                // callouts go from their source to round their panels (callout.js)
+    followCallouts(items, (id) => this.els.get(id)?.words);   // callouts go from their source to round their panels (callout.js)
     for (const p of doc.pages) if (p.items !== items && calloutsIn(p.items).some((g) => g.callout.moved)) followCallouts(p.items);   // (a page moved while it wasn't shown)
     const lines = allLines(items).filter((l) => l.start_link || l.end_link);
     for (let pass = 0; pass < 3 && lines.length; pass++) {   // a few rounds for lines attached to lines
@@ -2897,7 +2904,7 @@ export const canvas = {
   placeDefault() {
     if (this.tool === "fill") return announce("Click inside an area that lines and shapes enclose to fill it");
     if (this.tool === "callout" && this.calloutFrom && isZoom(this.calloutKind)) return this.makeCalloutTo(this.calloutFrom, this.calloutBeside(this.calloutFrom));
-    if (this.tool === "callout") return announce(this.calloutHow !== "point" ? "Drag round the area to show more of first" : "Click what the callout starts from, then what it goes to; or select them all and choose Make callout");
+    if (this.tool === "callout") return announce(this.calloutHow === "leader" ? "Click what the leader points at, then where its label goes" : this.calloutHow !== "point" ? "Drag round the area to show more of first" : "Click what the callout starts from, then what it goes to; or select them all and choose Make callout");
     if (this.tool === "scalebar") {
       const id = this.scaleBarTarget();
       if (!id) return announce("Click a picture first, then drag across it to draw its scale bar");
@@ -3538,10 +3545,12 @@ export const canvas = {
       }
       const empty = paragraphs.every((p) => p.runs.every((r) => !r.t.trim()));
       if (empty && it.textbox) {
+        const inLeader = store.scopeItems().find((g) => isLeader(g) && partOf(g, "label")?.id === ed.id);   // (its line stays, to a place)
         store.update(ed.isNew ? "Add text" : "Delete text", (doc) => {
-          const items = store.container(doc);
+          const items = inLeader ? store.item(inLeader.id).items : store.container(doc);
           items.splice(items.findIndex((i) => i.id === ed.id), 1);
-        }, { select: [] });
+        }, { select: inLeader ? [inLeader.id] : [] });
+        if (inLeader) announce("A line with no label. Drag its end onto one, or add one in the Callout panel");
         return;
       }
       const after = { ...it.text, paragraphs };
@@ -4073,6 +4082,8 @@ export function scaleLooks(it, k) {
     it.items.forEach((c) => scaleLooks(c, k));
     if (it.fuse_round) it.fuse_round = by(it.fuse_round);   // (the corners of its fused outline)
     for (const key of ["gap", "legs"]) if (it.callout?.from[key]) it.callout.from[key] = by(it.callout.from[key]);
+    if (it.callout?.to.gap) it.callout.to.gap = by(it.callout.to.gap);
+    if (it.callout?.lines.stub) it.callout.lines.stub = by(it.callout.lines.stub);
     return;
   }
   const times = (o, key) => { if (o && typeof o[key] === "number") o[key] = by(o[key]); };

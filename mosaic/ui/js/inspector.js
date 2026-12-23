@@ -43,10 +43,10 @@ export const fileOf = (a) => a?.variants[a.primary]?.src || a?.variants[a.primar
 export const DASHES = [["solid", "Solid"], ["sysDot", "Round dot"], ["sysDash", "Short dash"], ["dash", "Dash"],
   ["dashDot", "Dash dot"], ["lgDash", "Long dash"], ["lgDashDot", "Long dash dot"], ["lgDashDotDot", "Long dash dot dot"],
   ["dot", "Dot"]];
-const HEADS = [["none", "None"], ["triangle", "Triangle"], ["stealth", "Stealth"], ["arrow", "Open arrow"],
+export const HEADS = [["none", "None"], ["triangle", "Triangle"], ["stealth", "Stealth"], ["arrow", "Open arrow"],
   ["oval", "Circle"], ["diamond", "Diamond"], ["bar", "Bar (inhibition)"], ["half", "Half arrow"], ["open_circle", "Open circle"],
   ["open_triangle", "Open triangle"]];
-const SIZES = [["xs", "Extra small"], ["sm", "Small"], ["med", "Medium"], ["lg", "Large"], ["xl", "Extra large"]];
+export const SIZES = [["xs", "Extra small"], ["sm", "Small"], ["med", "Medium"], ["lg", "Large"], ["xl", "Extra large"]];
 const KIND_NAMES = { photo: "a photo", combination: "a photo with text or lines", line_art: "line art" };   // picturekind.py
 // Symbols for the Text tab, with names for screen readers
 const SYMBOLS = [["µ", "micro"], ["°", "degree"], ["±", "plus or minus"], ["×", "times"], ["÷", "divided by"], ["−", "minus"],

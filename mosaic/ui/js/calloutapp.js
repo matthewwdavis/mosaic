@@ -1,8 +1,9 @@
 // What the commands and the Callout panel do to callouts (methods of the app).
 import { rpc } from "./api.js";
 import { allRegions, canvas, detachRegion, findDeep, idsWithin } from "./canvas.js";
-import { PLAIN, areaAt, calloutState, copyable, dissolve, fitMargins, isCallout, isThin, isZoom, joinOf, lookOf, marksFor, newCallout, ownMatrix, placeCallout, plainLook, radiusOf } from "./callout.js";
+import { PLAIN, areaAt, calloutState, copyable, dissolve, fitMargins, calloutsIn, isCallout, isLeader, isThin, isZoom, joinOf, lookOf, marksFor, newCallout, ownMatrix, partOf, placeCallout, placeOnItem, plainLook, radiusOf, wearLook } from "./callout.js";
 import { takeOver } from "./calloutadopt.js";
+import { fromLeader, labelAndTarget, labelAt, labelIn, labelOut, toLeader } from "./calloutleader.js";
 import { adoptCallouts, areaOf, calloutFromInset, insetsAmong, kindOf, whyNot } from "./calloutzoom.js";
 import { isArea, isFrame, levels } from "./callouttool.js";
 import * as geo from "./calloutgeom.js";
@@ -42,12 +43,13 @@ export const calloutActions = {
   // (one to a bracket has no frame because of what it goes to: the next one's frame looks like the last there was)
   keepCalloutLook(g) {
     const look = lookOf(g), { kind, to } = g.callout, on = to.on.map((id) => findDeep(store.items(), id)).filter(Boolean);
-    if (to.show === false && on.length && on.every(isThin)) look.to = this.calloutLook(kind).to;
+    if (kind !== "leader" && to.show === false && on.length && on.every(isThin)) look.to = this.calloutLook(kind).to;
     this.rememberUi({ callout_looks: { ...(this.prefs.callout_looks || {}), [kind]: look } });
   },
 
   // From the tool: from what, to what ({on}, {frame} or {adopt: an empty frame's id})
   addCallout({ from, to, kind = "flare" }) {
+    if (isLeader(kind)) return this.addLeader(from, to);
     let look = this.calloutLook(kind), gone = null;
     if (to.adopt) {   // (a frame already round something: it becomes the callout's, looking as it did)
       const f = store.item(to.adopt), b = itemBBox(f), scope = store.scopeItems();
@@ -71,6 +73,40 @@ export const calloutActions = {
     return g.id;
   },
 
+  // A leader from what it points at to {on: [an object]} or {at: a place, for a label to type in there}
+  addLeader(from, to) {
+    const look = this.calloutLook("leader"), end = canvas.calloutEnd(from), label = to.at ? labelAt(to.at, end, look, canvas.defaults?.text) : null;
+    const g = newCallout({ kind: "leader", from, to: label ? { label } : to }, look);
+    inspector.toCallout = true;
+    store.update("Leader line", (doc) => placeCallout(store.container(doc), g), { select: [g.id] });
+    this.keepCalloutLook(store.item(g.id));
+    const { ok } = calloutState(store.item(g.id), (id) => store.item(id));
+    announce(`Added a leader line ${label ? "with a label: type its words" : `to ${itemLabel(store.item(to.on[0]), store.doc)}`}${ok ? "" : "; move its label off what it points at to see the line"}`);
+    if (label) setTimeout(() => { if (store.item(label.id)) canvas.startEdit(label.id, true); }, 30);
+    return g.id;
+  },
+  // Every leader on the page made to look as this one does (what they point at, and their words, as they are)
+  matchLeaders() {
+    const g = this.calloutNow(), look = lookOf(g), others = calloutsIn(store.items()).filter((x) => x !== g && isLeader(x)).map((x) => x.id);
+    if (!others.length) return announce("There’s no other leader line on this page");
+    store.update("Match leaders", (doc) => { for (const x of calloutsIn(doc.pages[store.pageIndex].items)) if (others.includes(x.id)) wearLook(x, look); });
+    announce(`${plural(others.length, "other leader line")} on this page ${others.length === 1 ? "looks" : "look"} like this one now`);
+  },
+  // Its label its own (it moves with the line, and is copied and deleted with it), or an object of the page's
+  leaderLabel(own) {
+    this.editCallout(own ? "Label is the leader’s" : "Label by itself", (k, it, doc) => { const items = doc.pages[store.pageIndex].items; if (own) labelIn(it, items); else labelOut(it, items); });
+  },
+  // A label to type in, for a leader that has none, where its line ends
+  addLeaderLabel() {
+    const g = this.calloutNow(), { b, end } = calloutState(g, (id) => store.item(id)), [x, y, w, h] = g.callout.to.frame, label = labelAt(b.ok ? b.to : [x + w / 2, y + h / 2], end, lookOf(g), canvas.defaults?.text);
+    this.editCallout("Add label", (k, it) => {
+      it.items.push(Object.assign(label, { part: "label" }));
+      for (const key of ["place", "words", "gap", "spot"]) delete k.to[key];
+      Object.assign(k.to, { on: [], label: true, frame: [...label.frame], rot: 0 });
+    });
+    setTimeout(() => { if (store.item(label.id)) canvas.startEdit(label.id, true); }, 30);
+  },
+
   // Make Callout: the callout drawn by hand among the selected objects as one that follows what it joins,
   // or a new one from the smallest of them to the rest; with one object selected, from that to the next click
   async makeCallout() {
@@ -80,6 +116,13 @@ export const calloutActions = {
     const taken = this.takeOver(sel);
     if (taken) return taken;
     if (sel.length === 1) return canvas.startCallout("point", { on: [sel[0].id] });
+    // Text and one other thing: a leader from that to the text
+    const two = labelAndTarget(sel);
+    if (two) {
+      const whole = { on: [two.target.id] }, mid = [0, 1].map((i) => (itemBBox(two.target)[i] + itemBBox(two.target)[i + 2]) / 2);
+      const { ok } = calloutState(newCallout({ kind: "leader", from: whole, to: { on: [two.label.id] } }), (id) => store.item(id));
+      return this.addLeader(ok ? whole : { ...whole, at: placeOnItem(two.target, mid) }, { on: [two.label.id] });   // (over what it points at: from its middle)
+    }
     const area = (it) => { const b = itemBBox(it); return (b[2] - b[0]) * (b[3] - b[1]); };
     const small = sel.filter(isThin), from = small.length && small.length < sel.length ? small : [[...sel].sort((a, b) => area(a) - area(b))[0]];
     const rest = sel.filter((it) => !from.includes(it)), frame = rest.find((it) => isFrame(it) && rest.every((o) => o === it || within(itemBBox(o), itemBBox(it))));
@@ -88,14 +131,14 @@ export const calloutActions = {
   // Callouts drawn by hand among objects, each as one live callout in the same place that looks the same;
   // null if there's none
   takeOver(sel) {
-    const ids = new Set(sel.map((it) => it.id));
-    if (!adoptCallouts(store.items(), ids).length) return null;
+    const ids = new Set(sel.map((it) => it.id)), words = (id) => canvas.els.get(id)?.words;
+    if (!adoptCallouts(store.items(), ids, words).length) return null;
     const scope = [...store.scope];
     let got = null;
     inspector.toCallout = true;
     store.update("Make callout", (doc) => {
       const items = doc.pages[store.pageIndex].items;
-      got = takeOver(items, adoptCallouts(items, ids));
+      got = takeOver(items, adoptCallouts(items, ids, words));
       // An area fill that followed one of the lines keeps its area
       for (const it of allRegions(items)) if ((it.region?.items || []).some((id) => got.gone.has(id))) detachRegion(it, canvas.els.get(it.id)?.regionPath);
     });
@@ -157,17 +200,24 @@ export const calloutActions = {
     const g = this.calloutNow(), c = g.callout, was = c.kind;
     if (kind === was) return;
     const { end } = calloutState(g, (id) => store.item(id)), area = isArea(c.from), round = kind === "zoomcircle";
-    this.editCallout("Kind of callout", (k) => {
+    let said = "";
+    this.editCallout("Kind of callout", (k, it, doc) => {
+      const items = doc.pages[store.pageIndex].items;
       k.kind = kind;
+      if (isLeader(kind) || isLeader(was)) {   // (its label framed, or what was framed its label)
+        said = isLeader(kind) ? toLeader(it, items, this.calloutLook("leader"), canvas.defaults?.text) : fromLeader(it, items, this.calloutLook(kind));
+        if (isLeader(kind)) { if (!["none", "outline"].includes(k.from.mark) || end.k === "point") k.from.mark = "none"; delete k.from.legs; delete k.from.shape; return; }
+      }
       delete k.lines.leave;
       delete k.lines.land;
       delete k.from.shape;
-      if (!isZoom(kind)) { if (k.from.mark === "outline") k.from.mark = "none"; delete k.to.copy; return; }
+      if (!isZoom(kind)) { if (k.from.mark === "outline" && isZoom(was)) k.from.mark = "none"; delete k.to.copy; return; }
       if (["none", "dot", "ring"].includes(k.from.mark || "none")) k.from.mark = "outline";
       if (end.k === "point") this.setArea(k, round ? "circle" : "rect", geo.box([end.c[0] - 12, end.c[1] - 12, 24, 24]));
       else if (area && (end.k === "oval") !== round) this.setArea(k, round ? "circle" : "rect", end);
       else if (!area && round) k.from.shape = "oval";   // (round all of what it starts from)
     });
+    if (said) announce(said);
   },
   // The area a callout (its key, k) starts from as one of the tool's: a box, a rounded one, an ellipse or a circle,
   // where `end` is on the page and as large
@@ -212,7 +262,8 @@ export const calloutActions = {
       if (how === "all" && k.kind === "zoomcircle") k.from.shape = "oval"; else delete k.from.shape;
       if (how === "all") delete k.to.copy;
       k.from.at = how === "all" ? null : how === "point" ? { k: "point", p: [u, v] } : { k: how, b: [u - size[0] / pt[0], v - size[1] / pt[1], u + size[0] / pt[0], v + size[1] / pt[1]] };
-      if (!marksFor({ k: how === "point" ? "point" : "box" }).includes(k.from.mark)) k.from.mark = "none";
+      if (!marksFor({ k: how === "point" ? "point" : "box" }, k.kind).includes(k.from.mark)) k.from.mark = "none";
+      if (isLeader(k.kind) && (how === "box" || how === "oval")) k.from.mark = "outline";   // (one line to an area: that has to show)
       delete k.lines.leave;
     });
   },

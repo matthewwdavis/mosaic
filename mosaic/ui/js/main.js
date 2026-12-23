@@ -3432,6 +3432,8 @@ app.commands = {
     () => canvas.startZoom("circle"), null, null, "Circle"),
   toolCallout: cmd("Callout: drag from what it starts from to what it frames, for lines that flare out to a frame", () => canvas.startCallout(),
     "C", (e) => plain(e) && !e.shiftKey && e.key.toLowerCase() === "c", "Callout"),
+  toolLeader: cmd("Leader line: drag from what it points at to where its label goes, then type the label", () => canvas.startCallout("leader"),
+    `${S}C`, (e) => plain(e) && e.shiftKey && e.key.toLowerCase() === "c", "Leader line"),
   toolCalloutBox: cmd("Zoom callout from a box: drag a box round an area of a picture, then click where its frame goes, or a panel to frame", () => canvas.startCallout("rect"),
     null, null, "Zoom box and lines"),
   toolCalloutRound: cmd("Zoom callout from a rounded box: drag one round an area of a picture, then click where its frame goes, or a panel to frame", () => canvas.startCallout("round"),

@@ -35,9 +35,11 @@
 //           (a text box, a picture...); neither: a place on the page. frame, rot: where that is, or was; words:
 //           how far in from the frame its letters are, for one with no line or fill, whose line goes to the
 //           letters; gap: points left before it (unset: a little for letters, none for anything else); place:
-//           [side, share], where the line leaves it, set by hand; near: from the side's nearest place, not its middle
+//           [side, share], where the line leaves it, set by hand; near: from the side's nearest place, not its middle;
+//           spot: the place on the object the line ends at, instead (as from's at)
 //   lines   shape; angle, or stub (a bent one's: how far straight out of the label it goes first, pt); bow, lean,
 //           way (a curved one's; way only when the user chose the side)
+//   framed  the frame it had as another kind, for going back to that
 //   side, way  the label's side it leaves and the way it curves now, kept while they do
 // Moved, a leader takes its own label along and still points where it did.
 //
@@ -319,13 +321,14 @@ function markOf(from, end, b, line) {
 
 export const hasWords = (it) => !!it?.text?.paragraphs?.some((p) => p.runs?.some((r) => r.t?.trim()));
 // Whether an object's letters are all there is to see of it, so a line goes to them, not to its box
-const onlyWords = (it) => it.type === "shape" && (it.textbox || hasWords(it)) && !(it.fill && (it.fill.opacity ?? 1) > 0) && !(it.stroke && (it.stroke.opacity ?? 1) > 0) && !it.outline;
+export const onlyWords = (it) => it.type === "shape" && (it.textbox || hasWords(it)) && !(it.fill && (it.fill.opacity ?? 1) > 0) && !(it.stroke && (it.stroke.opacity ?? 1) > 0) && !it.outline;
 // How far in a box's letters are, until the engine has said: the room its text leaves round them
-const roomIn = (it) => (it.text?.insets || [7.2, 3.6, 7.2, 3.6]).map((v, i) => Math.min(v, it.frame[2 + (i % 2)] / 2 - 0.5));
+export const roomIn = (it) => (it.text?.insets || [7.2, 3.6, 7.2, 3.6]).map((v, i) => Math.min(v, it.frame[2 + (i % 2)] / 2 - 0.5));
 // A leader's label, if it's an object: its own, or the one it goes to
 export const labelOf = (g, find) => partOf(g, "label") || (g.callout.to.on || []).map(find).find(Boolean) || null;
 // Where a leader's line goes to: {end (a geometry end), gap}
 function labelEnd(to, it) {
+  if (it && to.spot) return { end: geo.point(...apply(ownMatrix(it), ...to.spot.p)), gap: 0 };
   if (!it) {
     const [x, y, w, h] = to.frame, e = w > 0.01 && h > 0.01 ? wordsEnd(geo.box(to.frame, 0, to.rot || 0), to.words) : geo.point(x + w / 2, y + h / 2);
     return { end: e, gap: e.k === "point" ? 0 : to.gap ?? (to.words ? WORDS_GAP : 0) };
@@ -361,8 +364,8 @@ function drawLeader(g, find, words) {
   if (label) {
     const measured = onlyWords(label) ? words?.(label.id) : null, end = endOf(label);
     if (measured) to.words = measured.map(round); else if (!onlyWords(label)) delete to.words;
-    to.frame = (label.frame && label.type !== "group" ? [...label.frame] : geo.frameOf(end)).map(round);
-    to.rot = round(end.rot || 0);
+    to.frame = (to.spot ? [...labelEnd(to, label).end.c, 0, 0] : label.frame && label.type !== "group" ? [...label.frame] : geo.frameOf(end)).map(round);
+    to.rot = to.spot ? 0 : round(end.rot || 0);
   }
   const { ok, b, end } = leaderState(g, find);
   from.seen = { ...end, c: end.c.map(round), ...(end.k === "point" ? {} : { w: round(end.w), h: round(end.h), rot: round(end.rot || 0) }) };
@@ -642,7 +645,7 @@ export function newCallout({ from, to, kind = "flare" }, look = plainLook(kind))
     return { id: uid("it"), type: "group", name: "Callout", items: label ? [Object.assign(label, { part: "label", name: label.name || NAMES.label })] : [], callout: {
       kind,
       from: { on: from.on || [], at: from.at || null, ...l.from, mark: spot ? "none" : l.from.mark || "none", ...(from.seen ? { seen: from.seen } : {}) },
-      to: { on: label ? [] : to.on || [], ...(label ? { label: true } : {}), ...l.to, show: false, margin: [0, 0, 0, 0], frame: label ? [...label.frame] : at ? [...at, 0, 0] : [0, 0, 1, 1], rot: label?.rot || 0 },
+      to: { on: label ? [] : to.on || [], ...(label ? { label: true } : {}), ...(to.spot ? { spot: to.spot } : {}), ...l.to, show: false, margin: [0, 0, 0, 0], frame: label ? [...label.frame] : at ? [...at, 0, 0] : [0, 0, 1, 1], rot: label?.rot || 0 },
       lines: l.lines, area: { show: false }, kept: { ...l.parts, join: l.join } } };
   }
   const l = { ...plainLook(kind), ...clone(look), ...(to.bare ? { to: BARE } : {}) }, point = from.at ? from.at.k === "point" : from.on?.length ? false : from.seen?.k === "point";
@@ -660,9 +663,9 @@ export function newCallout({ from, to, kind = "flare" }, look = plainLook(kind))
 }
 
 // How a callout would be drawn among a page's objects, without putting it there: a copy of it, and its objects
-export function drawCopy(callout, items) {
+export function drawCopy(callout, items, words = null) {
   const g = clone(callout), byId = new Map([...listed(items)].map(([it]) => [it.id, it]));
-  const { fill } = draw(g, (id) => byId.get(id) || null, null);
+  const { fill } = draw(g, (id) => byId.get(id) || null, null, words);
   return { g, parts: [...(fill ? [fill] : []), ...g.items.flatMap((it) => (it.type === "group" ? it.items : [it]))] };
 }
 // Where a new callout goes among a list's objects: just over what it starts from (its lines show over a
@@ -670,6 +673,11 @@ export function drawCopy(callout, items) {
 // lowest panel it frames
 export function placeCallout(list, g) {
   const holds = (it, ids) => ids.includes(it.id) || (it.type === "group" && it.items.some((k) => holds(k, ids)));
+  if (isLeader(g)) {   // (over both of its ends)
+    const top = list.findLastIndex((it) => holds(it, [...g.callout.from.on, ...g.callout.to.on]));
+    list.splice(top >= 0 && g.callout.from.on.length ? top + 1 : list.length, 0, g);
+    return;
+  }
   const over = list.findLastIndex((it) => holds(it, g.callout.from.on)), under = list.findIndex((it) => holds(it, g.callout.to.on));
   list.splice(over >= 0 ? over + 1 : under >= 0 ? under : list.length, 0, g);
 }
