@@ -393,7 +393,10 @@ The author's choices are in brackets.
       when a drawing's taken over; brackets that pull onto a plot's ticks; Match for every kind
 - [x] The Zoom inset button gone (asked 2026-12-23): Callout ▾ > Zoom with enlarged copy does what it did in one drag, with how
       large it is typed, its lines shown or not, and a scale bar on it; zoom insets in older figures stay as they were
-- [ ] Title tabs joined to a frame
+- [x] Title tabs (asked 2026-12-23): small tabs with words on the edge of a frame, picture, callout frame or a frame made round a
+      group, in one outline with it or a box of their own; any number, on any side, outside, across or inside; dragged along,
+      round corners, off and back in order, resized and typed in on the page; ones drawn by hand taken over on request; a look
+      like the last one, Match and Paste style; shapes and text in PowerPoint
 - [ ] Release the above as the next version
 
 ## Acceptance test (test slide)

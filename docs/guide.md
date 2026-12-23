@@ -1259,6 +1259,78 @@ Everything else works as for other objects: copy a callout with what it joins an
 **Copy style** and **Paste style** give one callout another's look. In PowerPoint it arrives as shapes
 you can edit.
 
+## Title tabs
+
+A title tab is a small tab with words in it on the edge of a frame, such as "Wildtype" on the frame round a photo. The
+frame's line runs round both as one, and the tab stays where it is on the frame as that moves, turns or changes size.
+
+![Two plots in a frame with a title tab on its top edge, which is in hand: small squares and yellow diamonds round it on the page, and its settings in the properties](images/titletab.png)
+
+**Make one.** Select what it's for, then choose **Title tab** (in **▾** beside **Callout** on the Figure tab, in the
+right-click menu, or by command search), or tick **Title tab** in the properties, and type its words.
+
+- On a **rectangle, rounded rectangle or ellipse**, or a **callout's frame**, the tab goes on its edge.
+- On a **picture**, the tab goes on its border. A picture without a border gets a thin one, which goes again
+  with its last tab.
+- With **several objects** or a group selected, a frame is made round them with a tab on it. The frame follows them, with the
+  **Room inside** you set, until you move it by hand.
+- With **several frames** selected, each gets a tab.
+
+A new tab looks like the last one you made or changed. It goes in the middle of the top, or beside what's there already: it
+keeps clear of other tabs and of a panel's letter. If you delete all its words, the tab goes too.
+
+![Eight frames with title tabs: joined to a double line, tinted, with round joins and no line between, across the edge, inside, on the left side, a row of three, and one with a line of its own](images/tablooks.png)
+
+**On the page.** Click a tab to take it in hand. The frame stays selected, and what you do next is for the tab:
+
+| Do this | To |
+|---|---|
+| drag it | move it along its side, and past a corner onto the next side, its words turned to suit. It snaps to the ends and the middle of the side, and to the other tabs |
+| drag it past others in a row | change their order |
+| drag it off the frame | make it an ordinary text box |
+| hold **Option** (Alt) and drag it | make another one like it |
+| press the arrow keys | move it 1 pt along its side: with **Shift** 10 pt, with **Option** (Alt) 0.1 pt |
+| double-click it, or press **Enter** | type in it. It grows and shrinks with its words. **Escape** finishes |
+| drag the squares at its ends, or on its outer edge | leave more or less room round its words |
+| drag the diamond on its inner edge | set how far it goes across the frame's edge, or the gap between them |
+| drag the diamond at its corner | make its corners rounder or sharper |
+| double-click a square or a diamond | put that back as it was at first |
+| press **Delete** | delete that tab only |
+| press **Tab** | go to the frame's next tab |
+
+Hold **⌘** (Ctrl) as you drag to stop it snapping, or turn **Snap** off. **Escape** puts it back where it was. Each drag is
+one step to undo.
+
+**The Tab panel** has the same settings and the rest:
+
+- **Words**, their size and colour. The Text tab and the ribbon have everything else a text box has, such as italic and
+  subscript, and work on part of the words too.
+- **Place:** the side; whether it sits outside, across the edge or inside; how far along; how far it keeps **clear of corners**;
+  a gap; and on the left or right side, which way the words read.
+- **Size:** the room beside, above and below the words, and the corners, which can be **as the frame's**.
+- **Look:** **One outline with the frame** is what joins them. Clear it for a tab that lies over the frame as a box of its own, with
+  the frame's line or its own. **Line between** is the frame's edge drawn on under the tab: clear it and the tab opens into the
+  frame. **Round joins** rounds the two corners where they meet. The **Fill** is the frame's, a tint of the frame's line, a
+  colour of its own, or none.
+- **Spacing**, with several tabs on a side: each where it's put, **evenly along the side**, or **next to one another**, and **all as
+  wide as the widest** if you like.
+
+**Several alike.** **Match tabs** gives every other tab on the page this one's look; each keeps its words, its place and a
+fill colour of its own. **Copy style** and **Paste style** do the same for the ones you choose, and a tab copied and pasted onto
+another selected frame goes on the same place there.
+
+**A tab you drew yourself**, a small box on a frame's edge with words in it or over it, can become one of these. Select the frame, the
+box and the words (or a group of them, fused or not) and choose **Make title tab**. mosaic does it only where the live one
+looks the same, and only when you ask. A text box on a frame's edge works too, and gets the look of your last tab.
+
+**Taking it apart:** **Release tab** makes the tab an ordinary box or text box where it is. Clear **Title tab** and they all go,
+leaving the frame as it was. **Ungroup** gives you the outline and the tabs as ordinary shapes that look the same.
+
+Everything goes by the frame itself: aligning, sizes and [grid layouts](#align-and-distribute) line up the frames, and a grid
+leaves its gap between the tabs. A line's end attached to the frame stops at the tab if there's one there. In PowerPoint a
+frame with tabs is a group of shapes with its words as text. In a mosaic from before title tabs it's a group too: it looks the same, but
+the tabs don't follow the frame there.
+
 ## Dashes
 
 Choose a dash in the **Line** section (round dot, short dash, dash, dash-dot, long dash…).
@@ -1705,6 +1777,7 @@ objects are selected**).
   - Panels keep their sizes. Each column is as wide as its widest panel and each row as tall as
     its tallest, with each panel at the top left of its cell. The gaps start as the gaps between
     the panels as they lay, or 3 mm.
+  - Frames with [title tabs](#title-tabs) line up by the frames, and the gaps are left between the tabs.
   - It stays a grid: when a panel grows, shrinks or is replaced, the others move to make room.
     It moves as one, and attached panel labels go with their panels.
   - The last panel of a short last row reaches across the columns left, so a wide plot under a

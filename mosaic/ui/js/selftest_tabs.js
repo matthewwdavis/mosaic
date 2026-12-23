@@ -209,8 +209,8 @@ export async function tabChecks(app, h) {
     app.run("textItalic"); await settle();
     check(tab(0).text.paragraphs[0].runs.every((r) => r.italic), "italic", J(tab(0).text.paragraphs[0].runs));
     store.update("Raised", () => { tab(0).text.paragraphs[0].runs = [run("WT"), { ...run("-1"), baseline: 30 }]; }); await settle();
-    await set("Words", "WT-12 stem, root");
-    check(words(tab(0)) === "WT-12 stem, root" && tab(0).text.paragraphs[0].runs[0].t === "WT" && tab(0).text.paragraphs[0].runs[1].baseline === 30, "typed in the panel, the rest keeps its look", J(tab(0).text.paragraphs));
+    await set("Words", "WT-12 stem");
+    check(words(tab(0)) === "WT-12 stem" && tab(0).text.paragraphs[0].runs[0].t === "WT" && tab(0).text.paragraphs[0].runs[1].baseline === 30, "typed in the panel, the rest keeps its look", J(tab(0).text.paragraphs));
     { const w = tab(0).frame[2]; await set("Text size", "8"); check(tab(0).text.paragraphs[0].runs.every((r) => r.size === 8) && tab(0).frame[2] > w, "a text size, and the tab as big as that", J([w, tab(0).frame])); }
 
     // The frame moved, turned, resized and flipped: they stay with it

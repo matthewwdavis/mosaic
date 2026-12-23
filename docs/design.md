@@ -1043,6 +1043,32 @@ pre-export check says so.
   within 1.6 pt of its tip is the bracket's. Words are its label only if they're beside it in the same group, in no box of their own, and nothing
   lies between the two in the stack. Significance brackets (type `bracket`) are another thing (the author's choice) and are never taken.
   *PowerPoint:* a plain one is PowerPoint's own bracket; with an outline or even dashes it goes in as what it paints.
+- **Title tabs (2026-12-23, asked for by the author, who built each from a small box, its words and a fuse):** a frame with tabs is a
+  group with a `tabs` key: the frame (`part: "base"`), its tabs (shapes with their words and a `tab` key each) and the outline that goes round
+  them all (`part: "edge"`), which has the frame's line meanwhile. As for callouts, the keys say where things go and the objects how they
+  were last drawn, so exports, Check, History and an older mosaic have an ordinary group. `followTabs` (tabs.js, from
+  `canvas.followLinks`, before labels and callouts) places and draws them again after each change. A callout's tabs are in its own group, on its frame
+  or its opened outline (`withTabs` in callout.js), and wait in its key (`away`) while it has no frame.
+  *The defaults* are what twelve of his own look like: the middle of the top, standing on the edge, a line between tab and frame, corners of
+  0.8 pt, 2.7 pt beside the words, which sit 0.04 of their size above the middle, where they look centred.
+  *Geometry* (tabgeom.js, no page in it): a side of a box, turned or not, or of an ellipse, as a line to go along; a tab's feet are
+  where its sides meet the outline, round corners included. One outline is built directly, once round the frame by way of each tab, not by merging areas: so it's
+  a single closed path, its dashes run evenly, and Round joins is an arc that touches the edge and the tab's side. `tests/test_tabs.py` checks thousands of
+  random ones with shapely. The line between is a second stretch of the same path.
+  *One frame, a list of tabs.* Those on the same side at the same depth are a row (`rows`, by side and depth): each where it's put, evenly spaced, or packed and
+  moved as one; `n` is their order. A tab's place is a share of the room its side has, clear of the corners, so it keeps its place as the frame changes size.
+  *Following its words:* a tab's box is its words' box and its `pad`. The engine measures words, so a tab typed in is
+  resized as a text box is, then placed again.
+  *In hand:* `canvas.tabPick` with the frame's group selected, not a mode one goes into. `inspector.shown()` gives the panel the tab, or the frame with its line back on
+  it (`frameAlone`), and an edit there goes through `changeFrame`, so the Style tab, styles and the eyedropper need to know nothing of the group.
+  *What a tab inherits* is noted as last drawn (`seen`), so a colour given to a tab itself, by any means, is told from the frame's changing.
+  *A frame made for its tabs* goes round `on` with a `margin`, like a callout's, till it's moved (`hand`). What goes by that frame itself is left out, or
+  each would send the other off; frames round callouts and attached lines are drawn again once those have moved (`tabsBehind`).
+  *In a fused group* the tabs are closed shapes with the frame's line that fuse with it like the rest, a hair apart where there's a line between.
+  *Taking over one drawn by hand* (tabadopt.js, only when asked): a small box on a frame's edge with words in or over it, fused or not. The live one is made
+  and measured, and kept only where the box, its words and its look are where they were.
+  *PowerPoint:* the shapes and words as they are. A double line or even dashes become a line each (`pptxwriter._apart`), an outline kept off the inside an area.
+  *Combine* leaves out what follows from the frame, and has a tab's inherited colours in this figure's (`figurecombine._dressed`).
 - **Clicking through empty shapes (2026-11-03, the author's choices):** a shape with no fill, or a
   fully clear one, is picked only by its line (and its text: the author's choice), so a click inside it
   reaches what's underneath; a fill you can see catches clicks (the author's choice over faint fills too).

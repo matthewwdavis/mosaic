@@ -114,6 +114,62 @@ export async function run(app, params) {
     return finish();
   }
 
+  if (scene === "titletab") {
+    // Two plots in a frame made round them, its title tab in hand, with the Tab panel
+    await app.placeFiles(["growth_curves", "dose_response"].map((n) => `${dir}/${n}.svg`), [20, 20], false);
+    await settle();
+    const [a, b] = store.items(), size = (it, x, y, w) => { it.frame = [x, y, w, (w * it.frame[3]) / it.frame[2]]; };
+    store.update("Arrange", () => { size(a, 30, 50, 100); size(b, 140, 50, 100); });
+    delete app.prefs.tab_look;
+    store.select([a.id, b.id]);
+    await app.titleTab();
+    await settle();
+    if (canvas.editing) canvas.commitEdit();
+    app.tabWords("Wildtype");
+    app.editTab("Fill", (k) => { k.fill = 0.15; });
+    await settle();
+    delete app.prefs.tab_look;
+    centreOn(135, 82, 1.95);
+    inspector.render();
+    inspector.showTabs();
+    return finish();
+  }
+
+  if (scene === "tablooks") {
+    // Frames with title tabs in eight looks
+    const line = (color, width, dash = "solid") => ({ color, width, dash, cap: "flat", join: "round", opacity: 1 }), black = { color: "#1b1b1b", width: 0.75, opacity: 1, type: "both_filled" };
+    const box = (id, x, y, more = {}) => ({ id, type: "shape", geom: "rect", rounding: 0.12, frame: [x, y, 78, 50], rot: 0, flip_h: false, flip_v: false, fill: null, stroke: line("#1b1b1b", 1), ...more });
+    const cases = [
+      [{ stroke: line("#e5e4e2", 1.5), outline: black }, ["Control"], () => {}],
+      [{ stroke: line("#009e73", 1.25) }, ["Wildtype"], (k) => { k.fill = 0.35; }],
+      [{ fill: { color: "#f7e3bd", opacity: 1 } }, ["Roots"], (k) => { k.round = 4; k.between = false; }],
+      [{}, ["Leaves"], (k) => { k.sit = "across"; }],
+      [{ stroke: line("#0072b2", 1.25) }, ["Inside"], (k) => { k.sit = "in"; k.fill = 0.2; }],
+      [{}, ["Shoots"], (k) => { k.side = 3; }],
+      [{}, ["Day 1", "Day 3", "Day 7"], (k) => { k.fill = 0.12; }],
+      [{ stroke: line("#1b1b1b", 1, "dash") }, ["Mutant"], (k, it) => { k.join = false; k.fill = "own"; k.line = { stroke: line("#cc79a7", 1) }; it.fill = { color: "#f0dbe6", opacity: 1 }; }],
+    ];
+    store.update("Frames", (doc) => doc.pages[0].items.push(...cases.map(([look], i) => box(`f${i}`, 24 + (i % 4) * 96, 50 + Math.floor(i / 4) * 84, look))), { select: [] });
+    for (const [i, [, words, change]] of cases.entries()) for (const w of words) {
+      delete app.prefs.tab_look;
+      const id = `f${i}`, g = store.items().find((it) => it.id === id || it.items?.some((x) => x.id === id));
+      store.select([g.id]);
+      canvas.tabPick = null;
+      await app.titleTab();
+      await settle();
+      if (canvas.editing) canvas.commitEdit();
+      app.tabWords(w);
+      app.editTab("Look", change);
+      if (words.length > 1 && w === words.at(-1)) app.editRow("Row", { how: "even", gap: 3 });
+      await settle();
+    }
+    delete app.prefs.tab_look;
+    canvas.tabPick = null;
+    store.select([]);
+    centreOn(204, 118, 1.45);
+    return finish();
+  }
+
   if (scene === "calloutlooks") {
     // Four callouts, as they look with other settings
     const line = (color, width, dash = "solid") => ({ color, width, dash, cap: "round", join: "round", opacity: 1 });
