@@ -1010,6 +1010,20 @@ pre-export check says so.
   *Kinds:* a leader made a flare or a zoom frames its label, which becomes an object of the page's; a flare made a leader goes to its
   first panel, and an empty frame becomes a label. Arrowheads wait in `kept.ends`.
   *PowerPoint:* a line with an outline, or an arrowhead of a size PowerPoint hasn't got, goes in as what it paints, two filled shapes.
+  *Brackets and braces* (kind `bracket`; calloutbrace.js the geometry, calloutbracket.js the key, calloutspan.js the tool): what it spans is
+  `from`, the side of an object or of the box round several, or a *stretch*: a box with no thickness, kept in fractions of those, so it stays on the
+  same part of a picture that's resized. The bracket is an ordinary bracket shape (`brace1`; `brace2` on what it goes to), turned to face outwards and
+  never mirrored, so an older mosaic and PowerPoint draw it as their own; `rightBrace`'s curve and tip are its adjust values. The line from its
+  tip is a leader's, and the lines that flare are a flare's, from a stretch as long as the bracket's straight part or from the tip, so there's one
+  geometry for each. A line that would go back over the bracket is drawn with less of a curve, bent the other way, or straight.
+  *Where it sits* (the author's choice for each one: on what it spans, on the panel, or both) starts on what it spans. With a panel to face, the side is the
+  one that faces it, kept until another is clearly better; a side chosen is kept whatever moves.
+  *Its label* is kept as how far its letters are from the tip, along and out. Combine takes its place from this figure's, as for the shapes, and
+  the callout puts it back that far off.
+  *Taking brackets over:* the shape drawn stays what's drawn, with its id. One drawn again more than 0.05 pt off is left alone. A line that starts
+  within 1.6 pt of its tip is the bracket's. Words are its label only if they're beside it in the same group, in no box of their own, and nothing
+  lies between the two in the stack. Significance brackets (type `bracket`) are another thing (the author's choice) and are never taken.
+  *PowerPoint:* a plain one is PowerPoint's own bracket; with an outline or even dashes it goes in as what it paints.
 - **Clicking through empty shapes (2026-11-03, the author's choices):** a shape with no fill, or a
   fully clear one, is picked only by its line (and its text: the author's choice), so a click inside it
   reaches what's underneath; a fill you can see catches clicks (the author's choice over faint fills too).

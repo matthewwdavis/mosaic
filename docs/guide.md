@@ -1056,6 +1056,8 @@ on the panel it goes to. (Or click one, then the other.) An outline shows what y
 - **From an area of a picture:** **▾** beside **Callout** on the Figure tab has the [zooms](#zoom-callouts), which
   start with a box or a circle that you drag on the picture.
 - **To a label:** **⇧C** (Shift+C) draws a [leader line](#leader-lines) instead: one line from a place to its label.
+- **From a bracket:** **Bracket or brace** in the same menu draws a [bracket or curly brace](#brackets-and-braces) along what you
+  drag beside, with words, a line or flaring lines from its tip if you want them.
 - **From what's selected:** select what it starts from and its panels, and choose **Make callout**
   (Figure tab, the right-click menu, or command search). It goes from the smallest to the rest. With a text box and
   one other object selected, it's a leader line from the object to the text.
@@ -1132,6 +1134,42 @@ on light and dark pictures alike. After that, each looks like the last one you m
 
 ![A growth curve with a white curved arrow from its label to a point on the curve, selected, with the Callout panel in the properties](images/leader.png)
 
+### Brackets and braces
+
+A bracket or curly brace says that some things belong together: rows of samples, part of an axis, one side of a picture. The
+first one is a thin black square bracket by itself. After that, each looks like the last one you made or changed.
+
+![Four callouts with brackets: two under the bars of a chart with words below them, a brace beside two boxes with a line to a third, a round bracket on each of two boxes with a line between, and a bracket whose lines flare out to a frame round two panels](images/bracketlooks.png)
+
+1. Choose **Bracket or brace** from **▾** beside **Callout** on the Figure tab.
+2. Drag along what it spans, from one end to the other. Beside a row of objects it takes in all of them; on a picture, the stretch you
+   drag; elsewhere, a place on the page. Its ends pull onto edges and ticks, and a nearly level drag comes out level. Hold **⌘** (Ctrl on
+   Windows) for exactly where you drag, on nothing. Or click an object for a whole side of it.
+3. Click the side it goes on, or click a panel for it to open towards. **Enter** puts it where there's more room.
+
+- **It keeps up.** Move, turn or resize what it spans, and it spans that still. With a panel to open towards, it changes
+  sides when the panel moves round to another; choose a **Side** in the Callout panel to stop that.
+- **Drag its two ends** (the squares) to span more or less. The diamond is its tip: drag it along the bracket to move the tip,
+  or outwards for a deeper bracket. Double-click a square for the whole side again, or the diamond for the
+  middle. The dot moves the bracket to something else.
+- **The Callout panel** has the shape (**Square**, **Round** or **Curly brace**), side, depth, the gap to what it spans, where the tip is, and
+  how round its corners or curves are.
+- **From the tip:** **Nothing**; **A line**, straight, curved or with an elbow, to its label, an object or a place; or
+  **Lines to a frame**, which flare out to a frame round panels as any callout's do. Those start from the bracket's two ends, or
+  from its tip if you untick **From the ends of the bracket**.
+- **Is on** chooses where the bracket goes when it has a panel to go to: on **What it spans**, on **What it goes to**, or one on **Both ends**.
+- **Label** adds words at the tip, which go with the bracket. Drag them anywhere; **Put the label back** undoes that. Untick it, and the
+  words are an object of their own.
+- **Match brackets** gives every other bracket callout on the page this one's look. What they span, and their words, stay.
+- **Brackets you drew yourself** become callouts with **Make callout**, square or curly, turned or flipped, in just the same place. A line from
+  its tip and words at its tip come with it if you select them too. Words in a box of their own stay in that.
+- **Change the kind** at the top of the panel, and back. As a leader line, it points at the middle of what the bracket spanned. As flaring
+  lines, it starts there.
+
+[Significance brackets](#significance-brackets), over the bars of a chart, are something else, and stay as they are.
+
+![Rows of coloured bars with a curly brace beside three of them, labelled Same clone, selected, with the Callout panel in the properties](images/bracket.png)
+
 ### Changing a callout
 
 **It follows.** Move, turn or resize what it starts from and the lines go with it. A point on a picture
@@ -1175,7 +1213,7 @@ of the frame, and from then on it follows what it joins. Two circles or boxes jo
 its lines moved to where they touch exactly. mosaic never does this without being asked.
 
 **Taking it apart:** **Ungroup** gives you ordinary objects that look the same. The lines and frame stay
-fused, so nothing shifts. A leader line becomes an arrow and a text box. **Make permanent** merges those into one shape.
+fused, so nothing shifts. A leader line becomes an arrow and a text box, and a bracket is a shape again, with its line and words beside it. **Make permanent** merges those into one shape.
 
 Everything else works as for other objects: copy a callout with what it joins and the copy joins the copies;
 **Copy style** and **Paste style** give one callout another's look. In PowerPoint it arrives as shapes

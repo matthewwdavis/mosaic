@@ -118,7 +118,7 @@ inset, a lifted text, a grid...) moved by arrow keys, dragging, typed X, Transfo
 turn and a resize, each part going the same way, `--only fuse` lines, arrows and shapes with their
 outlines fused (the switch, the one outline drawn, clicks, a drag inside the group, undo, copies, saving, Round joins and its radius, a fused group turned, flipped and resized once turned, a callout: fused lines fused again with the frame they flare to, and the area fill between them, the Fuse panel: opened by the switch, whose look, each line's colour, Copy look, Paste look and Paint look, Make permanent, and Round joins on a freeform shape by itself;
 `tests/test_fuse.py` has the engine side and the exports), `--only callout` the Callout tool, its handles and panel,
-Make callout, following and stacking, leader lines, and zooms (give it a picture, as the whole run has: `selftest_callout.js`;
+Make callout, following and stacking, leader lines, brackets and braces, and zooms (give it a picture, as the whole run has: `selftest_callout.js`;
 `tests/test_callout.py` has the geometry of all kinds, taking over ones drawn by hand, zoom insets converted, exports and Combine), `--only grouprotate` groups and several objects
 turned together, with a group's pivot and Reset angle (`selftest_pivot.js`), `--only attach` where line ends
 attach and stay, with those on fused outlines (`selftest_fusedends.js`; `tests/test_connect.py` has the

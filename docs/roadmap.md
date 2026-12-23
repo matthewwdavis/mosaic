@@ -384,7 +384,9 @@ The author's choices are in brackets.
 - [x] Callouts, leader lines (asked 2026-12-22): one line from a place to a label, straight, with an elbow or curved, an
       arrowhead or a dot at either end, the first a white curved arrow with a black outline; drawn with ⇧C and typed
       in, or made from a selection; arrows drawn by hand taken over on request; Match the page's leaders
-- [ ] Callouts, the last kind: a bracket or brace to a panel
+- [x] Callouts, brackets and braces (asked 2026-12-22): square, round or curly along a row of objects, a side or part of one, or a
+      place on the page; on what it spans, on the panel it goes to, or both (his choice for each); from its tip nothing, a line or
+      flaring lines; an optional label; ones drawn by hand taken over on request; significance brackets kept separate
 - [ ] The Zoom inset button replaced by the zoom callouts, once they've been tried
 - [ ] Title tabs joined to a frame
 - [ ] Release the above as the next version
