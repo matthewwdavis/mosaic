@@ -211,19 +211,19 @@ function leader(app, g, state, edit) {
 function lineWay(g, { ok, b }, edit) {
   const { lines: l } = g.callout, shape = l.shape || "straight", it = partOf(g, "line1"), kids = [];
   kids.push(tip(pictureField("Line", shape, [["straight", "Straight"], ["bent", "With an elbow"], ["curved", "Curved"]].map(([value, name]) => ({ value, label: name, picture: () => leaderPicture(value) })),
-    (v) => edit("Leader’s line", (k) => { k.lines.shape = v; })), "Line", "Straight from the point to the label, with one elbow, or curved"));
+    (v) => edit("Line’s shape", (k) => { k.lines.shape = v; })), "Line", "Straight from the point to the label, with one elbow, or curved"));
   if (shape === "bent") {
     const free = !Number.isFinite(l.angle) && Number.isFinite(l.stub), angle = free ? "hand" : String(l.angle ?? 45);
-    kids.push(tip(selectField("Elbow", angle, [...ANGLES.map((a) => [String(a), `${a}°`]), ["hand", "Any angle"]], (v) => edit("Leader’s elbow", (k) => {
+    kids.push(tip(selectField("Elbow", angle, [...ANGLES.map((a) => [String(a), `${a}°`]), ["hand", "Any angle"]], (v) => edit("Line’s elbow", (k) => {
       delete k.lines.angle;
       delete k.lines.stub;
       if (v === "hand") k.lines.stub = Math.max(ok ? Math.hypot(b.handle[0] - b.to[0], b.handle[1] - b.to[1]) : 10, 2); else k.lines.angle = +v;
     })), "Elbow", "How far the line turns at its elbow, after it comes straight out of the label. Dragging the elbow pulls onto these angles; hold ⌘ (Ctrl on Windows) for any other"));
-    if (free) kids.push(tip(numField("Straight part", l.stub, "pt", (v) => edit("Leader’s elbow", (k) => { k.lines.stub = Math.max(v, 0); }), { min: 0, step: 1 }), "Straight part", "How far straight out of the label the line goes before its elbow"));
+    if (free) kids.push(tip(numField("Straight part", l.stub, "pt", (v) => edit("Line’s elbow", (k) => { k.lines.stub = Math.max(v, 0); }), { min: 0, step: 1 }), "Straight part", "How far straight out of the label the line goes before its elbow"));
     if (ok && !b.fits) kids.push(h("p", { class: "hint" }, "There’s no room for this angle here, so the line goes straight."));
   }
   if (shape === "curved") {
-    kids.push(tip(numField("Curve", ((l.bow ?? 0.18) / BOW) * 100, "%", (v) => edit("Leader’s curve", (k) => { delete k.lines.pull; k.lines.bow = Math.round(((hold(v, 0, 100) * BOW) / 100) * 1e5) / 1e5; }), { min: 0, max: 100, step: 5 }),
+    kids.push(tip(numField("Curve", ((l.bow ?? 0.18) / BOW) * 100, "%", (v) => edit("Line’s curve", (k) => { delete k.lines.pull; k.lines.bow = Math.round(((hold(v, 0, 100) * BOW) / 100) * 1e5) / 1e5; }), { min: 0, max: 100, step: 5 }),
       "Curve", "How strongly the line curves: 0% is straight. Drag the diamond on the line to change it on the page, across the line to curve it the other way"));
     if (ok && !b.fits) kids.push(h("p", { class: "hint" }, "Curved this much it would run over its label, so it curves less."));
     kids.push(h("div", { class: "button-row" }, tip(button("Curve the other way", () => edit("Curve the other way", (k) => { k.lines.way = -(k.lines.way || k.way || 1); }), "Curve the other way"), "Curve the other way", "Turns the curve over to the other side of the line’s ends")));
@@ -237,9 +237,9 @@ function lineWay(g, { ok, b }, edit) {
   for (const [key, name] of [["arrow_start", isBracket(g) ? "At the bracket" : "At the point"], ["arrow_end", isBracket(g) ? "At its end" : "At the label"]]) {
     const head = it[key];
     kids.push(row(tip(pictureField(name, head?.type || "none", HEADS.map(([value, words]) => ({ value, label: value === "oval" ? "Dot" : words, picture: () => headPicture(it, key, value, head?.w || "med") })),
-      (v) => set("Leader’s end", (x) => { x[key] = v === "none" ? null : { ...(x[key] || {}), type: v, w: x[key]?.w || "xs", len: x[key]?.len || "xs" }; })), name, "What the line’s end has: an arrowhead, a dot or nothing"),
+      (v) => set("Line’s end", (x) => { x[key] = v === "none" ? null : { ...(x[key] || {}), type: v, w: x[key]?.w || "xs", len: x[key]?.len || "xs" }; })), name, "What the line’s end has: an arrowhead, a dot or nothing"),
     tip(pictureField(key === "arrow_start" ? (isBracket(g) ? "Its size" : "Point size") : isBracket(g) ? "End size" : "Label end size", head?.w || "xs", SIZES.map(([value, words]) => ({ value, label: words, picture: () => headPicture(it, key, head?.type || "triangle", value) })),
-      (v) => set("Leader’s end size", (x) => { if (x[key]) x[key] = { ...x[key], w: v, len: v }; }), { disabled: head ? null : "Choose an end first" }), "Size", "How large the arrowhead or dot is")));
+      (v) => set("Line’s end size", (x) => { if (x[key]) x[key] = { ...x[key], w: v, len: v }; }), { disabled: head ? null : "Choose an end first" }), "Size", "How large the arrowhead or dot is")));
   }
   return kids;
 }
