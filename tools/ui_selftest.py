@@ -136,7 +136,7 @@ def main() -> int:
                     "several objects and Select Same; windows: New and Open in windows of their own, a mosaic document "
                     "dropped on the page; rename: renaming the file, and .mff and older documents' extensions; sizes: page sizes, the Size menu and new documents' size; vision: colour "
                     "vision side by side and in command search; export: the window closing after an export, and its note; guides: clicking the rulers for guides, and a guide's right-click menu; pictures: the Style tab's picture menus)")
-    ap.add_argument("--random", help="with --only callout: only callouts at random, as first run,runs,steps (1,20,60)")
+    ap.add_argument("--random", help="with --only callout or tabs: only those at random, as first run,runs,steps (1,20,60)")
     ap.add_argument("--perffiles", help="with --only previewperf: plots (SVG, each with a PDF copy) to time, comma-separated")
     args = ap.parse_args()
     if not args.chrome:

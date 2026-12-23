@@ -26,7 +26,7 @@ import {
   fmt, pointInPoly, rotate, roundStep, s, shapeCatalog, svgMatrix, tabBase, translate, uid,
 } from "./util.js";
 import { sideOf as tabSide } from "./tabgeom.js";
-import { followTabs, isTabbed, mirrorTabs, remapTabs, scaleRows, scaleTab, setOut, tabsOf } from "./tabs.js";
+import { followTabs, isTabbed, mirrorTabs, remapTabs, scaleRows, scaleTab, setOut, tabsBehind, tabsOf } from "./tabs.js";
 import { frameEnd, tabTool } from "./tabtool.js";
 
 // The zoom's limits: 5% to 4000% (the top raised from 3200% on 27 Nov 2026)
@@ -2655,7 +2655,7 @@ export const canvas = {
   },
   // Attached ends go where their connection points are now (after every change, in its undo step);
   // a link whose object has gone is dropped, and one whose dash has gone takes the nearest dash
-  followLinks(doc) {
+  followLinks(doc, again = 6) {
     const items = doc.pages[store.pageIndex]?.items;
     if (!items) return;
     finishEdits(doc, store.scope);        // a symbol edited in place goes back once it's left (symbols.js)
@@ -2701,6 +2701,7 @@ export const canvas = {
         line.points = pts;
       }
     }
+    if (again && tabsBehind(items)) this.followLinks(doc, again - 1);   // (a frame round callouts or attached lines, now they're where they go)
   },
   // Whether the points a link needs are the object's own yet: a shape's come from the engine
   // (sitesOf stands in its frame's corners and side middles till then), and so do a line's dashes,

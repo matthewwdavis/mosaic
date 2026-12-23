@@ -294,12 +294,12 @@ export async function calloutDraftChecks(app, { check, until, wait, out }) {
 // Callouts at random: made, moved, changed, taken apart, saved and exported in no order anyone would. After each step
 // nothing has failed, every number's a number, no id is there twice and following again changes nothing; each step is
 // undone and redone to just what there was, and so is all of it at the end. seed: which run; steps: how many
-const generator = (seed) => { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let v = Math.imul(a ^ (a >>> 15), 1 | a); v = (v + Math.imul(v ^ (v >>> 7), 61 | v)) ^ v; return ((v ^ (v >>> 14)) >>> 0) / 4294967296; }; };
+export const generator = (seed) => { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let v = Math.imul(a ^ (a >>> 15), 1 | a); v = (v + Math.imul(v ^ (v >>> 7), 61 | v)) ^ v; return ((v ^ (v >>> 14)) >>> 0) / 4294967296; }; };
 // Where in some objects there's null in place of a number: the first few
-const nulls = (items) => { const out = [], walk = (v, path) => { if (v === null || (typeof v === "number" && !Number.isFinite(v))) out.push(path); else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) walk(x, `${path}.${k}`); };
-  for (const x of items) for (const k of ["frame", "points", "path", "rot", "callout"]) if (x[k] !== undefined) walk(x[k], `${x.part || x.type}.${k}`); return out.filter((p) => !/\.at$|\.lines\.(land|leave)|\.kept\./.test(p)).slice(0, 4).join(); };
+export const nulls = (items) => { const out = [], walk = (v, path) => { if (v === null || (typeof v === "number" && !Number.isFinite(v))) out.push(path); else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) walk(x, `${path}.${k}`); };
+  for (const x of items) for (const k of ["frame", "points", "path", "rot", "callout", "tabs", "tab"]) if (x[k] !== undefined) walk(x[k], `${x.part || x.type}.${k}`); return out.filter((p) => !/\.at$|\.lines\.(land|leave)|\.kept\./.test(p)).slice(0, 4).join(); };
 // Where two versions of some objects differ: the first few places, was and now
-const differs = (a, b, path = "", out = []) => { if (a && b && typeof a === "object" && typeof b === "object") for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) differs(a[k], b[k], `${path}.${k}`, out); else if (a !== b) out.push(`${path}: ${a} > ${b}`); return out.slice(0, 6).join("; "); };
+export const differs = (a, b, path = "", out = []) => { if (a && b && typeof a === "object" && typeof b === "object") for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) differs(a[k], b[k], `${path}.${k}`, out); else if (a !== b) out.push(`${path}: ${a} > ${b}`); return out.slice(0, 6).join("; "); };
 const NAMES = { flare: "Flare", zoombox: "Zoom box", zoomcircle: "Zoom circle", leader: "Leader", bracket: "Bracket" };
 
 export async function calloutRandomChecks(app, t, { out, random }) {

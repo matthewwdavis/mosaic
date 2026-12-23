@@ -165,7 +165,9 @@ export function onOne(cmds, shape = null) {
 // one whose outlines are fused, so its tabs are closed shapes that fuse with the frame. Gives those that join the
 // frame's outline as tabgeom draws them (ways), and the tabs by whether they do
 export function layTabs(g, e, { line, fill, was = null, fused = false }) {
-  const tabs = tabsOf(g), at = setOut(e, tabs, g.tabs?.rows), joined = [], own = [], ways = [];
+  const tabs = tabsOf(g), joined = [], own = [], ways = [];
+  for (const { tab } of tabs) if (tab.pad) tab.pad = tab.pad.map(round);
+  const at = setOut(e, tabs, g.tabs?.rows);
   tabs.forEach((it, n) => {
     const t = it.tab, s = at.get(it), side = tg.sideOf(e, s.side), r = Math.min(cornersOf(e, t), s.size[0] / 2, s.size[1] / 2), join = t.join !== false, pad = t.pad || (t.pad = insetsOf(it).map(round));
     adoptLook(it, was, { line, fill });
@@ -252,19 +254,48 @@ function draw(g, find, fused) {
 export function followTabs(items) {
   const all = [...listed(items)];
   if (!all.some(([it]) => it.tabs && !it.callout)) return;
-  const byId = new Map(all.map(([it]) => [it.id, it]));
+  const byId = new Map(all.map(([it]) => [it.id, it])), todo = new Map();
   const visit = (list, fused) => {
     for (const it of [...list]) {
       if (it.type !== "group") continue;
       if (it.tabs && !it.callout) {
         if (!tabBase(it)) plainly(it);
         else if (!tabsOf(it).length) { untab(items, list, it); continue; }
-        else { const own = new Set([...listed(it.items)].map(([x]) => x.id)); draw(it, (id) => (own.has(id) ? null : byId.get(id)), fused); }
+        else todo.set(it, fused);
       }
       visit(it.items, (fused || !!it.fuse) && !it.clip);
     }
   };
   visit(items, false);
+  // (a frame round others with title tabs is drawn once they are)
+  const go = (g) => {
+    const fused = todo.get(g);
+    if (!todo.delete(g)) return;
+    for (const it of (!g.tabs.hand && g.tabs.on) || []) if (byId.has(it)) for (const [x] of listed([byId.get(it)])) go(x);
+    draw(g, finder(g, byId), fused);
+  };
+  for (const g of [...todo.keys()]) go(g);
+}
+// What a frame's made round, by id: not its own objects, nor what goes by those itself (a callout to one of its tabs, a
+// line attached to it), which would send it off for good
+function finder(g, byId) {
+  const own = new Set([...listed([g])].map(([x]) => x.id)), leans = (id, seen = new Set()) => {
+    if (own.has(id)) return true;
+    if (seen.has(id) || !byId.has(id)) return false;
+    seen.add(id);
+    const it = byId.get(id), by = [...(it.callout ? [...(it.callout.from?.on || []), ...(it.callout.to?.on || [])] : []), ...(it.tabs?.on || []), it.start_link?.item, it.end_link?.item, ...(it.items || []).map((x) => x.id)];
+    return by.some((x) => x && leans(x, seen));
+  };
+  return (id) => (leans(id) ? null : byId.get(id));
+}
+// Whether a frame made round some objects isn't round them any more: those that go by others themselves (callouts, lines
+// attached to them) are only where they go once the rest is
+export function tabsBehind(items) {
+  const all = [...listed(items)].map(([it]) => it), round_ = all.filter((g) => isTabbed(g) && g.tabs.on && !g.tabs.hand), byId = round_.length && new Map(all.map((it) => [it.id, it]));
+  return round_.some((g) => {
+    const on = g.tabs.on.map(finder(g, byId)).filter((it) => it && !it.hidden), fit = on.length && fitFrame(on, g.tabs.margin || [4, 4, 4, 4]);
+    return fit && fit.frame.some((v, i) => Math.abs(v - tabBase(g).frame[i]) > 1e-3);
+  });
 }
 // A callout's tabs with its frame gone (hidden, or it's another kind of callout now) wait in its key, and come back
 // with that

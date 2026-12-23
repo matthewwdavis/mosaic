@@ -283,17 +283,38 @@ class PptxWriter:
             one = self._dashes(it)
             if one:
                 return self.item(one)
+        # A frame with title tabs: they, it and the outline round them stay shapes, a tab's words text
+        if why in ("an outline", "even dashes") and it.get("type") == "shape" and (it.get("tab") or it.get("part") in ("base", "edge")):
+            kids = self._apart(it)
+            if kids:
+                return self.item(kids[0]) if len(kids) == 1 else [self.group({"type": "group", "id": it.get("id"), "name": it.get("name") or "Frame", "items": kids})]
         self.pictured[why] = self.pictured.get(why, 0) + 1
         pic = self.exact_picture(it)
         return [pic] if pic else []
 
-    def _dashes(self, it: dict) -> dict | None:
-        """A dashed outline as a freeform of its dashes, each a line of its own in a plain stroke (None: it's
+    def _apart(self, it: dict) -> list[dict] | None:
+        """A title tab with a line that PowerPoint hasn't got, or the frame under it, or the outline round them both
+        (ui/js/tabs.js): its fill and its words as they are, then a line for each its own line paints. None where one
+        of those isn't a plain line."""
+        look = it.get("outline")
+        if look and it.get("fill") and look.get("type", "outside") in ("outside", "outside_gaps"):
+            look = {**look, "type": look.get("type", "outside").replace("outside", "outside_only")}   # (it's under the fill)
+        out = []
+        for n, prim in enumerate(self.resolver.resolve({**it, "fill": None, "text": None, "outline": look}).prims):
+            line = self._as_line(it, prim) if isinstance(prim, DrawPath) else None
+            if line is None:
+                return None
+            out.append({**line, "id": f"{it.get('id')}-line{n + 1}", "name": "Line"})
+        if it.get("fill") or (it.get("text") or {}).get("paragraphs"):
+            out.insert(0, {**it, "stroke": None, "outline": None})
+        return out if len(out) > 1 else [{**x, "id": it.get("id"), "name": it.get("name")} for x in out]
+
+    def _as_line(self, it: dict, prim: DrawPath) -> dict | None:
+        """One line an object paints as a freeform in a plain stroke, its dashes each a line of its own (None: it's
         drawn some other way, or has dots, which have no length to be a line)."""
-        prims = list(self.resolver.resolve(it).prims)
-        if len(prims) != 1 or not isinstance(prims[0], DrawPath) or prims[0].fill is not None or not prims[0].stroke or prims[0].stroke.dash:
+        path, s = prim.path, prim.stroke
+        if prim.fill is not None or not s or s.dash:
             return None
-        path, s = prims[0].path, prims[0].stroke
         last = None
         for seg in path.segs:
             if last and last[0] == "M" and (seg[0] == "M" or math.dist(last[-2:], seg[-2:]) < 0.01):
@@ -304,7 +325,13 @@ class PptxWriter:
         drawn = custom_path(path, frame, stroke=True)
         drawn["subpaths"][0]["fill"] = False
         return {"id": it.get("id"), "type": "shape", "name": it.get("name"), "geom": "custom", "frame": frame, "rot": 0, "fill": None, "path": drawn,
-                "stroke": {**it["stroke"], "dash": "solid", "cap": s.cap}}
+                "stroke": {"color": s.color, "width": s.width, "opacity": s.opacity, "join": s.join, "dash": "solid", "cap": s.cap}}
+
+    def _dashes(self, it: dict) -> dict | None:
+        """A dashed outline as a freeform of its dashes, in the line it has (None: _as_line's)."""
+        prims = list(self.resolver.resolve(it).prims)
+        one = self._as_line(it, prims[0]) if len(prims) == 1 and isinstance(prims[0], DrawPath) else None
+        return one and {**one, "stroke": {**it["stroke"], "dash": "solid", "cap": one["stroke"]["cap"]}}
 
     def _name(self, it: dict, fallback: str) -> str:
         return quoteattr(it.get("name") or fallback)

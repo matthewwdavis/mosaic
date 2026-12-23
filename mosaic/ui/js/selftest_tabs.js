@@ -9,6 +9,7 @@ import { store } from "./store.js";
 import { sideOf } from "./tabgeom.js";
 import { edgeOf, frameLine, isTabbed, setOut, tabsOf } from "./tabs.js";
 import { frameEnd } from "./tabtool.js";
+import { tabRandomChecks } from "./selftest_tabrandom.js";
 import { textRibbon } from "./textribbon.js";
 import { tipOf } from "../../labapp/tips.js";
 import { clone, itemBBox, tabBase } from "./util.js";
@@ -50,6 +51,10 @@ export async function tabChecks(app, h) {
   const handle = (part, end = null) => canvas.tabHandles(canvas.pickedTab()).find((x) => x.part === part && (end === null || x.end === end));
   const pull = async (hd, dx, dy, opts = {}, held = null) => { const at = canvas.toPage(...hd.at); return go(at, [at[0] + dx, at[1] + dy], opts, 8, held); };
   const looks = app.prefs.tab_look, snap = app.prefs.snap;
+  if (h.random) {   // (only title tabs at random: --only tabs --random first,runs,steps)
+    try { await tabRandomChecks(app, { ...h, check }); } finally { app.prefs.tab_look = looks; }
+    return;
+  }
 
   try {
     // Made: a tab on a rectangle, typed in at once, its outline one path round both
@@ -284,6 +289,7 @@ export async function tabChecks(app, h) {
     canvas.pickTab(now(), tab().id); key("Delete"); await settle();
     check(!now() && store.items().length === 1 && store.items()[0].id === "tb5" && store.items()[0].stroke.width === 1, "its last tab deleted, the frame is by itself again", J(store.items()));
 
+    await tabRandomChecks(app, { ...h, check });
     await moreTabChecks(app, h, { check, near, J, it, now, tabs, tab, words, mid, undo, go, click, double, type, start, panel, field, set, press, settle, key });
   } finally {
     if (canvas.editing) canvas.commitEdit();
