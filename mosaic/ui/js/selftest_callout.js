@@ -146,6 +146,13 @@ export async function calloutChecks(app, h) {
     await press2("Match leaders");
     check(callouts().every((x) => lineOf(x).stroke.color === "#ff0000") && callouts().some((x) => labelOf(x).text.paragraphs[0].runs[0].t === "Rootstock of the tree"), "Match leaders gives the others on the page its look, their words as they are", "");
 
+    // A press in the empty room of a text box isn't on its words
+    await start(rect("coA", 60, 60, 60, 80, { fill: { color: "#dddddd", opacity: 1 } }), { ...text("coT", 70, 70, "x"), frame: [70, 70, 40, 40], text: { ...text("coT", 0, 0, "x").text, insets: [2, 2, 2, 2], wrap: true, anchor: "ctr", autofit: "none", paragraphs: [{ align: "ctr", runs: [{ t: "x", font: "Helvetica", size: 6, color: "#000000", kern: true }] }] } });
+    key("c", { shiftKey: true });
+    await drag([75, 75], [40, 40]);
+    await type("Beside words");
+    check(now().callout.from.on.join() === "coA", "pressed in the empty room of a text box, it starts from what’s under that", J(now().callout.from));
+
     // To a label that's there: it follows it; taken in and let out again; Escape without typing leaves no label
     await start(rect("coA", 60, 60, 60, 80), text("coT", 200, 60, "Break"));
     key("c", { shiftKey: true });
@@ -155,6 +162,11 @@ export async function calloutChecks(app, h) {
     store.update("Move", () => { it("coT").frame[1] = 150; });
     await settle();
     check(near(tail()[1], (letters("coT")[1] + letters("coT")[3]) / 2, 0.05) || tail()[1] < letters("coT")[1], "and follows it", J(tail()));
+    await pull(handle("place"), 14, 0, { metaKey: true });
+    const over = now().callout.to;
+    check(over.spot && over.on.join() === "coT" && !over.place && tail()[0] > letters("coT")[0], "with ⌘ held its end goes over the words, to that place on them", J([over, tail()]));
+    await pull(handle("to"), 6, 0);
+    check(!now().callout.to.spot && now().callout.to.on.join() === "coT" && near(tail()[0], letters("coT")[0] - 1.5, 0.05), "and without, back to their edge", J([now().callout.to, tail()]));
     await set("Label moves with the line", true);
     check(labelOf()?.id === "coT" && now().callout.to.label && store.items().length === 2, "its label taken in moves with it", J(store.items().map((x) => x.id)));
     await set("Label moves with the line", false);

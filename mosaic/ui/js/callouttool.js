@@ -11,9 +11,9 @@
 // on a picture or a line is that place on it, on anything else the whole of it) to an object, or to the empty page or
 // another place on what it points at, where it gets a label to type in.
 import { store } from "./store.js";
-import { areaAt, calloutState, copyable, drawCopy, endOf, isCallout, isLeader, isRound, isThin, isZoom, mayCopy, newCallout, ownMatrix, partOf, placeOnItem, sourceEnd, targetEnd } from "./callout.js";
+import { areaAt, calloutState, copyable, drawCopy, endOf, isCallout, isLeader, isRound, isThin, isZoom, mayCopy, newCallout, onlyWords, ownMatrix, partOf, placeOnItem, roomIn, sourceEnd, targetEnd } from "./callout.js";
 import * as geo from "./calloutgeom.js";
-import { ANGLES, bowAt, outlineAt, placeNear, stubAt } from "./calloutlead.js";
+import { ANGLES, bowAt, outlineAt, placeNear, stubAt, wordsEnd } from "./calloutlead.js";
 import { labelAt } from "./calloutleader.js";
 import { AREAS, areaOf, framePlace, frameSize, kindOf } from "./calloutzoom.js";
 import { announce, apply, clone, distToSegment, frameMatrix, invert, itemCorners, lineSamples, rotate, s } from "./util.js";
@@ -75,18 +75,20 @@ export const calloutTool = {
         : `Drag ${AREAS[how]} round the area to show more of`);
   },
   // The object under p a callout can join (not another callout). up: outside the group being worked in too
-  calloutHit(p, up = false) {
+  calloutHit(p, up = false, may = () => true) {
     const sel = store.selected().filter((it) => !it.locked && !isCallout(it));   // (several selected: one of them, whatever lies over it)
     const mine = sel.length > 1 && sel.findLast((it) => this.hits(it, p, 4 / this.k));
     if (mine) return mine;
     for (const list of up ? levels(store.items(), store.scope) : [store.scopeItems()]) {
-      const hit = list.findLast((it) => !it.locked && !it.hidden && !isCallout(it) && it.geom !== "region" && this.hits(it, p, 4 / this.k));
+      const hit = list.findLast((it) => !it.locked && !it.hidden && !isCallout(it) && it.geom !== "region" && this.hits(it, p, 4 / this.k) && may(it));
       if (hit) return hit;
     }
     return null;
   },
   calloutSource(p, e, leader = this.calloutKind === "leader") {
-    const free = { on: [], seen: geo.point(...p) }, hit = e?.metaKey || e?.ctrlKey ? null : this.calloutHit(p);
+    // (a leader's arrowhead is often right beside words: the empty room in their text box isn't them)
+    const words = (it) => !leader || !onlyWords(it) || geo.outBy(wordsEnd(geo.box(it.frame, 0, it.rot || 0), this.els.get(it.id)?.words || roomIn(it)), p) * this.k <= 4;
+    const free = { on: [], seen: geo.point(...p) }, hit = e?.metaKey || e?.ctrlKey ? null : this.calloutHit(p, false, words);
     if (!hit) return free;
     const sel = store.selected().filter((it) => !it.locked && !isCallout(it));
     if (sel.length > 1 && sel.includes(hit)) return { on: sel.map((it) => it.id) };
@@ -392,6 +394,12 @@ export const calloutTool = {
       return;
     }
     const end = t.k === "point" ? null : t, on = to.on.length ? store.item(to.on[0]) : null, [side, share] = end ? placeNear(end, p) : [];
+    // (with ⌘ held, over an object it goes to: right there, such as beside the shorter of two lines of words)
+    if (on && !snaps && geo.outBy(end || endOf(on), p) < -0.5) {
+      for (const k of ["place", "gap", "words"]) delete to[k];
+      to.spot = placeOnItem(on, p);
+      return;
+    }
     if (end && (to.label || Math.hypot(...[0, 1].map((i) => p[i] - outlineAt(end, side, share).p[i])) * this.k < LET_GO || (on && this.hits(on, p, 0)))) {
       const long = (side % 2 ? end.h : end.w) * this.k, mid = snaps && Math.abs(share - 0.5) * long < CORNER;
       to.place = [side, mid ? 0.5 : Math.round(share * 1e5) / 1e5];

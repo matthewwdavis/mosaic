@@ -116,7 +116,7 @@ function label(app, g, { label: it, lost, t, gap, b, ok }, edit) {
       "Gap at the label", "Space left between the line and the label’s letters, or the edge of its box or picture"));
     kids.push(tip(selectField("Leaves from", to.place && ok && b.hand ? "hand" : to.near ? "near" : "middle", [["middle", "Middle of a side"], ["near", "Nearest place"], ...(to.place ? [["hand", "Where you put it"]] : [])],
       (v) => { if (v !== "hand") edit("Where the line leaves its label", (k) => { delete k.to.place; if (v === "near") k.to.near = true; else delete k.to.near; }); }),
-    "Leaves from", "The middle of the label’s side that faces what it points at, or the place on that side nearest to it. Drag the diamond at the line’s end to put it anywhere round the label; double-click it to put it back"));
+    "Leaves from", "The middle of the label’s side that faces what it points at, or the place on that side nearest to it. Drag the diamond at the line’s end to put it anywhere round the label, or with ⌘ (Ctrl on Windows) held over it; double-click it to put it back"));
   }
   return part("Label", ...kids);
 }
@@ -141,7 +141,7 @@ function leader(app, g, { ok, b }, edit) {
     if (ok && !b.fits) kids.push(h("p", { class: "hint" }, "Curved this much it would run over its label, so it curves less."));
     kids.push(h("div", { class: "button-row" }, tip(button("Curve the other way", () => edit("Curve the other way", (k) => { k.lines.way = -(k.lines.way || k.way || 1); }), "Curve the other way"), "Curve the other way", "Turns the curve over to the other side of the line’s ends")));
   }
-  if (["lean", "way"].some((k) => l[k] !== undefined)) {
+  if (["lean", "way", "pull"].some((k) => l[k] !== undefined)) {
     kids.push(h("div", { class: "button-row" }, tip(button("Put the line back", () => edit("Line back in place", (k) => { for (const x of ["lean", "way", "pull"]) delete k.lines[x]; }), "Put the line back"),
       "Put the line back", "An even curve again, to whichever side keeps it off its label")));
   }
