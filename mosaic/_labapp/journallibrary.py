@@ -424,7 +424,8 @@ def write_index(journals: list[dict]) -> bytes:
 def cache_root() -> str:
     """The shared cache: the app's own when it says one (configure), LABAPP_LIBRARY_CACHE (tests),
     else "library" beside the list of your own journals (so prose and mosaic share it)."""
-    own = _APP["cache"]() if _APP["cache"] else None
+    own = _APP["cache"]
+    own = own() if own else None
     if own:
         return own
     if os.environ.get("LABAPP_LIBRARY_CACHE"):
@@ -640,7 +641,8 @@ def prune(cache: str | None = None, days: int = 90) -> list[str]:
 # The built-in journals a copy is made without, and journals in documents ------------------------------------
 
 def _carried_root() -> str | None:
-    return _APP["carried"]() if _APP["carried"] else None
+    own = _APP["carried"]
+    return own() if own else None
 
 
 def carried_versions_all() -> dict[str, list[str]]:

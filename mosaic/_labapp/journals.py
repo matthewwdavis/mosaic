@@ -62,6 +62,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
 
 MM = 72.0 / 25.4
 
@@ -77,37 +78,52 @@ def _table() -> list[dict]:
                   key=lambda j: j["name"].lower())
 
 
+def _rules(table: list[dict]) -> dict:
+    return {j["name"]: {k: j[k] for k in _files.RULE_KEYS if k in j} for j in table}
+
+
+def _publishers(table: list[dict]) -> dict:
+    return {j["name"]: j["publisher"] for j in table}
+
+
+# JOURNALS, RULES, PUBLISHERS and BUILT_IN are read from several threads at once, so reload() never changes
+# one that's in use: it makes new ones and puts them in place whole (each name bound again, in one step).
+# Read them as journals.RULES: a module that keeps one keeps the old one (mosaic keeps JOURNALS, and may:
+# it ships every journal, so it never reloads). Making them, and reading several that must agree, is
+# done under _lock; an entry of JOURNALS has its own rules and publisher in it, so that list alone needs none.
+_lock = threading.RLock()
+
 JOURNALS = _table()
-RULES = {j["name"]: {k: j[k] for k in _files.RULE_KEYS if k in j} for j in JOURNALS}
+RULES = _rules(JOURNALS)
 
 
 # The group each journal is listed under in both apps' journal lists: its publisher, as prose's
 # Journal menu has always grouped them (a society journal under the society that publishes it;
 # bioRxiv, the in-house layout, "In house" with prose's in-house templates): each journal file's
 # "group", else its "publisher" (journalfile.figure_entry)
-PUBLISHERS = {j["name"]: j["publisher"] for j in JOURNALS}
+PUBLISHERS = _publishers(JOURNALS)
 
 
-def _names() -> list[str]:
+def _names(table: list[dict]) -> list[str]:
     """Every built-in journal's name: the table's, and those this copy of the app is made without and
     this computer doesn't have yet (so one of your own can't take a name that's fetched later)."""
-    here = [j["name"] for j in JOURNALS]
+    here = [j["name"] for j in table]
     from . import journallibrary
     return here + [i["name"] for i in _files.builtin_index()["journals"] if not journallibrary.is_shipped(i) and i["name"] not in here]
 
 
-BUILT_IN = _names()
+BUILT_IN = _names(JOURNALS)
 
 
 def reload() -> None:
     """The table read again after a built-in journal this copy is made without came to this computer
-    (journalfile.reload()); your own journals in JOURNALS stay. Changed in place: apps hold these."""
-    own = [j for j in JOURNALS if j.get("user") or j.get("library")]
-    table = _table()
-    RULES.update({j["name"]: {k: j[k] for k in _files.RULE_KEYS if k in j} for j in table})
-    PUBLISHERS.update({j["name"]: j["publisher"] for j in table})
-    JOURNALS[:] = sorted(table + own, key=lambda j: j["name"].lower())
-    BUILT_IN[:] = _names()
+    (journalfile.reload()); your own journals in JOURNALS stay. New tables, put in place whole (_lock)."""
+    global JOURNALS, RULES, PUBLISHERS, BUILT_IN
+    with _lock:
+        table = _table()
+        rules, publishers, names = _rules(table), _publishers(table), _names(table)
+        own = [j for j in JOURNALS if j.get("user") or j.get("library")]
+        JOURNALS, RULES, PUBLISHERS, BUILT_IN = sorted(table + own, key=lambda j: j["name"].lower()), rules, publishers, names
 
 
 def widest(journal: dict) -> float:

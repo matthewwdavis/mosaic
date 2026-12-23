@@ -1,7 +1,7 @@
 {
  "note": "A copy of labapp. Don't edit it here: change labapp and run its tools/vendor.py.",
  "version": "0.1.0",
- "commit": "886aa09",
+ "commit": "6462923",
  "branch": "main",
  "files": {
   "__init__.py": "31a5f079dced0670595cd1e2d977994f631cca696ddcd2e3eca56fa2aaf8b09a",
@@ -29,9 +29,9 @@
   "i18n.py": "e0a016909de5d2e8948036139e1c7e1a3a5e3452a4fc94c7cdc339f90ce278fc",
   "installcheck.py": "731dd173329945857d2092ced8e72aad83f114334d97441afb6bac58ae81baa8",
   "journal.schema.json": "5dd508aa82b5ba94daed777527a971c803d716c930d9d0a0e87039a9be8048ec",
-  "journalfile.py": "b33b369a417773d3d712c8f1298570cd9e1fffaef07b24c723bd470bc5de9240",
-  "journallibrary.py": "b20c25dace08b9cb63f5da9b9e81159fe064692cafddaf12d13939124a219417",
-  "journals.py": "e6c4c10e5e5d39ca15bfa060e156813ede532db3b2781704f01c31af83780bd7",
+  "journalfile.py": "9f65f5e952611207d2555808f9330e5aa0ac5a76bdf9f5551a4b74a2a7d6f5e6",
+  "journallibrary.py": "bc3b398f6dc8dfad11d439581e9d6747d597916c857bded90169533c92d56310",
+  "journals.py": "8dfe8a1e2ea506713c01c4637a534d1446cb5bc7845e74f2bb07c5139f935fe6",
   "kept.py": "8bc833c0ac3e245af06be11a02ba312f26a548a47ed049c88755d8582a46c3ba",
   "oslock.py": "6c362ca83197458df3b23ae5b72c13e48fcf90ddd52500e5c1006be7ee33522e",
   "packaging.py": "dc900c939433c11c6706d0fa23046111c8c03fa1d92bd56875c4e972f5dce690",

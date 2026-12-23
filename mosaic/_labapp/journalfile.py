@@ -27,6 +27,7 @@ import json
 import os
 import re
 import sys
+import threading
 import zipfile
 
 FORMAT = 1
@@ -339,7 +340,12 @@ def strip_evidence(section):
 
 # The built-in journals ---------------------------------------------------------------------------------
 
+# Read from several threads at once (a render, a list for the window, a download that goes on a little
+# after it was stopped), so it's never changed or emptied once it's in use: reload() makes a new list and
+# puts it in place whole. Making one is done under _reading, so an older reading of the folder never
+# takes the place of a newer one.
 _BUILTIN: list | None = None
+_reading = threading.RLock()
 
 
 def builtin_index() -> dict:
@@ -353,21 +359,29 @@ def builtin() -> list[dict]:
     version of the app or come in a document, in the same place in the order; one not on this computer
     yet is left out until it is (reload())."""
     global _BUILTIN
-    if _BUILTIN is None:
-        from . import journallibrary
-        out = []
-        for item in builtin_index()["journals"]:
-            path, where = os.path.join(BUILTIN_DIR, item["file"]), "shipped"
-            if not journallibrary.is_shipped(item):
-                got = journallibrary.left_out_file(item)
-                if not got:
-                    continue
-                path, where = got
-            with open(path, encoding="utf-8") as fh:
-                j = check(json.load(fh), item["file"])
-            out.append(journallibrary._only_data(j) if where == "carried" else j)
-        _BUILTIN = out
-    return copy.deepcopy(_BUILTIN)
+    got = _BUILTIN
+    if got is None:   # (the first time; two threads at once: the second waits for the first)
+        with _reading:
+            got = _BUILTIN
+            if got is None:
+                got = _BUILTIN = _read_builtin()
+    return copy.deepcopy(got)
+
+
+def _read_builtin() -> list[dict]:
+    from . import journallibrary
+    out = []
+    for item in builtin_index()["journals"]:
+        path, where = os.path.join(BUILTIN_DIR, item["file"]), "shipped"
+        if not journallibrary.is_shipped(item):
+            got = journallibrary.left_out_file(item)
+            if not got:
+                continue
+            path, where = got
+        with open(path, encoding="utf-8") as fh:
+            j = check(json.load(fh), item["file"])
+        out.append(journallibrary._only_data(j) if where == "carried" else j)
+    return out
 
 
 def builtin_journal(ident: str) -> dict | None:
@@ -379,10 +393,12 @@ def builtin_journal(ident: str) -> dict | None:
 
 
 def reload() -> list[dict]:
-    """builtin() read again (a journal was fetched from the library)."""
+    """builtin() read again (a journal was fetched from the library). Until the new list is whole,
+    builtin() gives the one before; that one stays if a file can't be read."""
     global _BUILTIN
-    _BUILTIN = None
-    return builtin()
+    with _reading:
+        got = _BUILTIN = _read_builtin()
+    return copy.deepcopy(got)
 
 
 def figure_entry(journal: dict) -> dict | None:
