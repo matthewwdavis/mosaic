@@ -336,6 +336,17 @@ def test_compare_says_a_moved_panel_moved_its_callout():
     assert got["Callout"] == ["restyled"] and got["Frame"] == ["moved", "resized"], got
 
 
+def test_compare_says_a_zoom_whose_area_moved_moved():
+    from mosaic.app.figurediff import compare
+    a = json.loads(_run("looks"))[16]["items"]
+    b = copy.deepcopy(a)
+    g = next(it for it in b if it.get("callout"))
+    g["callout"]["from"]["at"]["b"] = [v + 0.05 for v in g["callout"]["from"]["at"]["b"]]
+    assert compare(_doc(a), _doc(b))["objects"] == []   # (its objects, drawn again, say so)
+    g["callout"]["from"]["at"]["k"] = "box"
+    assert [o["changes"] for o in compare(_doc(a), _doc(b))["objects"]] == [["restyled"]]
+
+
 def test_combine_brings_in_both_sides_changes():
     """A panel moved here and another there, with the lines restyled there: no conflict, as where a callout's
     objects are follows from what it joins; its settings combine like any object's."""
