@@ -211,7 +211,7 @@ export const inspector = {
     show(active);
     const now = this.app.fuseNow(), fuse = this.fuseField(now);
     const head = strip || fuse || entries.length > 1 ? h("div", { class: "insp-head labapp-pane-head" }, strip, fuse, entries.length > 1 ? list : null) : null;
-    return [h("p", { class: "insp-kind" }, title), head, ...entries.map((e) => e.panel), tabsSection(this.app), calloutSection(this.app), this.fuseSection(now)];
+    return [h("p", { class: "insp-kind" }, title), head, ...entries.map((e) => e.panel), kind === "titletab" ? null : tabsSection(this.app), calloutSection(this.app), this.fuseSection(now)];
   },
   // Fuse outlines (fuse.js), above the tabs so it's in view whatever tab is open: for several lines,
   // arrows and shapes, a group of them, or one of them in a group that has it on. Ticked, it opens
@@ -224,7 +224,7 @@ export const inspector = {
   },
   showFuse() { this.toFuse = false; this.showPanel(".fuse-section", "Fuse"); },
   showCallout() { this.toCallout = false; this.showPanel(".callout-section", "Callout"); },   // (a callout just made)
-  showTabs() { this.toTabs = false; this.showPanel(".tabs-section", "Title tabs"); },   // (a title tab just made)
+  showTabs() { this.toTabs = false; this.root.querySelector("#itab-titletab")?.click(); this.showPanel(".tabs-section", "Title tabs"); },   // (a title tab just made)
   // One of the panels under the tabs', opened and scrolled to
   showPanel(which, title) {
     const panel = this.root.querySelector(which), head = this.root.querySelector(".insp-head");
@@ -505,8 +505,8 @@ export const inspector = {
   // [key, tab name, sections] for one object
   itemTabs(it) {
     if (it.tab) {
-      return [["style", "Style", [this.fillSection(it), ...(it.tab.join === false ? [this.strokeSection(it), this.outlineSection(it)]
-        : [section("Line", [h("p", { class: "hint" }, "The frame’s line goes round them both. For a line of its own, clear One outline with the frame, below.")])])]], ["text", "Text", [this.textSection(it)]]];
+      return [["titletab", "Tab", [tabsSection(this.app)]], ["style", "Style", [this.fillSection(it), ...(it.tab.join === false ? [this.strokeSection(it), this.outlineSection(it)]
+        : [section("Line", [h("p", { class: "hint" }, "The frame’s line goes round them both. For a line of its own, clear One outline with the frame, under Tab.")])])]], ["text", "Text", [this.textSection(it)]]];
     }
     const arrange = ["arrange", "Arrange", [this.objectSection(it), this.arrangeSection(it), ...this.alignSections(1)]];
     if (it.lifted && liftedFrom(it)) arrange[2].splice(1, 0, this.liftedSection(it));
@@ -1930,7 +1930,7 @@ function mixedLooks(lined, filled, headed, shaped, all) {
 }
 
 const DEFAULT_TAB = { shape: "style", textbox: "text", line: "style", picture: "picture", group: "arrange", multi: "arrange",
-  region: "style", scalebar: "scalebar", bracket: "bracket" };
+  region: "style", scalebar: "scalebar", bracket: "bracket", titletab: "titletab" };
 function kindKey(it) { return it.tab ? "titletab" : it.geom === "region" ? "region" : it.type === "shape" && it.textbox ? "textbox" : it.type; }
 
 // Field builders ---------------------------------------------------------------------------

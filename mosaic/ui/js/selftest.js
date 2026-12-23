@@ -27,6 +27,7 @@ import { calloutChecks } from "./selftest_callout.js";
 import { tabChecks } from "./selftest_tabs.js";
 import { calloutDraftChecks } from "./selftest_calloutparts.js";
 import { newCallout } from "./callout.js";
+import { tabsOf } from "./tabs.js";
 import { fuseChecks } from "./selftest_fuse.js";
 import { pivotChecks } from "./selftest_pivot.js";
 import { fusedEndChecks } from "./selftest_fusedends.js";
@@ -2597,7 +2598,15 @@ async function fitTextChecks(app, picture = null) {   // (picture: a file, for a
     await settle();
     zoomed.push(["zoom callout", [zo.id]], ["zoom inset", [store.items().find((it) => it.inset).id]], ["zoom inset's box", [store.items().find((it) => it.zoom).id]]);
   }
-  const kinds = [["callout", [co.id]], ["leader", [le.id]], ["leader to a place", [lb.id]], ["bracket", [both.id]], ["bracket and frame", [opens.id]], ...zoomed, ["page", []], ["shape", ["ftS"]], ["line", ["ftL"]], ["text", ["ftT"]], ["several", ["ftS", "ftL", "ftT"]], ["fused", fused]];   // (fused: with its Round joins and their radius in a row)
+  // (and a frame with title tabs, and the tabs' own panel: three in a row on its left, one with a line of its own)
+  store.update("Frame", (doc) => doc.pages[0].items.push({ ...JSON.parse(JSON.stringify(store.item("ftS"))), id: "ftB", frame: [40, 330, 120, 90] }), { select: ["ftB"] });
+  for (const side of [3, 3, 3]) { await app.titleTab(); await settle(); if (canvas.editing) canvas.commitEdit(); await settle(); app.tabSide(side); }
+  const framed = store.items().find((it) => it.tabs);
+  app.editRow("Spacing", { how: "even", gap: 2 });
+  app.editTab("Its own line", (t) => { t.join = false; });
+  await settle();
+  const picks = { "title tab": tabsOf(framed).at(-1).id }, picked = (kind) => { if (picks[kind]) { canvas.tabPick = picks[kind]; store.emit("selection"); } };
+  const kinds = [["title tab", [framed.id]], ["frame with title tabs", [framed.id]], ["callout", [co.id]], ["leader", [le.id]], ["leader to a place", [lb.id]], ["bracket", [both.id]], ["bracket and frame", [opens.id]], ...zoomed, ["page", []], ["shape", ["ftS"]], ["line", ["ftL"]], ["text", ["ftT"]], ["several", ["ftS", "ftL", "ftT"]], ["fused", fused]];   // (fused: with its Round joins and their radius in a row)
   const cutFused = new Set();   // (the fused group's own labels that end in "…")
   // Every label there is, by kind, tab and place in it: its size at a width
   const measure = async () => {
@@ -2605,6 +2614,7 @@ async function fitTextChecks(app, picture = null) {   // (picture: a file, for a
     cutFused.clear();
     for (const [kind, ids] of kinds) {
       store.select(ids);
+      picked(kind);
       inspector.render();
       const tabs = [...right.querySelectorAll(".insp-tab")].map((t) => t.id);
       for (const tab of tabs.length ? tabs : [null]) {

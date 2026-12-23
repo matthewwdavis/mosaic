@@ -34,7 +34,7 @@ import * as tg from "./tabgeom.js";
 import { endOf, fitFrame, hasWords, listed, lineLook, radiusOf, round } from "./callout.js";
 
 export const SIDES = ["Top", "Right", "Bottom", "Left"];
-export const SITS = [["out", "Outside, on the edge"], ["across", "Across the edge"], ["in", "Inside, hanging from the edge"]];
+export const SITS = [["out", "Outside"], ["across", "Across"], ["in", "Inside"]];
 export const RADIUS = 0.8, PAD = [2.7, 0.8], LIFT = 0.04;   // a first tab's corners and room round its words (pt), and how far up those are (of their size)
 export const APART = 1;     // left between tabs at places of their own that would lie over one another (pt)
 const CLEAR = 0.04;         // left between shapes that fuse for each to keep its own outline (fuse.TOUCH)
