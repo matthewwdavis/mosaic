@@ -5,6 +5,7 @@ import { clone, distToSegment, itemBBox, uid } from "./util.js";
 import * as geo from "./calloutgeom.js";
 import { FADE, MARGIN, LINE, areaAt, endOf, followCallouts, calloutState, newCallout, plainLook } from "./callout.js";
 import { adoptFlares, areasBetween, framed, leaves, lookOver, seat, seen, straight, twin, white } from "./calloutadopt.js";
+import { adoptBrackets } from "./calloutbracket.js";
 import { adoptLeaders } from "./calloutleader.js";
 import { ZOOM_ROUNDING, zoomShape } from "./zoom.js";
 
@@ -14,7 +15,7 @@ import { ZOOM_ROUNDING, zoomShape } from "./zoom.js";
 export const AREAS = { rect: "a box", round: "a rounded box", ellipse: "an ellipse", circle: "a circle" };
 const KEPT = { rect: { k: "box" }, round: { k: "box", corner: ZOOM_ROUNDING }, ellipse: { k: "oval", ellipse: true }, circle: { k: "oval", round: true } };
 export const areaOf = (how) => KEPT[how] || KEPT.rect;
-export const kindOf = (how) => (how === "leader" ? "leader" : how === "ellipse" || how === "circle" ? "zoomcircle" : AREAS[how] ? "zoombox" : "flare");
+export const kindOf = (how) => (how === "leader" || how === "bracket" ? how : how === "ellipse" || how === "circle" ? "zoomcircle" : AREAS[how] ? "zoombox" : "flare");
 // Which of them an area is
 export const areaName = (at) => (at.k === "oval" ? (at.ellipse ? "ellipse" : "circle") : at.corner > 0 ? "round" : "rect");
 
@@ -49,7 +50,9 @@ const holdsPicture = (it) => it.type === "picture" || it.type === "symbol";
 export function adoptCallouts(items, ids, words = null) {
   const zooms = adoptZooms(items, ids), taken = new Set(zooms.flatMap((z) => [...z.uses])), flares = adoptFlares(items, ids, taken);
   for (const f of flares) for (const id of f.uses) taken.add(id);
-  return [...zooms, ...flares, ...adoptLeaders(items, ids, taken, words)];
+  const leaders = adoptLeaders(items, ids, taken, words), found = [...zooms, ...flares, ...leaders];
+  // (brackets last: one that another callout starts from or goes to is part of that, and stays an object)
+  return [...found, ...adoptBrackets(items, ids, new Set([...taken, ...leaders.flatMap((f) => [...f.uses]), ...found.flatMap((f) => [...(f.spec.from.on || []), ...(f.spec.to.on || [])])]), words)];
 }
 
 // Two outlines joined by two straight lines, the smaller on a picture (or round): as adoptFlares gives a flare. Its

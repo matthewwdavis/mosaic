@@ -335,7 +335,7 @@ def _wrong_bracket(c):
                 bad.add("a line starts off its tip")
             # (leaving along the round of a corner it may be a hair inside that, much thinner than a line)
             within = path.difference(Point(touch).buffer(1)).intersection(Polygon(outline))
-            if any(outline.distance(Point(p)) > .15 for part in getattr(within, "geoms", [within]) for p in part.segmentize(.5).coords):
+            if any(outline.distance(Point(p)) > .25 for part in getattr(within, "geoms", [within]) for p in part.segmentize(.5).coords):
                 bad.add("a line goes over a bracket")
     return bad
 

@@ -11,10 +11,11 @@
 // on a picture or a line is that place on it, on anything else the whole of it) to an object, or to the empty page or
 // another place on what it points at, where it gets a label to type in.
 import { store } from "./store.js";
-import { areaAt, calloutState, copyable, drawCopy, endOf, isCallout, isLeader, isRound, isThin, isZoom, mayCopy, newCallout, onlyWords, ownMatrix, partOf, placeOnItem, roomIn, sourceEnd, targetEnd } from "./callout.js";
+import { areaAt, calloutState, copyable, drawCopy, endOf, isBracket, isCallout, isLeader, isRound, isThin, isZoom, mayCopy, newCallout, onlyWords, ownMatrix, partOf, placeOnItem, roomIn, sourceEnd, targetEnd } from "./callout.js";
 import * as geo from "./calloutgeom.js";
 import { ANGLES, bowAt, outlineAt, placeNear, stubAt, wordsEnd } from "./calloutlead.js";
 import { labelAt } from "./calloutleader.js";
+import { endsOf, outline } from "./calloutbrace.js";
 import { AREAS, areaOf, framePlace, frameSize, kindOf } from "./calloutzoom.js";
 import { announce, apply, clone, distToSegment, frameMatrix, invert, itemCorners, lineSamples, rotate, s } from "./util.js";
 
@@ -69,7 +70,7 @@ export const calloutTool = {
     this.calloutFrom = from;
     this.calloutAim = null;
     this.drawOverlay();
-    announce(how === "leader" ? (from ? "Click where its label goes, or the label it goes to" : "Drag from what the leader points at to where its label goes")
+    announce(how === "bracket" ? "Drag along what the bracket spans, or click an object for a side of it" : how === "leader" ? (from ? "Click where its label goes, or the label it goes to" : "Drag from what the leader points at to where its label goes")
       : from ? (isZoom(this.calloutKind) ? "Click where its frame goes, or a panel to frame that; Enter puts it beside the picture" : "Click the panel the callout goes to, or the empty page for a frame there")
       : how === "point" ? "Drag from what the callout starts from to the panel it goes to"
         : `Drag ${AREAS[how]} round the area to show more of`);
@@ -98,6 +99,7 @@ export const calloutTool = {
   },
   // What a callout from `from` goes to at p: {on: panels}, {adopt: an empty frame's id} or {frame}
   calloutTarget(p, e, from, leader = this.calloutKind === "leader") {
+    if (this.tool === "callout" && this.calloutKind === "bracket") return this.spanTarget(p, e, from);
     if (leader) {   // (over what it points at, or with ⌘, a place)
       const hit = e?.metaKey || e?.ctrlKey ? null : this.calloutHit(p, true);
       return hit && !from.on.includes(hit.id) ? { on: [hit.id] } : { at: p };
@@ -121,7 +123,7 @@ export const calloutTool = {
   // The frame a drag draws once what it starts from is chosen, round for a circle; null if it began on something
   // else, unless that was with ⌘
   calloutDrawn(op) {
-    if (this.calloutKind === "leader") return null;
+    if (this.calloutKind === "leader" || this.calloutKind === "bracket") return null;
     const hit = op?.type === "calloutto" && op.moved && !(op.keys?.metaKey || op.keys?.ctrlKey) ? this.calloutHit(op.start) : null;
     if (op?.type !== "calloutto" || !op.moved || (hit && !op.from.on.includes(hit.id))) return null;
     const [x0, y0, x1, y1] = this.calloutHow === "circle" ? this.roundDrag(op)
@@ -140,6 +142,11 @@ export const calloutTool = {
   },
   calloutDown(p, e) {
     if (this.calloutFrom) { this.op = { type: "calloutto", start: p, cur: p, from: this.calloutFrom, keys: e }; return; }
+    if (this.calloutKind === "bracket") {
+      const targets = this.snapTargets([]), at = this.snapPoint(p, targets, e);
+      this.op = { type: "calloutspan", start: at, press: p, cur: at, targets, keys: e };
+      return;
+    }
     if (AREAS[this.calloutHow]) {
       const on = this.calloutHit(p);   // (on the empty page, that place on it)
       this.op = { type: "calloutarea", on: on && !isThin(on) ? on.id : null, start: p, cur: p };
@@ -152,7 +159,9 @@ export const calloutTool = {
     const op = this.op;
     op.cur = p;
     op.keys = { metaKey: e.metaKey, ctrlKey: e.ctrlKey, altKey: e.altKey };
-    if (Math.hypot(p[0] - op.start[0], p[1] - op.start[1]) * this.k > 4) op.moved = true;
+    const [x, y] = op.press || op.start;
+    if (Math.hypot(p[0] - x, p[1] - y) * this.k > 4) op.moved = true;
+    if (op.type === "calloutspan" && op.moved) op.cur = this.spanEnd(op.start, p, op.targets, e);
     this.drawOverlay();
   },
   calloutHover(p, e) {
@@ -163,6 +172,7 @@ export const calloutTool = {
   finishCallout(op, cancelled) {
     this.drawOverlay();
     if (cancelled) return;
+    if (op.type === "calloutspan") return this.finishSpan(op.moved ? op : { ...op, start: op.press });
     if (op.type === "calloutarea") {
       const from = this.areaDragged(op);
       return from ? this.startCallout(this.calloutHow, from) : undefined;
@@ -216,13 +226,20 @@ export const calloutTool = {
         : s("rect", { class: "callout-area", x: a[0], y: a[1], width: w, height: h, rx: ((areaOf(this.calloutHow).corner || 0) * Math.min(w, h)) / 2 }));
       return;
     }
-    const waiting = !p && this.calloutFrom && isZoom(this.calloutKind);
+    if (op?.type === "calloutspan") { if (op.moved) this.drawSpan(o, op); return; }
+    const span = this.calloutKind === "bracket", waiting = !p && this.calloutFrom && (span || isZoom(this.calloutKind));
     if (!p && !waiting) { if (this.calloutFrom) this.drawCalloutEnd(o, this.calloutFrom); return; }
-    const keys = op?.keys || this.calloutKeys, from = op?.from || this.calloutFrom || (AREAS[this.calloutHow] ? null : this.calloutSource(p, keys));
+    const keys = op?.keys || this.calloutKeys, from = op?.from || this.calloutFrom || (AREAS[this.calloutHow] ? null : this.calloutSource(p, keys, span ? false : undefined));
     if (!from) return;
+    if (span && !this.calloutFrom) { if (from.on.length) this.drawCalloutEnd(o, { ...from, at: null }); return; }
     this.drawCalloutEnd(o, from);
     if (!this.calloutFrom && !op?.moved) return;
-    let to = waiting ? this.calloutBeside(from) : this.calloutDrawn(op) || this.calloutTarget(p, keys, from);
+    let to = waiting ? (span ? this.spanBeside(from) : this.calloutBeside(from)) : this.calloutDrawn(op) || this.calloutTarget(p, keys, from);
+    if (span) {
+      for (const id of to.on || []) { const it = store.item(id); if (it) o.append(this.outline(itemCorners(it), "callout-end")); }
+      for (const it of drawCopy(this.calloutBracket(from, to), items).parts) this.drawCalloutGhost(o, it);
+      return;
+    }
     if (to.at) to = { label: labelAt(p, this.calloutEnd(from), this.calloutLook?.("leader"), this.defaults?.text) };
     if (to.adopt) { const f = store.item(to.adopt); to = { frame: f.frame, rot: f.rot || 0 }; }
     for (const id of to.on || []) { const it = store.item(id); if (it) o.append(this.outline(itemCorners(it), "callout-end")); }
@@ -233,6 +250,11 @@ export const calloutTool = {
     if (from.at?.k === "point" || (!on.length && from.seen.k === "point")) {
       const [x, y] = this.toScreen(...(on.length ? apply(ownMatrix(on[0]), ...from.at.p) : from.seen.c));
       o.append(s("circle", { class: "callout-point", cx: x, cy: y, r: 5 }));
+      return;
+    }
+    if (from.at?.k === "stretch" || (!on.length && from.seen.h < 1e-6)) {
+      const [p, q] = endsOf(this.calloutEnd(from)).map((v) => this.toScreen(...v));
+      o.append(s("path", { class: "callout-area", d: `M${p[0]} ${p[1]}L${q[0]} ${q[1]}` }));
       return;
     }
     if (!on.length) { const [x, y, w, h] = geo.frameOf(from.seen); o.append(this.outline(itemCorners({ type: "shape", frame: [x, y, w, h], rot: from.seen.rot || 0 }), "callout-end")); }
@@ -248,6 +270,8 @@ export const calloutTool = {
     else if (it.geom === "custom") {
       const [x, y] = it.frame;
       o.append(s("path", { class: cls, d: it.path.subpaths.flatMap((q) => q.cmds).map(([op, ...v]) => op + [0, 2, 4].filter((i) => i < v.length).map((i) => at(v[i] + x, v[i + 1] + y)).join(" ")).join("") }));
+    } else if (it.geom === "rightBracket" || it.geom === "rightBrace") {
+      o.append(s("path", { class: cls, d: outline(it).map(([op, ...v]) => op + [0, 2, 4].filter((i) => i < v.length).map((i) => at(v[i], v[i + 1])).join(" ")).join("") }));
     } else if (it.part !== "fill" && it.part !== "copy") {
       const [x, y, w, h] = it.frame, [sx, sy] = this.toScreen(x, y), [cx, cy] = this.toScreen(x + w / 2, y + h / 2), r = (it.adj?.adj || 0) * Math.min(w, h) * this.k;
       o.append(it.geom === "ellipse" ? s("ellipse", { class: cls, cx, cy, rx: (w * this.k) / 2, ry: (h * this.k) / 2, transform: `rotate(${it.rot || 0} ${cx} ${cy})` })
@@ -262,9 +286,10 @@ export const calloutTool = {
   // (double-clicked, mosaic sets it again); and round the frame the usual ones, to resize and turn it. The
   // frame moved, resized or turned stays where it's put
   calloutHandles(g) {
-    const c = g.callout, find = (id) => store.item(id), { ok, s: src, b, t, end } = calloutState(g, find), out = [];
+    const c = g.callout, find = (id) => store.item(id), state = calloutState(g, find), { ok, s: src, b, t, end } = state, out = [];
     const at = (p) => this.toScreen(...p), co = (part, p, more = {}) => out.push({ kind: "callout", part, at: at(p), ...more });
-    if (isLeader(g)) {
+    if (isBracket(g)) this.bracketHandles(g, state, co);
+    else if (isLeader(g)) {
       if (ok && b.handle && (c.lines.shape === "curved" || Math.hypot(b.handle[0] - b.from[0], b.handle[1] - b.from[1]) * this.k > 2)) co("bow", b.handle);
       if (ok) co(t.k === "point" ? "to" : "place", b.to); else if (t.k === "point") co("to", t.c);
       co("from", ok && !isArea(c.from) ? b.from : end.c);
@@ -275,7 +300,7 @@ export const calloutTool = {
       if (!b.over && apartBy > 24 && (src.k === "oval" || b.sides.s !== null)) b.lines.forEach((line, k) => co("leave", line.from.p, { k }));
       co("from", end.k === "point" || end.k === "oval" || isArea(c.from) ? end.c : [(l.from.p[0] + r.from.p[0]) / 2, (l.from.p[1] + r.from.p[1]) / 2]);
     } else co("from", end.c);
-    if (isArea(c.from)) {
+    if (isArea(c.from) && !isBracket(g)) {
       const { m, b: [u0, v0, u1, v1] } = areaPlace(c.from, find);
       const mid = at(apply(m, (u0 + u1) / 2, (v0 + v1) / 2));   // (just outside its corners, so a small one's aren't in the way of its middle)
       [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].forEach((q, k) => {
@@ -297,22 +322,23 @@ export const calloutTool = {
   calloutHandleAt(g, pt) {
     const far = (hd) => Math.max(Math.abs(pt[0] - hd.at[0]), Math.abs(pt[1] - hd.at[1]));
     // (over a leader's own label, a press anywhere moves that)
-    const label = isLeader(g) ? partOf(g, "label") : null, onLabel = label && this.inside(label, this.toPage(...pt)), reach = (hd) => (onLabel && hd.part === "place" ? 0 : GRAB);
+    const label = isLeader(g) || isBracket(g) ? partOf(g, "label") : null, onLabel = label && this.inside(label, this.toPage(...pt)), reach = (hd) => (onLabel && hd.part === "place" ? 0 : GRAB);
     const near = this.calloutHandles(g).filter((hd) => far(hd) <= reach(hd)).sort((a, b) => far(a) - far(b))[0];
-    if (near || !isArea(g.callout.from) || g.callout.from.mark !== "outline") return near || null;
+    if (!near && onLabel && isBracket(g)) return { kind: "callout", part: "label", at: pt };   // (a leader's moves with the whole of it)
+    if (near || isBracket(g) || !isArea(g.callout.from) || g.callout.from.mark !== "outline") return near || null;
     // An area's outline moves the area, as its round handle does
     const mark = partOf(g, "mark"), p = this.toPage(...pt), on = mark && Math.abs(geo.outBy(sourceEnd({ ...g.callout.from, gap: 0 }, (id) => store.item(id)).end, p) - (g.callout.from.gap || 0)) * this.k;
     return on !== null && on <= 4 && !this.overFrame(g, p) ? { kind: "callout", part: "from", at: pt } : null;
   },
   overFrame(g, p) { return g.callout.to.show !== false && Math.abs(geo.outBy(targetEnd(g.callout.to), p)) * this.k <= 4; },
   drawCalloutHandles(o, g) {
-    const to = g.callout.to, own = isLeader(g) ? partOf(g, "label") : null;
+    const to = g.callout.to, own = isLeader(g) || isBracket(g) ? partOf(g, "label") : null;
     if (own) o.append(this.outlineAround(itemCorners(own), "sel-outline thin"));
     if (to.show !== false) o.append(this.outlineAround(itemCorners({ type: "shape", frame: to.frame, rot: to.rot || 0 }), "sel-outline"));
     for (const hd of this.calloutHandles(g)) {
       const [x, y] = hd.at, d = 5;
-      if (["land", "leave", "bend", "bow", "place"].includes(hd.part)) {
-        const l = g.callout.lines, set = hd.part === "place" ? !!to.place : hd.part === "bow" ? !!l.way || Number.isFinite(l.lean) || Number.isFinite(l.stub) : hd.part === "bend" || Number.isFinite(g.callout.lines[hd.part]?.[hd.k]);
+      if (["land", "leave", "bend", "bow", "place", "tip"].includes(hd.part)) {
+        const l = g.callout.lines, k = g.callout.bracket, set = hd.part === "tip" ? Number.isFinite((hd.end === "to" ? k.to : k)?.tip) : hd.part === "place" ? !!to.place : hd.part === "bow" ? !!l.way || Number.isFinite(l.lean) || Number.isFinite(l.stub) : hd.part === "bend" || Number.isFinite(g.callout.lines[hd.part]?.[hd.k]);
         o.append(s("path", { class: `handle adjust${set ? "" : " auto"}`, d: `M${x} ${y - d}L${x + d} ${y}L${x} ${y + d}L${x - d} ${y}Z` }));
       } else if (hd.part === "to") o.append(s("circle", { class: `handle end${to.on.length ? " linked" : ""}`, cx: x, cy: y, r: 5 }));
       else if (hd.part === "from") o.append(s("circle", { class: `handle end${g.callout.from.on.length ? " linked" : ""}`, cx: x, cy: y, r: 5 }));
@@ -322,10 +348,10 @@ export const calloutTool = {
   },
   startCalloutDrag(hd, p) {
     const g = store.selected()[0], c = g.callout, label = { from: "Move callout's start", area: "Resize callout's start", land: "Move where a line lands", leave: "Move where a line leaves",
-      bend: "Move callout's bend", bow: c.lines.shape === "bent" ? "Move leader's elbow" : "Curve leader", place: "Move where leader ends", to: "Move leader's end", frame: "Resize callout's frame", turn: "Turn callout's frame" }[hd.part];
+      bend: "Move callout's bend", bow: c.lines.shape === "bent" ? "Move leader's elbow" : "Curve leader", place: "Move where leader ends", to: "Move leader's end", frame: "Resize callout's frame", turn: "Turn callout's frame", span: "Resize bracket", label: "Move bracket's label", tip: "Move bracket's tip" }[hd.part];
     store.beginLive();
     const local = apply(invert(frameMatrix(c.to.frame, c.to.rot || 0)), ...p), [, , w, h] = c.to.frame, d = hd.dir || "";
-    this.op = { type: "callout", part: hd.part, k: hd.k, dir: d, orig: clone(g), start: p, moved: false, label,
+    this.op = { type: "callout", part: hd.part, k: hd.k, end: hd.end, dir: d, orig: clone(g), start: p, moved: false, label,
       grab: [d.includes("w") ? local[0] : d.includes("e") ? local[0] - w : 0, d.includes("n") ? local[1] : d.includes("s") ? local[1] - h : 0],
       targets: this.snapTargets([g.id]) };
   },
@@ -337,7 +363,8 @@ export const calloutTool = {
     const c = g.callout, state = calloutState(op.orig, (id) => store.item(id)), { b, s: src, t } = state;
     c.set = 1;
     this.snapGuides = [];
-    if (op.part === "from" && isArea(op.orig.callout.from) && !e.altKey) {
+    if (isBracket(g) && ["from", "span", "tip", "label"].includes(op.part)) this.dragBracket(c, op, p, e, state);
+    else if (op.part === "from" && isArea(op.orig.callout.from) && !e.altKey) {
       this.dragCalloutPlace(c, op, p, e, state.end);
     } else if (op.part === "from") {
       const { on, at, seen } = this.calloutSource(p, e, isLeader(g));
@@ -400,7 +427,7 @@ export const calloutTool = {
       to.spot = placeOnItem(on, p);
       return;
     }
-    if (end && (to.label || Math.hypot(...[0, 1].map((i) => p[i] - outlineAt(end, side, share).p[i])) * this.k < LET_GO || (on && this.hits(on, p, 0)))) {
+    if (end && (to.label || (c.label && !on) || Math.hypot(...[0, 1].map((i) => p[i] - outlineAt(end, side, share).p[i])) * this.k < LET_GO || (on && this.hits(on, p, 0)))) {
       const long = (side % 2 ? end.h : end.w) * this.k, mid = snaps && Math.abs(share - 0.5) * long < CORNER;
       to.place = [side, mid ? 0.5 : Math.round(share * 1e5) / 1e5];
       return;
@@ -463,6 +490,7 @@ export const calloutTool = {
   },
   // A handle double-clicked goes back to where mosaic puts it; false for one that has nothing to put back
   resetCalloutHandle(g, hd) {
+    if (hd && isBracket(g) && this.resetBracketHandle(g, hd)) return true;
     if (!["land", "leave", "bend", "bow", "place"].includes(hd?.part)) return false;
     store.update("Line back in place", (doc) => {
       const c = store.container(doc).find((it) => it.id === g.id).callout;

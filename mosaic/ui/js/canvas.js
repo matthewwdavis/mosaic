@@ -10,8 +10,9 @@ import { finishEdits } from "./symbols.js";
 import { fitFreehand, moveHandle, moveNode, nearestOn, ringsOf, segments, splitAt, toLocal, toPageOf, toggleSmooth, writeRings } from "./pen.js";
 import { barPreview, beside, followScaleBars, gapEdge, gapHandleAt, keepBar, measuredText, sourceToPage } from "./scalebar.js";
 import { ZOOM_ROUNDING, followZooms, noteZooms } from "./zoom.js";
-import { calloutsIn, carryCallout, followCallouts, isCallout, isLeader, isZoom, labelOf, partOf } from "./callout.js";
+import { calloutsIn, carryCallout, followCallouts, isBracket, isCallout, isLeader, isZoom, labelOf, partOf } from "./callout.js";
 import { calloutTool } from "./callouttool.js";
+import { spanTool } from "./calloutspan.js";
 import { followLifted, isLifted, isPlot, lift, noteLifted, plotTexts, plotTextsNow, quadOnPage, remapCopies, shownVariants, textAt } from "./liftedtext.js";
 import { across, bracketGapEdge, bracketStroke, keepBar as keepBracketBar, labelLook, labelRoom, plainOf, setPlainLabel, syncLabels, trimRuns,
   upgradeItems } from "./brackets.js";
@@ -728,8 +729,8 @@ export const canvas = {
     const now = this.pending.get(it.id) || (it.fused ? this.fusedNow(findDeep(store.items(), it.group)) : findDeep(store.items(), it.id));
     if (now && this.geomKey(now)[0] !== gk) this.pending.set(it.id, now);
     else this.pending.delete(it.id);
-    // Where its letters are has changed: a leader line to them goes there
-    if (e.words && JSON.stringify(e.words) !== letters && calloutsIn(store.items()).some((g) => isLeader(g) && labelOf(g, (id) => store.item(id))?.id === it.id)) {
+    // Where its letters are has changed: a leader line to them, or a bracket they're the label of, goes there
+    if (e.words && JSON.stringify(e.words) !== letters && calloutsIn(store.items()).some((g) => (isLeader(g) || isBracket(g)) && labelOf(g, (id) => store.item(id))?.id === it.id)) {
       queueMicrotask(() => { store.silent(() => {}); store.emit("doc", {}); });
     }
     // Exact connection points just arrived: attached lines take them up
@@ -1367,7 +1368,7 @@ export const canvas = {
       if (Math.hypot(p[0] - op.start[0], p[1] - op.start[1]) * this.k > 3) op.moved = true;
       return this.drawOverlay();
     }
-    if (["calloutdraw", "calloutto", "calloutarea"].includes(op.type)) return this.calloutDrag(p, e);
+    if (["calloutdraw", "calloutto", "calloutarea", "calloutspan"].includes(op.type)) return this.calloutDrag(p, e);
     if (op.type === "callout") return this.calloutDragTo(p, e);
     if (op.type === "move") return this.moveTo(p, e);
     if (op.type === "resize") return this.resizeTo(p, e);
@@ -1432,7 +1433,7 @@ export const canvas = {
       return;
     }
     if (op.type === "scalebar") return this.finishScaleBar(op, cancelled);
-    if (["calloutdraw", "calloutto", "calloutarea"].includes(op.type)) return this.finishCallout(op, cancelled);
+    if (["calloutdraw", "calloutto", "calloutarea", "calloutspan"].includes(op.type)) return this.finishCallout(op, cancelled);
     if (op.type === "measure") {   // a known length drawn on a picture, for its scale
       this.setTool("select");
       this.drawOverlay();
@@ -1568,8 +1569,8 @@ export const canvas = {
       textAt(hit, p, prefer).then((t) => (t ? lift(hit, t, (id) => this.startEdit(id)) : this.startCrop(hit.id)));
       return;
     }
-    const label = isLeader(hit) ? partOf(hit, "label") : null;
-    if (label && this.hits(label, p, 4 / this.k)) this.startEdit(label.id);   // (a leader's own label: its words)
+    const label = isLeader(hit) || isBracket(hit) ? partOf(hit, "label") : null;
+    if (label && this.hits(label, p, 4 / this.k)) this.startEdit(label.id);   // (a leader's own label, or a bracket's: its words)
     else if (hit.type === "group") this.enterGroup(hit.id);
     else if (hit.type === "symbol") this.onEditSymbol?.(hit.id);
     else if (hit.equation) this.onEditEquation?.(hit.id);
@@ -2904,7 +2905,8 @@ export const canvas = {
   placeDefault() {
     if (this.tool === "fill") return announce("Click inside an area that lines and shapes enclose to fill it");
     if (this.tool === "callout" && this.calloutFrom && isZoom(this.calloutKind)) return this.makeCalloutTo(this.calloutFrom, this.calloutBeside(this.calloutFrom));
-    if (this.tool === "callout") return announce(this.calloutHow === "leader" ? "Click what the leader points at, then where its label goes" : this.calloutHow !== "point" ? "Drag round the area to show more of first" : "Click what the callout starts from, then what it goes to; or select them all and choose Make callout");
+    if (this.tool === "callout" && this.calloutFrom && isBracket(this.calloutKind)) return this.makeCalloutTo(this.calloutFrom, this.spanBeside(this.calloutFrom));
+    if (this.tool === "callout") return announce(this.calloutHow === "bracket" ? "Drag along what the bracket spans, or click an object, first" : this.calloutHow === "leader" ? "Click what the leader points at, then where its label goes" : this.calloutHow !== "point" ? "Drag round the area to show more of first" : "Click what the callout starts from, then what it goes to; or select them all and choose Make callout");
     if (this.tool === "scalebar") {
       const id = this.scaleBarTarget();
       if (!id) return announce("Click a picture first, then drag across it to draw its scale bar");
@@ -3545,12 +3547,13 @@ export const canvas = {
       }
       const empty = paragraphs.every((p) => p.runs.every((r) => !r.t.trim()));
       if (empty && it.textbox) {
-        const inLeader = store.scopeItems().find((g) => isLeader(g) && partOf(g, "label")?.id === ed.id);   // (its line stays, to a place)
+        const inLeader = store.scopeItems().find((g) => (isLeader(g) || isBracket(g)) && partOf(g, "label")?.id === ed.id);   // (its line stays, to a place)
         store.update(ed.isNew ? "Add text" : "Delete text", (doc) => {
           const items = inLeader ? store.item(inLeader.id).items : store.container(doc);
           items.splice(items.findIndex((i) => i.id === ed.id), 1);
         }, { select: inLeader ? [inLeader.id] : [] });
-        if (inLeader) announce("A line with no label. Drag its end onto one, or add one in the Callout panel");
+        if (isBracket(inLeader)) announce("No label. Tick Label in the Callout panel for one");
+        else if (inLeader) announce("A line with no label. Drag its end onto one, or add one in the Callout panel");
         return;
       }
       const after = { ...it.text, paragraphs };
@@ -3800,7 +3803,7 @@ function resizeCursor(dir, it) {
 export function shiftItem(it, orig, dx, dy) {
   if (orig.callout) {   // (it may be drawn with other objects by now: from those it had)
     Object.assign(it, { items: clone(orig.items), callout: clone(orig.callout) });
-    carryCallout(it, (f) => shiftItem(f, f, dx, dy));
+    carryCallout(it, (f) => shiftItem(f, f, dx, dy), { shift: true });
   }
   if (it.type === "group") {
     if (it.grid?.origin && orig.grid?.origin) it.grid.origin = [orig.grid.origin[0] + dx, orig.grid.origin[1] + dy];
@@ -4084,6 +4087,8 @@ export function scaleLooks(it, k) {
     for (const key of ["gap", "legs"]) if (it.callout?.from[key]) it.callout.from[key] = by(it.callout.from[key]);
     if (it.callout?.to.gap) it.callout.to.gap = by(it.callout.to.gap);
     if (it.callout?.lines.stub) it.callout.lines.stub = by(it.callout.lines.stub);
+    for (const key of ["depth", "gap", "curve"]) if (it.callout?.bracket?.[key]) it.callout.bracket[key] = by(it.callout.bracket[key]);
+    if (it.callout?.label?.off) it.callout.label.off = it.callout.label.off.map(by);
     return;
   }
   const times = (o, key) => { if (o && typeof o[key] === "number") o[key] = by(o[key]); };
@@ -4418,4 +4423,4 @@ function gapMarks(i, pairs, fin) {
 export { SUBSCRIPT, SUPERSCRIPT };
 
 // The Callout tool and a callout's handles (callouttool.js)
-Object.assign(canvas, calloutTool);
+Object.assign(canvas, calloutTool, spanTool);

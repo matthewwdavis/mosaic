@@ -15,7 +15,7 @@ import {
   canvas, copyItems, detachMoved, detachRegion, findDeep, flipItem, groupTurn, resizedText, scaleItem, scaleTogether, shiftGuides,
   allLines, allRegions, idsWithin, noteFollowers, shiftItem, turnable, turnedFrame, withRegionLines,
 } from "./canvas.js";
-import { calloutActions } from "./calloutapp.js";
+import { calloutActions, newBracketTo } from "./calloutapp.js";
 import { followCallouts, isCallout } from "./callout.js";
 import { contextMenu } from "./contextmenu.js";
 import { ROUND_MAX, ROUND_START, areasWith, fusePlace, fuseSwitch, fusedIn, roundOf } from "./fuse.js";
@@ -3434,6 +3434,8 @@ app.commands = {
     "C", (e) => plain(e) && !e.shiftKey && e.key.toLowerCase() === "c", "Callout"),
   toolLeader: cmd("Leader line: drag from what it points at to where its label goes, then type the label", () => canvas.startCallout("leader"),
     `${S}C`, (e) => plain(e) && e.shiftKey && e.key.toLowerCase() === "c", "Leader line"),
+  toolBracket: cmd("Bracket or brace: drag along what it spans, or click an object, then click its side or what it opens towards", () => canvas.startCallout("bracket"),
+    null, null, "Bracket or brace"),
   toolCalloutBox: cmd("Zoom callout from a box: drag a box round an area of a picture, then click where its frame goes, or a panel to frame", () => canvas.startCallout("rect"),
     null, null, "Zoom box and lines"),
   toolCalloutRound: cmd("Zoom callout from a rounded box: drag one round an area of a picture, then click where its frame goes, or a panel to frame", () => canvas.startCallout("round"),
@@ -3970,6 +3972,7 @@ async function start() {
   canvas.onZoomBox = (id, box, shape) => app.addZoomInset(id, box, shape);
   canvas.onCallout = (ends) => app.addCallout(ends);
   canvas.calloutLook = (kind) => app.calloutLook(kind);
+  canvas.calloutBracket = (from, to) => newBracketTo(from, to, app.calloutLook("bracket"));
   canvas.onContextMenu = (x, y) => app.contextMenuAt(x, y);
   canvas.onEditSymbol = (id) => app.editSymbol(id);
   canvas.onEditEquation = (id) => app.editEquation(id);

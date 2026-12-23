@@ -9,6 +9,7 @@
 import { apply, clone, invert, itemBBox, frameMatrix, luminance, parseHex } from "./util.js";
 import * as geo from "./calloutgeom.js";
 import { leaderFrom } from "./calloutleader.js";
+import { bracketFrom } from "./calloutbracket.js";
 import { FADE, MARGIN, drawCopy, endOf, fitMargins, isCallout, newCallout, placeOnItem, radiusOf } from "./callout.js";
 
 const JOINED = 1.3;      // line ends this near each other are one corner (pt)
@@ -345,10 +346,11 @@ function between(lines, all) {
 }
 const boxOf = ({ e }) => ({ frame: geo.frameOf(e) });
 
-// Those callouts put in the place of their pieces, in a page's objects: {made: the callouts, gone: the pieces' ids}
+// Those callouts put in the place of their pieces, in a page's objects: {made: the callouts, gone: the pieces' ids, but
+// those of a bracket and its label, which are the callout's now}
 // (found: adoptFlares')
 export function takeOver(items, found) {
-  const gone = new Set(found.flatMap((f) => [...f.uses])), made = [];
+  const stay = new Set(found.flatMap((f) => [f.bracket?.id, f.label?.id])), gone = new Set(found.flatMap((f) => [...f.uses]).filter((id) => !stay.has(id))), made = [];
   for (const f of found) {
     const g = takeIn(f, items);
     f.list.splice(Math.max(f.list.indexOf(f.before), 0), 0, g);
@@ -361,6 +363,7 @@ export function takeOver(items, found) {
 // to look over its new area as it did over the old one, whose box was another
 function takeIn(f, items) {
   if (f.leader) return leaderFrom(f);
+  if (f.bracket) return bracketFrom(f, items);
   const g = newCallout(f.spec, f.look), c = g.callout;
   Object.assign(c.lines, f.set);
   if (f.bare) { c.to.show = false; return g; }

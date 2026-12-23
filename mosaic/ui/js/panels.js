@@ -23,7 +23,7 @@ import { listDrag } from "./listdrag.js";
 import { updates } from "./updates.js";
 import { spelling } from "./spelling.js";
 import { intoPlace, locate, moveItems, moveToPage, slotPlaces, treeRows } from "./layers.js";
-import { flarePicture, leaderPicture, zoomKindPicture, zoomShapePicture } from "./pictures.js";
+import { bracePicture, flarePicture, leaderPicture, zoomKindPicture, zoomShapePicture } from "./pictures.js";
 import { ZOOM_SHAPES } from "./zoom.js";
 import { cropMenu } from "./crop.js";
 import { textRibbon } from "./textribbon.js";
@@ -465,7 +465,8 @@ export const panels = {
       "aria-haspopup": "menu", tabindex: -1 }, "▾");
     more.addEventListener("click", () => {
       const r = more.getBoundingClientRect(), sel = store.selected();
-      contextMenu.show([{ label: "Flaring lines to a frame", keys: "C", picture: flarePicture(), run: () => this.app.run("toolCallout") }, { label: "Leader line to a label", keys: isMac ? "⇧C" : "Shift+C", picture: leaderPicture(), run: () => this.app.run("toolLeader") }, "-",
+      contextMenu.show([{ label: "Flaring lines to a frame", keys: "C", picture: flarePicture(), run: () => this.app.run("toolCallout") }, { label: "Leader line to a label", keys: isMac ? "⇧C" : "Shift+C", picture: leaderPicture(), run: () => this.app.run("toolLeader") },
+        { label: "Bracket or brace", picture: bracePicture("brace"), run: () => this.app.run("toolBracket") }, "-",
         { label: "Zoom box and lines", picture: zoomKindPicture("rect"), run: () => this.app.run("toolCalloutBox") },
         { label: "Zoom rounded box and lines", picture: zoomKindPicture("round"), run: () => this.app.run("toolCalloutRound") },
         { label: "Zoom circle and lines", picture: zoomKindPicture("circle"), run: () => this.app.run("toolCalloutOval") },

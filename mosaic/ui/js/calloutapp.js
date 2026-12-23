@@ -1,8 +1,10 @@
 // What the commands and the Callout panel do to callouts (methods of the app).
 import { rpc } from "./api.js";
 import { allRegions, canvas, detachRegion, findDeep, idsWithin } from "./canvas.js";
-import { PLAIN, areaAt, calloutState, copyable, dissolve, fitMargins, calloutsIn, isCallout, isLeader, isThin, isZoom, joinOf, lookOf, marksFor, newCallout, ownMatrix, partOf, placeCallout, placeOnItem, plainLook, radiusOf, wearLook } from "./callout.js";
+import { PLAIN, areaAt, calloutState, copyable, dissolve, fitMargins, calloutsIn, isBracket, isCallout, isLeader, isThin, isZoom, joinOf, lookOf, marksFor, newCallout, ownMatrix, partOf, placeCallout, placeOnItem, plainLook, radiusOf, sourceEnd, wearLook } from "./callout.js";
 import { takeOver } from "./calloutadopt.js";
+import { asStretch, bracketPlaces, fromBracket, isBracketShape, letGo, letLabelGo, newBracket, newLabel, setGo, setTip, setWhere, toBracket } from "./calloutbracket.js";
+import { sideAt } from "./calloutbrace.js";
 import { fromLeader, labelAndTarget, labelAt, labelIn, labelOut, toLeader } from "./calloutleader.js";
 import { adoptCallouts, areaOf, calloutFromInset, insetsAmong, kindOf, whyNot } from "./calloutzoom.js";
 import { isArea, isFrame, levels } from "./callouttool.js";
@@ -43,13 +45,14 @@ export const calloutActions = {
   // (one to a bracket has no frame because of what it goes to: the next one's frame looks like the last there was)
   keepCalloutLook(g) {
     const look = lookOf(g), { kind, to } = g.callout, on = to.on.map((id) => findDeep(store.items(), id)).filter(Boolean);
-    if (kind !== "leader" && to.show === false && on.length && on.every(isThin)) look.to = this.calloutLook(kind).to;
+    if (kind !== "leader" && kind !== "bracket" && to.show === false && on.length && on.every(isThin)) look.to = this.calloutLook(kind).to;
     this.rememberUi({ callout_looks: { ...(this.prefs.callout_looks || {}), [kind]: look } });
   },
 
   // From the tool: from what, to what ({on}, {frame} or {adopt: an empty frame's id})
   addCallout({ from, to, kind = "flare" }) {
     if (isLeader(kind)) return this.addLeader(from, to);
+    if (isBracket(kind)) return this.addBracket(from, to);
     let look = this.calloutLook(kind), gone = null;
     if (to.adopt) {   // (a frame already round something: it becomes the callout's, looking as it did)
       const f = store.item(to.adopt), b = itemBBox(f), scope = store.scopeItems();
@@ -85,10 +88,57 @@ export const calloutActions = {
     if (label) setTimeout(() => { if (store.item(label.id)) canvas.startEdit(label.id, true); }, 30);
     return g.id;
   },
-  // Every leader on the page made to look as this one does (what they point at, and their words, as they are)
+  // A bracket or brace along what it spans, and what the last had from its tip and at it. to: what it goes to, or {at: the
+  // place clicked}, which says the side it's on and where its label or its line goes; or nothing ({})
+  addBracket(from, to) {
+    const look = this.calloutLook("bracket"), g = newBracketTo(from, to, look), label = partOf(g, "label");
+    inspector.toCallout = true;
+    store.update("Bracket", (doc) => placeCallout(store.container(doc), g), { select: [g.id] });
+    this.keepCalloutLook(store.item(g.id));
+    const name = look.bracket.shape === "brace" ? "brace" : "bracket", { behind } = calloutState(store.item(g.id), (id) => store.item(id));
+    announce(`Added a ${name}${to.on?.length ? ` that opens towards ${itemLabel(store.item(to.on[0]), store.doc)}` : ""}${label ? " with a label: type its words" : ""}${behind ? "; what it goes to isn’t out from it, so no line goes there" : ""}`);
+    if (label) setTimeout(() => { if (store.item(label.id)) canvas.startEdit(label.id, true); }, 30);
+    return g.id;
+  },
+  // The Callout panel's settings of one: which end it's on, what goes on from its tip, and its label
+  bracketWhere(where) { this.editCallout("Where the bracket is", (k, it, doc) => setWhere(it, where, finder(doc))); },
+  bracketGo(go) { this.editCallout("From the bracket’s tip", (k, it, doc) => setGo(it, go, finder(doc))); },
+  bracketTip(end, share) { this.editCallout("Bracket’s tip", (k, it, doc) => setTip(it, end, share, finder(doc))); },
+  bracketSpan(all) {
+    this.editCallout("What the bracket spans", (k, it, doc) => {
+      if (!all) { asStretch(it, finder(doc)); return; }
+      const { sides } = bracketPlaces(it, finder(doc)), side = sides.from;
+      k.from.at = null;
+      k.sides = { ...k.sides, from: side };
+      delete k.bracket.side;
+    });
+  },
+  bracketFree() {
+    this.editCallout("Bracket goes to nothing", (k, it, doc) => { letGo(it, finder(doc)); });
+    announce("The bracket stays where it is, and goes to nothing");
+  },
+  bracketLabel(on) {
+    const g = this.calloutNow();
+    if (!on) {   // (kept as an object if it has words)
+      const words = partOf(g, "label").text?.paragraphs?.some((p) => p.runs?.some((r) => r.t?.trim()));
+      this.editCallout("No label", (k, it, doc) => {
+        const items = doc.pages[store.pageIndex].items, label = letLabelGo(it, items), list = listOf(items, label);
+        if (!words) list.splice(list.indexOf(label), 1);
+      });
+      return announce(words ? "Its label is an object of its own now" : "It has no label");
+    }
+    const label = newLabel(g, (id) => store.item(id), lookOf(g), canvas.defaults?.text);
+    this.editCallout("Add label", (k, it) => { it.items.push(Object.assign(label, { part: "label" })); k.label = {}; });
+    setTimeout(() => { if (store.item(label.id)) canvas.startEdit(label.id, true); }, 30);
+  },
+  // Every leader, or bracket, on the page made to look as this one does (what they point at, and their words, as they are)
   matchLeaders() {
-    const g = this.calloutNow(), look = lookOf(g), others = calloutsIn(store.items()).filter((x) => x !== g && isLeader(x)).map((x) => x.id);
-    if (!others.length) return announce("There’s no other leader line on this page");
+    const g = this.calloutNow(), look = lookOf(g), span = isBracket(g), others = calloutsIn(store.items()).filter((x) => x !== g && x.callout.kind === g.callout.kind).map((x) => x.id);
+    if (!others.length) return announce(`There’s no other ${span ? "bracket or brace made with Callout" : "leader line"} on this page`);
+    if (span) {
+      store.update("Match brackets", (doc) => { for (const x of calloutsIn(doc.pages[store.pageIndex].items)) if (others.includes(x.id)) wearLook(x, look); });
+      return announce(`${plural(others.length, "other bracket")} on this page ${others.length === 1 ? "looks" : "look"} like this one now`);
+    }
     store.update("Match leaders", (doc) => { for (const x of calloutsIn(doc.pages[store.pageIndex].items)) if (others.includes(x.id)) wearLook(x, look); });
     announce(`${plural(others.length, "other leader line")} on this page ${others.length === 1 ? "looks" : "look"} like this one now`);
   },
@@ -131,8 +181,11 @@ export const calloutActions = {
   // Callouts drawn by hand among objects, each as one live callout in the same place that looks the same;
   // null if there's none
   takeOver(sel) {
-    const ids = new Set(sel.map((it) => it.id)), words = (id) => canvas.els.get(id)?.words;
-    if (!adoptCallouts(store.items(), ids, words).length) return null;
+    const ids = new Set(sel.map((it) => it.id)), words = (id) => canvas.els.get(id)?.words, found = adoptCallouts(store.items(), ids, words);
+    if (!found.length) return null;
+    // (a bracket chosen with something it isn't on or its label: a callout from it to that)
+    const spans = new Set(found.flatMap((f) => [...f.uses, ...f.spec.from.on]));
+    if (found.every((f) => f.bracket) && sel.some(isBracketShape) && !sel.every((it) => isBracketShape(it) || [...idsWithin([it])].some((id) => spans.has(id)))) return null;
     const scope = [...store.scope];
     let got = null;
     inspector.toCallout = true;
@@ -142,11 +195,13 @@ export const calloutActions = {
       // An area fill that followed one of the lines keeps its area
       for (const it of allRegions(items)) if ((it.region?.items || []).some((id) => got.gone.has(id))) detachRegion(it, canvas.els.get(it.id)?.regionPath);
     });
-    const { made, gone } = got, here = new Set(store.scopeItems().map((it) => it.id));
+    const { made } = got, gone = new Set(found.flatMap((f) => [...f.uses])), here = new Set(store.scopeItems().map((it) => it.id));
     if (made.every((g) => here.has(g.id))) store.select(made.map((g) => g.id));
     else { store.setScope(scope); store.select(store.scopeItems().filter((it) => made.some((g) => idsWithin([it]).has(g.id))).map((it) => it.id)); }
     this.keepCalloutLook(made[0]);
-    announce(made.length === 1 ? `${plural(gone.size, "object")} drawn by hand ${gone.size === 1 ? "is" : "are"} one callout now, which follows what it joins`
+    const n = made.filter(isBracket).length;
+    announce(n === made.length ? `${n === 1 ? "The bracket drawn by hand is a callout" : `${n} brackets drawn by hand are callouts`} now: ${n === 1 ? "it stays" : "they stay"} on what ${n === 1 ? "it spans" : "they span"}`
+      : made.length === 1 ? `${plural(gone.size, "object")} drawn by hand ${gone.size === 1 ? "is" : "are"} one callout now, which follows what it joins`
       : `${made.length} callouts, from ${plural(gone.size, "object")} drawn by hand`);
     return made.map((g) => g.id);
   },
@@ -199,11 +254,17 @@ export const calloutActions = {
   calloutKind(kind) {
     const g = this.calloutNow(), c = g.callout, was = c.kind;
     if (kind === was) return;
-    const { end } = calloutState(g, (id) => store.item(id)), area = isArea(c.from), round = kind === "zoomcircle";
-    let said = "";
+    let { end } = calloutState(g, (id) => store.item(id)), said = "";
+    const area = isArea(c.from) && !isBracket(was), round = kind === "zoomcircle";
     this.editCallout("Kind of callout", (k, it, doc) => {
-      const items = doc.pages[store.pageIndex].items;
+      const items = doc.pages[store.pageIndex].items, find = finder(doc);
       k.kind = kind;
+      if (isBracket(kind)) { said = toBracket(it, was, items, find, this.calloutLook("bracket"), end); return; }
+      if (isBracket(was)) {   // (what it spanned is where it starts; its line stays one, or its lines go to a frame)
+        said = fromBracket(it, kind, items, find);
+        if (isLeader(kind)) return;
+        end = sourceEnd(k.from, find).end;
+      }
       if (isLeader(kind) || isLeader(was)) {   // (its label framed, or what was framed its label)
         said = isLeader(kind) ? toLeader(it, items, this.calloutLook("leader"), canvas.defaults?.text) : fromLeader(it, items, this.calloutLook(kind));
         if (isLeader(kind)) { if (!["none", "outline"].includes(k.from.mark) || end.k === "point") k.from.mark = "none"; delete k.from.legs; delete k.from.shape; return; }
@@ -318,6 +379,16 @@ export const calloutActions = {
   },
 };
 
+const finder = (doc) => { const items = doc.pages[store.pageIndex].items; return (id) => findDeep(items, id); };
+// A new bracket for the tool: from what it spans, to what it goes to, or towards a place clicked (at), with a label there
+// if the last had one
+export function newBracketTo(from, to, look) {
+  const find = (id) => store.item(id), { at, adopt, ...rest } = to, go = look.bracket.go || "none";
+  if (adopt) { const f = store.item(adopt); return newBracket(from, go === "flare" ? { frame: [...f.frame], rot: f.rot || 0 } : { on: [adopt] }, look); }
+  if (rest.on?.length || (!at && !look.label)) return newBracket(from, rest, look);
+  const end = sourceEnd(from, find).end, side = at ? sideAt(end, at) : null, wordsThere = look.label ? (g) => newLabel(g, find, look, canvas.defaults?.text, "", at && go === "line" ? at : null) : null;
+  return newBracket(from, { ...(at && !(wordsThere && go !== "flare") ? { at } : {}), ...(side !== null ? { side } : {}), label: wordsThere, hold: !!at && go === "line" }, look);
+}
 const within = (a, b, pad = 1) => a[0] >= b[0] - pad && a[1] >= b[1] - pad && a[2] <= b[2] + pad && a[3] <= b[3] + pad;
 // A look with an existing frame's own line, corners and fill
 function frameLook(look, f) {

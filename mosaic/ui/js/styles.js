@@ -9,7 +9,7 @@
 // anything else; onto one, a line's look goes to its lines and frame.
 import { clone, shapeCatalog } from "./util.js";
 import { canFuse, filled, fuseLook, fuseMembers, fusedIn, isLine, roundOf } from "./fuse.js";
-import { isCallout, isLeader, lookOf, partOf, wearLook } from "./callout.js";
+import { isBracket, isCallout, isLeader, lookOf, partOf, wearLook } from "./callout.js";
 import { bracketStroke, keepBar, setLabelKey, upgradeItems } from "./brackets.js";
 
 const RUN_KEYS = ["font", "size", "bold", "italic", "color", "swatch", "underline"];
@@ -32,7 +32,7 @@ const lineOutline = (o) => {
 // look (null: it has none)} beside that, for other groups
 export function styleOf(it) {
   if (isCallout(it)) {
-    const line = partOf(it, "line1") || partOf(it, "open") || partOf(it, "frame");
+    const line = partOf(it, "line1") || partOf(it, "open") || partOf(it, "frame") || partOf(it, "brace1") || partOf(it, "brace2");
     return { ...(line ? { stroke: clone(line.stroke), outline: clone(line.outline ?? null) } : {}), ...(line && isLeader(it) ? { arrow_start: clone(line.arrow_start ?? null), arrow_end: clone(line.arrow_end ?? null) } : {}), callout: lookOf(it) };
   }
   if (it.type === "group") {
@@ -136,9 +136,10 @@ export function applyStyle(it, st) {
 
 // Onto a callout: another's look, or a line's on its lines and frame
 function onCallout(g, st) {
-  if (st.callout && isLeader(g) === isLeader(st.callout.kind)) return wearLook(g, st.callout);   // (a leader and the others share their lines' look)
+  const sort = (kind) => (isLeader(kind) || isBracket(kind) ? kind : "flare");
+  if (st.callout && sort(g.callout.kind) === sort(st.callout.kind || "flare")) return wearLook(g, st.callout);   // (a leader, a bracket and the others share their lines' look)
   const outline = st.kind ? lineOutline(st.outline) : st.outline;
-  for (const name of ["frame", "open", "line1", "line2", "mark", "mark2"]) {
+  for (const name of ["frame", "open", "line1", "line2", "mark", "mark2", "brace1", "brace2"]) {
     const it = partOf(g, name);
     if (!it?.stroke) continue;
     if (st.stroke) it.stroke = { ...(st.partial ? it.stroke : {}), ...clone(st.stroke) };

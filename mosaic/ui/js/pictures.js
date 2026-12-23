@@ -220,6 +220,12 @@ export function leaderPicture(shape = "curved") {
   const [x, y] = [4, 15], barb = [2.5, -2.5].map((k) => `M${x} ${y}l${(back[0] * 4.5 - back[1] * k).toFixed(2)} ${(back[1] * 4.5 + back[0] * k).toFixed(2)}`).join("");
   return drawing([38, 18], s("path", { d: `M${x} ${y}${way}${barb}M26 4H36M26 8H33`, class: "pic-line" }));
 }
+// A bracket or brace beside three lines, by its shape; and what goes on from its tip
+export function bracePicture(shape = "square", go = "none") {
+  const way = { square: "M14 3H18V15H14", round: "M14 3C20 5.5 20 12.5 14 15", brace: "M13 2.5C18.5 2.5 13.5 9 18.5 9C13.5 9 18.5 15.5 13 15.5" }[shape];
+  const on = { line: "M18.5 9H34", flare: "M18.5 9L27 3.5H35.5V14.5H27Z" }[go] || "";
+  return drawing([38, 18], s("path", { d: `M3 4H10M3 9H10M3 14H10${way}${on}`, class: "pic-line" }));
+}
 // A zoom callout: a small mark, its lines along the outside, and a larger frame of the same shape
 export function zoomKindPicture(shape = "rect") {
   const oval = shape === "circle" || shape === "ellipse", flat = shape === "ellipse" ? 0.75 : 1;

@@ -217,6 +217,16 @@ export function asStretch(g, find) {
   c.sides = { ...c.sides, from: now };
   return ends;
 }
+// Its tip's place along its side, or that of the one at the other end (end: to), from the left or the top of the page to the
+// other, as the panel says it; and set there (null: the middle again)
+const backwards = (b) => b.dir[0] < -1e-6 || (Math.abs(b.dir[0]) <= 1e-6 && b.dir[1] < 0);
+export const tipShare = (b) => (backwards(b) ? 1 - b.share : b.share);
+export function setTip(g, end, share, find) {
+  const p = places(g, find), k = g.callout.bracket, b = p[end], to = end === "to" ? (k.to ||= {}) : k;
+  if (share === null) { delete to.tip; return; }
+  const own = backwards(b) ? 1 - share : share;
+  to.tip = Math.round((end === "from" && p.turned ? 1 - own : own) * 1e5) / 1e5;
+}
 // Moved by d while what it spans stays: a stretch with it, else further out from the object, and along
 function shiftBracket(g, d, find) {
   const c = g.callout, { ends, side, p } = spanOf(g, find);
@@ -231,9 +241,10 @@ function shiftBracket(g, d, find) {
 // Making one ------------------------------------------------------------------------------------------
 
 // from: {on, at} or {on: [], seen}; to: {on}, {frame, rot}, {at: a page point} or {} for nowhere, with side: the one it's
-// on, by hand, and label: a text box for its label. look: lookOf another
+// on, by hand, and label: a text box for its label, or a function of the callout that gives one (hold: it stays where that
+// puts it). look: lookOf another
 export function newBracket(from, to, look) {
-  const { bracket: k, kind, label: labelled, ...rest } = look, { side, label, at, ...where } = to, there = !!(where.on || where.frame);   // eslint-disable-line no-unused-vars
+  const { bracket: k, kind, label: labelled, ...rest } = look, { side, label, at, hold, ...where } = to, there = !!(where.on || where.frame);   // eslint-disable-line no-unused-vars
   // (with nowhere to go, nothing goes on from its tip; a flare to a place goes to an empty frame round that)
   const go = there || at || (label && k.go === "line") ? k.go || "none" : "none", [w, h] = go === "flare" ? NEW_FRAME : [0, 0];
   const g = newCallout({ from, to: there ? where : { frame: at ? [at[0] - w / 2, at[1] - h / 2, w, h] : [0, 0, 0, 0] }, kind: "flare" }, rest), c = g.callout;
@@ -243,7 +254,10 @@ export function newBracket(from, to, look) {
   delete c.from.gap;
   if (go !== "flare") noFlare(c);
   Object.assign(c.to, clone(look.leads || {}));
-  if (label) { g.items.push(Object.assign(label, { part: "label" })); c.label = {}; }
+  if (label) {
+    c.label = hold ? { hold: true } : {};
+    g.items.push(Object.assign(typeof label === "function" ? label(g) : label, { part: "label" }));
+  }
   return g;
 }
 // The key of one that flared, for a line or nothing: the frame's kept for when it does again
@@ -269,6 +283,17 @@ export function setGo(g, go, find) {
   } else if (go === "line" && !c.to.on.length && !partOf(g, "label")) {   // (to a place out from the tip)
     c.to.frame = [...add(host.tip, host.n, STEM), 0, 0].map(round);
   }
+}
+// It goes to nothing any more: on what it spans, on the side it's on, its line or flare to where that was
+export function letGo(g, find) {
+  const c = g.callout, k = c.bracket, p = places(g, find), last = partOf(g, "line1")?.points.at(-1);
+  k.side ??= p.sides.from;
+  delete k.where;
+  delete k.to;
+  c.to.on = [];
+  for (const x of ["spot", "place", "words", "hand"]) delete c.to[x];
+  if (k.go === "flare") delete c.to.show;
+  else if (k.go === "line" && last) Object.assign(c.to, { frame: [...last, 0, 0], rot: 0 });
 }
 // Which end its bracket's on: from, to or both. On a flare's frame, it's in the frame's place
 export function setWhere(g, where, find) {
@@ -314,9 +339,10 @@ export function wearBracket(g, look) {
 
 // Its label -------------------------------------------------------------------------------------------
 
-// A text box for it, ready to type in, at its tip. (Its words are centred on that, or start from it where it's beside)
-export function newLabel(g, find, look, text = {}, words = "") {
-  const host = hostOf(places(g, find)), it = labelAt(add(host.tip, host.n, 4), { c: host.tip }, look, text, words), across = Math.abs(host.n[0]) > Math.abs(host.n[1]);
+// A text box for it, ready to type in, at its tip, or at a place. (Its words are centred on that, or start from it where
+// it's beside)
+export function newLabel(g, find, look, text = {}, words = "", at = null) {
+  const host = hostOf(places(g, find)), it = labelAt(at || add(host.tip, host.n, 4), { c: host.tip }, look, text, words), across = Math.abs(host.n[0]) > Math.abs(host.n[1]);
   it.text.paragraphs[0].align = !across ? "ctr" : host.n[0] > 0 ? "l" : "r";
   return it;
 }
@@ -477,9 +503,11 @@ function turned(items, { on, at }) {
   const m = ownMatrix(leaves(items).find(({ it }) => it.id === on[0]).it);
   return m[0] * m[3] - m[1] * m[2] < 0;
 }
-// One of those as a callout, ready to be drawn
-export function bracketFrom(f) {
-  const g = newBracket(f.spec.from, f.spec.to, clone(f.look));
+// One of those as a callout, ready to be drawn. items: the page's, where lines attached to a place on the bracket let
+// go of it if it was mirrored (its places are the other way about now)
+export function bracketFrom(f, items = []) {
+  const g = newBracket(f.spec.from, f.spec.to, clone(f.look)), it = f.bracket;
+  if (it.flip_h || it.flip_v || it.geom.startsWith("left")) for (const [line] of listed(items)) for (const k of ["start_link", "end_link"]) if (line[k]?.item === it.id) delete line[k];
   Object.assign(g.callout.bracket, f.more);
   delete g.callout.kept.brace1;
   g.items = [Object.assign(f.bracket, { part: "brace1" })];
