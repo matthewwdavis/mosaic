@@ -415,7 +415,7 @@ function takeIn(f, items) {
   }
   return g;
 }
-function removeAll(items, ids) {
+export function removeAll(items, ids) {
   for (let i = items.length - 1; i >= 0; i--) {
     const it = items[i];
     if (ids.has(it.id)) items.splice(i, 1);
