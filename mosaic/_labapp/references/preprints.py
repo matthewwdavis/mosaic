@@ -33,13 +33,36 @@ The two questions:
 
 The check for a published version itself is health.published_version (the network); a finding
 archive kept on this device (health.json, beside the library's index) is read by kept_finding.
+
+A preprint whose own DOI an app found and nobody has confirmed (doifound) has no published version
+(held, HELD): none is offered, swapped in, added, linked, folded or cited in its place, by any route,
+until a person confirms that DOI. The preprint→paper relation comes from the registry's record of the
+very DOI in question, and the paper would carry no record of it, so it would read as verified by its
+registry alone (cross-app re-check of 22 Dec 2026, N1). resolve and to_cite say so ("held"); link and
+fold refuse.
+
+The paper's side of a pair made before that rule (cross-app re-checks 2 and 3, M1, MF1, MF2): a paper
+linked to such a preprint (related.preprint_of) or with one folded into it (related.preprints) reached
+the library, or a document, only through that unconfirmed DOI: if it was another preprint's, the paper
+is another work. Its hold is an ordinary record of how its DOI came, STORED on the paper ({"by":
+"preprint", "preprint": which one}: held_paper's record, paper_hold), so it travels and survives by
+every route a found DOI does (a copy, a shared folder, sync, an export, a document) and nothing about
+the preprint clears it (the Trash, another DOI typed on it, a merge, a link taken apart): only a
+person's confirmation, of the preprint's DOI (archive confirms the papers naming it with it) or of the
+paper's own (doifound's rule: a DOI a person types on the paper is theirs). archive stores it on
+opening a library (one History step); link and fold store it too, should a held pair ever be made.
+held_paper stays a second line that only adds a block (with_held: for a paper holding no record of its
+own), and resolve / to_cite never put such a paper in a preprint's place (paper_held). A folded
+preprint's entry keeps its details and its "ref" (health included) whole, so its record is read there
+as it was when it was folded.
 """
 from __future__ import annotations
 
 import copy
 import os
 
-from ..i18n import _
+from ..i18n import N_, _
+from . import doifound
 from . import duplicates
 from . import format as fmt
 from . import keys as keymod
@@ -54,7 +77,176 @@ HEALTH_FILE = "health.json"
 _NOT_KEPT = ("id", "key", "csl", "format", "modified", "deleted")
 
 
+# Why a preprint's published version isn't offered (shown where the offer would have been)
+HELD = N_("No published version is offered for a preprint whose DOI an app found until a person confirms "
+          "that DOI is this preprint's: confirm it first in archive's Review DOIs Found by Title.")
+
+
 # Reading ----------------------------------------------------------------------------------------------
+
+def held(item) -> dict | None:
+    """The record of a found DOI nobody has confirmed that holds back a preprint's published version
+    (the module's docstring), or None. item: a library reference (its details and the earlier place,
+    health.doi_found, as the store keeps them: the one place labapp reads "health"), a folded preprint's
+    entry (its kept details, and its kept "ref"), or a document's copy (a CSL item)."""
+    if not isinstance(item, dict):
+        return None
+    if isinstance(item.get("csl"), dict):
+        health = item.get("health") if "health" in item else (item.get("ref") or {}).get("health")
+        legacy = health.get("doi_found") if isinstance(health, dict) else None
+        return doifound.unconfirmed({"csl": item["csl"]}, legacy if isinstance(legacy, dict) else None)
+    return doifound.unconfirmed(item)
+
+
+# Why a paper reached only through such a preprint can't be verified ({preprint}: "Smith et al. 2023",
+# the preprint as it is cited)
+HELD_PAPER = N_("It is linked as the published version of the preprint {preprint}, and that link came through the "
+                "preprint's own DOI, which an app found and nobody has confirmed, so it may be another work's: confirm that "
+                "preprint's DOI, or this paper's own, in archive's Review DOIs Found by Title first.")
+BY_PREPRINT = "preprint"   # (doifound's "by" for a paper's DOI that came through such a preprint)
+
+
+def _label(csl: dict) -> str:
+    who = fmt.authors_short(csl or {})
+    year = fmt.year_of(csl or {})
+    return " ".join(x for x in (who, str(year) if year else "") if x) or fmt.plain((csl or {}).get("title")) or "?"
+
+
+def held_paper(lib, ref: dict | None) -> dict | None:
+    """For a paper that reached the library through a preprint whose own DOI an app found and nobody has
+    confirmed (the module's docstring: a held() preprint folded into it, or the one it is linked to as
+    its published version, related.preprint_of): a record of how the paper's own DOI came,
+
+        {"doi": the paper's DOI, "by": "preprint", "when": the preprint's record's, "filled": {},
+         "preprint": {"id", "key", "doi", "label" ("Smith et al. 2023"), "folded": bool}}
+
+    else None (nothing held, or a paper with no DOI: no registry confirms it by one)."""
+    if not isinstance(ref, dict):
+        return None
+    doi = ((ref.get("csl") or {}).get("DOI") or "")
+    if not str(doi).strip():
+        return None
+    pre, rec, is_folded = None, None, False
+    for entry in folded(ref):
+        got = held(entry)
+        if got is not None:
+            pre, rec, is_folded = entry, got, True
+            break
+    if rec is None:
+        pid = (ref.get("related") or {}).get("preprint_of")
+        other = lib.get(pid) if (pid and lib is not None and pid != ref.get("id")) else None
+        if other is not None:   # (in the Trash too: putting the preprint there confirms nothing; re-check 3, MF2)
+            got = held(other)
+            if got is not None:
+                pre, rec = other, got
+    if rec is None:
+        return None
+    pcsl = pre.get("csl") or {}
+    return {"doi": doi, "by": BY_PREPRINT, "when": str(rec.get("when") or ""), "filled": {},
+            "preprint": {"id": pre.get("id") or "", "key": pre.get("key") or "", "doi": str(pcsl.get("DOI") or ""),
+                         "label": _label(pcsl), "folded": is_folded}}
+
+
+def own_record(ref: dict | None) -> bool:
+    """Whether a reference holds a record of how a DOI came of its own, in its details or the earlier
+    place (health.doi_found): confirmed or not, of the DOI it holds or of one it held before (a DOI a
+    person typed since: theirs)."""
+    if not isinstance(ref, dict):
+        return False
+    if doifound._present((ref.get("csl") or {}).get(doifound.DOI_FOUND)):
+        return True
+    health = ref.get("health")
+    return isinstance(health, dict) and doifound._present(health.get("doi_found"))
+
+
+def paper_hold(lib, ref: dict | None) -> dict | None:
+    """The record to store on a paper reached only through a held preprint (held_paper's), or None: none
+    for a paper that holds a record of its own (own_record: already held, confirmed by a person, or a
+    DOI they typed since)."""
+    if own_record(ref):
+        return None
+    return held_paper(lib, ref)
+
+
+def with_held(lib, ref: dict | None) -> dict | None:
+    """The reference as it is judged and as it leaves the library, the second line behind the stored
+    record: a paper_hold paper (one with no record of its own) as a copy with that record in its
+    details (doifound.DOI_FOUND); any other reference as it is (its own record, stored, rules: it only
+    ever adds a block). Never written back to the library (archive stores it: the module's docstring)."""
+    rec = paper_hold(lib, ref)
+    if rec is None:
+        return ref
+    out = dict(ref)
+    out["csl"] = {**(ref.get("csl") or {}), doifound.DOI_FOUND: rec}
+    return out
+
+
+def paper_held(lib, paper: dict | None) -> dict | None:
+    """A paper's own DOI held because it came through a preprint whose found DOI nobody confirmed (its
+    stored record {"by": "preprint"} nobody confirmed, or with_held's), else None: such a paper is never
+    put in a preprint's place (resolve, to_cite), whatever the preprint holds now."""
+    if not isinstance(paper, dict):
+        return None
+    rec = held(with_held(lib, paper))
+    return rec if rec is not None and rec.get("by") == BY_PREPRINT else None
+
+
+def _store(lib, paper_id: str) -> None:
+    """The hold stored on a paper a link or fold has just made (should a held pair ever be made: link
+    and fold refuse a held preprint, N1)."""
+    paper = lib.get(paper_id)
+    rec = paper_hold(lib, paper) if paper is not None else None
+    if rec is not None:
+        lib.change_csl(paper_id, **{doifound.DOI_FOUND: rec})
+
+
+def holds_near(lib, ids) -> list[tuple[str, dict]]:
+    """(paper id, the record to store: paper_hold) for each paper among these references and the
+    references they are linked with (related.published_as / preprint_of), the Trash included, whose hold
+    is worked out only (nothing stored yet). Cross-app re-check 4 of 22 Dec 2026, S1: a pair must never
+    be held by the derivation alone, so every change that could make one (a found DOI written on a linked
+    preprint, a merge, a revert, Undo, a sync) stores it in the same step, and a change that is about to
+    free a preprint (another DOI written on it) stores it first. Reads only these references and their
+    partners: a change of a few references stays quick in a large library."""
+    seen, out = set(), []
+    todo = [str(i) for i in ids or [] if i]
+    near = []
+    for rid in todo:
+        ref = lib.get(rid)
+        if ref is None:
+            continue
+        near.append(ref)
+        rel = ref.get("related") or {}
+        for k in ("published_as", "preprint_of"):
+            other = lib.get(rel[k]) if isinstance(rel.get(k), str) and rel.get(k) else None
+            if other is not None:
+                near.append(other)
+    for ref in near:
+        if ref["id"] in seen:
+            continue
+        seen.add(ref["id"])
+        rel = ref.get("related") or {}
+        if not (rel.get("preprint_of") or rel.get("preprints")):
+            continue
+        rec = paper_hold(lib, ref)
+        if rec is not None:
+            out.append((ref["id"], rec))
+    return out
+
+
+def store_holds_near(lib, ids, write=None) -> list[str]:
+    """Every holds_near record stored (inside the caller's change: one checkpoint). write(lib, paper id,
+    record): where it is written (archive writes both its places); default the paper's details. The
+    papers changed."""
+    done = []
+    for pid, rec in holds_near(lib, ids):
+        if write is not None:
+            write(lib, pid, rec)
+        else:
+            lib.change_csl(pid, **{doifound.DOI_FOUND: copy.deepcopy(rec)})
+        done.append(pid)
+    return done
+
 
 def is_preprint(csl: dict) -> bool:
     """A preprint by its own details (preprintrule: a server's DOI or name, and nothing that says
@@ -176,7 +368,10 @@ def resolve(lib, key: str, findings: bool = True) -> dict | None:
          "published": {"id", "key", "csl"} of the published paper the citation could be replaced
                       by (the paper it was folded into, or the one a preprint is linked to), else None,
          "finding":   {"doi", "journal", "date"}: a published version archive found and kept but
-                      not yet added (findings=True, only when "published" is None), else None}
+                      not yet added (findings=True, only when "published" is None), else None,
+         "held":      the preprint's found DOI nobody has confirmed (held()), or the published
+                      paper's own record of a DOI that came through such a preprint (paper_held),
+                      else None: then "published" and "finding" are None (HELD says why)}
 
     Replacing (the person's click): for "folded", the citation's key becomes published["key"];
     for a linked preprint, fold(lib, ref id, published id) first (or just cite published["key"]);
@@ -186,13 +381,19 @@ def resolve(lib, key: str, findings: bool = True) -> dict | None:
         return None
     entry = folded_entry(ref, key) if key != ref.get("key") else None
     if entry is not None:
+        rec = held(entry) or paper_held(lib, ref)
         return {"key": key, "ref": ref, "csl": copy.deepcopy(entry.get("csl") or {}), "folded": entry, "preprint": True,
-                "published": _brief(ref), "finding": None}
+                "published": None if rec else _brief(ref), "finding": None, "held": rec}
     paper = published_paper(lib, ref)
     pre = paper is not None or rule.ref_is_preprint(ref)
-    finding = kept_finding(lib, ref) if (pre and paper is None and findings) else None
+    rec = held(ref) if pre else None
+    if rec is None and paper is not None:
+        rec = paper_held(lib, paper)   # (the paper's DOI came through this preprint's unconfirmed one: re-check 3, MF2)
+    if rec is not None:
+        paper = None
+    finding = kept_finding(lib, ref) if (pre and paper is None and findings and rec is None) else None
     return {"key": key, "ref": ref, "csl": copy.deepcopy(ref.get("csl") or {}), "folded": None, "preprint": pre,
-            "published": _brief(paper) if paper is not None else None, "finding": finding}
+            "published": _brief(paper) if paper is not None else None, "finding": finding, "held": rec}
 
 
 def to_cite(lib, ref: dict, prefer: bool = True, findings: bool = True) -> dict:
@@ -206,12 +407,22 @@ def to_cite(lib, ref: dict, prefer: bool = True, findings: bool = True) -> dict:
          "swapped": True when "ref" is the published paper in place of the picked preprint,
          "finding": {"doi", "journal", "date"} when the paper is known only as a finding archive
                     kept (not in the library yet): the caller adds and links it (link(), one
-                    checkpoint), then cites it; else None}"""
-    out = {"ref": ref, "picked": ref, "swapped": False, "finding": None}
+                    checkpoint), then cites it; else None,
+         "held":    a preprint's found DOI nobody has confirmed (held()), or its paper's record of a
+                    DOI that came through one (paper_held): it is cited as it is, no paper and no
+                    finding (HELD says why); else None}"""
+    out = {"ref": ref, "picked": ref, "swapped": False, "finding": None, "held": None}
     if not prefer or not ref:
         return out
     paper = published_paper(lib, ref)
+    if paper is not None or rule.ref_is_preprint(ref):
+        rec = held(ref)
+        if rec is not None:
+            return {**out, "held": rec}
     if paper is not None and paper["id"] != ref["id"]:
+        rec = paper_held(lib, paper)
+        if rec is not None:   # (never swapped in, whatever the preprint holds now: re-check 3, MF2)
+            return {**out, "held": rec}
         return {**out, "ref": paper, "swapped": True}
     if findings and rule.ref_is_preprint(ref):
         out["finding"] = kept_finding(lib, ref)
@@ -229,11 +440,14 @@ def link(lib, preprint_id: str, paper: dict | None = None, csl: dict | None = No
     """A preprint and its published paper linked both ways (related.preprint_of / published_as), both
     kept: the paper is `paper` (already in the library: it gets the preprint's folders and labels
     too), else a new reference made from `csl` (a looked-up record) in the preprint's folders and
-    with its labels. The paper's reference."""
+    with its labels. The paper's reference. Refused (HELD) for a preprint whose DOI an app found and
+    nobody has confirmed (held())."""
     with lib.lock():
         pre = lib.get(preprint_id)
         if pre is None:
             raise LibraryError(_("That preprint isn't in the library any more"))
+        if held(pre) is not None:
+            raise LibraryError(_(HELD))
         if paper is None:
             if not csl:
                 raise LibraryError(_("The published paper's details are needed to add it"))
@@ -252,6 +466,7 @@ def link(lib, preprint_id: str, paper: dict | None = None, csl: dict | None = No
             raise LibraryError(_("A preprint can't be its own published paper"))
         lib.change(paper["id"], related={"preprint_of": preprint_id})
         lib.change(preprint_id, related={"published_as": paper["id"]})
+        _store(lib, paper["id"])
         return lib.get(paper["id"])
 
 
@@ -262,11 +477,14 @@ def fold(lib, preprint_id: str, paper_id: str, by: str = "", when: str | None = 
     the preprint's key and aliases as its aliases (citations of the preprint still resolve). The
     preprint's own details and everything needed to take it apart again are kept in the paper's
     related.preprints (the module's docstring); the preprint's file is removed. The paper's reference.
-    Undo is the caller's checkpoint reverted; separate() takes it apart later."""
+    Undo is the caller's checkpoint reverted; separate() takes it apart later. Refused (HELD) for a
+    preprint whose DOI an app found and nobody has confirmed (held())."""
     with lib.lock():
         pre, paper = lib.get(preprint_id), lib.get(paper_id)
         if pre is None:
             raise LibraryError(_("That preprint isn't in the library any more"))
+        if held(pre) is not None:
+            raise LibraryError(_(HELD))
         if paper is None or paper.get("deleted"):
             raise LibraryError(_("The published paper isn't in the library (or is in the Trash)"))
         if preprint_id == paper_id:
@@ -314,6 +532,7 @@ def fold(lib, preprint_id: str, paper_id: str, by: str = "", when: str | None = 
         lib._save_ref(out)   # (before the preprint goes: in format 2 its notes are on the paper first, so they stay)
         lib.purge(preprint_id)
         lib._forget_keys()
+        _store(lib, paper_id)
         return lib.get(paper_id)
 
 

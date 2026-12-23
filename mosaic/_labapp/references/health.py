@@ -234,49 +234,138 @@ def published_version(http: Http, csl: dict, preprint: bool | None = None) -> di
     return None
 
 
+def family_as_written(csl: dict) -> str:
+    """The first author's family name as the reference has it ("Quaïlbert", "Ade-Quill",
+    "D'Example-Lee"): what a search sends. (match.first_family's folded form, "quailbert", is for
+    comparing only: Crossref finds nothing for it.)"""
+    people = (csl or {}).get("author") or (csl or {}).get("editor") or []
+    p = people[0] if people and isinstance(people[0], dict) else {}
+    name = fmt.plain(str(p.get("family") or p.get("literal") or ""))
+    return re.sub(r"\s+", " ", name).strip()
+
+
+def _first_page(v) -> str:
+    """The first page of a page field ("417-437" 417, "e1000123" e1000123, "5101–5116.e18" 5101)."""
+    first = re.split(r"\s*[-–—,]\s*", str(v or "").strip(), maxsplit=1)[0].lower()
+    return re.sub(r"^pp?\.\s*", "", first).strip()
+
+
+def _page_range(rec: dict) -> bool:
+    p = str(rec.get("page") or "")
+    return bool(re.search(r"\d\s*[-–—]\s*\S", p))
+
+
+def agrees(csl: dict, rec: dict) -> dict:
+    """How a found record compares with what the reference says of its journal, volume and first page:
+    {"journal", "volume", "page"}, each True (both say, the same), False (both say, not the same) or
+    None (one of them doesn't say). The journal by name, abbreviation (journalabbr) or ISSN; the page
+    by its first page (or the article number)."""
+    from . import journalabbr
+    out: dict = {}
+    a, b = fmt.plain(csl.get("container-title") or ""), fmt.plain(rec.get("container-title") or "")
+    out["journal"] = None if not (a and b) else journalabbr.same_journal(a, b, csl.get("ISSN"), rec.get("ISSN")) \
+        or bool(rec.get("container-title-short") and journalabbr.same_journal(a, rec["container-title-short"]))
+    va, vb = str(csl.get("volume") or "").strip().lower(), str(rec.get("volume") or "").strip().lower()
+    out["volume"] = None if not (va and vb) else va == vb
+    pa = _first_page(csl.get("page") or csl.get("article-number"))
+    pb = _first_page(rec.get("page") or rec.get("article-number"))
+    out["page"] = None if not (pa and pb) else pa == pb
+    return out
+
+
+def _variants(title: str) -> list[str]:
+    """Other forms of a title to search by when the title as it is finds nothing: a title given twice
+    ("BarkTools: …: BarkTools: …", as Zotero had one) once, and without a section's name before it
+    ("Leaf development: Mechanisms …")."""
+    from . import tidy
+    out = []
+    single = tidy.doubled_title(title)
+    if single and single != title:
+        out.append(single)
+    m = re.match(r"^([A-Z][^:]{2,40}):\s+(.{20,})$", single or title)
+    if m and len(m.group(1).split()) <= 4:
+        out.append(m.group(2))
+    return out
+
+
 def find_doi(http: Http, csl: dict, skip=(), record: bool = False) -> dict | None:
     """A DOI for a reference that has none, by its title (Crossref): {"doi", "title", "score",
-    "strict"} when a record's title is the same but for small differences (0.93), its year within
-    one and its first author the same (when both say), and the same kind of work: a preprint's
-    record for a preprint, a journal's (or a book's, a meeting's) for a journal article (a preprint
-    and its published paper often share title, authors and year; one's DOI never goes on the
-    other). "strict" is True when both say: the year and
-    the first author's family name are on the reference and on the record and agree, so the DOI may
-    be put in without asking; otherwise it is only to be offered. skip: DOIs not to offer (one the
-    person said was not this paper). record: the record itself too ("record", CSL-JSON), to fill in
-    what the reference lacks without asking Crossref again. Only the title and the first author's
-    family name are sent. Unreachable or Refused raise, as for published_version."""
+    "strict", "agrees"} when a record's title is the same but for small differences (0.93), its year
+    within one and its first author the same (when both say), and the same kind of work: a
+    preprint's record for a preprint, a journal's (or a book's, a meeting's) for a journal article (a
+    preprint and its published paper often share title, authors and year; one's DOI never goes on
+    the other).
+
+    "strict" (the DOI may be put in without asking) only when all of these hold: the year and the
+    first author's family name are on both and agree; the reference's journal, volume and first page
+    are all there and the record's agree (agrees); and no other record with that title passes the
+    same test (a Yearbook abstract or a survey reprinting a Nature paper's title, two Cell items of
+    one title). Otherwise the best of them is only offered: the one whose journal, volume and pages
+    agree, else the one with a whole page range (a publisher's record with pages 701-711 over an archive's 701).
+
+    The first author's family name is sent as written (family_as_written: "Quaïlbert", not "quailbert");
+    a title that finds nothing is tried once more in its other forms (_variants). skip: DOIs not to
+    offer (one the person said was not this paper). record: the record itself too ("record",
+    CSL-JSON). Only the title and the family name are sent. Unreachable or Refused raise, as for
+    published_version."""
     title = lookup._strip_tags(csl.get("title") or "")
     if len(title) < 12:
-        return None
-    try:
-        hits = lookup.search_title(http, title, family=first_family(csl))
-    except (Unreachable, Refused):
-        raise
-    except LookupFailed:
         return None
     year, fam = fmt.year_of(csl), first_family(csl)
     skip = {idmod.norm_doi(d) for d in skip or ()}
     mine = rule.kind(csl)
     pre = mine == rule.PREPRINT
     published = mine == rule.PAPER or (mine == rule.OTHER and (csl.get("type") or "article-journal") not in ("article", "posted-content"))   # ("article" with nothing else: either, unsaid)
-    for score, rec in hits:
-        if score < 0.93 or not rec.get("DOI") or idmod.norm_doi(rec["DOI"]) in skip:
-            continue
-        theirs = rule.kind(rec)
-        if (pre and theirs not in (rule.PREPRINT, rule.MIXED)) or (published and theirs in (rule.PREPRINT, rule.MIXED)):
-            continue
-        ry, rfam = fmt.year_of(rec), first_family(rec)
-        if year and ry and abs(year - ry) > 1:
-            continue
-        if fam and rfam and rfam != fam:
-            continue
-        out = {"doi": rec["DOI"], "title": rec.get("title", ""), "score": score,
-               "strict": bool(year and ry and fam and rfam)}
-        if record:
-            out["record"] = rec
+
+    def candidates(text: str) -> list:
+        try:
+            hits = lookup.search_title(http, text, family=family_as_written(csl))
+        except (Unreachable, Refused):
+            raise
+        except LookupFailed:
+            return []
+        out, seen = [], set()
+        for score, rec in hits:
+            d = idmod.norm_doi(rec.get("DOI"))
+            if score < 0.93 or not d or d in skip or d in seen:
+                continue
+            theirs = rule.kind(rec)
+            if (pre and theirs not in (rule.PREPRINT, rule.MIXED)) or (published and theirs in (rule.PREPRINT, rule.MIXED)):
+                continue
+            if rule.is_notice(rec):
+                continue
+            ry, rfam = fmt.year_of(rec), first_family(rec)
+            if year and ry and abs(year - ry) > 1:
+                continue
+            if fam and rfam and rfam != fam:
+                continue
+            seen.add(d)
+            out.append((score, rec))
         return out
-    return None
+
+    found = candidates(title)
+    for other in ([] if found else _variants(title)):
+        found = candidates(other)
+        if found:
+            break
+    if not found:
+        return None
+    marks = [agrees(csl, rec) for _, rec in found]
+    # (the best: journal, volume and page agreeing first; then none of them disagreeing; then a whole
+    # page range; then Crossref's order)
+    order = sorted(range(len(found)), key=lambda i: (-sum(1 for v in marks[i].values() if v is True),
+                                                     any(v is False for v in marks[i].values()),
+                                                     not _page_range(found[i][1]), i))
+    best = order[0]
+    score, rec = found[best]
+    ry, rfam = fmt.year_of(rec), first_family(rec)
+    strict = bool(year and ry and fam and rfam) and len(found) == 1 and all(v is True for v in marks[best].values())
+    out = {"doi": rec["DOI"], "title": rec.get("title", ""), "score": score, "strict": strict, "agrees": marks[best]}
+    if len(found) > 1:
+        out["others"] = [r["DOI"] for i, (_, r) in enumerate(found) if i != best]
+    if record:
+        out["record"] = rec
+    return out
 
 
 def incomplete(csl: dict) -> list[str]:
@@ -325,8 +414,9 @@ def check(http: Http | None, csl: dict, retractions: Retractions | None = None, 
 
 def fill_missing(have: dict, fresh: dict) -> dict:
     """The fields `fresh` (a looked-up record) has and `have` lacks: what "Fill In" adds (nothing
-    already there is changed)."""
-    return {k: v for k, v in (fresh or {}).items() if k not in have or have.get(k) in (None, "", [], {})}
+    already there is changed; how a DOI an app found came only with that DOI: doifound.fill)."""
+    from . import doifound
+    return doifound.fill(have, {k: v for k, v in (fresh or {}).items() if k not in have or have.get(k) in (None, "", [], {})})
 
 
 def doi_url(doi: str) -> str:

@@ -10,7 +10,8 @@ find the same paper in their own library (match.find: archive id, DOI, PMID / PM
 then title + year + first author).
 
     carried(ref, library_id)          the copy a document keeps of a library's reference
-    for_library(entry)                a document's copy as a library takes it (no key, nothing private)
+    for_library(entry)                a document's copy as a library takes it (no key, nothing private
+                                      but how its DOI came: doifound.imported)
     differences(entry, csl)           the details that differ ("title", "author", ...), or []
     same_paper(a, b)                  how two copies are the same paper ("archive", "doi", ...), or None
     merge_entries(ours, theirs)       two documents' references merged by paper, not by key (Combine):
@@ -23,6 +24,7 @@ import copy
 import re
 import unicodedata
 
+from . import doifound
 from . import format as fmt
 from .match import Matcher, norm_doi
 
@@ -35,14 +37,19 @@ NAMES = {"title": "title", "author": "authors", "editor": "editors", "issued": "
          "publisher": "publisher", "type": "kind", "edition": "edition", "collection-title": "series", "number": "number"}
 
 
-def carried(ref: dict, library_id: str, by: str | None = None) -> dict:
+def carried(ref: dict, library_id: str, by: str | None = None, *, legacy=None) -> dict:
     """The copy of a library's reference a document keeps: its CSL, cited by its key, with where it
-    came from (and who cited it first, when given)."""
-    entry = copy.deepcopy(ref.get("csl") or {})
+    came from (and who cited it first, when given), its verified mark (verify.py; "_verify",
+    valid in the document while the details stay those marked), and how its DOI came when an app
+    found it (doifound: legacy, archive's earlier health.doi_found, put in)."""
+    entry = doifound.carry(ref, legacy) if isinstance(ref.get("csl"), dict) else {}
     entry["id"] = ref.get("key") or ""
     entry["_archive"] = {"library": library_id, "id": ref.get("id")}
     if by:
         entry["_cited_by"] = by
+    mark = (ref.get("health") or {}).get("verify")
+    if isinstance(mark, dict) and mark:
+        entry["_verify"] = copy.deepcopy(mark)
     return entry
 
 
@@ -54,8 +61,13 @@ def archive_of(entry: dict) -> dict:
 
 def for_library(entry: dict) -> dict:
     """A document's copy as a library takes it: its CSL without the key ("id") and without the
-    document's own notes on it (fields starting "_")."""
-    return {k: copy.deepcopy(v) for k, v in (entry or {}).items() if k != "id" and not str(k).startswith("_")}
+    document's own notes on it (fields starting "_"), but with how its DOI came when an app found it,
+    as an import takes it (doifound.imported: a confirmation made elsewhere confirms nothing in the
+    library; a library reference it updates keeps its own: doifound.imported(csl, own))."""
+    out = {k: copy.deepcopy(v) for k, v in (entry or {}).items() if k != "id" and not str(k).startswith("_")}
+    if (entry or {}).get(doifound.DOI_FOUND) is not None:
+        out = doifound.imported({**out, doifound.DOI_FOUND: copy.deepcopy(entry[doifound.DOI_FOUND])})
+    return out
 
 
 # Differences ------------------------------------------------------------------------------------
@@ -130,11 +142,14 @@ def merge_entries(ours: list, theirs: list) -> dict:
     Each of theirs that is the same paper as one of ours is cited by our key (their citations of it
     are renamed); one that is new comes in under its own key, or key-2 when that key is already one
     of our different papers'. {"entries": ours + the new ones, "renames": {their key: our key},
-    "added": [keys], "renamed": [{"from", "to", "title"}] (a new paper whose key had to change)}."""
+    "added": [keys], "renamed": [{"from", "to", "title"}] (a new paper whose key had to change),
+    "differs": [{"key": our key, "theirs": their copy under our key, "fields": [CSL fields]}] (the
+    same paper with other printed details, markup included: a co-author's corrected record is never
+    dropped unseen; ours stays in "entries" until the app takes theirs)}."""
     ours = [e for e in ours or [] if isinstance(e, dict) and e.get("id")]
     out = list(ours)
     taken = {e["id"] for e in ours}
-    renames, added, renamed = {}, [], []
+    renames, added, renamed, differs = {}, [], [], []
     # (lookups over ours: by archive id, then the matcher's identity)
     by_archive = {(archive_of(e).get("library"), archive_of(e).get("id")): e for e in ours if archive_of(e)}
     pseudo = {}
@@ -155,12 +170,17 @@ def merge_entries(ours: list, theirs: list) -> dict:
         if same is not None:
             if same["id"] != key:
                 renames[key] = same["id"]
+            fields = printed_differences(same, t)
+            if fields and not any(d["key"] == same["id"] for d in differs):
+                # (their copy as an import: how its DOI came, read as doifound.imported against ours)
+                differs.append({"key": same["id"], "theirs": {**doifound.imported(copy.deepcopy(t), own=same), "id": same["id"]},
+                                "fields": fields})
             continue
         new = free_key(key, taken)
         if new != key:
             renames[key] = new
             renamed.append({"from": key, "to": new, "title": fmt.plain(t.get("title"))})
-        entry = {**copy.deepcopy(t), "id": new}
+        entry = {**doifound.imported(copy.deepcopy(t)), "id": new}   # (a co-author's copy: their "confirmed" confirms nothing here)
         out.append(entry)
         taken.add(new)
         added.append(new)
@@ -169,4 +189,14 @@ def merge_entries(ours: list, theirs: list) -> dict:
         matcher.add({"id": rid, "csl": for_library(entry)})
         if a:
             by_archive[(a.get("library"), a.get("id"))] = entry
-    return {"entries": out, "renames": renames, "added": added, "renamed": renamed}
+    return {"entries": out, "renames": renames, "added": added, "renamed": renamed, "differs": differs}
+
+
+def printed_differences(a: dict, b: dict) -> list[str]:
+    """The CSL fields a style may print (verify.FINGERPRINT_FIELDS) that differ between two copies of
+    a paper, exactly (markup and spacing included, unlike differences()); [] when none do."""
+    from .verify import FINGERPRINT_FIELDS, FINGERPRINT_VERSION
+    ca, cb = for_library(a or {}), for_library(b or {})
+    empty = (None, "", [], {})
+    return [f for f in FINGERPRINT_FIELDS[FINGERPRINT_VERSION]
+            if not (ca.get(f) in empty and cb.get(f) in empty) and ca.get(f) != cb.get(f)]

@@ -4,9 +4,18 @@
   RIS       .ris   EndNote, Zotero, Mendeley, Papers and most others
   CSL JSON  .json  Zotero, and the tools that format citations with CSL (citeproc), losslessly
 
+A DOI an app found (doifound) goes with it as one extra field, read back by the same readers:
+BibTeX and BibLaTeX "archive-doi-found", RIS "C8  - archive-doi-found <encoded>", CSL JSON
+item["custom"]["archive-doi-found"] (doifound.json_out; read there and at the item's own
+"_archive_doi_found" key, which files written before 22 Dec 2026 hold: doifound.json_in), EndNote XML
+<custom7> "archive-doi-found <encoded>" (archive reads EndNote XML back: importers/endnote.py)
+(doifound.outside: confirmed only as "confirmed": true, never who or when; read back by
+doifound.imported: a file's "confirmed" confirms nothing). CSV leaves it out (written only: nothing
+reads it back). Formatters ignore the field; nothing prints it.
+
   BibLaTeX  .bib   biber and biblatex (LaTeX), written only (read through from_bibtex)
   CSV       .csv   spreadsheets (Excel, Numbers, LibreOffice), written only
-  EndNote   .xml   EndNote's XML (File ▸ Import), written only (archive reads it: importers/endnote.py)
+  EndNote   .xml   EndNote's XML (File ▸ Import), written only here (archive reads it: importers/endnote.py)
 
     to_bibtex(refs) / to_ris(refs) / to_csljson(refs)       refs: library references (their csl, cited
                                                             by their key) or plain CSL items (by "id")
@@ -31,6 +40,8 @@ import os
 import re
 
 from .. import kept as _kept
+from . import doifound as _found
+from . import ids as _ids
 
 FORMATS = {"bib": ("BibTeX", "bib"), "ris": ("RIS", "ris"), "json": ("CSL JSON", "json")}
 MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
@@ -38,7 +49,8 @@ MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", 
 
 def items_of(refs: list) -> list[dict]:
     """CSL items to write: a library reference's csl with its key as "id"; a plain CSL item as it is
-    (keys starting "_" left out: prose's own notes on an item)."""
+    (keys starting "_" left out: prose's own notes on an item; but the record of a DOI an app found,
+    as it leaves the app: doifound.outside)."""
     out = []
     for r in refs or []:
         if not isinstance(r, dict):
@@ -47,7 +59,13 @@ def items_of(refs: list) -> list[dict]:
             item = {**r["csl"], "id": r.get("key") or r.get("id")}
         else:
             item = dict(r)
-        out.append({k: v for k, v in item.items() if not str(k).startswith("_")})
+        found = _found.outside(item).get(_found.DOI_FOUND)
+        item = {k: v for k, v in item.items() if not str(k).startswith("_")}
+        if found:
+            item[_found.DOI_FOUND] = found
+        if item.get("DOI"):
+            item["DOI"] = _ids.bare_doi(item["DOI"])   # (the DOI alone, as formatters and other programs take it: review N7)
+        out.append(item)
     return out
 
 
@@ -80,15 +98,21 @@ def _plain(text) -> str:
 
 def _name(n: dict, bibtex: bool) -> str:
     """A name as "Family, Given" (particles kept: "van der Berg, Anke"; "Smith, Jr., John"), or an
-    organisation's name, kept whole (in braces for BibTeX, so it isn't taken for a family name)."""
+    organisation's name, kept whole (in braces for BibTeX, so it isn't taken for a family name). An
+    entry that isn't a name (a string in the list, a part that isn't text) is written as it is held,
+    never an error (the audit's "name-unreadable" says so: review F4, 21 Dec 2026)."""
+    if not isinstance(n, dict):
+        t = str(n).strip() if isinstance(n, str) else ""
+        return f"{{{t}}}" if bibtex and t else t
     if n.get("literal"):
         return f"{{{n['literal']}}}" if bibtex else str(n["literal"])
-    family = " ".join(p for p in (n.get("non-dropping-particle"), n.get("family")) if p)
-    given = " ".join(p for p in (n.get("given"), n.get("dropping-particle")) if p)
-    if n.get("suffix") and bibtex:
-        return ", ".join(p for p in (family, n["suffix"], given) if p)
-    if n.get("suffix"):
-        return ", ".join(p for p in (family, given, n["suffix"]) if p)
+    family = " ".join(str(p) for p in (n.get("non-dropping-particle"), n.get("family")) if p)
+    given = " ".join(str(p) for p in (n.get("given"), n.get("dropping-particle")) if p)
+    suffix = str(n.get("suffix") or "")
+    if suffix and bibtex:
+        return ", ".join(p for p in (family, suffix, given) if p)
+    if suffix:
+        return ", ".join(p for p in (family, given, suffix) if p)
     return ", ".join(p for p in (family, given) if p)
 
 
@@ -125,13 +149,38 @@ def _tex(text) -> str:
 
 
 def _bib_names(names: list) -> str:
+    """BibTeX's name list. A list cut short (its last name the marker {"literal": "others"}, or "et
+    al." in any spelling) ends "and others", bare: BibTeX's own way of saying so (in braces it would
+    be an author called "others")."""
+    from . import tidy
     out = []
-    for a in names:
-        if a.get("literal"):
+    people = _held_names(names)
+    named = [a for a in people if not (isinstance(a, dict) and tidy.is_etal(a))]
+    for a in named:
+        if isinstance(a, str):
+            out.append("{" + _tex(a.strip()) + "}")   # (an entry held as text only: written as held, in braces (review m1))
+        elif a.get("literal"):
             out.append("{" + _tex(a["literal"]) + "}")
         else:
             out.append(_tex(_name(a, True)))
-    return " and ".join(n for n in out if n)
+    out = [n for n in out if n]
+    if out and len(named) != len(people):
+        out.append("others")
+    return " and ".join(out)
+
+
+def _held_names(names) -> list:
+    """A name list's entries a writer writes: the names, and an entry held as text only ("Patel, Ravi"),
+    written as it is held, never dropped without a word (the audit's "name-unreadable" says it isn't a
+    name: review m1, 21 Dec 2026), a number as its text. A list held as one text is that one entry."""
+    items = names if isinstance(names, list) else ([names] if isinstance(names, str) else [])
+    out = []
+    for a in items:
+        if isinstance(a, (int, float)) and not isinstance(a, bool):
+            a = str(a)
+        if isinstance(a, dict) or (isinstance(a, str) and a.strip()):
+            out.append(a)
+    return out
 
 
 def _bib_key(r: dict, n: int) -> str:
@@ -150,10 +199,10 @@ def bibtex_entry(r: dict, n: int = 1) -> str:
         text = str(v if v is not None else "").strip()
         if text:
             fields.append((k, text if raw else _tex(text)))
-    if r.get("author"):
-        fields.append(("author", _bib_names(r["author"])))
-    if r.get("editor"):
-        fields.append(("editor", _bib_names(r["editor"])))
+    for role in ("author", "editor"):
+        names = _bib_names(r.get(role) or [])
+        if names:   # (a list that is only the "cut short" marker names no one: no field)
+            fields.append((role, names))
     if r.get("title"):
         fields.append(("title", "{" + _tex(r["title"]) + "}"))
     container = r.get("container-title")
@@ -185,7 +234,7 @@ def bibtex_entry(r: dict, n: int = 1) -> str:
         add("version", r.get("version"))   # (a release's version: @software is BibLaTeX's and biblatex-software's)
     add("isbn", r.get("ISBN"))
     add("issn", r.get("ISSN"))
-    add("doi", r.get("DOI"), raw=True)
+    add("doi", _ids.bare_doi(r.get("DOI")), raw=True)
     add("pmid", r.get("PMID"), raw=True)
     add("pmcid", r.get("PMCID"), raw=True)
     add("url", r.get("URL"), raw=True)
@@ -193,6 +242,8 @@ def bibtex_entry(r: dict, n: int = 1) -> str:
     add("keywords", r.get("keyword"))
     add("language", r.get("language"))
     add("note", r.get("note"))
+    if isinstance(r.get(_found.DOI_FOUND), dict):
+        add(_found.FIELD, _found.encode(r[_found.DOI_FOUND]), raw=True)
     body = ",\n".join(f"  {k} = {v}" if k == "month" else f"  {k} = {{{v}}}" for k, v in fields)
     return f"@{kind}{{{_bib_key(r, n)},\n{body}\n}}\n"
 
@@ -211,7 +262,15 @@ RIS_TYPES = {
 }
 
 
+# RIS has no tag for a name list cut short ("et al."), and an author called "et al." or "others" would be
+# a person who doesn't exist. The list's own names are written as AU / ED and a note says the list goes
+# on, in words any reader shows as they are; from_ris reads that note back as the list's marker.
+RIS_CUT_SHORT = {"author": "Authors: et al. (the list is cut short)",   # i18n-ignore (written into the file, read back by from_ris)
+                 "editor": "Editors: et al. (the list is cut short)"}   # i18n-ignore (written into the file, read back by from_ris)
+
+
 def ris_entry(r: dict) -> str:
+    from . import tidy
     lines: list[tuple[str, str]] = [("TY", RIS_TYPES.get(r.get("type", ""), "GEN"))]
 
     def add(tag: str, v) -> None:
@@ -220,10 +279,13 @@ def ris_entry(r: dict) -> str:
             lines.append((tag, text))
     if r.get("id"):
         add("ID", r["id"])
-    for a in r.get("author") or []:
-        add("AU", _name(a, False))
-    for a in r.get("editor") or []:
-        add("ED", _name(a, False))
+    cut = []
+    for role, tag in (("author", "AU"), ("editor", "ED")):
+        for a in r.get(role) or []:
+            if isinstance(a, dict) and tidy.is_etal(a):
+                cut.append(role)
+                continue
+            add(tag, _name(a, False))
     add("TI", r.get("title"))
     preprint = r.get("type") == "article" and not r.get("container-title") and r.get("publisher")
     add("T2", r.get("container-title") or (r.get("publisher") if preprint else None))
@@ -243,7 +305,7 @@ def ris_entry(r: dict) -> str:
     add("CY", r.get("publisher-place"))
     add("ET", r.get("edition"))
     add("SN", r.get("ISSN") or r.get("ISBN"))
-    add("DO", r.get("DOI"))
+    add("DO", _ids.bare_doi(r.get("DOI")))
     add("AN", r.get("PMID"))
     add("UR", r.get("URL"))
     add("AB", r.get("abstract"))
@@ -251,6 +313,10 @@ def ris_entry(r: dict) -> str:
         add("KW", kw)
     add("LA", r.get("language"))
     add("N1", r.get("note"))
+    for role in dict.fromkeys(cut):
+        add("N1", RIS_CUT_SHORT[role])
+    if isinstance(r.get(_found.DOI_FOUND), dict):
+        add("C8", f"{_found.FIELD} {_found.encode(r[_found.DOI_FOUND])}")
     lines.append(("ER", ""))
     return "".join(f"{tag}  - {value}\r\n" for tag, value in lines)
 
@@ -260,7 +326,9 @@ def to_ris(refs: list) -> str:
 
 
 def to_csljson(refs: list) -> str:
-    return json.dumps(items_of(refs), indent=2, ensure_ascii=False) + "\n"
+    # (how a DOI an app found came: under the item's "custom", the one place the CSL schema allows it)
+    items = [_found.json_out(it) for it in items_of(refs)]
+    return json.dumps(items, indent=2, ensure_ascii=False) + "\n"
 
 
 def render(refs: list, fmt: str) -> str:
@@ -360,11 +428,13 @@ def biblatex_entry(r: dict, n: int = 1) -> str:
         text = str(v if v is not None else "").strip()
         if text:
             fields.append((k, text if raw else _tex(text)))
-    sub = _SUBTYPE_WORDS.get(ctype) or (ctype if ctype and BIB_TO_CSL.get(kind, "article") != ctype else "")
+    # (@misc is read by what it says (_guess_type): archive's own @misc always says its exact type)
+    sub = _SUBTYPE_WORDS.get(ctype) or (ctype if ctype and (kind in GUESSED or BIB_TO_CSL.get(kind, "article") != ctype) else "")
     add("entrysubtype", sub, raw=True)
     for role, field in (("author", "author"), ("editor", "editor"), ("translator", "translator")):
-        if r.get(role):
-            fields.append((field, _bib_names(r[role])))
+        names = _bib_names(r.get(role) or [])
+        if names:   # (a list that is only the "cut short" marker names no one: no field)
+            fields.append((field, names))
     if r.get("title"):
         fields.append(("title", "{" + _tex(r["title"]) + "}"))
     add("shorttitle", r.get("title-short") or r.get("shortTitle"))
@@ -395,7 +465,7 @@ def biblatex_entry(r: dict, n: int = 1) -> str:
     add("venue", r.get("event-place"))
     add("isbn", r.get("ISBN"))
     add("issn", r.get("ISSN"))
-    add("doi", r.get("DOI"), raw=True)
+    add("doi", _ids.bare_doi(r.get("DOI")), raw=True)
     if r.get("PMID"):
         add("eprint", r.get("PMID"), raw=True)
         add("eprinttype", "pubmed", raw=True)
@@ -406,6 +476,8 @@ def biblatex_entry(r: dict, n: int = 1) -> str:
     add("keywords", r.get("keyword"))
     add("language", r.get("language"))
     add("note", r.get("note"))
+    if isinstance(r.get(_found.DOI_FOUND), dict):
+        add(_found.FIELD, _found.encode(r[_found.DOI_FOUND]), raw=True)
     body = ",\n".join(f"  {k} = {{{v}}}" for k, v in fields)
     return f"@{kind}{{{_bib_key(r, n)},\n{body}\n}}\n"
 
@@ -417,7 +489,11 @@ def to_biblatex(refs: list) -> str:
 # 3c. CSV out ------------------------------------------------------------------------------------
 
 def _names_text(names) -> str:
-    return "; ".join(_name(a, False) for a in names or [] if isinstance(a, dict))
+    """Names for a cell: "Family, Given; …", a list cut short ending "et al." (never a person "others")."""
+    from . import tidy
+    people = _held_names(names)
+    named = [a for a in people if not (isinstance(a, dict) and tidy.is_etal(a))]
+    return "; ".join([_name(a, False) for a in named] + (["et al."] if named and len(named) < len(people) else []))
 
 
 def _csv_date(r: dict) -> str:
@@ -441,7 +517,7 @@ CSV_COLUMNS = {
     "place": ("Place", lambda r: r.get("publisher-place")),
     "editors": ("Editors", lambda r: _names_text(r.get("editor"))),
     "edition": ("Edition", lambda r: r.get("edition")),
-    "doi": ("DOI", lambda r: r.get("DOI")),
+    "doi": ("DOI", lambda r: _ids.bare_doi(r.get("DOI"))),
     "pmid": ("PMID", lambda r: r.get("PMID")),
     "pmcid": ("PMCID", lambda r: r.get("PMCID")),
     "isbn": ("ISBN", lambda r: r.get("ISBN")),
@@ -505,6 +581,7 @@ ENDNOTE_TYPES = {
     "entry-encyclopedia": ("Encyclopedia", 53), "song": ("Music", 61), "musical_score": ("Music", 61),   # i18n-ignore (EndNote's own type names)
 }
 GENERIC = ("Generic", 13)
+ENDNOTE_FOUND = "custom7"   # (EndNote's Custom 7 field: how a DOI an app found came, "archive-doi-found <encoded>")
 
 
 _NOT_XML = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
@@ -523,14 +600,18 @@ def endnote_record(r: dict, n: int, ET) -> object:
         t = _NOT_XML.sub("", t)
         if t:
             ET.SubElement(parent, tag).text = t
+    from . import tidy
     people = [(role, tag) for role, tag in (("author", "authors"), ("editor", "secondary-authors"),
                                             ("translator", "translated-authors")) if r.get(role)]
+    cut = []
     if people:
         contributors = ET.SubElement(rec, "contributors")
         for role, tag in people:
             group = ET.SubElement(contributors, tag)
             for a in r[role]:
-                if isinstance(a, dict) and _name(a, False):
+                if isinstance(a, dict) and tidy.is_etal(a):
+                    cut.append(role)   # (no author called "others": a note says the list goes on, as in RIS)
+                elif isinstance(a, dict) and _name(a, False):
                     ET.SubElement(group, "author").text = _NOT_XML.sub("", _name(a, False))
     titles = ET.SubElement(rec, "titles")
     text(titles, "title", r.get("title"))
@@ -564,11 +645,14 @@ def endnote_record(r: dict, n: int, ET) -> object:
     text(rec, "label", r.get("id"))
     text(rec, "work-type", r.get("genre"))
     text(rec, "abstract", r.get("abstract"))
-    text(rec, "notes", r.get("note"))
+    text(rec, "notes", "\n".join(([str(r["note"])] if _plain(r.get("note")) else []) +
+                                  [RIS_CUT_SHORT[role] for role in dict.fromkeys(cut) if role in RIS_CUT_SHORT]))
     if r.get("URL"):
         ET.SubElement(ET.SubElement(ET.SubElement(rec, "urls"), "related-urls"), "url").text = _NOT_XML.sub("", str(r["URL"]))
-    text(rec, "electronic-resource-num", r.get("DOI"))
+    text(rec, "electronic-resource-num", _ids.bare_doi(r.get("DOI")))
     text(rec, "language", r.get("language"))
+    if isinstance(r.get(_found.DOI_FOUND), dict):   # (how a DOI an app found came, as RIS's C8 line: archive reads it back)
+        ET.SubElement(rec, ENDNOTE_FOUND).text = f"{_found.FIELD} {_found.encode(r[_found.DOI_FOUND])}"
     return rec
 
 
@@ -896,24 +980,168 @@ def _date(text: str) -> list | None:
     return [int(x) for x in m.groups() if x] if m else None
 
 
+# (@misc and @manual say little: what they are is read from the entry: _guess_type)
+GUESSED = ("misc", "manual")
+DATA_DOIS = re.compile(r"^10\.(?:5061/dryad\.|6084/m9\.figshare\.|1594/pangaea\.|7910/dvn/|5066/|15468/)", re.I)
+
+
+def _guess_type(kind: str, item: dict, f: dict) -> str:
+    """The CSL type of an @misc or @manual entry (or one of a type BibTeX doesn't have), from what it
+    says, never "article" (which styles print as "Preprint at …") unless it is a preprint:
+      a preprint (an arXiv eprint, a server's DOI or name: preprintrule)   article
+      software (tidy.looks_like_software's strong signs: "R package", CRAN / Bioconductor / GitHub /
+               PyPI, a CRAN or Bioconductor DOI; R's citation() writes @Manual; a Zenodo release
+               with a version; a version or Zenodo alone is no sign: a report, a talk or data has
+               them too)                                                   software
+      data (says so, or a Dryad / figshare / PANGAEA / Dataverse DOI)    dataset
+      @manual otherwise                                                   report
+      only an address (no DOI, publisher or journal)                      webpage
+      anything else                                                       document"""
+    from . import preprintrule, tidy
+    words = " ".join(latex_to_text(f.get(k) or "") for k in ("howpublished", "note", "type"))
+    if f.get("eprint") and "arxiv" in str(f.get("archiveprefix", f.get("eprinttype", ""))).lower() or \
+            "arxiv" in str(f.get("archiveprefix", "")).lower():
+        return "article"
+    probe = dict(item)
+    if not probe.get("container-title") and preprintrule.server_named(words):
+        probe["container-title"] = preprintrule.server_named(words)
+    if preprintrule.is_preprint(probe):
+        return "article"
+    if tidy.looks_like_data(item, words) or DATA_DOIS.match(_ids.ascii_lower(str(item.get("DOI") or "").strip())):
+        return "dataset"
+    zenodo_release = bool(str(item.get("version") or "").strip()) and (
+        _ids.ascii_lower(item.get("DOI")).startswith("10.5281/zenodo.") or str(item.get("publisher") or "").strip().lower() == "zenodo")
+    if tidy.looks_like_software(item, words, strong=True) or (zenodo_release and tidy.looks_like_software(item, words)):
+        return "software"
+    if kind == "manual":
+        return "report"
+    if item.get("URL") and not (item.get("DOI") or item.get("publisher") or item.get("container-title")):
+        return "webpage"
+    return "document"
+
+
+# Maths in BibTeX text ($\sim$100 Mb, C$_3$, Na$^+$): written as text before the fields are read, so a
+# command latex_to_text doesn't know isn't dropped ("$\sim$100 Mb" came in as "100 Mb") and sub- and
+# superscripts aren't left as "C_3". A command still unknown is kept in sight ("\foo").
+
+_MATH = re.compile(r"(?<!\\)\$(?!\$)([^$\n]{1,300}?)(?<!\\)\$")
+_GREEK = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi pi rho sigma tau upsilon phi chi psi omega"
+_MATH_SYMBOLS = {
+    **dict(zip(_GREEK.split(), "αβγδεζηθικλμνξπρστυφχψω")),
+    **dict(zip(_GREEK.title().split(), "ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΠΡΣΤΥΦΧΨΩ")),
+    "varepsilon": "ε", "vartheta": "ϑ", "varphi": "φ", "varsigma": "ς", "varrho": "ϱ", "varpi": "ϖ",
+    "sim": r"\textasciitilde{}", "approx": "≈", "simeq": "≃", "cong": "≅", "equiv": "≡", "propto": "∝",
+    "le": "≤", "leq": "≤", "ge": "≥", "geq": "≥", "ne": "≠", "neq": "≠", "ll": "≪", "gg": "≫", "lt": "<", "gt": ">",
+    "pm": "±", "mp": "∓", "times": "×", "div": "÷", "cdot": "·", "ast": "∗", "star": "⋆", "bullet": "•",
+    "circ": "∘", "degree": "°", "prime": "′", "infty": "∞", "partial": "∂", "nabla": "∇", "sqrt": "√",
+    "to": "→", "rightarrow": "→", "leftarrow": "←", "leftrightarrow": "↔", "Rightarrow": "⇒", "Leftarrow": "⇐",
+    "uparrow": "↑", "downarrow": "↓", "rightleftharpoons": "⇌", "in": "∈", "notin": "∉", "cap": "∩", "cup": "∪",
+    "sum": "∑", "prod": "∏", "int": "∫", "ldots": "…", "cdots": "⋯", "dots": "…", "AA": "Å", "ell": "ℓ", "hbar": "ħ",
+    "%": r"\%", "&": r"\&", "#": r"\#", "_": r"\_", "{": r"\{", "}": r"\}", "$": r"\$",
+    ",": " ", ";": " ", ":": " ", "!": "", " ": " ", "quad": " ", "qquad": " ", "left": "", "right": "",
+    "it": "", "rm": "", "bf": "", "sf": "", "tt": "", "cal": "", "displaystyle": "", "textstyle": "",
+}
+_MATH_TEXT = {"mathrm": "text", "text": "text", "textrm": "text", "mathsf": "text", "mathtt": "text", "operatorname": "text",
+              "mathit": "textit", "textit": "textit", "mathbf": "textbf", "textbf": "textbf", "boldsymbol": "textbf", "emph": "textit"}
+
+
+
+def _math_braced(s: str, i: int) -> tuple[str, int]:
+    """The group in braces starting at s[i] == "{": (its inside, the index after it)."""
+    depth = 0
+    for j in range(i, len(s)):
+        if s[j] == "{" and (j == 0 or s[j - 1] != "\\"):
+            depth += 1
+        elif s[j] == "}" and s[j - 1] != "\\":
+            depth -= 1
+            if depth == 0:
+                return s[i + 1:j], j + 1
+    return s[i + 1:], len(s)
+
+
+def _math(body: str) -> str:
+    """The inside of $…$ as BibTeX text: symbols as characters, sub- and superscripts as commands."""
+    out, i = [], 0
+    while i < len(body):
+        c = body[i]
+        if c in "_^":
+            j = i + 1
+            if body.startswith("{", j):
+                inner, j = _math_braced(body, j)
+            else:
+                m = re.match(r"\\(?:[A-Za-z]+|.)", body[j:])
+                inner = m.group(0) if m else body[j:j + 1]
+                j += len(inner)
+            conv = _math(inner)
+            if c == "^" and conv.strip() in ("∘", "°"):
+                out.append("°")
+            elif conv:
+                out.append(("\\textsubscript{" if c == "_" else "\\textsuperscript{") + conv + "}")
+            i = j
+            continue
+        if c == "\\":
+            m = re.match(r"\\([A-Za-z]+)\s*|\\(.)", body[i:])
+            name = m.group(1) or m.group(2)
+            j = i + len(m.group(0))
+            if name in ("frac", "tfrac", "dfrac") and body.startswith("{", j):
+                top, j = _math_braced(body, j)
+                bottom, j = _math_braced(body, j) if body.startswith("{", j) else ("", j)
+                out.append(_math(top) + "/" + _math(bottom))
+            elif name in _MATH_TEXT and body.startswith("{", j):
+                inner, j = _math_braced(body, j)
+                out.append("\\" + _MATH_TEXT[name] + "{" + _math(inner) + "}")
+            elif name in _MATH_SYMBOLS:
+                out.append(_MATH_SYMBOLS[name])
+            elif name.isalpha():
+                out.append("\\textbackslash{}" + name)   # (a command not known: kept in sight)
+            else:
+                out.append(name)
+            i = j
+            continue
+        if c in "{}":
+            i += 1
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
+_NO_MATHS = ("doi", "url", "eprint", "file", "pdf", "isbn", "issn", "pmid", "pmcid", "archive-doi-found")
+
+
+def _text_maths(text: str) -> str:
+    """BibTeX text with each $…$ written as text (_math); a "$" left with no partner is a dollar sign."""
+    if "$" not in text:
+        return text
+    out = _MATH.sub(lambda m: _math(m.group(1)), text)
+    return re.sub(r"(?<!\\)\$", r"\\$", out)
+
+
 def from_bibtex(text: str) -> list[dict]:
-    """The entries of a .bib file as CSL items ("id": each entry's key)."""
+    """The entries of a .bib file as CSL items ("id": each entry's key). Titles, quotes, capitals and
+    names' particles ("von") are kept as written (braces only protect case in LaTeX: they are taken
+    away, never anything they protect). @misc and @manual are typed by what they say (_guess_type).
+    Maths is written as text (_text_maths). "and others" (a list BibTeX says is cut short) is the
+    name {"literal": "others"}, which citeproc prints as "et al." and the audit reports."""
     items = []
     for kind, key, f in _bib_entries(text or ""):
+        # (maths written as text in each field's own value, once the entry is read: a "$" in one
+        # field never pairs with one in the next (review S6, 21 Dec 2026))
+        f = {k: (v if k in _NO_MATHS else _text_maths(v)) for k, v in f.items()}
         t = lambda k: latex_to_text(f[k]) if f.get(k) else ""   # noqa: E731
         item: dict = {"id": key, "type": BIB_TO_CSL.get(kind, "article")}
-        if kind == "misc" and (f.get("eprint") or "arxiv" in str(f.get("archiveprefix", "")).lower()):
-            item["type"] = "article"
         if f.get("title"):
             item["title"] = t("title")
         sub = t("entrysubtype").strip().lower()
-        if sub in CSL_TYPES:   # (BibLaTeX written by archive: the exact CSL type)
+        exact = sub in CSL_TYPES
+        if exact:   # (BibLaTeX written by archive: the exact CSL type)
             item["type"] = sub
         elif item["type"] == "article-journal" and sub in ("magazine", "newspaper"):
             item["type"] = f"article-{sub}"
         for role in ("author", "editor", "translator"):
             if f.get(role):
-                item[role] = [parse_name(n) for n in _split_top(f[role], " and ") if n.strip()]
+                item[role] = [{"literal": "others"} if n.strip() == "others" else parse_name(n)
+                              for n in _split_top(f[role], " and ") if n.strip()]
         container = t("journal") or t("journaltitle") or t("booktitle")
         if container:
             item["container-title"] = container
@@ -970,6 +1198,24 @@ def from_bibtex(text: str) -> list[dict]:
         if f.get("eprint") and "arxiv" in str(f.get("archiveprefix", f.get("eprinttype", ""))).lower():
             item.setdefault("URL", f"https://arxiv.org/abs/{f['eprint'].strip()}")
             item["number"] = f"arXiv:{f['eprint'].strip()}"
+        if f.get("howpublished") and not item.get("URL"):
+            m = re.search(r"https?://[^\s{}]+", f["howpublished"].replace("\\_", "_"))
+            if m:
+                item["URL"] = m.group(0).rstrip(".,;")
+        if not exact and (kind in GUESSED or kind not in BIB_TO_CSL):
+            item["type"] = _guess_type(kind, item, f)
+            if item["type"] == "software" and not item.get("version"):
+                from .tidy import version_in
+                v = version_in(t("note")) or version_in(t("howpublished"))
+                if v:
+                    item["version"] = v
+            if item["type"] == "article" and not item.get("container-title"):
+                from .preprintrule import server_named
+                server = server_named(t("howpublished")) or server_named(item.get("publisher"))
+                if server and server != "preprint":
+                    item["container-title"] = server
+        if f.get(_found.FIELD):   # (how a DOI an app found came: its "confirmed" confirms nothing here)
+            item = _found.imported({**item, _found.DOI_FOUND: re.sub(r"\s+", "", f[_found.FIELD])})
         items.append(item)
     return items
 
@@ -1024,6 +1270,9 @@ def from_ris(text: str) -> list[dict]:
 
 
 def _ris_item(r: dict) -> dict:
+    cut = {role for role, words in RIS_CUT_SHORT.items() if words in (r.get("N1") or [])}
+    if cut:
+        r = {**r, "N1": [v for v in r["N1"] if v not in RIS_CUT_SHORT.values()]}
     one = lambda *tags: next((r[t][0] for t in tags if r.get(t) and r[t][0]), "")   # noqa: E731
     item: dict = {"type": RIS_TO_CSL.get(one("TY"), "article-journal")}
     if one("ID"):
@@ -1073,6 +1322,14 @@ def _ris_item(r: dict) -> dict:
         item["keyword"] = ", ".join(v for v in r["KW"] if v)
     if one("N1"):
         item["note"] = one("N1")
+    found = next((v.split(" ", 1)[1].strip() for v in r.get("C8") or [] if v.startswith(_found.FIELD + " ")), None)
+    if found:   # (how a DOI an app found came: its "confirmed" confirms nothing here)
+        item = _found.imported({**item, _found.DOI_FOUND: found})
+    from . import tidy
+    for role in ("author", "editor"):
+        named = [a for a in item.get(role) or [] if not tidy.is_etal(a)]
+        if named and (role in cut or len(named) < len(item.get(role) or [])):   # (another program's "et al." as a name)
+            item[role] = named + [{"literal": "others"}]   # (the list's "et al." marker, as tidy and BibTeX keep it)
     return item
 
 
@@ -1082,7 +1339,9 @@ def from_csljson(text: str) -> list[dict]:
     data = json.loads(text or "[]")
     if isinstance(data, dict):
         data = data.get("items") if isinstance(data.get("items"), list) else [data]
-    return [d for d in data if isinstance(d, dict)]
+    # (how a DOI an app found came, kept with its DOI, from "custom" or the item's own key: its
+    # "confirmed" confirms nothing here)
+    return [_found.json_in(d) for d in data if isinstance(d, dict)]
 
 
 def sniff(text: str) -> str:

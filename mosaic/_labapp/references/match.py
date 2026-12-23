@@ -27,23 +27,25 @@ import time
 import unicodedata
 
 from . import format as fmt
+from . import ids as idmod
 from . import preprintrule as rule
 from .keys import normal_title
 
 CLOSE = 0.93
 
 
-norm_doi = fmt.norm_doi   # (a DOI lower case, without doi.org: one rule for the whole format)
+norm_doi = fmt.norm_doi   # (a DOI lower case (ASCII letters only), without doi.org: one rule for the whole format)
 
 
 def arxiv_id(csl: dict) -> str:
     """The arXiv id an item names (without its version), or ""."""
     csl = csl or {}
     for v in (csl.get("arxiv"), csl.get("number"), csl.get("URL"), csl.get("DOI")):
+        # (ASCII only: a Kelvin sign or a digit of another script is never read as a plain one)
         m = re.search(r"(?:arxiv[:/]\s*|arxiv\.org/(?:abs|pdf)/|10\.48550/arxiv\.)(\d{4}\.\d{4,5}|[a-z\-]+(?:\.[A-Z]{2})?/\d{7})",
-                      str(v or ""), re.I)
+                      str(v or ""), re.I | re.A)
         if m:
-            return m.group(1).lower()
+            return idmod.ascii_lower(m.group(1))
     return ""
 
 

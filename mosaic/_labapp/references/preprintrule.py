@@ -44,6 +44,7 @@ import re
 import unicodedata
 
 from . import format as fmt
+from .ids import ascii_lower
 
 PREPRINT = "preprint"
 PAPER = "paper"
@@ -87,10 +88,21 @@ SERVER_WORDS = re.compile(
     r"\b(?:[a-z]*rxiv|research\s+square|ssrn|social\s+science\s+research\s+network|preprints\.org|osf\s+preprints|"
     r"protocol\s+exchange|authorea|ess\s+open\s+archive|peerj\s+preprints|beilstein\s+archives|scielo\s+preprints|"
     r"jmir\s+preprints)\b", re.I)
+# The preprint servers by name (the one list: a server's name as a field may hold it -> as it is written)
 SERVER_NAMES = {"biorxiv": "bioRxiv", "medrxiv": "medRxiv", "arxiv": "arXiv", "chemrxiv": "ChemRxiv", "psyarxiv": "PsyArXiv",
                 "socarxiv": "SocArXiv", "eartharxiv": "EarthArXiv", "ecoevorxiv": "EcoEvoRxiv", "engrxiv": "engrXiv",
-                "techrxiv": "TechRxiv", "edarxiv": "EdArXiv", "openrxiv": "bioRxiv", "ssrn": "SSRN",
-                "social science research network": "SSRN", "preprints.org": "Preprints.org"}
+                "techrxiv": "TechRxiv", "edarxiv": "EdArXiv", "ssrn": "SSRN",
+                "social science research network": "SSRN", "preprints.org": "Preprints.org", "research square": "Research Square",   # i18n-ignore (a server's name)
+                "protocol exchange": "Protocol Exchange", "authorea": "Authorea", "ess open archive": "ESS Open Archive",   # i18n-ignore (servers' names)
+                "peerj preprints": "PeerJ Preprints", "beilstein archives": "Beilstein Archives", "scielo preprints": "SciELO Preprints",   # i18n-ignore (servers' names)
+                "jmir preprints": "JMIR Preprints", "osf preprints": "OSF Preprints"}   # i18n-ignore (servers' names)
+# Who runs servers, or deposits their DOIs as the registry's member, without being a server: named as a
+# journal or publisher, a sign of a preprint (server_named reads it as the server it runs), never the
+# server's name as a reference prints it (server_printed). openRxiv runs both bioRxiv and medRxiv, which
+# share their DOI prefixes (review M3, 23 Dec 2026)
+OPERATORS = {"openrxiv": "bioRxiv"}
+# The servers that share DOI prefixes (10.1101/<date or number>, 10.64898/): the DOI alone can't say which
+SHARED_PREFIX_SERVERS = ("bioRxiv", "medRxiv")
 # A preprint server's address (a sign only when nothing says journal: a paper's PDF is often found there)
 SERVER_HOSTS = re.compile(r"^https?://(?:www\.)?(?:[a-z]*rxiv\.org|researchsquare\.com|ssrn\.com|papers\.ssrn\.com|preprints\.org|"
                           r"osf\.io/preprints|authorea\.com|essopenarchive\.org)(?:/|$)", re.I)
@@ -140,7 +152,31 @@ def server_named(text) -> str:
     if not m:
         return ""
     w = re.sub(r"\s+", " ", m.group(0).lower())
-    return SERVER_NAMES.get(w) or m.group(0)
+    return SERVER_NAMES.get(w) or OPERATORS.get(w) or m.group(0)
+
+
+def server_printed(text) -> str:
+    """The preprint server a journal or publisher field names as a reference prints it: a server's own
+    name (SERVER_NAMES, or another "…rXiv"), else "". The organisation that runs a server ("openRxiv":
+    OPERATORS) and the word "preprint" alone name no server (review M3, 23 Dec 2026)."""
+    t = _plain(text)
+    if not t:
+        return ""
+    if t.strip(" .").lower() == "preprints":
+        return "Preprints.org"
+    for m in SERVER_WORDS.finditer(t):
+        w = re.sub(r"\s+", " ", m.group(0).lower())
+        if w in OPERATORS:
+            continue
+        return SERVER_NAMES.get(w) or m.group(0)
+    return ""
+
+
+def shared_prefix(doi) -> bool:
+    """A DOI of the prefixes bioRxiv and medRxiv share (SHARED_PREFIX_SERVERS): the DOI alone can't say
+    which server it is on."""
+    d = fmt.norm_doi(doi)
+    return server_of_doi(d) == "bioRxiv" and bool(re.match(r"^10\.(?:1101|64898)/", d))
 
 
 def _server_pages(page: str, doi: str) -> bool:
@@ -150,7 +186,7 @@ def _server_pages(page: str, doi: str) -> bool:
     if SERVER_PAGES.match(p):
         return True
     tail = doi.split("/", 1)[1] if "/" in doi else ""
-    return bool(tail) and re.sub(r"\s+", "", p).lower() == tail.lower()
+    return bool(tail) and ascii_lower(re.sub(r"\s+", "", p)) == ascii_lower(tail)   # (ASCII only: a Kelvin sign is no "k")
 
 
 def explain(csl: dict) -> dict:

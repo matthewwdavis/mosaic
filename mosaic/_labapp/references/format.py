@@ -28,7 +28,9 @@ Format 2 (since 2026-12-07; format 1 before: notes inside each reference, "files
                        "related": {"preprint_of", "published_as", "see_also": [ref ids] (both ways),
                                    "preprints"?: [...]},
                        "flags", "health" (…, "kind"?: {"is": "preprint" | "paper", "by": "hand", "when"}: what
-                                   the person said it is, over what its details say: preprintrule),
+                                   the person said it is, over what its details say: preprintrule;
+                                   "verify"?: {"mark"?, "dismissed"?}: the citation audit's verified
+                                   mark and the findings set aside, verify.py),
                        "origin": {"via": "extension" | "identifier" | "pdf" | "manual" |
                                    "import:<source>" | "shared" | "document" | "web" | "phone" |
                                    "feed:<feed id>" | ...}, "added", "added_by", "modified", "deleted"}
@@ -340,9 +342,12 @@ DISMISSED_IDS = ("doi", "openalex", "ref", "s2")   # (the order an entry's id is
 
 
 def norm_doi(doi) -> str:
+    """A DOI as compared: lower case in its ASCII letters only (ids.ascii_lower: the Kelvin sign is
+    no "k"), without doi.org or "doi:" and trailing punctuation."""
+    from .ids import ascii_lower
     d = str(doi or "").strip()
-    d = re.sub(r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)", "", d, flags=re.I)
-    return d.rstrip(".,;)").strip().lower()
+    d = re.sub(r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)", "", d, flags=re.I | re.A)
+    return ascii_lower(d.rstrip(".,;)").strip())
 
 
 def norm_openalex(w) -> str:
@@ -983,25 +988,67 @@ def year_of(csl: dict) -> int | None:
     return None
 
 
+# The spellings of the marker: "others", "and others", "et al." (and its misspellings "et. al.", "et
+# al.,", "et al…"), "et al. Others" (BibTeX "Others, et al."), and the same in German, French and
+# Spanish ("u. a.", "et coll.", "y col."): review N6, T8, 21 Dec 2026
+ET_AL_PATTERN = (r"(?:(?:et\s+al\.?\s+)?others|and\s+others|et(?:\.\s*|\s+)al(?:\.|…)?,?|u\.\s?a\.|et\s+coll\.|"
+                 r"y\s+cols?\.)")
+_ET_AL_WORDS = re.compile(rf"^{ET_AL_PATTERN}$", re.I)
+_NAME_PARTS = ("literal", "given", "dropping-particle", "non-dropping-particle", "family", "suffix")
+
+
+def is_et_al(a) -> bool:
+    """A name that only says the list is cut short: exactly "others", "and others", "et al." or "et
+    al" (BibTeX's "and others"; the CSL marker is {"literal": "others"}) or one of the few other
+    spellings of it in ET_AL_PATTERN ("et. al.", "u. a.", "et coll."), any capitals, held whole in
+    one part or split across given and family ({"given": "et", "family": "al."}, {"given": "and",
+    "family": "Others"}) with the given part in lower case: a capitalised given name is a person's
+    ({"given": "Et", "family": "Al"}). A real name with these letters ("Other", {"given": "Al",
+    "family": "Other"}, {"given": "Ann", "family": "Others"}) is a name. The one test every module
+    uses (tidy, verify, exchange, keys, this module): review N6, 21 Dec 2026."""
+    if not isinstance(a, dict):
+        return False
+    parts = [str(a.get(k) or "").strip() for k in _NAME_PARTS]
+    parts = [p for p in parts if p]
+    if not parts:
+        return False
+    if len(parts) > 1 and str(a.get("given") or "").strip() != str(a.get("given") or "").strip().lower():
+        return False
+    return bool(_ET_AL_WORDS.match(" ".join(parts)))
+
+
+def _et_al_marker(a: dict) -> bool:
+    """The marker a name list cut short holds (is_et_al: {"literal": "others"}, or a spelling of it)."""
+    return is_et_al(a)
+
+
 def names_of(csl: dict, role: str = "author") -> list[str]:
-    """Each author's family name (or an organisation's whole name)."""
+    """Each author's family name (or an organisation's whole name); the "cut short" marker is no name."""
     out = []
     for a in (csl or {}).get(role) or []:
-        if isinstance(a, dict):
+        if isinstance(a, dict) and not _et_al_marker(a):
             out.append(str(a.get("family") or a.get("literal") or a.get("given") or "").strip())
     return [n for n in out if n]
 
 
+def cut_short(csl: dict, role: str = "author") -> bool:
+    """The name list holds the "cut short" marker (last, as CSL keeps it, or anywhere): more names than it has."""
+    people = [a for a in (csl or {}).get(role) or [] if isinstance(a, dict)]
+    return any(_et_al_marker(p) for p in people)
+
+
 def authors_short(csl: dict) -> str:
-    """"Smith", "Smith & Jones", "Smith et al." (editors when there are no authors)."""
-    names = names_of(csl) or names_of(csl, "editor")
+    """"Smith", "Smith & Jones", "Smith et al." (editors when there are no authors). A list cut short
+    is "et al." however few names it has ("Smith et al.")."""
+    role = "author" if names_of(csl) else "editor"
+    names = names_of(csl, role)
     if not names:
         return ""
+    if len(names) >= 3 or cut_short(csl, role):
+        return f"{names[0]} et al."
     if len(names) == 1:
         return names[0]
-    if len(names) == 2:
-        return f"{names[0]} & {names[1]}"
-    return f"{names[0]} et al."
+    return f"{names[0]} & {names[1]}"
 
 
 def plain(text) -> str:

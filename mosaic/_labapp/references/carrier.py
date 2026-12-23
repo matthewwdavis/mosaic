@@ -42,6 +42,9 @@ import re
 import unicodedata
 import zipfile
 
+from . import doifound
+from .ids import ascii_lower
+
 VERSION = 1
 BASE = "https://matthewwdavis.github.io/archive-web/c"
 NAMESPACE = "urn:archive:citations"
@@ -130,9 +133,12 @@ def clean(citation) -> dict | None:
 
 
 def norm_doi(doi) -> str:
+    """A DOI as the carrier holds it: without doi.org or "doi:" and trailing punctuation, its ASCII
+    letters in lower case and nothing else folded (ids.ascii_lower: the Kelvin sign is no "k"; the
+    same in carrier.js's normDoi)."""
     d = str(doi or "").strip()
-    d = re.sub(r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)", "", d, flags=re.I)
-    return d.rstrip(".,;)").strip().lower()
+    d = re.sub(r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)", "", d, flags=re.I | re.A)
+    return ascii_lower(d.rstrip(".,;)").strip())
 
 
 def encode(citation) -> str:
@@ -196,12 +202,36 @@ def _xml_attr(s: str) -> str:
     return _xml_text(s).replace('"', "&quot;")
 
 
+def found_outside(csl: dict) -> dict:
+    """An item with the record of a DOI an app found as it leaves the app (labapp doifound.outside, by
+    the carrier's norm_doi; carrier.js's foundOutside): kept while the item's DOI is its DOI, "confirmed"
+    only as true (never who or when), a value that can't be read as an unconfirmed record of the DOI.
+    A document's part is a copy that travels; read back, it is the same (a file's "confirmed" is true)."""
+    if doifound.DOI_FOUND not in csl:
+        return csl
+    out = dict(csl)
+    raw = out.pop(doifound.DOI_FOUND)
+    doi = norm_doi(csl.get("DOI"))
+    if not doi:
+        return out
+    found = doifound.decode(raw)
+    if raw not in (None, "", {}, []) and not (isinstance(found, dict) and found.get("doi")):
+        out[doifound.DOI_FOUND] = {"doi": csl.get("DOI"), "by": doifound.UNREADABLE}
+    elif isinstance(found, dict) and norm_doi(found.get("doi")) == doi:
+        rec = {k: found[k] for k in doifound.KEYS if k in found and k != "confirmed"}
+        if found.get("confirmed"):
+            rec["confirmed"] = True
+        out[doifound.DOI_FOUND] = rec
+    return out
+
+
 def part_data(style: str = "", locale: str = "", items: dict | None = None, citations: dict | None = None) -> dict:
-    """The part's data, cleaned: {"v": 1, "style", "locale", "items": {key: csl}, "citations": {id: citation}}."""
+    """The part's data, cleaned: {"v": 1, "style", "locale", "items": {key: csl}, "citations": {id: citation}}
+    (each item's record of a DOI an app found as it leaves the app: found_outside)."""
     out = {"v": VERSION, "style": _text(style or ""), "locale": _text(locale or ""), "items": {}, "citations": {}}
     for k, csl in (items or {}).items():
         if isinstance(csl, dict) and str(k):
-            out["items"][_text(k)] = {**csl, "id": _text(k)}
+            out["items"][_text(k)] = {**found_outside(csl), "id": _text(k)}
     for cid, c in (citations or {}).items():
         cc = clean(c)
         if cc is not None:

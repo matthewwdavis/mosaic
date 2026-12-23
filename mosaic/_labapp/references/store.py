@@ -47,6 +47,15 @@ class LibraryError(Exception):
 
 
 class Library:
+    # An app's own rules for every reference it writes: functions fn(before, ref), run on the reference
+    # about to be written (ref, which fn may change in place; before: its file as it is, None for a new
+    # one) by _save_ref, the one place a reference's file is written (add, change, change_csl, the Trash,
+    # folders and labels, preprints' link and fold, a sync's merge…), inside that same write. So a rule
+    # holds on every write whoever makes it, and no write can leave a reference disagreeing with itself.
+    # Set once per program for every library (archive: a record of how a DOI came, kept in both its
+    # places; its doifound.both_places, cross-app re-check 6 of 22 Dec 2026). None by default.
+    on_write: tuple = ()
+
     def __init__(self, path: str, objects_dir: str | None = None):
         self.path = os.path.abspath(os.path.expanduser(path))
         if not os.path.isfile(os.path.join(self.path, "archive.json")):
@@ -342,7 +351,12 @@ class Library:
     def _save_ref(self, ref: dict, touch: bool = True, notes_create: bool = True) -> dict:
         """A reference's file written, in the library's format: in format 2 without "notes" (a list
         there, get()'s view or one given to add(), is made so in notes/: _reconcile_notes), in format
-        1 with them. The reference, with its notes as get() gives them."""
+        1 with them. The reference, with its notes as get() gives them. The app's own rules (on_write)
+        run on it first, in this same write."""
+        if self.on_write:
+            before = fmt.read_json(self._abs(fmt.ref_path(ref["id"])))
+            for fn in self.on_write:
+                fn(before if isinstance(before, dict) else None, ref)
         self._stamp_before = self._refs_stamp() if self._keymap is not None else ()
         if touch:
             ref["modified"] = fmt.now()
@@ -1516,9 +1530,11 @@ class Library:
             obj = repo[sha]
         return obj.data if obj.type_name == b"blob" else None
 
-    def revert(self, commit: str, message: str | None = None, by: str = "") -> dict:
+    def revert(self, commit: str, message: str | None = None, by: str = "", before_checkpoint=None) -> dict:
         """A checkpoint's changes taken back (undo), as a new checkpoint. A file changed again since
-        is merged (merge.py), so later changes to other fields stay. {"checkpoint", "refs", "paths"}."""
+        is merged (merge.py), so later changes to other fields stay. before_checkpoint(library): last
+        writes that belong to the same step, made once the files are back and before the checkpoint
+        (a held paper's hold stored again: preprints.store_holds_near). {"checkpoint", "refs", "paths"}."""
         from . import merge
         with self.lock():
             repo = self._repo()
@@ -1555,6 +1571,8 @@ class Library:
                 repo.close()
             self._forget_keys()
             self._notes = None
+            if before_checkpoint is not None:
+                before_checkpoint(self)
             msg = message or f"Undid: {c.message.decode('utf-8', 'replace').strip()}"   # i18n-ignore (history: a record)
             refs = sorted(refs | set(self.pending_refs()))
             sha = self.checkpoint(msg, by=by, paths=paths)
@@ -1575,9 +1593,9 @@ class Library:
         rels = set(sides[0]) | set(sides[1])
         return {rel: (sides[0].get(rel), sides[1].get(rel)) for rel in rels if sides[0].get(rel) != sides[1].get(rel)}
 
-    def restore_to(self, commit: str, message: str | None = None, by: str = "") -> dict:
+    def restore_to(self, commit: str, message: str | None = None, by: str = "", before_checkpoint=None) -> dict:
         """The library put back as it was at a checkpoint, as a new checkpoint (nothing in between is
-        lost: it stays in the history)."""
+        lost: it stays in the history). before_checkpoint(library): as revert's."""
         with self.lock():
             repo = self._repo()
             try:
@@ -1596,6 +1614,8 @@ class Library:
                 repo.close()
             self._forget_keys()
             self._notes = None
+            if before_checkpoint is not None:
+                before_checkpoint(self)
             refs = sorted({r for r in (fmt.ref_id_of(p) for p in paths) if r})
             sha = self.checkpoint(message or f"Went back to {when}", by=by, paths=paths)   # i18n-ignore (history: a record)
             repo = self._repo()
@@ -1772,7 +1792,7 @@ def _merge_bytes(rel: str, base: bytes | None, ours: bytes | None, theirs: bytes
         return theirs
     if rel.startswith(("refs/", "notes/", "annotations/")) or rel in ("folders.json", "labels.json", "dismissed.json") \
             or rel in merge.COLLECTION_FILES:
-        merged, _unused = merge.merge_json(rel, b, o, t)
+        merged, _unused = merge.merge_json(rel, b, o, t, keep_found=False)   # (a step taken back: exactly)
     else:
         merged = t
     return None if merged is None else fmt.dumps(merged).encode("utf-8")

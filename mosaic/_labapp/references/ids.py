@@ -14,24 +14,80 @@ Nothing here touches the network.
 from __future__ import annotations
 
 import re
+import string
 import urllib.parse
 
 DOI_RE = re.compile(r"10\.\d{4,9}/[^\s\"<>{}]+", re.I)
-ARXIV_NEW = r"\d{4}\.\d{4,5}"
-ARXIV_OLD = r"[a-z][a-z\-]+(?:\.[A-Z]{2})?/\d{7}"
+# (an arXiv id's letters and digits in ASCII, (?a:…), whatever the flags around it: re.I alone matches
+# the Kelvin sign for "k" and \d a Devanagari digit; review of 22 Dec 2026)
+ARXIV_NEW = r"(?a:\d{4}\.\d{4,5})"
+ARXIV_OLD = r"(?a:[a-z][a-z\-]+(?:\.[A-Z]{2})?/\d{7})"
 ARXIV_RE = re.compile(rf"(?:arxiv[:\s]\s*|arxiv\.org/(?:abs|pdf)/)({ARXIV_NEW}|{ARXIV_OLD})(v\d+)?", re.I)
 TRAIL = ".,;:)]}>'\""
+# (a closing bracket a DOI opened is its own: "10.1002/abc(2019)", "10.5555/a<b>")
+_PAIRS = {")": "(", "]": "[", "}": "{", ">": "<"}
 # The words a pasted identifier may carry before it
 LEADS = re.compile(r"^(?:doi|pmid|pmcid|pmc\s*id|arxiv|isbn(?:-1[03])?)\s*[:=]?\s*", re.I)
 
 
-def norm_doi(doi) -> str:
-    """A DOI as compared: lower case, doi.org or "doi:" taken off, trailing punctuation off."""
-    d = urllib.parse.unquote(str(doi or "").strip())
+_DOI_ADDRESS = re.compile(r"^https?://(?:dx\.)?doi\.org/", re.I | re.A)
+
+
+def _strip_doi(doi, decode: str = "all") -> str:
+    """A DOI on its own, as written: doi.org or "doi:" taken off, trailing punctuation off. decode:
+    "all" reads %-codes anywhere; "address" only in a doi.org address's path, once (request_doi)."""
+    d = str(doi or "").strip()
+    if decode == "all" or _DOI_ADDRESS.match(d):
+        d = urllib.parse.unquote(d)
     d = re.sub(r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)", "", d, flags=re.I).strip()
-    while d and d[-1] in TRAIL and not (d[-1] == ")" and d.count("(") >= d.count(")")):
+    while d and d[-1] in TRAIL and not (d[-1] in _PAIRS and d.count(_PAIRS[d[-1]]) >= d.count(d[-1])):
         d = d[:-1]
-    return d.strip().lower()
+    return d.strip()
+
+
+_DOI_PREFIX = re.compile(r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)", re.I | re.A)
+
+
+def tidy_only(held, proposed) -> bool:
+    """Whether a proposed DOI is the held one with only a known prefix ("https://doi.org/",
+    "doi:", "DOI: "), the spaces around it, or one trailing full stop or comma taken off: the same DOI,
+    the only change to a DOI that may start ticked. Anything else (a trailing ">", ")" or ";", a
+    %-code read, a character taken out) may be another DOI: offered, never ticked (review of 22 Dec
+    2026)."""
+    s = _DOI_PREFIX.sub("", str(held or "").strip(), count=1).strip()
+    if s.endswith((".", ",")):
+        s = s[:-1].rstrip()
+    return bool(s) and isinstance(proposed, str) and s == proposed
+
+
+_ASCII_LOWER = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
+
+
+def ascii_lower(text) -> str:
+    """The text with its ASCII capitals A-Z in lower case and nothing else changed: a DOI's letters are
+    one in any case, but a character outside ASCII is never folded into a plain one (the Kelvin sign
+    "K" is not "k"; review S3, 21 Dec 2026)."""
+    return str(text or "").translate(_ASCII_LOWER)
+
+
+def norm_doi(doi) -> str:
+    """A DOI as compared: lower case (ASCII letters only: ascii_lower), doi.org or "doi:" taken off,
+    trailing punctuation off."""
+    return ascii_lower(_strip_doi(doi))
+
+
+def request_doi(doi) -> str:
+    """The DOI a registry is asked for: as compared (norm_doi), but a %-code is read only in a doi.org
+    address's path, and once; in a DOI written on its own or after "doi:" it is part of the DOI
+    ("10.5555/abc%2Fdef" is asked for as it is, never as 10.5555/abc/def: review n2 of 22 Dec 2026)."""
+    return ascii_lower(_strip_doi(doi, decode="address"))
+
+
+def bare_doi(doi) -> str:
+    """The DOI as a reference prints it and a formatter is given it: on its own ("https://doi.org/",
+    "doi:", "DOI: ", spaces and trailing punctuation off), its capitals kept (a DOI's letters are one
+    in any case): the same form the audit proposes for a DOI held otherwise (review T7, 21 Dec 2026)."""
+    return _strip_doi(doi)
 
 
 def _clean_doi(d: str) -> str:
@@ -69,7 +125,7 @@ def _from_url(u: str) -> tuple[str, str] | None:
         return "pmid", m.group(1)
     m = ARXIV_RE.search(u)
     if m:
-        return "arxiv", m.group(1).lower() if re.fullmatch(ARXIV_NEW, m.group(1)) else m.group(1)
+        return "arxiv", ascii_lower(m.group(1)) if re.fullmatch(ARXIV_NEW, m.group(1)) else m.group(1)
     m = DOI_RE.search(urllib.parse.unquote(u))
     if m:
         doi = _clean_doi(m.group(0))

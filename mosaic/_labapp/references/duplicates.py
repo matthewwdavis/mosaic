@@ -107,8 +107,21 @@ def combine(refs: list[dict], keep_id: str, choices: dict | None = None) -> dict
         if not related.get(k) or related.get(k) in gone:
             related[k] = next(((r.get("related") or {}).get(k) for r in others
                                if (r.get("related") or {}).get(k) and (r.get("related") or {}).get(k) not in gone | {keep_id}), None)
+    # (preprints folded into any of them stay folded into the one kept: their kept details, their keys as
+    # its aliases, Separate Again; dropped, a citation of the preprint resolved to a paper without them:
+    # cross-app re-check 3, MF2 U7c)
+    entries, seen = [], set()
+    for r in [keep] + others:
+        for e in ((r.get("related") or {}).get("preprints") or []):
+            if isinstance(e, dict) and e.get("key") and (e.get("id") or e["key"]) not in seen:
+                seen.add(e.get("id") or e["key"])
+                entries.append(e)
+    if entries:
+        related["preprints"] = entries
     health = dict(keep.get("health") or {})
     if not health.get("retracted"):
         health["retracted"] = next(((r.get("health") or {}).get("retracted") for r in others if (r.get("health") or {}).get("retracted")), None)
+    from . import doifound
+    csl = doifound.merged(refs, csl)   # (how the kept DOI came: unconfirmed on any side, unconfirmed; the callers carry() legacy records first)
     return {"csl": csl, "aliases": aliases, "folders": union("folders"), "labels": union("labels"), "notes": notes,
             "attachments": atts, "flags": flags, "related": related, "health": health}

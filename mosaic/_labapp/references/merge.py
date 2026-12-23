@@ -106,9 +106,11 @@ def _changed_besides(ref: dict, base: dict) -> bool:
     return {k: v for k, v in ref.items() if k not in skip} != {k: v for k, v in base.items() if k not in skip}
 
 
-def merge_ref(base: dict | None, ours: dict | None, theirs: dict | None) -> tuple[dict | None, list]:
+def merge_ref(base: dict | None, ours: dict | None, theirs: dict | None, *, keep_found: bool = True) -> tuple[dict | None, list]:
     """A reference merged three ways: (merged, the conflicts found). None in: that side has no file
-    (removed for good, or not yet made); None out: removed."""
+    (removed for good, or not yet made); None out: removed. keep_found (a sync's merge): a found DOI's
+    record either side held comes with the merged DOI (_keep_found); False for a step taken back
+    (store.revert, restore_to: what the step changed goes back exactly, a found DOI's record with it)."""
     if ours is None and theirs is None:
         return None, []
     if ours is None or theirs is None:
@@ -169,7 +171,37 @@ def merge_ref(base: dict | None, ours: dict | None, theirs: dict | None) -> tupl
         kept.append(c)
     if kept:
         out["conflicts"] = kept
+    if keep_found:
+        _keep_found(out, ours, theirs)
     return out, conflicts
+
+
+def _keep_found(out: dict, ours: dict, theirs: dict) -> None:
+    """How the merged DOI came (doifound), after a merge that took the DOI from one device and the record
+    of how a DOI came from the other (cross-app re-check 7 of 22 Dec 2026: a DOI an app moved on one device,
+    a person's confirmation of the old DOI on the other, gave the moved DOI with the old DOI's record, and
+    the moved DOI read as typed, free), or that put together two halves of a record dropped one place on
+    each device (an older build's old place, health.doi_found, on one; the details' on the other). When the
+    merged details hold no record of their own DOI and either side held one of that DOI (in either place),
+    it comes with it: an unconfirmed one when either side's is (unconfirmed wins), else the confirmed one.
+    A merged record of the merged DOI is the merge's choice and stays. Never for a step taken back (merge_ref
+    keep_found=False: store.revert and restore_to put back exactly what the step changed; 0904bf7 asked that
+    every side holding the DOI hold a record instead, which let one device's lost record free the other's:
+    archive's test_a_sync_merge_keeps_the_record_of_the_doi_it_keeps; the blocking rule wins)."""
+    from . import doifound
+    csl = out.get("csl") if isinstance(out.get("csl"), dict) else None
+    doi = doifound._norm((csl or {}).get("DOI"))
+    if not doi:
+        return
+
+    def legacy(r):
+        health = (r or {}).get("health")
+        return health.get("doi_found") if isinstance(health, dict) else None
+    if doifound.of(out, legacy(out)) is not None:
+        return
+    held = [f for f in (doifound.of(r, legacy(r)) for r in (ours, theirs)) if f and doifound._norm(f.get("doi")) == doi]
+    if held:
+        csl[doifound.DOI_FOUND] = copy.deepcopy(next((f for f in held if not doifound.is_confirmed(f)), held[0]))
 
 
 def _merge_related(base, ours, theirs, ours_later: bool, conflicts: list, loser_time) -> dict:
@@ -341,11 +373,11 @@ def merge_collection(name: str, base, ours, theirs) -> dict | None:
 COLLECTION_FILES = {v[0]: k for k, v in fmt.COLLECTIONS.items()}
 
 
-def merge_json(rel: str, b, o, t) -> tuple:
+def merge_json(rel: str, b, o, t, *, keep_found: bool = True) -> tuple:
     """One library file's content (read as JSON) merged three ways by its path: (merged, conflicts).
     None for a side: the file isn't there."""
     if rel.startswith("refs/"):
-        return merge_ref(b, o, t)
+        return merge_ref(b, o, t, keep_found=keep_found)
     if rel.startswith("notes/"):
         return merge_note(b, o, t)
     if rel == "folders.json":

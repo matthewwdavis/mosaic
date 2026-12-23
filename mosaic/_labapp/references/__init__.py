@@ -21,6 +21,8 @@ with archive closed or open).
     openaccess a paper's open-access PDF, by lawful routes only (never a shadow library)
     pmc        PubMed Central's open-access PDFs, from NCBI's dataset for programs (pmc-oa-opendata)
     health     retracted, a preprint since published, details missing, a DOI to be found
+    verify     the citation audit: each detail checked by rules and against the DOI's registry
+               record, the verified mark (lost when a detail changes), repairs field by field
     preprints  a preprint folded into its published paper (and taken apart again); what a cited
                key resolves to, and what to cite when a preprint is picked (the paper, when known)
 """

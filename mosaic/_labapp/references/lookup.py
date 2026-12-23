@@ -3,6 +3,32 @@
     http = lookup.Http("archive/0.1 (reference manager)")      # who is asking: the app, nobody in particular
     csl = lookup.by_ident(http, ("pmid", "31452104"))
     hits = lookup.search_title(http, "Leaf shape in coastal grasses")   # [(score, csl)], best first
+    rec = lookup.registry_record(http, "10.5555/leaf.1")         # a DOI's registry record: rec.csl, rec.raw,
+                                                                 # rec.source, rec.dates, rec.versions
+
+A DOI's record, the one way (registry_record; by_doi is its .csl): Crossref's, else DataCite's, else
+bioRxiv's (its DOIs only); a DataCite prefix (Zenodo, Dryad, figshare, CRAN…) is asked of DataCite
+first. What is kept of it:
+  - the type, the year and the dates from one function per registry (crossref_type / crossref_cited,
+    datacite_type / datacite_date), the same functions the citation audit (verify) reads a registry's
+    record with, so a record captured from an answer is never audited against that answer another way
+  - the year a work is cited by: the print issue's (Crossref's published-print, else its journal
+    issue's) when the record has a volume or an issue, or is no journal article (a book, a chapter);
+    Crossref's "issued" is the earliest date it knows, the online one, which a print citation doesn't
+    use. The online date then stays as CSL "available-date". A paper online before its issue (no volume
+    or issue yet) keeps the online date; a preprint its posted date
+  - the journal's short name, Crossref's own (short-container-title) when it can be the journal's
+    (journalabbr.plausible: Crossref sometimes has a platform's code there, "horts"), else none
+  - DataCite's records (Zenodo, figshare, Dryad…) from its own JSON (api.datacite.org/dois/<doi>): the
+    type (software, dataset…), the year (publicationYear, the Issued date when it is that year), each
+    person's names split only where DataCite gives the given and family names apart ("Family, Given"
+    for a person counts); a whole name with nothing to say where the family name starts is kept whole
+    (a literal) and listed in rec.unsure, for a person to split. The version; an all-versions
+    ("concept") DOI is recognised by its HasVersion links, and the version DOI whose version is the
+    record's is asked for (one search) and given instead, the concept DOI kept in rec.versions
+    (rec.doi_changed says so)
+  - an answer that can't be read (not JSON: a hotel's sign-in page, a proxy's error) or a server error
+    (5xx) is Unreachable: nothing was learned
 
 Services, each sent only the identifier being looked up (or, for a title, the title):
 
@@ -34,9 +60,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
+from dataclasses import dataclass, field
 
 from . import ids as idmod
 from . import format as fmt
+from . import journalabbr
 from . import preprintrule
 from .keys import normal_title
 
@@ -55,11 +83,15 @@ GAPS = {"crossref": 0.1, "datacite": 0.2, "ncbi": 0.34, "europepmc": 0.2, "arxiv
 DEFAULT_GAP = 1.0
 REFUSAL_PAUSE = 30 * 60      # a service that refused is left alone this long
 MAX_PAGE = 2 << 20           # what is read of a web page (its head is enough)
+SENT_KEPT = 2000             # Http.sent keeps the latest this many addresses (an app runs for days)
+# DOI prefixes DataCite registers (asked of DataCite first: Crossref never knows them)
+DATACITE_PREFIXES = ("10.5281/", "10.5061/", "10.6084/", "10.48550/", "10.1594/", "10.7910/", "10.15468/", "10.17605/",
+                     "10.32614/", "10.18129/")
 
 # What a reference keeps of a record (Crossref's carries its whole reference list, licences, links…)
-KEEP = ("type", "title", "author", "editor", "issued", "container-title", "container-title-short", "volume", "issue", "page",
-        "article-number", "DOI", "URL", "publisher", "publisher-place", "ISBN", "ISSN", "PMID", "PMCID", "edition", "genre",
-        "number", "abstract", "subtitle", "language", "collection-title", "event-title", "number-of-pages")
+KEEP = ("type", "title", "author", "editor", "issued", "available-date", "container-title", "container-title-short", "volume",
+        "issue", "page", "article-number", "DOI", "URL", "publisher", "publisher-place", "ISBN", "ISSN", "PMID", "PMCID", "edition",
+        "genre", "number", "abstract", "subtitle", "language", "collection-title", "event-title", "number-of-pages", "version")
 CSL_TYPES = {"journal-article": "article-journal", "proceedings-article": "paper-conference", "book-chapter": "chapter",
              "posted-content": "article", "monograph": "book", "edited-book": "book", "reference-book": "book",
              "dissertation": "thesis", "reference-entry": "entry", "peer-review": "review", "other": "article",
@@ -78,6 +110,11 @@ class Refused(LookupFailed):
 class Unreachable(LookupFailed):
     """The service couldn't be reached (no connection, a time-out): nothing was learned, so a check
     that got this isn't counted as done."""
+
+
+class NotFound(LookupFailed):
+    """Every registry was asked and none knows the DOI (registry_record): an answer, unlike Refused
+    or Unreachable."""
 
 
 class Answer:
@@ -110,7 +147,7 @@ class Http:
         self._last: dict[str, float] = {}
         self._refused: dict[str, float] = {}
         self._guard = threading.Lock()
-        self.sent: list[str] = []          # what was asked, in order (tests read it)
+        self.sent: list[str] = []   # what was asked, in order (tests read it): the latest SENT_KEPT only
 
     def _lock(self, service: str) -> threading.Lock:
         with self._guard:
@@ -123,8 +160,9 @@ class Http:
     def get(self, service: str, url: str, accept: str = "application/json", timeout: float = 25.0,
             max_bytes: int | None = None, to_file: str | None = None) -> Answer:
         """GET an address of a service. 404: LookupFailed("Not found"); 401/403/429: Refused (and
-        the service left alone for REFUSAL_PAUSE); other failures: LookupFailed. to_file: the body
-        written there (a PDF), not kept in memory."""
+        the service left alone for REFUSAL_PAUSE); a server error (5xx): Unreachable (nothing was
+        learned); other failures: LookupFailed. to_file: the body written there (a PDF), not kept in
+        memory."""
         if self.refused(service):
             raise Refused(f"{service} asked to be left alone for a while")   # i18n-ignore (LookupFailed stays English: archive matches its words)
         with self._lock(service):
@@ -134,6 +172,8 @@ class Http:
                 time.sleep(wait)
             try:
                 self.sent.append(url)
+                if len(self.sent) > SENT_KEPT:
+                    del self.sent[: len(self.sent) - SENT_KEPT]
                 ans = self._standin(url) if self.standin is not None else self._fetch(url, accept, timeout, max_bytes, to_file)
             finally:
                 self._last[service] = time.monotonic()
@@ -142,6 +182,8 @@ class Http:
             raise Refused(f"{service} said no ({ans.status})")   # i18n-ignore (LookupFailed stays English: archive matches its words)
         if ans.status == 404 or ans.status == 410:
             raise LookupFailed("Not found")   # i18n-ignore (LookupFailed stays English: archive matches its words)
+        if ans.status >= 500:
+            raise Unreachable(f"{service} said no ({ans.status})")   # i18n-ignore (LookupFailed stays English: archive matches its words)
         if ans.status >= 400:
             raise LookupFailed(f"{service} said no ({ans.status})")   # i18n-ignore (LookupFailed stays English: archive matches its words)
         if to_file is not None and self.standin is not None:
@@ -239,30 +281,146 @@ def slim(item: dict) -> dict:
             out.pop(role, None)
     if isinstance(out.get("issued"), dict) and not out["issued"].get("date-parts") and not out["issued"].get("literal") and not out["issued"].get("raw"):
         out.pop("issued")
-    for k in ("PMID", "volume", "issue", "page"):
+    for k in ("PMID", "volume", "issue", "page", "version"):
         if k in out and not isinstance(out[k], str):
             out[k] = str(out[k])
     return {k: v for k, v in out.items() if v not in (None, "", [])}
 
 
-def crossref_csl(msg: dict) -> dict:
-    """A Crossref works record (its "message") as CSL."""
-    item = dict(msg)
-    if not item.get("issued", {}).get("date-parts") or item["issued"]["date-parts"] == [[None]]:
+def _parts(rec, key: str) -> list | None:
+    """A Crossref date's date-parts ([[2018, 3, 1]]), or None when it has no year."""
+    got = ((rec or {}).get(key) or {}).get("date-parts") if isinstance((rec or {}).get(key), dict) else None
+    return got if got and got[0] and got[0][0] else None
+
+
+def crossref_dates(msg: dict) -> dict:
+    """A Crossref record's dates: {"print": the print issue's (published-print, else its journal issue's),
+    "online": published-online, "issued": Crossref's "issued" (the earliest it knows)}, each date-parts
+    or None."""
+    return {"print": _parts(msg, "published-print") or _parts(msg.get("journal-issue"), "published-print"),
+            "online": _parts(msg, "published-online"), "issued": _parts(msg, "issued")}
+
+
+# Crossref types that are journal articles (cited by the print issue's year only once in an issue)
+_JOURNAL_ARTICLE = ("journal-article",)
+
+
+def crossref_type(msg: dict) -> str:
+    """A Crossref record's CSL type: the one answer capture (crossref_csl) and the audit (verify) both
+    use. A journal's reviewed preprint (eLife's, typed posted-content) is a journal article."""
+    ctype = str((msg or {}).get("type") or "")
+    if ctype == "posted-content" and preprintrule.journal_doi((msg or {}).get("DOI")):
+        return "article-journal"
+    return CSL_TYPES.get(ctype, ctype or "article-journal")
+
+
+def crossref_years(msg: dict) -> list[int]:
+    """The years a Crossref record's own dates give the work (print, online, issued, the journal issue's,
+    "published"), sorted, a digitisation's aside (dates from the year the DOI was registered when that
+    was years after the work). Two or more: the registry can't say alone which year the reference
+    prints (audit rules 7, 22 Dec 2026: Crossref's print date won silently, and a wrong year was marked)."""
+    msg = msg or {}
+    issue = msg.get("journal-issue") if isinstance(msg.get("journal-issue"), dict) else {}
+    years: list[int] = []
+    for got in (_parts(msg, "published-print"), _parts(msg, "published-online"), _parts(msg, "issued"),
+                _parts(issue, "published-print"), _parts(issue, "published-online"), _parts(msg, "published")):
+        try:
+            y = int(got[0][0]) if got else None
+        except (TypeError, ValueError):
+            y = None
+        if y and y not in years:
+            years.append(y)
+    created = _parts(msg, "created")
+    try:
+        cy = int(created[0][0]) if created else None
+    except (TypeError, ValueError):
+        cy = None
+    if years and cy and cy - min(years) > 2:
+        years = [y for y in years if y < cy - 1]
+    return sorted(years)
+
+
+def crossref_cited(msg: dict) -> dict:
+    """The date a Crossref record is cited by, the one answer capture and the audit both use:
+    {"date": date-parts ([[y, m, d]]) or None, "from": "print" | "posted" | "issued", "online":
+    the online date to keep as available-date (when the cited date is the print one and the online
+    date differs), or None, "years": the years the record's own dates give (crossref_years), "doubt":
+    whether they give more than one (never silent: the audit asks a person, year-dates-differ)}.
+
+      a preprint (posted-content, not a journal's)     its posted date, else issued
+      a print date, and a volume or an issue, or a     the print date (a book's or a chapter's print
+        type other than a journal article              year too: issued is the earliest, the online one)
+      otherwise                                        Crossref's issued (online first: no issue yet),
+                                                       else published-online, published, posted, created"""
+    msg = msg or {}
+    dates = crossref_dates(msg)
+    ctype = str(msg.get("type") or "")
+    fallback = dates["issued"]
+    if not fallback:
         for k in ("published-print", "published-online", "published", "posted", "created"):
-            if (msg.get(k) or {}).get("date-parts") and msg[k]["date-parts"][0][0]:
-                item["issued"] = {"date-parts": msg[k]["date-parts"]}
+            if _parts(msg, k):
+                fallback = _parts(msg, k)
                 break
-    if item.get("issued", {}).get("date-parts") == [[None]]:
-        item.pop("issued")
-    if item.get("type") == "posted-content" and preprintrule.journal_doi(msg.get("DOI")):
+    years = crossref_years(msg)
+    if crossref_type(msg) == "article":   # (a preprint: posted-content)
+        return {"date": _parts(msg, "posted") or fallback, "from": "posted", "online": None, "years": years, "doubt": False}
+    doubt = len(years) > 1
+    placed = bool(str(msg.get("volume") or "").strip() or str(msg.get("issue") or "").strip())
+    if dates["print"] and (placed or ctype not in _JOURNAL_ARTICLE):
+        online = dates["online"] or fallback
+        return {"date": dates["print"], "from": "print", "online": online if online and online != dates["print"] else None,
+                "years": years, "doubt": doubt}
+    return {"date": fallback, "from": "issued", "online": None, "years": years, "doubt": doubt}
+
+
+def _journal_name(s) -> str:
+    """A journal's name as a registry gives it, without markup, entities or trade marks ("PhytoFrontiers™")."""
+    s = html.unescape(_first(s) if isinstance(s, list) else str(s or ""))
+    return re.sub(r"\s+", " ", re.sub(r"[™®©]", "", s)).strip()
+
+
+def crossref_short(msg: dict) -> str:
+    """Crossref's short name for the journal (short-container-title), when it can be the journal's
+    (journalabbr.plausible: not a platform's code such as "aos" or "horts"), else ""."""
+    shorts = msg.get("short-container-title") or msg.get("container-title-short") or []
+    shorts = [shorts] if isinstance(shorts, str) else list(shorts)
+    item = {"container-title": _journal_name(msg.get("container-title")), "ISSN": msg.get("ISSN"), "DOI": msg.get("DOI")}
+    return next((s for s in (_journal_name(x) for x in shorts) if journalabbr.plausible(s, item)), "")
+
+
+def crossref_csl(msg: dict) -> dict:
+    """A Crossref works record (its "message") as CSL. The type and the date are crossref_type's and
+    crossref_cited's (the print issue's year for a paper in a volume, the online date kept as
+    available-date); the journal's short name Crossref's own when it can be the journal's (the
+    module's notes)."""
+    item = dict(msg)
+    # (a paper in a volume is cited by its print issue's year: Crossref's "issued" is the earliest date
+    # it knows, the online one: issued 2017-10-31, print 2018-03-01 is a 2018 paper)
+    cited = crossref_cited(msg)
+    item.pop("issued", None)
+    item.pop("available-date", None)
+    if cited["date"]:
+        item["issued"] = {"date-parts": cited["date"]}
+    if cited["online"]:
+        item["available-date"] = {"date-parts": cited["online"]}
+    for k in ("container-title", "short-container-title"):
+        if item.get(k):
+            item[k] = _journal_name(item[k])
+    item.pop("short-container-title", None)
+    short = crossref_short(msg)
+    if short:
+        item["container-title-short"] = short
+    else:
+        item.pop("container-title-short", None)
+    raw_type = str(msg.get("type") or "")
+    item["type"] = crossref_type(msg)
+    if raw_type == "posted-content" and item["type"] == "article-journal":
         # (a journal's reviewed preprint, eLife's: Crossref types it posted-content, but it is the
         # journal's, reviewed there: a journal article in that journal, never a preprint)
-        item["type"] = "journal-article"
         if not item.get("container-title"):
             inst = (msg.get("institution") or [{}])[0].get("name") or ""
             item["container-title"] = inst or re.sub(r"\s+(?:Sciences\s+)?Publications.*$", "", str(msg.get("publisher") or ""))
-    if not item.get("container-title") and item.get("type") == "posted-content":
+    if not item.get("container-title") and raw_type == "posted-content":
         inst = (msg.get("institution") or [{}])[0].get("name") or msg.get("publisher") or ""
         if "bioRxiv" in inst or "medRxiv" in inst:
             item["container-title"] = "medRxiv" if "medRxiv" in inst else "bioRxiv"
@@ -330,7 +488,7 @@ def arxiv_csl(entry: ET.Element) -> dict:
     aid = re.sub(r"v\d+$", "", raw_id)
     item: dict = {"type": "article", "title": re.sub(r"\s+", " ", entry.findtext("a:title", "", ns)).strip(),
                   "container-title": "arXiv", "number": f"arXiv:{aid}", "URL": f"https://arxiv.org/abs/{aid}",
-                  "DOI": f"10.48550/arxiv.{aid}".lower(), "publisher": "arXiv"}
+                  "DOI": idmod.ascii_lower(f"10.48550/arxiv.{aid}"), "publisher": "arXiv"}
     item["author"] = [_person(a.findtext("a:name", "", ns)) for a in entry.findall("a:author", ns) if a.findtext("a:name", "", ns)]
     date = _date_parts(entry.findtext("a:published", "", ns))
     if date:
@@ -346,12 +504,42 @@ def arxiv_published_doi(entry: ET.Element) -> str:
     return idmod.norm_doi(entry.findtext("{http://arxiv.org/schemas/atom}doi", "") or "")
 
 
+def split_person(name: str) -> tuple[dict | None, bool]:
+    """A name as a registry gives it, split only where the registry says where the family name ends:
+    "Family, Given" (its comma), or one word (nothing to split). Otherwise kept whole as a literal,
+    with False: no one has said which part is the family name ("Anna van der Berg", "García López",
+    a group's name). (person, sure)."""
+    n = re.sub(r"\s+", " ", str(name or "")).strip()
+    n = re.sub(r"^(?:Dr|Prof|Mr|Ms|Mrs)\.?\s+", "", n)
+    if not n:
+        return None, True
+    if n.count(",") == 1:
+        fam, given = [x.strip() for x in n.split(",", 1)]
+        if fam:
+            return {"family": fam, **({"given": given} if given else {})}, True
+    if " " not in n:
+        return {"literal": n}, True
+    return {"literal": n}, False
+
+
+def biorxiv_people(text: str) -> tuple[list, list]:
+    """bioRxiv's "Family, G.; Family, G." author list: (CSL names, [indexes of names kept whole])."""
+    people, unsure = [], []
+    for part in str(text or "").split(";"):
+        p, sure = split_person(part)
+        if p:
+            if not sure:
+                unsure.append(len(people))
+            people.append(p)
+    return people, unsure
+
+
 def biorxiv_csl(rec: dict, server: str) -> dict:
     """A bioRxiv / medRxiv API record (details) as CSL."""
     item: dict = {"type": "article", "title": rec.get("title", ""), "container-title": "medRxiv" if server == "medrxiv" else "bioRxiv",
                   "DOI": rec.get("doi", ""), "publisher": "Cold Spring Harbor Laboratory",   # i18n-ignore (data)
                   "abstract": rec.get("abstract", "")}
-    people = [_person(p.strip()) for p in str(rec.get("authors") or "").split(";") if p.strip()]
+    people, _unsure = biorxiv_people(rec.get("authors"))
     if people:
         item["author"] = people
     date = _date_parts(rec.get("date"))
@@ -388,38 +576,273 @@ def openlibrary_csl(rec: dict, isbn: str) -> dict:
 def crossref_work(http: Http, doi: str) -> dict:
     """Crossref's whole record of a DOI (its "message"), for the details and for what the open-access
     finder and the health checks read (licences, links, relations, retractions)."""
-    ans = http.get("crossref", f"{CROSSREF}/works/{urllib.parse.quote(idmod.norm_doi(doi), safe='/:;()')}")
-    msg = ans.json().get("message") if isinstance(ans.json(), dict) else None
+    ans = http.get("crossref", f"{CROSSREF}/works/{urllib.parse.quote(idmod.request_doi(doi), safe='/:;()')}")   # (review n2)
+    got = _read_json(ans, "Crossref")   # i18n-ignore (a service's name)
+    msg = got.get("message") if isinstance(got, dict) else None
     if not isinstance(msg, dict):
-        raise LookupFailed("Crossref's answer wasn't a record")   # i18n-ignore (LookupFailed stays English: archive matches its words)
+        raise Unreachable("Crossref's answer wasn't a record")   # i18n-ignore (LookupFailed stays English: archive matches its words)
     return msg
 
 
-def by_doi(http: Http, doi: str) -> dict:
-    """A DOI's record: Crossref's, else DataCite's (data, software, Zenodo), else bioRxiv's."""
-    doi = idmod.norm_doi(doi)
+# DataCite (Zenodo, figshare, Dryad…): its own JSON, not its CSL (which types software "article" and
+# keeps Zenodo's whole names in "family")
+DATACITE_TYPES = {"software": "software", "computationalnotebook": "software", "dataset": "dataset", "datapaper": "article-journal",
+                  "journalarticle": "article-journal", "preprint": "article", "book": "book", "bookchapter": "chapter",
+                  "conferencepaper": "paper-conference", "conferenceproceeding": "book", "dissertation": "thesis",
+                  "report": "report", "standard": "standard", "image": "graphic", "audiovisual": "motion_picture",
+                  "sound": "song", "text": "document", "collection": "collection", "peerreview": "review",
+                  "presentation": "speech", "poster": "speech"}
+
+
+def datacite_person(c: dict) -> tuple[dict | None, bool]:
+    """A DataCite creator or contributor as CSL, and whether its split is DataCite's own: (person,
+    sure). Split only where DataCite gives them apart: givenName and familyName, or a Personal name
+    written "Family, Given" (DataCite's form). An organisation is a literal. A whole name with nothing
+    to say where the family name starts (the whole name in familyName, as Zenodo often sends it, or a
+    name with no nameType) is kept whole as a literal, sure False: a person splits it, and the audit
+    never takes a split for the registry's own."""
+    if not isinstance(c, dict):
+        return None, True
+    name = re.sub(r"\s+", " ", str(c.get("name") or "")).strip()
+    fam = re.sub(r"\s+", " ", str(c.get("familyName") or "")).strip()
+    given = re.sub(r"\s+", " ", str(c.get("givenName") or "")).strip()
+    if c.get("nameType") == "Organizational":
+        return ({"literal": name or fam}, True) if (name or fam) else (None, True)
+    if fam and given:
+        return {"family": fam, "given": given}, True
+    whole = re.sub(r"^(?:Dr|Prof|Mr|Ms|Mrs)\.?\s+", "", fam or name)
+    if not whole:
+        return None, True
+    if c.get("nameType") == "Personal" or "," not in whole:
+        return split_person(whole)
+    return {"literal": whole}, False   # (a comma, but no word that it is a person's name)
+
+
+def _datacite_person(c: dict) -> dict | None:
+    return datacite_person(c)[0]
+
+
+def datacite_type(attrs: dict) -> str:
+    """A DataCite record's CSL type (resourceTypeGeneral, else DataCite's own citeproc type when it says
+    more than "article"), the one answer capture and the audit both use."""
+    types = (attrs or {}).get("types") or {}
+    general = re.sub(r"[^a-z]", "", str(types.get("resourceTypeGeneral") or "").lower())
+    citeproc = str(types.get("citeproc") or "")
+    return DATACITE_TYPES.get(general) or (citeproc if citeproc not in ("", "article", "article-journal") else "document")
+
+
+def datacite_date(attrs: dict) -> list | None:
+    """The date a DataCite record is cited by ([y, m, d] or [y]), the one answer capture and the audit
+    both use: the Issued date when it falls in the publicationYear (the year DataCite's own citation
+    prints), else the publicationYear alone."""
+    a = attrs or {}
+    issued = next((_date_parts(d.get("date")) for d in a.get("dates") or [] if isinstance(d, dict) and d.get("dateType") == "Issued"
+                   and _date_parts(d.get("date"))), None)
+    year = _date_parts(str(a.get("publicationYear") or ""))
+    if year and (not issued or issued[0] != year[0]):
+        return [year[0]]
+    return issued
+
+
+def _datacite_relations(attrs: dict) -> dict:
+    rel: dict = {}
+    for r in attrs.get("relatedIdentifiers") or []:
+        if isinstance(r, dict) and str(r.get("relatedIdentifierType") or "DOI").upper() == "DOI" and r.get("relatedIdentifier"):
+            rel.setdefault(r.get("relationType") or "", []).append(idmod.norm_doi(r["relatedIdentifier"]))
+    return rel
+
+
+def datacite_csl(attrs: dict) -> dict:
+    """A DataCite record (api.datacite.org/dois/<doi>: data.attributes) as CSL."""
+    a = attrs or {}
+    kind = datacite_type(a)
+    titles = [t for t in a.get("titles") or [] if isinstance(t, dict) and t.get("title")]
+    main = next((t["title"] for t in titles if not t.get("titleType")), titles[0]["title"] if titles else "")
+    sub = next((t["title"] for t in titles if t.get("titleType") == "Subtitle"), "")
+    item: dict = {"type": kind, "title": main, "DOI": a.get("doi") or "", "URL": a.get("url") or ""}
+    if sub:
+        item["subtitle"] = sub
+    people = [p for p in (_datacite_person(c) for c in a.get("creators") or []) if p]
+    if people:
+        item["author"] = people
+    pub = a.get("publisher")
+    pub = pub.get("name") if isinstance(pub, dict) else pub
+    if pub:
+        item["publisher"] = str(pub)
+        if kind == "article" and preprintrule.server_named(pub):   # (arXiv's own DOIs: the server is where it's published)
+            item["container-title"] = str(pub)
+    if a.get("version"):
+        item["version"] = str(a["version"]).strip()
+    date = datacite_date(a)
+    if date:
+        item["issued"] = {"date-parts": [date]}
+    container = a.get("container") or {}
+    if isinstance(container, dict) and container.get("title") and kind in ("article-journal", "chapter", "paper-conference"):
+        item["container-title"] = container["title"]
+        for k in ("volume", "issue"):
+            if container.get(k):
+                item[k] = str(container[k])
+        if container.get("firstPage"):
+            item["page"] = str(container["firstPage"]) + (f"-{container['lastPage']}" if container.get("lastPage") else "")
+    abstract = next((d.get("description") for d in a.get("descriptions") or []
+                     if isinstance(d, dict) and d.get("descriptionType") == "Abstract" and d.get("description")), "")
+    if abstract:
+        item["abstract"] = abstract
+    return slim(item)
+
+
+@dataclass
+class RegistryRecord:
+    """A DOI's record as its registry keeps it, and as a reference keeps it.
+
+    csl       the record as a reference keeps it (slim): what Add by DOI saves
+    raw       the registry's own record (Crossref's "message", DataCite's data.attributes, bioRxiv's
+              details), for comparing what CSL leaves out
+    source    "Crossref", "DataCite" or "bioRxiv" (or "medRxiv")
+    doi       the DOI asked about (normalised)
+    dates     Crossref's: {"print", "online", "issued"} (crossref_dates); {} for the others
+    versions  DataCite's: {"concept": the all-versions DOI, "version": the version DOI csl carries,
+              "versions": the concept's HasVersion DOIs, "version_of": what a version DOI IsVersionOf};
+              {} when the record has no versions
+    unsure    indexes into csl["author"] of names the registry gave whole, with nothing to say where
+              the family name starts (kept as literals): a person splits them
+    doi_changed  (a property) True when csl carries another DOI than the one asked about (an
+              all-versions DOI: the cited version's DOI given instead): tell the person
+    """
+    csl: dict
+    raw: dict
+    source: str
+    doi: str
+    dates: dict = field(default_factory=dict)
+    versions: dict = field(default_factory=dict)
+    unsure: list = field(default_factory=list)
+
+    @property
+    def doi_changed(self) -> bool:
+        got = idmod.norm_doi((self.csl or {}).get("DOI"))
+        return bool(got) and got != idmod.norm_doi(self.doi)
+
+
+def _read_json(ans: Answer, service: str):
+    """An answer's JSON; an answer that isn't JSON (a sign-in page, a proxy's error page) is Unreachable:
+    nothing was learned from it."""
     try:
-        return crossref_csl(crossref_work(http, doi))
-    except Refused:
-        pass
-    except LookupFailed as exc:
-        if str(exc) != "Not found":   # i18n-ignore (the word for a 404)
+        return ans.json()
+    except ValueError as exc:
+        raise Unreachable(f"{service}'s answer couldn't be read") from exc   # i18n-ignore (LookupFailed stays English: archive matches its words)
+
+
+def datacite_record(http: Http, doi: str) -> RegistryRecord:
+    """DataCite's record of a DOI. An all-versions ("concept") DOI (HasVersion links, no IsVersionOf):
+    the version DOI whose version is the record's is asked for (one search) and its record given, the
+    concept DOI in .versions (a citation names the version used: the concept DOI always leads to the
+    newest)."""
+    doi = idmod.request_doi(doi)   # (a %-code read only in a doi.org address: review n2)
+    ans = http.get("datacite", f"{DATACITE}/dois/{urllib.parse.quote(doi, safe='/:;()')}")
+    got = _read_json(ans, "DataCite")   # i18n-ignore (a service's name)
+    data = got.get("data") if isinstance(got, dict) else None
+    attrs = data.get("attributes") if isinstance(data, dict) else None
+    if not isinstance(attrs, dict):
+        raise Unreachable("DataCite's answer wasn't a record")   # i18n-ignore (LookupFailed stays English: archive matches its words)
+    rel = _datacite_relations(attrs)
+    versions: dict = {}
+    used = attrs
+    if rel.get("IsVersionOf"):
+        versions = {"concept": rel["IsVersionOf"][0], "version": doi, "version_of": rel["IsVersionOf"][0]}
+    elif rel.get("HasVersion"):
+        versions = {"concept": doi, "version": "", "versions": rel["HasVersion"]}
+        if attrs.get("version"):
+            found = datacite_version(http, doi, str(attrs["version"]))
+            if found is not None:
+                versions["version"] = idmod.norm_doi(found.get("doi"))
+                used = found
+    csl = datacite_csl(used)
+    return RegistryRecord(csl=csl, raw=attrs, source="DataCite", doi=doi, versions=versions,   # i18n-ignore (a service's name)
+                          unsure=datacite_unsure(used))
+
+
+def datacite_unsure(attrs: dict) -> list:
+    """Indexes into datacite_csl(attrs)["author"] of names DataCite gave whole (datacite_person: not sure)."""
+    out, i = [], 0
+    for c in (attrs or {}).get("creators") or []:
+        p, sure = datacite_person(c)
+        if p:
+            if not sure:
+                out.append(i)
+            i += 1
+    return out
+
+
+def datacite_version(http: Http, concept: str, version: str) -> dict | None:
+    """The record (data.attributes) of the version DOI of `concept` whose version is `version` ("1.2",
+    "v1.2" and "V1.2" alike), or None (DataCite's search: one request, every spelling asked at once;
+    a failure is no answer)."""
+    bare = re.sub(r"^v(?=\d)", "", str(version or "").strip(), flags=re.I)
+    if not bare:
+        return None
+    forms = list(dict.fromkeys((str(version).strip(), bare, "v" + bare, "V" + bare)))
+    said = " OR ".join('"' + f.replace('"', "") + '"' for f in forms)
+    q = f'relatedIdentifiers.relatedIdentifier:"{idmod.norm_doi(concept)}" AND version:({said})'
+    try:
+        got = http.get("datacite", f"{DATACITE}/dois?{urllib.parse.urlencode({'query': q, 'page[size]': 10})}").json()
+    except (LookupFailed, ValueError):
+        return None
+    for d in (got or {}).get("data") or [] if isinstance(got, dict) else []:
+        a = (d or {}).get("attributes") or {}
+        if str(a.get("version") or "").strip() in forms and idmod.norm_doi(concept) in _datacite_relations(a).get("IsVersionOf", []):
+            return a
+    return None
+
+
+def registry_record(http: Http, doi: str) -> RegistryRecord:
+    """A DOI's record from its registry: Crossref's, else DataCite's (data, software, Zenodo), else, for
+    a bioRxiv / medRxiv DOI, bioRxiv's. Crossref pausing us (Refused) is no answer: the others are
+    asked, and if none knows the DOI the refusal is raised (not "not found"). LookupFailed("Not
+    found"-like words) when nobody knows it; Unreachable when the network failed."""
+    doi = idmod.request_doi(doi)   # (a %-code read only in a doi.org address: review n2)
+    refused = None
+
+    def crossref():
+        msg = crossref_work(http, doi)
+        return RegistryRecord(csl=crossref_csl(msg), raw=msg, source="Crossref", doi=doi, dates=crossref_dates(msg))   # i18n-ignore (a service's name)
+
+    # (DataCite's own prefixes asked of DataCite first: one request, not a 404 from Crossref before it)
+    order = (lambda: datacite_record(http, doi), crossref) if doi.startswith(DATACITE_PREFIXES) else \
+        (crossref, lambda: datacite_record(http, doi))
+    for ask in order:
+        try:
+            return ask()
+        except Refused as exc:
+            refused = refused or exc
+        except Unreachable:
             raise
-    try:
-        ans = http.get("datacite", f"{DATACITE}/application/vnd.citationstyles.csl+json/{urllib.parse.quote(doi, safe='/:;()')}", accept=CSL_JSON)
-        return slim(ans.json())
-    except LookupFailed:
-        pass
-    if doi.startswith("10.1101/"):
-        for server in ("biorxiv", "medrxiv"):
+        except LookupFailed as exc:
+            if str(exc) != "Not found":   # i18n-ignore (the word for a 404)
+                raise
+    if doi.startswith("10.1101/") and preprintrule.server_of_doi(doi):   # (not Cold Spring Harbor's journals: 10.1101/gr.…)
+        unreachable = None
+        for server, name in (("biorxiv", "bioRxiv"), ("medrxiv", "medRxiv")):   # i18n-ignore (services' names)
             try:
-                got = http.get("biorxiv", f"{BIORXIV}/details/{server}/{doi}").json()
+                got = _read_json(http.get("biorxiv", f"{BIORXIV}/details/{server}/{doi}"), name)
+            except Unreachable as exc:
+                unreachable = unreachable or exc
+                continue
             except LookupFailed:
                 continue
-            recs = got.get("collection") or []
-            if recs:
-                return biorxiv_csl(recs[-1], server)
-    raise LookupFailed("Neither Crossref nor DataCite knows that DOI.")   # i18n-ignore (LookupFailed stays English: archive matches its words)
+            recs = got.get("collection") or [] if isinstance(got, dict) else []
+            if recs and isinstance(recs[-1], dict):
+                return RegistryRecord(csl=biorxiv_csl(recs[-1], server), raw=recs[-1], source=name, doi=doi,
+                                      unsure=biorxiv_people(recs[-1].get("authors"))[1])
+        if unreachable is not None:
+            raise unreachable   # (bioRxiv couldn't be asked: not "nobody knows it")
+    if refused is not None:
+        raise refused
+    raise NotFound("Neither Crossref nor DataCite knows that DOI.")   # i18n-ignore (LookupFailed stays English: archive matches its words)
+
+
+def by_doi(http: Http, doi: str) -> dict:
+    """A DOI's record as a reference keeps it (registry_record(...).csl)."""
+    return registry_record(http, doi).csl
 
 
 def by_pubmed(http: Http, kind: str, ident: str) -> dict:
@@ -520,7 +943,7 @@ def meta_ident(meta: dict) -> tuple[str, str] | None:
     """The identifier a page's tags name: a DOI, else an arXiv id, else a PMID."""
     for k in ("citation_doi", "dc.identifier", "prism.doi", "bepress_citation_doi", "dc.identifier.doi", "og:url", "citation_arxiv_id"):
         for v in meta.get(k, []):
-            got = idmod.parse(v if not v.lower().startswith("doi:") else v[4:])
+            got = idmod.parse(v if not idmod.ascii_lower(v).startswith("doi:") else v[4:])
             if got and got[0] in ("doi", "arxiv", "pmid", "pmcid") and not (got[0] == "pmid" and k != "citation_pmid"):
                 return got
     for v in meta.get("citation_pmid", []):

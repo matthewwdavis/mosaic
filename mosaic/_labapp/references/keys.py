@@ -53,6 +53,7 @@ import unicodedata
 
 from ..i18n import N_, _
 from . import format as fmt
+from .ids import ascii_lower
 
 KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_\-:.]{0,99}$")
 LETTERS = "abcdefghijklmnopqrstuvwxyz"
@@ -69,7 +70,8 @@ def valid(key: str) -> bool:
 
 def _family(csl: dict) -> str:
     people = (csl or {}).get("author") or (csl or {}).get("editor") or []
-    first = people[0] if people and isinstance(people[0], dict) else {}
+    people = [p for p in people if isinstance(p, dict) and not fmt.is_et_al(p)]   # (a "cut short" marker is no one)
+    first = people[0] if people else {}
     name = first.get("family") or first.get("literal") or ""
     if first.get("literal") and not first.get("family"):
         name = name.split()[0] if name.split() else ""   # (an organisation: its first word)
@@ -79,7 +81,7 @@ def _family(csl: dict) -> str:
 
 def _ident(csl: dict) -> str:
     """What the two letters are made from: the DOI (as compared: lower case, no doi.org), else the title."""
-    doi = str((csl or {}).get("DOI") or "").strip().lower()
+    doi = ascii_lower(str((csl or {}).get("DOI") or "").strip())   # (ASCII letters only in lower case, as every DOI is compared)
     doi = re.sub(r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)", "", doi)
     if doi:
         return doi

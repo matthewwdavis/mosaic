@@ -73,10 +73,18 @@ export function canonicalJson(v) {
 
 // The citation ---------------------------------------------------------------------------------------
 
+// The text with its ASCII capitals A-Z in lower case and nothing else changed (labapp's
+// ids.ascii_lower): toLowerCase() alone folds characters outside ASCII ("İ" into "i" and a dot)
+export function asciiLower(text) {
+  return String(text ?? "").replace(/[A-Z]+/g, (run) => run.toLowerCase());
+}
+
+// (its ASCII letters in lower case and nothing else folded: the same as carrier.py's norm_doi. The
+// prefix's "i" flag, without "u", folds ASCII only)
 export function normDoi(doi) {
   let d = String(doi ?? "").trim();
   d = d.replace(/^(?:https?:\/\/(?:dx\.)?doi\.org\/|doi:\s*)/i, "");
-  return d.replace(/[.,;)]+$/, "").trim().toLowerCase();
+  return asciiLower(d.replace(/[.,;)]+$/, "").trim());
 }
 
 export function cleanItem(item) {
@@ -188,10 +196,154 @@ export function unescapeXml(s) {
 
 const xmlText = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
+// How a DOI an app found came (labapp doifound): kept with the DOI as it leaves the app, "confirmed"
+// only as true (never who or when); the same as carrier.py's found_outside.
+const FOUND = "_archive_doi_found";
+const FOUND_KEYS = ["doi", "by", "when", "filled", "confirmed", "preprint"];   // (labapp doifound.KEYS; "preprint": a paper reached through a preprint whose found DOI nobody confirmed)
+
+function decodeFound(raw) {
+  if (isObj(raw)) return raw;
+  if (typeof raw !== "string" || !raw.trim()) return null;
+  const v = raw.trim();
+  if (!/^[A-Za-z0-9_-]+=*$/.test(v)) return null;
+  const bytes = unb64url(v);
+  if (!bytes) return null;
+  try {
+    const got = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    return isObj(got) ? got : null;
+  } catch {
+    return null;
+  }
+}
+
+// A value as Python's truth test reads it (carrier.py's `if found.get("confirmed")`): an empty object
+// or list, "", 0, false, null say nothing (cross-app check of 22 Dec 2026, m4)
+const pyTruthy = (v) => !(v === null || v === undefined || v === false || v === 0 || v === "" || Number.isNaN(v)
+  || (Array.isArray(v) && !v.length) || (isObj(v) && !Object.keys(v).length));
+
+export function foundOutside(csl) {
+  if (!Object.prototype.hasOwnProperty.call(csl, FOUND)) return csl;
+  const out = { ...csl };
+  const raw = out[FOUND];
+  delete out[FOUND];
+  const doi = normDoi(csl.DOI);
+  if (!doi) return out;
+  const found = decodeFound(raw);
+  const empty = raw === null || raw === undefined || raw === "" || (Array.isArray(raw) && !raw.length) || (isObj(raw) && !Object.keys(raw).length);
+  if (!empty && !(found && found.doi)) {
+    out[FOUND] = { doi: csl.DOI, by: "unreadable" };
+  } else if (found && normDoi(found.doi) === doi) {
+    const rec = {};
+    for (const k of FOUND_KEYS) if (k !== "confirmed" && Object.prototype.hasOwnProperty.call(found, k)) rec[k] = found[k];
+    if (pyTruthy(found.confirmed)) rec.confirmed = true;   // (as Python reads it: {}, [], "" and 0 say nothing)
+    out[FOUND] = rec;
+  }
+  return out;
+}
+
+// A paper reached only through a preprint whose found DOI nobody confirmed (labapp preprints.held_paper,
+// with_held; cross-app re-check 4 of 22 Dec 2026): a page that reads a library as archive's files hold it
+// (the web page's .bib, the online add-in) works its hold out as archive does, for a library whose holds
+// were never stored (a library this build of archive hasn't opened: a shared library, another synced one).
+// A reference here is as the library's file holds it: {id, key, csl, health?, related?}.
+const present = (v) => !(v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length) || (isObj(v) && !Object.keys(v).length));
+const confirmedByPerson = (rec) => isObj(rec?.confirmed) && !!String(rec.confirmed.by || "").trim() && !!String(rec.confirmed.when || "").trim();
+const BY_PREPRINT = "preprint";
+
+// labapp doifound.of: the record of how this DOI came, from the details and the earlier place (legacy:
+// health.doi_found), each only while the DOI is that DOI; when both hold one and they disagree, the
+// unconfirmed one; a value in the details that can't be read: an unreadable record of the DOI held
+export function foundRecord(csl, legacy = null) {
+  const doi = normDoi(csl?.DOI || "");
+  if (!doi) return null;
+  const raw = csl[FOUND];
+  const found = decodeFound(raw);
+  if (present(raw) && !(found && found.doi)) return { doi: csl.DOI, by: "unreadable" };
+  const held = [found, present(legacy) ? decodeFound(legacy) : null].filter((g) => isObj(g) && g.doi && normDoi(g.doi) === doi);
+  if (!held.length) return null;
+  return JSON.parse(JSON.stringify(held.find((g) => !confirmedByPerson(g)) || held[0]));
+}
+
+// labapp preprints.held: a preprint (a library reference, or a folded preprint's entry: its kept "ref")
+// whose own DOI an app found and nobody has confirmed: that record, else null
+export function heldRecord(item) {
+  if (!isObj(item)) return null;
+  let csl = item;
+  let legacy = null;
+  if (isObj(item.csl)) {
+    const health = Object.prototype.hasOwnProperty.call(item, "health") ? item.health : item.ref?.health;
+    legacy = isObj(health) && isObj(health.doi_found) ? health.doi_found : null;
+    csl = item.csl;
+  }
+  const rec = foundRecord(csl, legacy);
+  return rec && !confirmedByPerson(rec) ? rec : null;
+}
+
+const ET_AL = /^(?:(?:and\s+)?others|et\.?\s*al\.?|u\.\s*a\.|et\s+coll\.?)$/i;
+const isEtAl = (a) => isObj(a) && ET_AL.test([a.given, a.family, a.literal].filter((x) => String(x || "").trim()).join(" ").trim());
+function shortLabel(csl) {
+  const names = (role) => (Array.isArray(csl?.[role]) ? csl[role] : []).filter((a) => isObj(a) && !isEtAl(a))
+    .map((a) => String(a.family || a.literal || a.given || "").trim()).filter(Boolean);
+  const role = names("author").length ? "author" : "editor";
+  const n = names(role);
+  const cut = (Array.isArray(csl?.[role]) ? csl[role] : []).some(isEtAl);
+  const who = !n.length ? "" : n.length >= 3 || cut ? `${n[0]} et al.` : n.length === 1 ? n[0] : `${n[0]} & ${n[1]}`;
+  const parts = csl?.issued?.["date-parts"];
+  let year = Array.isArray(parts) && Array.isArray(parts[0]) && Number.isInteger(Number(parts[0][0])) && parts[0][0] !== "" ? String(parseInt(parts[0][0], 10)) : "";
+  if (!year) {
+    const m = String(csl?.issued?.literal || csl?.issued?.raw || "").match(/\b(1[5-9]\d\d|20\d\d)\b/);
+    year = m ? m[1] : "";
+  }
+  const label = [who, year].filter(Boolean).join(" ");
+  return label || String(csl?.title || "").replace(/<[^>]+>/g, "").trim() || "?";
+}
+
+// labapp preprints.own_record: the reference holds a record of how a DOI came of its own (either place)
+export function ownRecord(ref) {
+  if (!isObj(ref)) return false;
+  return present(ref.csl?.[FOUND]) || (isObj(ref.health) && present(ref.health.doi_found));
+}
+
+// labapp preprints.held_paper: for a paper linked to (related.preprint_of) or with folded into it
+// (related.preprints) a preprint whose found DOI nobody confirmed, the record of how its DOI came
+// {doi, by: "preprint", when, filled: {}, preprint: {id, key, doi, label, folded}}; else null.
+// byId: the library's references by id (a Map, or an object), the Trash's included
+export function heldPaper(ref, byId) {
+  if (!isObj(ref)) return null;
+  const doi = String(ref.csl?.DOI || "");
+  if (!doi.trim()) return null;
+  const get = (id) => (byId instanceof Map ? byId.get(id) : isObj(byId) ? byId[id] : null) || null;
+  let pre = null;
+  let rec = null;
+  let folded = false;
+  for (const entry of Array.isArray(ref.related?.preprints) ? ref.related.preprints : []) {
+    const got = heldRecord(entry);
+    if (got) { pre = entry; rec = got; folded = true; break; }
+  }
+  if (!rec) {
+    const pid = ref.related?.preprint_of;
+    const other = pid && pid !== ref.id ? get(pid) : null;
+    const got = other ? heldRecord(other) : null;
+    if (got) { pre = other; rec = got; }
+  }
+  if (!rec) return null;
+  const pcsl = pre.csl || {};
+  return { doi, by: BY_PREPRINT, when: String(rec.when || ""), filled: {},
+    preprint: { id: pre.id || "", key: pre.key || "", doi: String(pcsl.DOI || ""), label: shortLabel(pcsl), folded } };
+}
+
+// labapp preprints.with_held: the reference as it leaves, a held paper with no record of its own given
+// heldPaper's record in its details; any other as it is
+export function withHeld(ref, byId) {
+  if (!isObj(ref) || ownRecord(ref)) return ref;
+  const rec = heldPaper(ref, byId);
+  return rec ? { ...ref, csl: { ...(ref.csl || {}), [FOUND]: rec } } : ref;
+}
+
 export function partData(style = "", locale = "", items = {}, citations = {}) {
   const out = { v: VERSION, style: text(style || ""), locale: text(locale || ""), items: {}, citations: {} };
   for (const [k, csl] of Object.entries(items || {})) {
-    if (isObj(csl) && String(k)) out.items[text(k)] = { ...csl, id: text(k) };
+    if (isObj(csl) && String(k)) out.items[text(k)] = { ...foundOutside(csl), id: text(k) };
   }
   for (const [cid, c] of Object.entries(citations || {})) {
     const cc = clean(c);
