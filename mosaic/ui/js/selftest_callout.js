@@ -635,6 +635,81 @@ export async function calloutChecks(app, h) {
       check(!now() && store.items().some((x) => x.inset), `undone, it's a zoom inset again (${shape})`);
     }
 
+    // Zoom with enlarged copy, all that a zoom inset did: one drag, each shape; nothing over the picture in the way, and
+    // no further than its edge
+    for (const [cmd, how] of [["toolEnlargeBox", "rect"], ["toolEnlargeRound", "round"], ["toolEnlargeCircle", "circle"], ["toolEnlargeEllipse", "ellipse"]]) {
+      await again();
+      store.update("Over it", (d) => d.pages[store.pageIndex].items.push(rect("coO", px + 5, py + 5, 30, 20)));
+      app.run(cmd);
+      await drag([px + 10, py + 10], [px + 50, py + 34], { metaKey: true });
+      const c = now()?.callout, e = c?.from.seen;
+      check(c?.kind === (how === "circle" || how === "ellipse" ? "zoomcircle" : "zoombox") && c.from.on.join() === pic.id && !c.to.on.length && shows() && (copy().mask?.geom || "") === { rect: "", round: "rect", ellipse: "ellipse", circle: "ellipse" }[how]
+        && near(e.w, 40, 1) && near(e.h, how === "circle" ? 40 : 24, 1) && c.to.frame[2] > 2 * e.w && canvas.tool === "select" && store.selection.join() === now().id, `one drag shows an area enlarged beside its picture (${how})`, J([c, copy()?.mask]));
+    }
+    for (const [cmd, a, d] of [["toolEnlargeBox", [pw - 30, ph - 20], [40, 40]], ["toolEnlargeCircle", [pw - 30, 20], [40, 40]], ["toolEnlargeCircle", [30, 20], [-40, 40]]]) {
+      await again();
+      app.run(cmd);
+      await drag([px + a[0], py + a[1]], [px + a[0] + d[0], py + a[1] + d[1]], { metaKey: true });
+      const [u0, v0, u1, v1] = now()?.callout.from.at.b || [], w = (u1 - u0) * pw, hh = (v1 - v0) * ph;
+      check(u0 >= -1e-6 && v0 >= -1e-6 && u1 <= 1 + 1e-6 && v1 <= 1 + 1e-6 && near(w, 30, 1) && near(hh, cmd === "toolEnlargeBox" ? 20 : 30, 1) && shows(), "dragged past the picture's edge, it's what's on the picture", J([u0, v0, u1, v1, w, hh]));
+    }
+    // (its first look, and the last one's after that; an empty zoom keeps its own)
+    app.prefs.callout_looks = {};
+    await again();
+    await mark("toolEnlargeBox");
+    check(part("line1").stroke.color === "#e69f00" && part("mark").stroke.color === "#e69f00" && part("frame").stroke.color === "#e69f00" && !part("area"), "the first is orange, with nothing between its lines", kids());
+    await set("Line colour", "#0072b2");
+    app.run("delete");
+    await mark("toolEnlargeBox");
+    const after = part("line1").stroke.color;
+    app.run("delete");
+    await mark("toolCalloutBox");
+    key("Enter");
+    await settle();
+    check(after === "#0072b2" && part("line1").stroke.color === "#000000" && !copy() && part("area"), "the next enlarged one looks like it, and an empty zoom like the last of those", J([after, part("line1").stroke.color, kids()]));
+    await again();
+    // How large it is, typed; the picture cropped, then another file, of another size
+    await again();
+    await mark("toolEnlargeBox");
+    const [fx, fy] = now().callout.to.frame;
+    await set("Enlarged", "4");
+    check(near(now().callout.to.frame[2] / now().callout.from.seen.w, 4, 0.01) && near(now().callout.to.frame[0], fx, 0.01) && near(now().callout.to.frame[1], fy, 0.01) && shows(), "Enlarged says how many times as large it is", J(now().callout.to));
+    app.prefs.units = "pt";
+    await set("Frame width", "90");
+    check(near(now().callout.to.frame[2], 90, 0.01) && shows(), "and Frame width how wide", J(now().callout.to));
+    const on0 = [...b()], id0 = copy().id;
+    store.update("Crop", () => { const p = it(pic.id); p.crop = [0, 0, 0.5, 0]; p.frame[2] = pw / 2; });
+    await settle();
+    check(all(b(), on0, 1e-6) && shows() && near(part("mark").frame[0], px + on0[0] * pw, 0.05), "the picture cropped, it's the same area", J([b(), on0]));
+    const other = await rpc("selftest_scratch", "other_plot.svg", btoa('<svg xmlns="http://www.w3.org/2000/svg" width="240pt" height="100pt" viewBox="0 0 240 100"><rect x="10" y="10" width="220" height="80" fill="#336699"/></svg>'));
+    store.select([pic.id]);
+    await app.replacePicture([other]);
+    await settle();
+    check(all(b(), on0, 1e-6) && shows() && copy().id === id0 && near(it(pic.id).frame[2], 240, 0.01) && near(now().callout.to.frame[2], 90, 0.01), "the picture replaced with a file of another size, the copy's of that, the same share of it, as wide as it was", J([copy(), now().callout]));
+    // Its scale bar, in the callout with it
+    app.setPictureScale(copy().id, 0.5, "µm", "typed");
+    store.select([now().id]);
+    app.scaleBarTool();
+    check(canvas.tool === "scalebar" && store.selection.join() === id0, "Scale bar with the callout selected draws on its enlarged copy", `${canvas.tool} ${store.selection}`);
+    key("Enter");
+    await settle();
+    const bar = () => now().items.find((x) => x.type === "scalebar"), inIt = () => { const [x, y, w, hh] = copy().frame, [bx, by, bw, bh] = bar().frame; return bx >= x && by >= y && bx + bw <= x + w + 0.1 && by + bh <= y + hh + 0.1; };
+    check(bar()?.picture === id0 && inIt(), "and the bar's part of the callout", J(bar()));
+    store.setScope([]);
+    store.select([now().id]);
+    const long = bar().frame[2];
+    await set("Frame width", "180");
+    check(inIt() && bar().frame[2] > long * 1.6, "enlarged more, the bar's longer with it", J([long, bar().frame, copy().frame]));
+    // Its lines left out, and back
+    const wide = part("line1").stroke.width;
+    await set("Show the lines");
+    check(!part("line1") && !part("line2") && part("mark") && part("frame") && shows() && !canvas.calloutHandles(now()).some((hd) => ["land", "leave"].includes(hd.part)) && !box("Lines go to"), "Show the lines off: the area's outline and the frame, with nothing joining them", kids());
+    await set("Open between the lines");
+    check(!part("open") && part("frame"), "with no lines there's nothing to open into", kids());
+    store.undo();
+    await set("Show the lines");
+    check(part("line1")?.stroke.width === wide && part("line2") && ends().length === 2, "and on again as they were", J(part("line1")));
+
     // Drawn by hand: two circles and two lines are one callout, its area on the picture
     await again();
     const c1 = [px + 40, py + 30], c2 = [px + pw + 90, py + 60];

@@ -10,11 +10,12 @@
 //   unless own_shapes says each has its own; a circle's box stays square;
 // - the lines run along the outside of the callout, touching both shapes: between corners for
 //   rectangles, or touching their rounded corners or ellipses.
+// Figures made before 23 December 2026 have them. New ones are zoom callouts that show the area
+// enlarged (callout.js), which these can be converted to (calloutzoom.js).
 
 export const ZOOM_ROUNDING = 0.2;   // a rounded rectangle's corner rounding to start with (20%)
-// The shapes, for the Zoom inset button's menu and the panel's Shape list: [command, shape, name]
-export const ZOOM_SHAPES = [["zoomInset", "rect", "Rectangle"], ["zoomInsetRound", "round", "Rounded rectangle"],
-  ["zoomInsetEllipse", "ellipse", "Ellipse"], ["zoomInsetCircle", "circle", "Circle"]];
+// The shapes, for the panel's Zoom shape list: [shape, name]
+export const ZOOM_SHAPES = [["rect", "Rectangle"], ["round", "Rounded rectangle"], ["ellipse", "Ellipse"], ["circle", "Circle"]];
 
 const flat = (items, out = []) => {
   for (const it of items) {

@@ -1,7 +1,7 @@
 // What the commands and the Callout panel do to callouts (methods of the app).
 import { rpc } from "./api.js";
 import { allLines, allRegions, canvas, detachRegion, findDeep, idsWithin } from "./canvas.js";
-import { PLAIN, areaAt, calloutState, copyable, dissolve, fitMargins, calloutsIn, followCallouts, isBracket, isCallout, isLeader, isThin, isZoom, joinOf, lookOf, markCut, marksFor, newCallout, outlinesOf, ownMatrix, partOf, placeCallout, placeOnItem, plainLook, radiusOf, sourceEnd, wearLook, wordsOf } from "./callout.js";
+import { PLAIN, areaAt, calloutState, copyable, dissolve, enlargedLook, fitMargins, calloutsIn, followCallouts, isBracket, isCallout, isLeader, isThin, isZoom, joinOf, lookOf, markCut, marksFor, newCallout, outlinesOf, ownMatrix, partOf, placeCallout, placeOnItem, plainLook, radiusOf, sourceEnd, wearLook, wordsOf } from "./callout.js";
 import { leaves, takeOver } from "./calloutadopt.js";
 import { asStretch, bracketPlaces, fromBracket, isBracketShape, letGo, letLabelGo, newBracket, newLabel, setGo, setTip, setWhere, toBracket, towardsIn } from "./calloutbracket.js";
 import { sideAt } from "./calloutbrace.js";
@@ -12,7 +12,7 @@ import { cutName, toOwn, toggled } from "./calloutcut.js";
 import * as geo from "./calloutgeom.js";
 import { inspector } from "./inspector.js";
 import { store } from "./store.js";
-import { announce, apply, clone, invert, itemBBox, itemLabel, uid } from "./util.js";
+import { announce, apply, clone, invert, itemBBox, itemLabel, rotate, uid } from "./util.js";
 
 const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 // The ids of the groups an object is in, from the page in
@@ -23,8 +23,9 @@ const listOf = (items, it) => (items.includes(it) ? items : items.map((g) => (g.
 export const MATCH = { flare: ["flares", "flare"], zoombox: ["zoom boxes", "zoom box"], zoomcircle: ["zoom circles", "zoom circle"], leader: ["leaders", "leader line"], bracket: ["brackets", "bracket", "bracket or brace made with Callout"] };
 
 export const calloutActions = {
-  // The look a new callout starts with: the last one's of its kind, or the plain first (callout.plainLook)
-  calloutLook(kind = "flare") { return this.prefs.callout_looks?.[kind] || plainLook(kind); },
+  // The look a new callout starts with: the last one's of its kind, or the plain first (callout.plainLook). Zooms that
+  // show their area enlarged (copy) keep one of their own
+  calloutLook(kind = "flare", copy = false) { return this.prefs.callout_looks?.[copy ? `${kind}_copy` : kind] || (copy ? enlargedLook(kind) : plainLook(kind)); },
   // The callout selected, or the one being edited inside
   calloutNow() {
     const sel = store.selected();
@@ -51,14 +52,14 @@ export const calloutActions = {
     const look = lookOf(g), { kind, to } = g.callout, on = to.on.map((id) => findDeep(store.items(), id)).filter(Boolean);
     if (kind !== "leader" && kind !== "bracket" && to.show === false && on.length && on.every(isThin)) look.to = this.calloutLook(kind).to;
     if (taken && look.bracket && g.callout.from.at) delete look.bracket.gap;   // (one drawn by hand is measured from its own ends)
-    this.rememberUi({ callout_looks: { ...(this.prefs.callout_looks || {}), [kind]: look } });
+    this.rememberUi({ callout_looks: { ...(this.prefs.callout_looks || {}), [isZoom(kind) && to.copy ? `${kind}_copy` : kind]: look } });
   },
 
-  // From the tool: from what, to what ({on}, {frame} or {adopt: an empty frame's id})
-  addCallout({ from, to, kind = "flare" }) {
+  // From the tool: from what, to what ({on}, {frame} or {adopt: an empty frame's id}); copy: the frame shows the area enlarged
+  addCallout({ from, to, kind = "flare", copy = false }) {
     if (isLeader(kind)) return this.addLeader(from, to);
     if (isBracket(kind)) return this.addBracket(from, to);
-    let look = this.calloutLook(kind), gone = null;
+    let look = this.calloutLook(kind, copy), gone = null;
     if (to.adopt) {   // (a frame already round something: it becomes the callout's, looking as it did)
       const f = store.item(to.adopt), b = itemBBox(f), scope = store.scopeItems();
       const on = scope.filter((it) => it !== f && !from.on.includes(it.id) && !isCallout(it) && !it.hidden && it.geom !== "region" && within(itemBBox(it), b)).map((it) => it.id);
@@ -67,6 +68,7 @@ export const calloutActions = {
       gone = f.id;
     }
     const g = newCallout({ from, to, kind }, look);
+    if (copy) g.callout.to.copy = true;
     inspector.toCallout = true;   // (its panel comes into view)
     store.update("Callout", (doc) => {
       const list = store.container(doc);
@@ -76,7 +78,7 @@ export const calloutActions = {
     }, { select: [g.id] });
     this.keepCalloutLook(store.item(g.id));
     const { ok } = calloutState(g, (id) => store.item(id)), n = to.on?.length || 0;
-    announce(`Added a callout${n ? ` ${to.bare ? "to" : "round"} ${n === 1 ? itemLabel(store.item(to.on[0]), store.doc) : plural(n, "object")}` : ", with an empty frame"}`
+    announce(`Added a callout${n ? ` ${to.bare ? "to" : "round"} ${n === 1 ? itemLabel(store.item(to.on[0]), store.doc) : plural(n, "object")}` : copy ? " that shows the area enlarged: drag its round handle to show another area, or the callout to place it" : ", with an empty frame"}`
       + (ok ? "" : "; drag its frame off what it starts from to see the lines"));
     return g.id;
   },
@@ -326,6 +328,13 @@ export const calloutActions = {
       k.to.copy = true;
     });
     if (on) announce(store.item(g.id)?.callout?.to.copy ? "The frame shows the area enlarged, and follows it" : "It shows an area of one picture");
+  },
+  // How large that frame is: its width, about its own top left corner (its height follows the area's)
+  calloutWide(w) {
+    this.editCallout("Size of the enlarged copy", (k) => {
+      const [x, y, was, h] = k.to.frame, s = Math.max(w, 2) / was, [dx, dy] = [(was * (s - 1)) / 2, (h * (s - 1)) / 2], d = apply(rotate(k.to.rot || 0), dx, dy);
+      k.to.frame = [x + d[0] - dx, y + d[1] - dy, was * s, h * s];
+    });
   },
   panelUnits() { return inspector.units(); },
   // Whether a callout lies over what it starts from: "over", "under" or "between" several; null where that can't be

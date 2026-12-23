@@ -1077,8 +1077,8 @@ export const inspector = {
   zoomShapeFields(box, inset, onBox) {
     const same = !box.zoom.own_shapes, it = onBox ? box : inset, mine = same || onBox;
     const shape = zoomShape(mine ? box : inset), geom = mine ? box.geom : inset.mask?.geom;
-    const options = ZOOM_SHAPES.filter(([, sh]) => sh !== "circle" || mine)   // (an inset on its own keeps the box's proportions)
-      .map(([, sh, label]) => ({ value: sh, label, picture: () => zoomShapePicture(sh) }));
+    const options = ZOOM_SHAPES.filter(([sh]) => sh !== "circle" || mine)   // (an inset on its own keeps the box's proportions)
+      .map(([sh, label]) => ({ value: sh, label, picture: () => zoomShapePicture(sh) }));
     if (shape === "other") options.push({ value: "other", label: shapeName(geom), picture: () => shapePicture(geom) });
     const kids = [pictureField("Zoom shape", shape, options, (v) => { if (v !== "other") this.app.setZoomShape(it.id, v); })];
     if (shape === "round") {

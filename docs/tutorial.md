@@ -24,7 +24,7 @@ Open mosaic. Here's the window with a finished figure in it:
 
 1. **Tabs**: **Home** (files, undo, text, clipboard, pages, swatches
    and styles), **Arrange** (align, distribute, match sizes, group, order), **Figure** (scale bars,
-   zoom insets, significance brackets), **Combine** (Pathfinder, clipping masks) and **View**
+   callouts, significance brackets), **Combine** (Pathfinder, clipping masks) and **View**
    (zoom, rulers, grid, guides, colour vision preview).
 2. **The tab's commands**, in labelled groups.
 3. **Always in view:** **Snap** (switches snapping on and off), **Check** (looks for problems
@@ -208,7 +208,7 @@ If mosaic ever closes unexpectedly, it offers your unsaved work back the next ti
 ## Where next
 
 - The **[user guide](guide.md)** covers everything else: cropping pictures (to a shape too),
-  scale bars, zoom insets, significance brackets, swatches and text styles, copying a style,
+  scale bars, callouts and enlarged areas, significance brackets, swatches and text styles, copying a style,
   curved arrows, the Shapes menu, gradient fills, outlines, area fills, combining shapes,
   clipping masks, editing inside groups, guides and the grid, checking colours for colour-blind
   readers (all the kinds side by side), slide and poster sizes, themes, bringing in PowerPoint

@@ -226,12 +226,14 @@ export function bracePicture(shape = "square", go = "none") {
   const on = { line: "M18.5 9H34", flare: "M18.5 9L27 3.5H35.5V14.5H27Z" }[go] || "";
   return drawing([38, 18], s("path", { d: `M3 4H10M3 9H10M3 14H10${way}${on}`, class: "pic-line" }));
 }
-// A zoom callout: a small mark, its lines along the outside, and a larger frame of the same shape
-export function zoomKindPicture(shape = "rect") {
+// A zoom callout: a small mark, its lines along the outside, and a larger frame of the same shape; copy: with a
+// piece of a curve in both, larger in the frame
+export function zoomKindPicture(shape = "rect", copy = false) {
   const oval = shape === "circle" || shape === "ellipse", flat = shape === "ellipse" ? 0.75 : 1;
   const one = (cx, r) => (oval ? s("ellipse", { cx, cy: 9, rx: r, ry: r * flat, class: "pic-line" }) : s("rect", { x: cx - r, y: 9 - r, width: 2 * r, height: 2 * r, rx: shape === "round" ? r * 0.45 : 0, class: "pic-line" }));
   const [a, b] = oval ? [2.9 * flat, 6.8 * flat] : [3, 7], x = oval ? [4.4, 26.6] : [shape === "round" ? 5.6 : 8, shape === "round" ? 23.5 : 20];
-  return drawing([38, 18], one(5, 3), one(28, 7), s("path", { d: `M${x[0]} ${9 - a}L${x[1]} ${9 - b}M${x[0]} ${9 + a}L${x[1]} ${9 + b}`, class: "pic-line" }));
+  return drawing([38, 18], one(5, 3), one(28, 7), s("path", { d: `M${x[0]} ${9 - a}L${x[1]} ${9 - b}M${x[0]} ${9 + a}L${x[1]} ${9 + b}`, class: "pic-line" }),
+    ...(copy ? [s("path", { d: "M3.8 10.2Q5 10 6.2 7.8M24.4 12.2Q28 11.4 31.6 5.6", class: "pic-line" })] : []));
 }
 export function framePicture(shape) {
   return drawing([20, 18], shape === "oval" ? s("ellipse", { cx: 10, cy: 9, rx: 8, ry: 5.5, class: "pic-line" }) : s("rect", { x: 2.5, y: 3.5, width: 15, height: 11, rx: 1.5, class: "pic-line" }));

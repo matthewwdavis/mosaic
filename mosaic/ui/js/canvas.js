@@ -9,7 +9,7 @@ import { asLabel, followLabels, labelLetter, pageLabels, panelAt } from "./label
 import { finishEdits } from "./symbols.js";
 import { fitFreehand, moveHandle, moveNode, nearestOn, ringsOf, segments, splitAt, toLocal, toPageOf, toggleSmooth, writeRings } from "./pen.js";
 import { barPreview, beside, followScaleBars, gapEdge, gapHandleAt, keepBar, measuredText, sourceToPage } from "./scalebar.js";
-import { ZOOM_ROUNDING, followZooms, noteZooms } from "./zoom.js";
+import { followZooms, noteZooms } from "./zoom.js";
 import { calloutsIn, carryCallout, followCallouts, isBracket, isCallout, isLeader, isZoom, labelOf, partOf, wordsOf } from "./callout.js";
 import { calloutTool } from "./callouttool.js";
 import { spanTool } from "./calloutspan.js";
@@ -768,15 +768,6 @@ export const canvas = {
       return;
     }
     if (this.op?.type === "scalebar") return this.drawScaleBarGhost(o);
-    if (this.op?.type === "zoombox") {
-      const [a, b] = [this.toScreen(...this.op.start), this.toScreen(...this.op.cur)];
-      const [x, y, w, ht] = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])];
-      const shape = this.op.shape, r = shape === "round" ? (ZOOM_ROUNDING * Math.min(w, ht)) / 2 : 0;
-      o.append(shape === "ellipse" || shape === "circle"
-        ? s("ellipse", { class: "measure-line", cx: x + w / 2, cy: y + ht / 2, rx: w / 2, ry: ht / 2, fill: "none" })
-        : s("rect", { class: "measure-line", x, y, width: w, height: ht, rx: r, fill: "none" }));
-      return;
-    }
     this.drawSnapGuides(o);
     this.drawSites(o);
     if (this.op?.type === "guide") this.drawGuideLabel(o);
@@ -1288,12 +1279,6 @@ export const canvas = {
     if (this.tool === "painter") { this.onPaint?.(this.itemAt(p)); return; }
     if (this.tool === "measure") { this.op = { type: "measure", start: p, cur: p }; return; }
     if (this.tool === "scalebar") return this.scaleBarDown(p, e);
-    if (this.tool === "zoom") {   // a box dragged on a picture, for a zoom inset (under another's box, say)
-      const pic = store.scopeItems().findLast((it) => it.type === "picture" && !it.locked && hitItem(it, p, 4 / this.k));
-      if (pic?.type !== "picture") { announce("Drag on a picture to box the area to enlarge"); return; }
-      this.op = { type: "zoombox", pic: pic.id, start: p, cur: p, shape: this.zoomShape || "rect" };
-      return;
-    }
     if (this.tool === "callout") return this.calloutDown(p, e);
     if (this.cutting) return this.cutDown(p);
     if (this.tool === "pen" || this.tool === "freeform") return this.penDown(p, e);
@@ -1359,12 +1344,7 @@ export const canvas = {
       return this.applyView();
     }
     if (op.type === "marquee") { op.cur = pt; op.touch = e.altKey; return this.drawOverlay(); }
-    if (op.type === "zoombox" && op.shape === "circle") {   // a circle: as far as the pointer went either way
-      const d = Math.max(Math.abs(p[0] - op.start[0]), Math.abs(p[1] - op.start[1]));
-      op.cur = [op.start[0] + (p[0] < op.start[0] ? -d : d), op.start[1] + (p[1] < op.start[1] ? -d : d)];
-      return this.drawOverlay();
-    }
-    if (op.type === "measure" || op.type === "zoombox") { op.cur = p; return this.drawOverlay(); }
+    if (op.type === "measure") { op.cur = p; return this.drawOverlay(); }
     if (op.type === "scalebar") {
       op.cur = p;
       op.free = e.shiftKey;
@@ -1429,14 +1409,6 @@ export const canvas = {
       return;
     }
     this.sitePointer = this.siteActive = null;
-    if (op.type === "zoombox") {
-      this.setTool("select");
-      this.drawOverlay();
-      const box = [Math.min(op.start[0], op.cur[0]), Math.min(op.start[1], op.cur[1]),
-        Math.abs(op.cur[0] - op.start[0]), Math.abs(op.cur[1] - op.start[1])];
-      if (!cancelled && box[2] * this.k > 4 && box[3] * this.k > 4) this.onZoomBox?.(op.pic, box, op.shape);
-      return;
-    }
     if (op.type === "scalebar") return this.finishScaleBar(op, cancelled);
     if (["calloutdraw", "calloutto", "calloutarea", "calloutspan"].includes(op.type)) return this.finishCallout(op, cancelled);
     if (op.type === "measure") {   // a known length drawn on a picture, for its scale
@@ -1617,14 +1589,6 @@ export const canvas = {
       if (isLifted(pic, t)) continue;
       o.append(this.outline(quadOnPage(pic, asset, t), t.id === hov.text ? "plot-text hot" : "plot-text"));
     }
-  },
-  // A zoom inset: the next drag boxes the area of a picture to enlarge
-  // A zoom inset's box, dragged next: a rectangle, a rounded rectangle, an ellipse or a circle
-  startZoom(shape = "rect") {
-    this.zoomShape = shape;
-    this.setTool("zoom");
-    announce(`Drag ${{ rect: "a box", round: "a rounded box", ellipse: "an ellipse", circle: "a circle" }[shape] || "a box"} on a picture `
-      + "around the area to enlarge");
   },
   // Measure a known length on a picture (for its scale): the next drag draws it. Measured before,
   // the line drawn then shows, dashed, with the length it was given
@@ -2656,6 +2620,7 @@ export const canvas = {
     syncLabels(items);                    // brackets' labels as their letters; quick-sets changed by hand let go
     followLabels(items);                  // panel labels go with their panels
     followCallouts(items, (id) => this.els.get(id)?.words);   // callouts go from their source to round their panels (callout.js)
+    if (calloutsIn(items).some((g) => g.callout.to.copy)) followScaleBars(items, doc.assets);   // (scale bars on their enlarged copies, which have only now changed)
     for (const p of doc.pages) if (p.items !== items && calloutsIn(p.items).some((g) => g.callout.moved)) followCallouts(p.items);   // (a page moved while it wasn't shown)
     const lines = allLines(items).filter((l) => l.start_link || l.end_link);
     for (let pass = 0; pass < 3 && lines.length; pass++) {   // a few rounds for lines attached to lines

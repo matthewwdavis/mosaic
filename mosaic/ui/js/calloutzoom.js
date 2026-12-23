@@ -168,6 +168,7 @@ export function calloutFromInset({ box, inset, pic, lines, list }, items) {
   Object.assign(to, { copy: true, r: shape === "round" ? ((inset.mask.rounding || 0) * Math.min(w, h)) / 2 : 0, ...(shape === "ellipse" ? { shape: "oval" } : {}), ...(box.zoom.own_shapes ? {} : { like: true }) });
   g.name = "Callout";
   g.callout.set = 1;
+  if (!lines[0] && !lines[1]) g.callout.lines.show = false;
   const { border, outline } = inset, frame = border && { stroke: { dash: "solid", cap: "flat", join: "miter", opacity: 1, ...clone(border) }, ...(outline ? { outline: clone(outline) } : {}) };
   g.callout.kept = { frame: frame || {}, ...(lines[0] ? {} : { line1: hidden }), ...(lines[1] ? {} : { line2: clone(hidden) }), join: { fuse: false } };
   const own = (it, part, keys) => { const c = { ...clone(it), part }; for (const k of keys) delete c[k]; return c; };

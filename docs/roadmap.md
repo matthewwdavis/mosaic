@@ -391,7 +391,8 @@ The author's choices are in brackets.
       between the lines), chosen in the panel or on the page; line ends and corners, an edge colour of its own, a fade that ends
       clear or in a colour; in front of what it starts from or behind; a box with words or a group as a label; area fills kept
       when a drawing's taken over; brackets that pull onto a plot's ticks; Match for every kind
-- [ ] The Zoom inset button replaced by the zoom callouts, once they've been tried
+- [x] The Zoom inset button gone (asked 2026-12-23): Callout ▾ > Zoom with enlarged copy does what it did in one drag, with how
+      large it is typed, its lines shown or not, and a scale bar on it; zoom insets in older figures stay as they were
 - [ ] Title tabs joined to a frame
 - [ ] Release the above as the next version
 

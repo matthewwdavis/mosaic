@@ -275,6 +275,11 @@ function frame(app, g, edit) {
   if ((pic || to.copy) && mayCopy({ to })) {
     kids.push(tip(checkField("Show enlarged copy", !!to.copy, (v) => app.calloutCopy(v)), "Show enlarged copy",
       "The area of the picture, enlarged to fill the frame. It follows the area as you move, resize or reshape that, and the frame keeps its proportions"));
+    if (pic && to.copy) {
+      const wide = calloutState(g, (id) => store.item(id)).end.w || 1;
+      kids.push(row(tip(numField("Enlarged", to.frame[2] / wide, "×", (v) => app.calloutWide(wide * v), { min: 0.1, step: 0.5 }), "Enlarged", "How many times as large as on the picture the area is shown"),
+        tip(numField("Frame width", to.frame[2], u, (v) => app.calloutWide(v), { min: 0.1 }), "Frame width", "How wide the enlarged copy is. Its height follows the area’s proportions")));
+    }
   }
   kids.push(h("div", { class: "button-row" }, tip(button("Frame what’s inside", () => app.calloutTakeIn(), "Frame what’s inside"), "Frame what’s inside",
     "The frame stays where it is, and follows everything that’s in it now")));
@@ -342,7 +347,10 @@ function lineFields(g, its, name, edit, corners = true) {
 }
 
 function lines(app, g, { ok, b, s, t }, edit) {
-  const { lines: l } = g.callout, shape = l.shape || "straight", kids = [], its = lineParts(g);
+  const { lines: l } = g.callout, shape = l.shape || "straight", kids = [], its = lineParts(g), shown = l.show !== false;
+  kids.push(tip(checkField("Show the lines", shown, (v) => edit(v ? "Show callout’s lines" : "Hide callout’s lines", (k) => { if (v) delete k.lines.show; else k.lines.show = false; })),
+    "Show the lines", "Off: only the mark where it starts and the frame are drawn, with nothing joining them but any fill between"));
+  if (!shown) return part("Lines", ...kids);
   kids.push(tip(pictureField("Lines", shape, [["straight", "Straight"], ["bent", "With a bend"], ["curved", "Curved"]].map(([value, name]) => ({ value, label: name, picture: () => flarePicture(value) })),
     (v) => edit("Callout’s lines", (k) => { k.lines.shape = v; })), "Lines", "Straight to the frame, with one corner on the way, or curved"));
   if (ok && b.over) kids.push(h("p", { class: "hint" }, "The two ends overlap, so the lines go straight along the outside of both."));
