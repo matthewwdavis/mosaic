@@ -69,7 +69,7 @@ export function drawn(e, lines, end, { open = false, hide = [] }) {
   return on.map(({ b }, i) => [b, i + 1 < on.length ? on[i + 1].a : { t: on[0].a.t + N, q: on[0].a.q }]).filter(([a, b]) => long(e, a.t, b.t) > TINY);
 }
 // A piece as path commands. nib: goes on this far along the line that meets it there, so the two turn the corner as one
-export function pieceWay(e, [a, b], lines = [], end = "to", nib = 0) {
+export function pieceWay(e, [a, b], lines = [], end = "to", nib = 0, go = geo.walk) {
   const all = nib ? places(lines, end) : [], along = (q) => {
     const k = all.indexOf(q);
     if (k < 0) return null;
@@ -78,18 +78,18 @@ export function pieceWay(e, [a, b], lines = [], end = "to", nib = 0) {
     return d > EPS ? [0, 1].map((i) => p[i] + ((n[i] - p[i]) * Math.min(nib, d)) / d) : null;
   };
   const [s, t] = [along(a.q), along(b.q)];
-  return [["M", ...(s || a.q.p)], ...(s ? [["L", ...a.q.p]] : []), ...geo.walk(e, a.q, b.q, true), ...(t ? [["L", ...t]] : [])];
+  return [["M", ...(s || a.q.p)], ...(s ? [["L", ...a.q.p]] : []), ...go(e, a.q, b.q, true), ...(t ? [["L", ...t]] : [])];
 }
 // The lines and an opened frame's pieces as few paths as can be: in along a line, round what it meets, and back out
-export function openWays(g, e, pieces) {
+export function openWays(g, e, pieces, go = geo.walk) {
   const [a, b] = g.lines, back = geo.back(b.from.p, b.way), out = [], from = (q) => pieces.find(([x]) => x.q === q), to = (q) => pieces.find(([, x]) => x.q === q);
   const first = from(a.to), last = to(b.to), one = Math.hypot(a.from.p[0] - b.from.p[0], a.from.p[1] - b.from.p[1]) < 0.02;
   const joined = first && first === last;
-  out.push([["M", ...a.from.p], ...a.way, ...(first ? geo.walk(e, first[0].q, first[1].q, true) : []), ...(joined ? [...back, ...(one ? [["Z"]] : [])] : [])]);
-  if (!joined) out.push(last ? [["M", ...last[0].q.p], ...geo.walk(e, last[0].q, last[1].q, true), ...back] : [["M", ...b.to.p], ...back]);
+  out.push([["M", ...a.from.p], ...a.way, ...(first ? go(e, first[0].q, first[1].q, true) : []), ...(joined ? [...back, ...(one ? [["Z"]] : [])] : [])]);
+  if (!joined) out.push(last ? [["M", ...last[0].q.p], ...go(e, last[0].q, last[1].q, true), ...back] : [["M", ...b.to.p], ...back]);
   // (from one point, one path through that, so its corner there is one)
-  if (!joined && one) out.splice(0, 2, [...(last ? [["M", ...last[0].q.p], ...geo.walk(e, last[0].q, last[1].q, true)] : [["M", ...b.to.p]]), ...back, ...out[0].slice(1)]);
-  return [...out, ...pieces.filter((p) => p !== first && p !== last).map((p) => pieceWay(e, p))].flat();
+  if (!joined && one) out.splice(0, 2, [...out[1], ...out[0].slice(1)]);
+  return [...out, ...pieces.filter((p) => p !== first && p !== last).map((p) => pieceWay(e, p, [], "to", 0, go))].flat();
 }
 // An outline as a shape (its frame, turn and corners), with only some of its pieces
 export function asPieces(shape, ways) {

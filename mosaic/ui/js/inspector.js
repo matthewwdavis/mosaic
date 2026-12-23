@@ -2044,7 +2044,7 @@ export function tip(el, name, desc) {
 }
 export function row(...children) { return h("div", { class: "row" }, ...children); }
 // A group's outline as a frame, as a shape's is before its turn: [x, y, width, height]
-const groupFrame = (g) => turnedFrame(g.items, groupTurn(g))?.frame || [0, 0, 0, 0];
+const groupFrame = (g) => turnedFrame([g], groupTurn(g))?.frame || [0, 0, 0, 0];
 // The turn from angle `from` to angle `to`, the short way round (-180 to 180 degrees)
 function turnFrom(from, to) { return ((((to - from) % 360) + 540) % 360) - 180; }
 const sameAngle = (a, b) => Math.abs(turnFrom(a, b)) < 1e-6;

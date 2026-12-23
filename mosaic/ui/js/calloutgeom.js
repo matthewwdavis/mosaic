@@ -445,9 +445,9 @@ export function areaPath(g, s, t, over = false) {
 }
 // The lines and the frame opened between them, as one path: in along one line, round the frame the far
 // way, and back out along the other
-export function openPath(g, t) {
+export function openPath(g, t, go = walk) {   // (go: walk, or round what's on the outline too: tabgeom.walkRound)
   const [a, b] = g.lines, one = len(sub(a.from.p, b.from.p)) < 0.02;
-  return [["M", ...a.from.p], ...a.way, ...walk(t, a.to, b.to, true), ...back(b.from.p, b.way), ...(one ? [["Z"]] : [])];
+  return [["M", ...a.from.p], ...a.way, ...go(t, a.to, b.to, true), ...back(b.from.p, b.way), ...(one ? [["Z"]] : [])];
 }
 // Points along path commands, for tests and hit tests
 export function samples(cmds, per = 12) {

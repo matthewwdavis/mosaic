@@ -30,6 +30,8 @@
 //   side    the frame's side the lines come to (so it only changes when another is clearly nearer)
 //   kept    the looks of objects not drawn now, by what they are
 //
+// Its frame can have title tabs (tabs.js), objects of the callout with a `tab` key of their own.
+//
 // A leader's `from` is what it points at (its line's first point, whose end mark is the line's own arrow_start; mark:
 // none, or an outline round an area or an object), and the rest of its key is (calloutlead.lead):
 //   to      where its label is. label: a text box of its own, one of its objects; else on: the object it goes to
@@ -57,6 +59,8 @@ import { lead, wordsEnd } from "./calloutlead.js";
 import { stretchOf } from "./calloutbrace.js";
 import * as cut from "./calloutcut.js";
 import { bracesOf, bracketLook, bracketState, drawBracket, newBracket, settleBracket, wearBracket } from "./calloutbracket.js";
+import { layTabs, onOne, plainTab, stowTabs, tabsOf } from "./tabs.js";
+import * as tg from "./tabgeom.js";
 
 export const KINDS = [["flare", "Flaring lines to a frame"], ["zoombox", "Zoom box and lines"], ["zoomcircle", "Zoom circle and lines"], ["leader", "Leader line to a label"], ["bracket", "Bracket or brace"]];
 export const isZoom = (kind) => kind === "zoombox" || kind === "zoomcircle";
@@ -339,10 +343,20 @@ export const mayCopy = ({ to }) => !to.on.length || !!to.hand;
 // An outline as a shape with the parts of it that aren't left out: all of it (as `shape` is), some as a path, or null.
 // look: its line's, for how it meets the lines it's joined to
 function cutShape(shape, e, lines, end, { open, hide }, look = null) {
-  const left = open || hide?.length ? cut.drawn(e, lines, end, { open, hide }) : null, st = look?.stroke;
+  const left = open || hide?.length ? cut.drawn(e, lines, end, { open, hide }) : null;
   if (!left) return shape;
-  const nib = st && (st.dash || "solid") === "solid" && !((st.cap || "flat") === "round" && (st.join || "round") === "round") ? 2 * (st.width || 1) : 0;
-  return left.length ? cut.asPieces(shape, left.map((p) => cut.pieceWay(e, p, lines, end, nib))) : null;
+  return left.length ? cut.asPieces(shape, left.map((p) => cut.pieceWay(e, p, lines, end, nibOf(look)))) : null;
+}
+const nibOf = (look) => { const st = look?.stroke; return st && (st.dash || "solid") === "solid" && !((st.cap || "flat") === "round" && (st.join || "round") === "round") ? 2 * (st.width || 1) : 0; };
+// A frame's outline, or an opened one's with its lines, with the title tabs that join it (ways: tabs.layTabs), as one path
+// of lines: what it's fused with joins it as lines do, so the lines between the tabs and the frame's inside stay.
+// drawn: the lines, for an opened frame
+function withTabs(to, e, ways, { drawn = null, lines = [], look = null, radius = 0 }) {
+  const used = new Set(), go = (x, a, b, clockwise) => (clockwise ? tg.walkRound(x, a, b, ways, used) : geo.walk(x, a, b, clockwise));
+  const left = drawn || to.hide?.length ? cut.drawn(e, lines, "to", { open: !!drawn, hide: to.hide || [] }) : null;
+  const rim = drawn ? (to.hide?.length ? cut.openWays(drawn, e, left || [], go) : geo.openPath(drawn, e, go)) : left?.flatMap((p) => cut.pieceWay(e, p, lines, "to", nibOf(look), go));
+  const all = rim ? [...rim, ...tg.between(e, ways, used, left || undefined).flat()] : tg.outline(e, ways).flat(), starts = all.flatMap(([op], i) => (op === "M" ? [i] : []));
+  return starts.flatMap((at, k) => tg.unclosed(all.slice(at, starts[k + 1]), radius ? 0 : 0.02));
 }
 // The source's outline as its own sides are on the page (calloutcut.sidesOn), and what's left out of that by the page's
 export function markCut(from, find, end) {
@@ -508,8 +522,10 @@ function adoptEdits(c, parts, empty) {
 // where it's an object beside it. Gives {fill: the frame's fill, if it has one, to go in it or beside it;
 // under: the panels that has to be under}
 function draw(g, find, beside, words) {
+  const flat = isLeader(g) || (isBracket(g) && g.callout.bracket.go !== "flare");
+  stowTabs(g, !flat && g.callout.to.show !== false);
   if (isLeader(g)) return drawLeader(g, find, words);
-  if (isBracket(g) && g.callout.bracket.go !== "flare") return drawBracket(g, find, words);
+  if (flat) return drawBracket(g, find, words);
   if (isBracket(g)) settleBracket(g, find, words);
   const c = g.callout, { from, to } = c, parts = new Map();
   for (const [it] of listed(g.items)) if (it.part) parts.set(it.part, it);
@@ -559,23 +575,28 @@ function draw(g, find, beside, words) {
     if (!it.outline) delete it.outline;
     return it;
   };
-  const flat = { geom: "custom", rot: 0, flip_h: false, flip_v: false };
+  const free = { geom: "custom", rot: 0, flip_h: false, flip_v: false };
   const ways = b.ok ? b.lines.map(linePoints) : [], drawn = b.ok ? { ...b, lines: b.lines.map((l, i) => ({ ...l, way: ways[i].way })) } : null;
   if (b.ok && c.area.show !== false && !b.one) {
     // (from two ticks, the lines go on along them: so does the fill between)
     const from1 = from.at ? [] : from.on.map(find).filter(Boolean), ticks = from1.length === 2 && from1.every((it) => it.type === "line" && it.points.length === 2) && !(from.gap > 0);
     const path = geo.areaPath(drawn, s, t, ticks);
-    if (path.length) fadeAlong(c.area, part("area", "shape", { ...flat, ...asPath(path, { fill: true, stroke: false }) }, { fill: FADE }), b.m);
+    if (path.length) fadeAlong(c.area, part("area", "shape", { ...free, ...asPath(path, { fill: true, stroke: false }) }, { fill: FADE }), b.m);
   }
   if (c.area.show !== false && !used.has("area")) kept.area ||= parts.has("area") ? looks(parts.get("area")) : { fill: clone(FADE) };   // (for when there's room for it)
   if (copied) used.set("copy", Object.assign(enlarged(copied, parts.get("copy"), from, to, seen), { id: parts.get("copy")?.id || `${g.id}-copy` }));
   else if (to.copy && mayCopy(c) && parts.has("copy")) used.set("copy", Object.assign(parts.get("copy"), { frame: [...to.frame] }));   // (its picture has gone: as it was)
   if (to.show !== false && to.fill) part("fill", "shape", { ...frameShape(to), stroke: null }, { fill: { color: "#ffffff", opacity: 1 } });
   const joined = [], over = [], under = [];
+  // Its title tabs, on the frame wherever that is now
+  const rim = targetEnd(to), edgeLook = opened ? line : frameLook || line, tabs = to.show !== false && tabsOf(g).length ? layTabs(g, rim, { line: onShape(edgeLook), fill: used.get("fill")?.fill || null, was: g.tabs?.seen }) : null;
+  if (tabs) (g.tabs ||= {}).seen = { line: clone(onShape(edgeLook)), ...(used.has("fill") ? { fill: clone(used.get("fill").fill) } : {}) };
+  else if (g.tabs) { delete g.tabs.seen; if (!Object.keys(g.tabs).length) delete g.tabs; }
   if (opened) {
-    joined.push(part("open", "shape", { ...flat, ...asPath(to.hide?.length ? cut.openWays(drawn, t, cut.drawn(t, b.lines, "to", { open: true, hide: to.hide }) || []) : geo.openPath(drawn, t)), ...(radius ? { round_joins: radius } : {}) }, line));
+    joined.push(part("open", "shape", { ...free, ...(tabs?.ways.length ? onOne(withTabs(to, t, tabs.ways, { drawn, lines: b.lines, radius }))
+      : asPath(to.hide?.length ? cut.openWays(drawn, t, cut.drawn(t, b.lines, "to", { open: true, hide: to.hide }) || []) : geo.openPath(drawn, t))), ...(radius ? { round_joins: radius } : {}) }, line));
   } else {
-    const shape = to.show === false ? null : cutShape(frameShape(to), targetEnd(to), b.ok && !braces?.at.to ? b.lines : [], "to", { open: false, hide: to.hide }, frameLook || line);
+    const lines = b.ok && !braces?.at.to ? b.lines : [], shape = to.show === false ? null : tabs?.ways.length ? { ...free, rot: to.rot || 0, ...onOne(withTabs(to, rim, tabs.ways, { lines, look: edgeLook }), frameShape(to)) } : cutShape(frameShape(to), rim, lines, "to", { open: false, hide: to.hide }, edgeLook);
     if (shape) joined.push(part("frame", "shape", shape, onShape(line)));
     for (const k of b.ok ? (b.one ? [0] : [0, 1]) : []) {
       joined.push(part(`line${k + 1}`, "line", { points: ways[k].points.map((p) => p.map(round)), ...(ways[k].curve ? { curve: ways[k].curve } : {}) }, onLine(line)));
@@ -596,13 +617,13 @@ function draw(g, find, beside, words) {
   if (opened) for (const k of ["line1", "line2", ...(own ? [] : ["frame"])]) delete kept[k];   // (closed again, they have the look it has then)
   if (used.has("fill")) kept.fill = looks(used.get("fill"));
   // (anything the user put in the callout stays, on top)
-  const extra = g.items.filter((it) => !it.part && it !== join), inside = join.items.filter((it) => !it.part);
+  const extra = g.items.filter((it) => !it.part && !it.tab && it !== join), inside = join.items.filter((it) => !it.part);
   join.items = [...joined, ...inside];
   if (!join.items.length) kept.join = Object.fromEntries(["fuse", "fuse_round", "fuse_colors"].filter((k) => join[k] !== undefined).map((k) => [k, join[k]]));
   if (!Object.keys(kept).length) delete c.kept;
   const label = braces ? braces.label(words) : null;
   if (label) delete kept.label;
-  g.items = [used.get("area"), used.get("copy"), ...under, join.items.length ? join : null, ...over, label, ...extra].filter(Boolean);
+  g.items = [used.get("area"), used.get("copy"), ...under, ...(tabs?.joined || []), join.items.length ? join : null, ...over, ...(tabs?.own || []), label, ...extra].filter(Boolean);
   return { fill: used.get("fill") || null, under: framed.map((it) => it.id) };
 }
 
@@ -814,7 +835,7 @@ export function placeCallout(list, g) {
 // The plain objects a callout is, to take its place: its lines and frame stay one fused group, so they
 // look the same. `list`: the list it's in (its frame's fill, if that's beside it, becomes an object there)
 export function dissolve(g, list) {
-  const plain = (it) => { for (const k of ["part", "callout_of"]) delete it[k]; if (it.type === "group") it.items.forEach(plain); return it; };
+  const plain = (it) => { for (const k of ["part", "callout_of"]) delete it[k]; if (it.tab) plainTab(it); if (it.type === "group") it.items.forEach(plain); return it; };
   const beside = list.find((it) => it.callout_of === g.id);
   if (beside) delete plain(beside).locked;
   // (a bracket and its line look the same by themselves, unless what's round them, or shows through them, makes them one)

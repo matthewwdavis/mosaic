@@ -187,8 +187,11 @@ export function itemCorners(it) {
   const [, , w, h] = it.frame;
   return [[0, 0], [w, 0], [w, h], [0, h]].map(([x, y]) => apply(m, x, y));
 }
+// The frame of a group that's a frame with title tabs (tabs.js), or null: its box, handles and size are that frame's
+export const tabBase = (g) => (g?.tabs && !g.callout && g.items?.find((it) => it.part === "base")) || null;
 function groupBBoxCorners(g) {
-  const b = itemsBBox(g.items);
+  const base = tabBase(g), b = base ? null : itemsBBox(g.items);
+  if (base) return itemCorners(base);
   return b ? [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]] : [[0, 0], [0, 0], [0, 0], [0, 0]];
 }
 export function itemBBox(it) {

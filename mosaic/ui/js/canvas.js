@@ -23,8 +23,9 @@ import { SUBSCRIPT, SUPERSCRIPT, canonical, caretElement, fillEditor, lookAt, pl
 import {
   PX_PER_PT, announce, apply, clamp, clone, describeItem, distToSegment, edgeReach, emptyShape, frameMatrix, h, hitItem, invert, isMac,
   itemBBox, itemLabel, itemCorners, itemsBBox, keepFieldKeys, lengthText, lineMidpoints, lineSamples, mul, nearestStretch,
-  fmt, pointInPoly, rotate, roundStep, s, shapeCatalog, svgMatrix, translate, uid,
+  fmt, pointInPoly, rotate, roundStep, s, shapeCatalog, svgMatrix, tabBase, translate, uid,
 } from "./util.js";
+import { followTabs, mirrorTabs, remapTabs, scaleRows, scaleTab } from "./tabs.js";
 
 // The zoom's limits: 5% to 4000% (the top raised from 3200% on 27 Nov 2026)
 export const ZOOM_MIN = 0.05, ZOOM_MAX = 40;
@@ -2654,6 +2655,7 @@ export const canvas = {
     followLifted(items, doc.assets);      // text lifted out of a plot goes with its picture (liftedtext.js)
     followScaleBars(items, doc.assets);   // scale bars keep their length and place on their pictures
     syncLabels(items);                    // brackets' labels as their letters; quick-sets changed by hand let go
+    followTabs(items);                    // title tabs go with their frames, as big as their words (tabs.js)
     followLabels(items);                  // panel labels go with their panels
     followCallouts(items, (id) => this.els.get(id)?.words);   // callouts go from their source to round their panels (callout.js)
     for (const p of doc.pages) if (p.items !== items && calloutsIn(p.items).some((g) => g.callout.moved)) followCallouts(p.items);   // (a page moved while it wasn't shown)
@@ -3876,7 +3878,7 @@ export function turnedFrame(items, rot = 0, edges = true) {
     const back = rotate(-rot), ids = idsWithin(items);
     const add = (it) => {
       if (it.hidden) return;
-      if (it.type === "group") { it.items.forEach(add); return; }
+      if (it.type === "group") { const base = tabBase(it); (base ? [base] : it.items).forEach(add); return; }
       const pad = edges && it.type === "line" && it.stroke ? (it.stroke.width || 1) / 2 : 0;
       for (const q of it.geom === "region" ? areaPoints(it, ids) : itemCorners(it)) {
         const [x, y] = apply(back, ...q), at = [x - pad, y - pad, x + pad, y + pad];
@@ -3958,6 +3960,7 @@ function turnBracket(it, quarters, turn) {
 export function flipItem(it, axis, at) {
   if (it.type === "group") {
     if (it.callout) carryCallout(it, (f) => flipItem(f, axis, at), { mirror: axis });
+    if (it.tabs) mirrorTabs(it, axis);
     it.items.forEach((k) => flipItem(k, axis, at));
     if (it.rot) it.rot = turnedBy(-it.rot, 0);
     if (it.pivot) it.pivot = it.pivot.map((v, i) => (i === axis ? 1 - v : v));   // (it mirrors with what it's on)
@@ -4029,7 +4032,7 @@ export function scaleItem(it, sx, sy, [fx, fy]) {
 function scaleAbout(it, sx, sy, ax, ay) {
   if (it.type === "group") {
     if (it.callout) carryCallout(it, (f) => scaleAbout(f, sx, sy, ax, ay), { stretch: [sx, sy] });
-    it.items.forEach((k) => scaleAbout(k, sx, sy, ax, ay));
+    it.items.forEach((k) => { if (!k.tab) scaleAbout(k, sx, sy, ax, ay); });   // (a title tab is as big as its words)
     if (it.grid?.origin) it.grid.origin = [ax + (it.grid.origin[0] - ax) * sx, ay + (it.grid.origin[1] - ay) * sy];
     if (it.grid?.gap) it.grid.gap = [it.grid.gap[0] * sx, it.grid.gap[1] * sy];
   } else if (it.type === "line") it.points = it.points.map(([x, y]) => [ax + (x - ax) * sx, ay + (y - ay) * sy]);
@@ -4046,7 +4049,7 @@ export function shapeBox(items) {
   let b = null;
   const add = (it) => {
     if (it.hidden) return;
-    if (it.type === "group") { it.items.forEach(add); return; }
+    if (it.type === "group") { const base = tabBase(it); (base ? [base] : it.items).forEach(add); return; }
     for (const [x, y] of itemCorners(it)) b = b ? [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)] : [x, y, x, y];
   };
   items.forEach(add);
@@ -4097,8 +4100,10 @@ export function scaleLooks(it, k) {
     if (it.callout?.lines.stub) it.callout.lines.stub = by(it.callout.lines.stub);
     for (const key of ["depth", "gap", "curve"]) if (it.callout?.bracket?.[key]) it.callout.bracket[key] = by(it.callout.bracket[key]);
     if (it.callout?.label?.off) it.callout.label.off = it.callout.label.off.map(by);
+    if (it.tabs) scaleRows(it.tabs, by);
     return;
   }
+  if (it.tab) { scaleTab(it.tab, by); it.frame = [it.frame[0], it.frame[1], it.frame[2] * k, it.frame[3] * k]; }
   const times = (o, key) => { if (o && typeof o[key] === "number") o[key] = by(o[key]); };
   times(it, "round_joins");
   for (const part of ["stroke", "outline", "border"]) if (it[part]?.width) it[part] = { ...it[part], width: by(it[part].width) };
@@ -4159,6 +4164,7 @@ export function copyItems(items) {
     remap(it.attach, "to");   // a label copied with its panel goes with the copy
     remap(it, "callout_of");   // a callout goes from the copy of what it starts from to those of its panels
     for (const end of it.callout ? [it.callout.from, it.callout.to] : []) end.on = end.on.map((id) => ids.get(id) || id);
+    remapTabs(it, ids);
   });
   walk(copies);
   remapCopies(copies, ids, store.doc);   // text lifted out of plots (liftedtext.js)
