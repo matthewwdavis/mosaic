@@ -14,6 +14,7 @@ import { announce, itemBBox, itemCorners, s } from "./util.js";
 
 const LEVEL = 4;                 // a stretch drawn this near level or upright is (degrees)
 const LINE = 8, CORNER = 6;      // an end dragged this near its line stays on it, and this near a place goes there, CSS px
+const TICK = 9, ACROSS = 44;     // a place this near a plot's tick goes to it, and this far off it past its end (its numbers are between), CSS px
 const DEEPER = 6;                // the tip dragged this far across makes the bracket deeper, CSS px
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1], sub = (a, b) => [a[0] - b[0], a[1] - b[1]], add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k];
 const share = (v) => Math.round(v * 1e5) / 1e5;
@@ -21,12 +22,32 @@ const find = (id) => store.item(id);
 const holds = (it) => it.type === "picture" || it.type === "symbol";
 
 export const spanTool = {
+  // A place on what a bracket spans: on what's near (canvas.snapPoint), and on a plot's tick marks beside its axes, along
+  // which the bracket goes. flat: 0 for a stretch that's level, 1 upright (null: it isn't known yet)
+  spanSnap(p, targets, e, flat = null) {
+    const q = this.snapPoint(p, targets, e), t = this.snapEnabled(e) ? this.tickNear(p, flat) : null;
+    if (!t || (q[t.axis] !== p[t.axis] && Math.abs(q[t.axis] - p[t.axis]) < Math.abs(t.v - p[t.axis]))) return q;
+    const across = 1 - t.axis, end = t.outer !== null && Math.abs(p[across] - t.outer) * this.k < LINE;
+    q[t.axis] = t.v;
+    if (end) q[across] = t.outer;
+    this.snapGuides = [...this.snapGuides.filter((g) => g.axis !== t.axis && !(end && g.axis === across)), { axis: t.axis, v: t.v, from: Math.min(t.span[0], q[across]), to: Math.max(t.span[1], q[across]) }];
+    return q;
+  },
+  tickNear(p, flat = null) {
+    let best = null;
+    for (const it of new Set([...store.scopeItems(), ...store.items()])) for (const t of it.hidden ? [] : this.plotSnaps(it, true)) {
+      const along = Math.abs(p[t.axis] - t.v) * this.k, off = Math.max(t.span[0] - p[1 - t.axis], p[1 - t.axis] - t.span[1], 0) * this.k;
+      if ((flat !== null && t.axis !== flat) || along > TICK || off > ACROSS) continue;
+      if (!best || off < best.off - 1 || (off < best.off + 1 && along < best.along)) best = { ...t, along, off };
+    }
+    return best;
+  },
   // Where a drag's other end is: from `start`, level or upright if it's nearly that or Shift is held, and on what's near
   spanEnd(start, p, targets, e) {
     const d = sub(p, start), long = Math.hypot(...d);
     if (long * this.k < 6) return p;
     const flat = Math.abs(d[1]) <= Math.abs(d[0]), off = (Math.atan2(Math.min(Math.abs(d[0]), Math.abs(d[1])), Math.max(Math.abs(d[0]), Math.abs(d[1]))) * 180) / Math.PI;
-    const level = e.shiftKey || (this.snapEnabled(e) && (off <= LEVEL || Math.min(Math.abs(d[0]), Math.abs(d[1])) * this.k < 4)), q = this.snapPoint(p, targets, e);
+    const level = e.shiftKey || (this.snapEnabled(e) && (off <= LEVEL || Math.min(Math.abs(d[0]), Math.abs(d[1])) * this.k < 4)), q = this.spanSnap(p, targets, e, level ? (flat ? 0 : 1) : null);
     return level ? (flat ? [q[0], start[1]] : [start[0], q[1]]) : q;
   },
   // What a drag along something spans, from p to q
@@ -72,6 +93,7 @@ export const spanTool = {
     return { at: add([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], n, far) };
   },
   drawSpan(o, op) {   // (while it's dragged)
+    this.drawSnapGuides(o);
     const [a, b] = [op.start, op.cur].map((v) => this.toScreen(...v));
     o.append(s("path", { class: "callout-area", d: `M${a[0]} ${a[1]}L${b[0]} ${b[1]}` }));
     for (const id of this.spanDragged(op).on) { const it = store.item(id); if (it) o.append(this.outline(itemCorners(it), "callout-end")); }
@@ -166,7 +188,7 @@ export const spanTool = {
       const b = itemBBox(it), near = 24 / this.k, side = 1 - flat;
       if (b[side] > other[side] + near || b[side + 2] < other[side] - near) continue;
       for (const v of [b[flat], b[flat + 2]]) put(flat ? [other[0], v] : [v, other[1]]);
-      for (const t of this.plotSnaps(it)) if (!!t.axis === !!flat) put(flat ? [other[0], t.v] : [t.v, other[1]]);
+      for (const t of [...this.plotSnaps(it), ...this.plotSnaps(it, true).filter((x) => x.span[0] - ACROSS / this.k < other[side] && other[side] < x.span[1] + ACROSS / this.k)]) if (!!t.axis === !!flat) put(flat ? [other[0], t.v] : [t.v, other[1]]);
     }
     return out;
   },

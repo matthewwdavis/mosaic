@@ -30,6 +30,9 @@ TOUCH = 0.01        # pt: a line this close to a crop's edge counts as inside it
 LONG = 0.15         # a plot's line at least this share of its width or height long is an axis or
 LONG_PT = 20.0      # frame line, and at least this many points (tick marks and legend keys are shorter)
 LIGHT = 0.8         # lines lighter than this (0 black, 1 white) are grid lines, not axes or frames
+TICK_PT = 12.0     # a tick mark is no longer than this, on an axis...
+BARE_TICK_PT = 4.5 # ...or than this where no axis line is drawn
+BARE_TICKS = 40    # (with no axis line)
 INK_PX = 8.0        # pixels per point when finding the ink...
 INK_MAX_PX = 16e6   # ...and at most this many pixels in all
 
@@ -92,10 +95,13 @@ def plot_lines(path: str, kind: str, page_index: int = 0) -> dict:
     and at least half as long as the longest that way (shorter ones are data: error bars, steps),
     and the sides of rectangles large both ways (panel borders, and panel backgrounds that
     aren't white), other than one over the whole page. A bar's outline is narrow, so it isn't
-    one. The ink is anything not white, a white background included, or None for a blank page."""
+    one. Ticks are its axes' tick marks, [axis, at, from, to, outer end]: short lines square to an
+    axis or frame line, two or more from the same side of it and as long as each other, or where
+    there's no such line three or more in a row (their outer end then isn't known, None).
+    The ink is anything not white, a white background included, or None for a blank page."""
     paints, (w, h) = _paints(path, kind, page_index)
     long_x, long_y = max(LONG * w, LONG_PT), max(LONG * h, LONG_PT)
-    found = []   # (axis, at, from, to, open line)
+    found, short = [], []   # (axis, at, from, to, open line)
     for p in paints:
         dark = p.width is not None and _lightness(p.stroke_colour) <= LIGHT
         if dark:
@@ -104,13 +110,44 @@ def plot_lines(path: str, kind: str, page_index: int = 0) -> dict:
                     found.append((1, (y0 + y1) / 2, min(x0, x1), max(x0, x1), True))
                 elif abs(x1 - x0) <= TOUCH and abs(y1 - y0) >= long_y:
                     found.append((0, (x0 + x1) / 2, min(y0, y1), max(y0, y1), True))
+                elif abs(y1 - y0) <= TOUCH < abs(x1 - x0) <= TICK_PT:
+                    short.append((1, (y0 + y1) / 2, min(x0, x1), max(x0, x1)))
+                elif abs(x1 - x0) <= TOUCH < abs(y1 - y0) <= TICK_PT:
+                    short.append((0, (x0 + x1) / 2, min(y0, y1), max(y0, y1)))
         if dark or (p.fill and _lightness(p.fill_colour) < 0.98):
             for x0, y0, x1, y1 in p.rects:
                 if x1 - x0 >= long_x and y1 - y0 >= long_y and not (x1 - x0 >= 0.99 * w and y1 - y0 >= 0.99 * h):
                     found += [(0, x0, y0, y1, False), (0, x1, y0, y1, False), (1, y0, x0, x1, False), (1, y1, x0, x1, False)]
     longest = [max((f[3] - f[2] for f in found if f[0] == k), default=0.0) for k in (0, 1)]
     kept = [f[:4] for f in found if not f[4] or f[3] - f[2] >= 0.5 * longest[f[0]]]
-    return {"lines": _merged(kept), "ink": _ink(path, kind, page_index, (w, h)), "size": [w, h]}
+    lines = _merged(kept)
+    return {"lines": lines, "ticks": _ticks(short, lines), "ink": _ink(path, kind, page_index, (w, h)), "size": [w, h]}
+
+
+def _ticks(short: list, lines: list) -> list:
+    """The tick marks among a plot's short lines (plot_lines)."""
+    rows: dict = {}
+    for axis, at, a, b in short:
+        rows.setdefault((axis, round(a, 1), round(b, 1)), {})[round(at, 2)] = (at, a, b)
+    out, bare = [], [[], []]
+    for (axis, _a, _b), row in rows.items():
+        marks = [row[k] for k in sorted(row)]
+        a, b = marks[0][1:]
+        # The axis line they stand on, at one of their ends (over the line's own thickness, or up to it)
+        on = [(abs(end - line[1]), outer) for end, outer in ((a, b), (b, a)) for line in lines
+              if line[0] != axis and abs(end - line[1]) <= 0.6 and line[2] - 0.6 <= marks[0][0] and marks[-1][0] <= line[3] + 0.6]
+        if on and len(marks) >= 2:
+            outer = min(on)[1]
+        elif len(marks) >= 3 and b - a <= BARE_TICK_PT and not any(line[0] != axis for line in lines):
+            outer = None
+        else:
+            continue
+        (bare[axis] if outer is None else out).extend(
+            [axis, round(at, 4), round(x, 4), round(y, 4), None if outer is None else round(outer, 4)] for at, x, y in marks)
+    for found in bare:   # (more than an axis has are its data)
+        if len(found) <= BARE_TICKS:
+            out += found
+    return sorted(out, key=lambda t: (t[0], t[1], t[2]))
 
 
 def _merged(found: list) -> list:

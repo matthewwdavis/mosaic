@@ -1,9 +1,9 @@
 // What the commands and the Callout panel do to callouts (methods of the app).
 import { rpc } from "./api.js";
-import { allRegions, canvas, detachRegion, findDeep, idsWithin } from "./canvas.js";
-import { PLAIN, areaAt, calloutState, copyable, dissolve, fitMargins, calloutsIn, isBracket, isCallout, isLeader, isThin, isZoom, joinOf, lookOf, marksFor, newCallout, ownMatrix, partOf, placeCallout, placeOnItem, plainLook, radiusOf, sourceEnd, wearLook } from "./callout.js";
-import { takeOver } from "./calloutadopt.js";
-import { asStretch, bracketPlaces, fromBracket, isBracketShape, letGo, letLabelGo, newBracket, newLabel, setGo, setTip, setWhere, toBracket } from "./calloutbracket.js";
+import { allLines, allRegions, canvas, detachRegion, findDeep, idsWithin } from "./canvas.js";
+import { PLAIN, areaAt, calloutState, copyable, dissolve, fitMargins, calloutsIn, followCallouts, isBracket, isCallout, isLeader, isThin, isZoom, joinOf, lookOf, marksFor, newCallout, ownMatrix, partOf, placeCallout, placeOnItem, plainLook, radiusOf, sourceEnd, wearLook, wordsOf } from "./callout.js";
+import { leaves, takeOver } from "./calloutadopt.js";
+import { asStretch, bracketPlaces, fromBracket, isBracketShape, letGo, letLabelGo, newBracket, newLabel, setGo, setTip, setWhere, toBracket, towardsIn } from "./calloutbracket.js";
 import { sideAt } from "./calloutbrace.js";
 import { fromLeader, labelAndTarget, labelAt, labelIn, labelOut, toLeader } from "./calloutleader.js";
 import { adoptCallouts, areaOf, calloutFromInset, insetsAmong, kindOf, whyNot } from "./calloutzoom.js";
@@ -119,10 +119,15 @@ export const calloutActions = {
     this.editCallout("Bracket goes to nothing", (k, it, doc) => { letGo(it, finder(doc)); });
     announce("The bracket stays where it is, and goes to nothing");
   },
+  // What it opens towards, words by themselves or in a box, as its label
+  bracketTakeLabel() {
+    this.editCallout("Make it the label", (k, it, doc) => { towardsIn(it, doc.pages[store.pageIndex].items, finder(doc)); });
+    announce("It’s the bracket’s label now, and goes with it");
+  },
   bracketLabel(on) {
     const g = this.calloutNow();
     if (!on) {   // (kept as an object if it has words)
-      const words = partOf(g, "label").text?.paragraphs?.some((p) => p.runs?.some((r) => r.t?.trim()));
+      const words = !!wordsOf(partOf(g, "label"));
       this.editCallout("No label", (k, it, doc) => {
         const items = doc.pages[store.pageIndex].items, label = letLabelGo(it, items), list = listOf(items, label);
         if (!words) list.splice(list.indexOf(label), 1);
@@ -165,7 +170,7 @@ export const calloutActions = {
     const sel = store.selected().filter((it) => !it.locked && !isCallout(it));
     if (!sel.length) return canvas.startCallout();
     if (insetsAmong(store.items(), new Set(sel.map((it) => it.id))).length) return this.zoomToCallout();
-    const taken = this.takeOver(sel);
+    const taken = await this.takeOver(sel);
     if (taken) return taken;
     if (sel.length === 1) return canvas.startCallout("point", { on: [sel[0].id] });
     // Text and one other thing: a leader from that to the text
@@ -182,21 +187,18 @@ export const calloutActions = {
   },
   // Callouts drawn by hand among objects, each as one live callout in the same place that looks the same;
   // null if there's none
-  takeOver(sel) {
+  async takeOver(sel) {
     const ids = new Set(sel.map((it) => it.id)), words = (id) => canvas.els.get(id)?.words, found = adoptCallouts(store.items(), ids, words);
     if (!found.length) return null;
     // (a bracket chosen with something it isn't on or its label: a callout from it to that)
     const spans = new Set(found.flatMap((f) => [...f.uses, ...f.spec.from.on, ...(f.spec.to.on || [])]));
     if (found.every((f) => f.bracket) && sel.some(isBracketShape) && !sel.every((it) => isBracketShape(it) || [...idsWithin([it])].some((id) => spans.has(id)))) return null;
-    const scope = [...store.scope];
-    let got = null;
+    const scope = [...store.scope], page = store.items(), was = JSON.stringify(page), items = clone(page), got = takeOver(items, adoptCallouts(items, ids, words));
+    followCallouts(items, words);
+    const filled = await this.carryFills(page, items, got.gone, got.made);
+    if (JSON.stringify(store.items()) !== was) return announce("It changed meanwhile: try again");
     inspector.toCallout = true;
-    store.update("Make callout", (doc) => {
-      const items = doc.pages[store.pageIndex].items;
-      got = takeOver(items, adoptCallouts(items, ids, words));
-      // An area fill that followed one of the lines keeps its area
-      for (const it of allRegions(items)) if ((it.region?.items || []).some((id) => got.gone.has(id))) detachRegion(it, canvas.els.get(it.id)?.regionPath);
-    });
+    store.update("Make callout", (doc) => { const now = doc.pages[store.pageIndex].items; filled(items); now.splice(0, now.length, ...items); });
     const { made } = got, gone = new Set(found.flatMap((f) => [...f.uses])), here = new Set(store.scopeItems().map((it) => it.id));
     if (made.every((g) => here.has(g.id))) store.select(made.map((g) => g.id));
     else { store.setScope(scope); store.select(store.scopeItems().filter((it) => made.some((g) => idsWithin([it]).has(g.id))).map((it) => it.id)); }
@@ -206,6 +208,18 @@ export const calloutActions = {
       : made.length === 1 ? `${plural(gone.size, "object")} drawn by hand ${gone.size === 1 ? "is" : "are"} one callout now, which follows what it joins`
       : `${made.length} callouts, from ${plural(gone.size, "object")} drawn by hand`);
     return made.map((g) => g.id);
+  },
+
+  // Area fills that followed objects now gone follow what took their place (groups: callouts, or what one became), if
+  // that encloses the same area; else they keep it as an ordinary shape. Gives what does that to a page's objects
+  async carryFills(before, after, gone, groups) {
+    const now = new Map();
+    for (const it of allRegions(after)) {
+      if (!(it.region?.items || []).some((id) => gone.has(id))) continue;
+      const stay = it.region.items.filter((id) => !gone.has(id)).map((id) => findDeep(after, id)).filter(Boolean), lines = groups.flatMap((g) => leaves(g.type === "group" ? g.items : [g]).map(({ it: x }) => x)).filter((x) => x.stroke);
+      try { now.set(it.id, await rpc("region_carry", it.region, before, [...stay, ...lines.filter((x) => !stay.includes(x))])); } catch (err) { console.error(err); }
+    }
+    return (items) => { for (const it of allRegions(items)) if ((it.region?.items || []).some((id) => gone.has(id))) { if (now.get(it.id)) it.region = now.get(it.id); else detachRegion(it, canvas.els.get(it.id)?.regionPath); } };
   },
 
   // Convert to Callout: the Zoom insets among what's selected, each as a zoom callout that looks the same and shows
@@ -313,6 +327,22 @@ export const calloutActions = {
     if (on) announce(store.item(g.id)?.callout?.to.copy ? "The frame shows the area enlarged, and follows it" : "It shows an area of one picture");
   },
   panelUnits() { return inspector.units(); },
+  // Whether a callout lies over what it starts from: "over", "under" or "between" several; null where that can't be
+  // said (nothing on the page, or one of them is in a group the other isn't in)
+  calloutOver(g) {
+    const place = stackOf(store.items(), g);
+    return place && (place.at > place.top ? "over" : place.at < place.low ? "under" : "between");
+  },
+  calloutStack(over) {
+    const g = this.calloutNow();
+    store.update(over ? "Callout in front" : "Callout behind", (doc) => {
+      const items = doc.pages[store.pageIndex].items, it = findDeep(items, g.id), { list, low, top, at } = stackOf(items, it);
+      if (over ? at > top : at < low) return;
+      list.splice(at, 1);
+      list.splice(over ? top : low, 0, it);   // (what was over it has moved down one)
+    });
+    announce(over ? "The callout is in front of what it starts from" : "The callout is behind what it starts from");
+  },
   // Where on its object it starts: a point, a box or a circle round where it starts now, or all of it
   calloutFrom(how) {
     const g = this.calloutNow(), c = g.callout, on = store.item(c.from.on[0]), { end } = calloutState(g, (id) => store.item(id));
@@ -359,15 +389,20 @@ export const calloutActions = {
   // Make permanent on a callout: its lines and frame as ordinary objects, the callout apart
   async settleCallout(g) {
     const join = joinOf(g), out = join && join.items.length > 1 && join.fuse ? await rpc("fuse_permanent", { ...clone(join), part: undefined }, []) : null;
+    const page = store.items(), gone = out ? idsWithin([join]) : new Set();
+    if (out) {
+      const walk = (x) => { delete x.part; x.id = uid("it"); if (x.type === "group") x.items.forEach(walk); };
+      walk(out);
+    }
+    const filled = await this.carryFills(page, page, gone, out ? [out] : []);
     if (findDeep(store.items(), g.id) !== g) return announce("It changed meanwhile: try again");
     let made = [];
     store.update("Make permanent", (doc) => {
       const items = doc.pages[store.pageIndex].items, list = listOf(items, findDeep(items, g.id)), it = findDeep(items, g.id);
+      filled(items);
       if (out) {
-        const walk = (x) => { delete x.part; x.id = x.id && x.type === "group" ? x.id : uid("it"); if (x.type === "group") x.items.forEach(walk); };
-        walk(out);
-        out.id = uid("it");
         it.items = it.items.map((k) => (k.part === "join" ? out : k));
+        for (const l of allLines(items)) for (const k of ["start_link", "end_link"]) if (l[k] && gone.has(l[k].item)) l[k] = { ...l[k], item: out.id };
       }
       made = dissolve(it, list).out;
     });
@@ -381,6 +416,12 @@ export const calloutActions = {
   },
 };
 
+// Where a callout is in its list, and what it starts from: {list, at, low, top}
+function stackOf(items, g) {
+  const list = listOf(items, g), holds = (it, id) => it.id === id || (it.type === "group" && it.items.some((k) => holds(k, id)));
+  const on = list ? g.callout.from.on.filter((id) => findDeep(items, id)).map((id) => list.findIndex((it) => it !== g && holds(it, id))) : [];
+  return !on.length || on.includes(-1) ? null : { list, at: list.indexOf(g), low: Math.min(...on), top: Math.max(...on) };
+}
 const finder = (doc) => { const items = doc.pages[store.pageIndex].items; return (id) => findDeep(items, id); };
 // A new bracket for the tool: from what it spans, to what it goes to, or towards a place clicked (at), with a label there
 // if the last had one

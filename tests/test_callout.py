@@ -444,6 +444,9 @@ def test_make_callout_takes_over_arrows_drawn_by_hand(tmp_path):
                         ("an elbow with a dot", "bent"), ("an arrow with its head at its other end", "straight")):
         [m] = by[name]["made"]
         assert m["from"]["on"] == ["plant"] and m["to"]["on"] == ["t"] and m["lines"]["shape"] == shape and m["parts"] == ["line1"] and by[name]["gone"] == ["x"], (name, m)
+    for name in ("an arrow from words and their box in a group", "an arrow from a box with words of its own"):
+        [m] = by[name]["made"]
+        assert m["from"]["on"] == ["plant"] and m["to"]["on"] == ["t"], (name, m)
     [m] = by["an arrow between nothing"]["made"]
     assert m["from"]["on"] == [] and not m["to"].get("on")
 
@@ -463,12 +466,12 @@ def test_make_callout_takes_over_brackets_drawn_by_hand(tmp_path):
     for name, on in (("a square bracket beside rows", ["r0", "r1", "r2"]), ("a left bracket", ["r0", "r1"]), ("a brace turned under them, cased", ["r2"]), ("a dashed one at an angle, by itself", [])):
         assert by[name]["made"][0]["from"]["on"] == on, (name, by[name]["made"])
     assert by["a brace and its words"]["made"][0]["parts"] == ["brace1", "label"]
-    # (the line from it is its own, and starts from its tip; words in a box stay in that)
+    # (the line from it is its own, and starts from its tip; words and the box they're in are one label)
     [m] = by["a bracket, the line from its middle and its words"]["made"]
     assert m["parts"] == ["join", "label"] and by["a bracket, the line from its middle and its words"]["gone"] == ["l"] and m["from"]["on"] == ["r0", "r1", "r2"]
-    [m] = by["a brace and words in a box"]["made"]
-    assert m["parts"] == ["brace1"] and m["to"]["on"] == ["b"]
-    assert by["a brace, a box and its words"]["made"][0]["parts"] == ["brace1"]
+    for name in ("a brace and words in a box", "a brace, a box and its words", "a brace and a box with words of its own"):
+        [m] = by[name]["made"]
+        assert m["parts"] == ["brace1", "label"] and not m["to"].get("on"), (name, m)
 
 
 def test_a_zoom_inset_converted_looks_the_same(tmp_path):

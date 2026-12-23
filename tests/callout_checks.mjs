@@ -424,6 +424,7 @@ if (mode === "arrows" || mode === "hand") {
     take("a bracket, the line from its middle and its words", [...rows(), hand("x", "rightBracket", [114, 20, 4, 110], { adj: { adj: 0 } }), line("l", [[118.4, 76], [150, 90]]), words("t", 141, 82, "Clone", { frame: [141, 82, 60, 16] })], ["x", "l", "t"]);
     take("a brace and words in a box", [...rows(), hand("x", "rightBrace", [113, 20, 7, 110]), { id: "b", type: "group", name: "", items: [shape("bx", "rect", [126, 62, 50, 26], { fill: plain("#eeeeee") }), words("t", 121, 67, "Clone")] }], ["x", "b"]);
     take("a brace, a box and its words", [...rows(), hand("x", "rightBrace", [113, 20, 7, 110]), shape("bx", "rect", [126, 62, 50, 26], { fill: plain("#eeeeee") }), words("t", 121, 67, "Clone")], ["x", "bx", "t"]);
+    take("a brace and a box with words of its own", [...rows(), hand("x", "rightBrace", [113, 20, 7, 110]), { ...shape("bx", "rect", [126, 62, 50, 26], { fill: plain("#eeeeee") }), text: words("t", 0, 0, "Clone").text }], ["x", "bx"]);
     take("a significance bracket", [...rows(), { id: "x", type: "bracket", frame: [30, 4, 60, 12], rot: 0, stroke: stroke(0.75), label: "***", size: 8, font: "Helvetica" }], ["x"]);
     process.stdout.write(JSON.stringify(out));
     process.exit(0);
@@ -431,6 +432,8 @@ if (mode === "arrows" || mode === "hand") {
   take("a curve from words to a drawing", [plant(), words("t", 118, 58, "Graft union"), arc("x", [84, 70, 150, 100], 0, 185, 235)], ["x"]);
   take("an ellipse's curve, turned and mirrored", [plant({ frame: [20, 100, 66, 80] }), words("t", 112, 126, "Scion"), arc("x", [84, 78, 90, 50], 25, 200, 280, { flip_v: true })], ["x"]);
   take("a straight arrow from words", [plant(), words("t", 160, 60, "Node"), line("x", [[84, 120], [168, 74]], { arrow_start: { type: "triangle", w: "sm", len: "sm" } })], ["x"]);
+  take("an arrow from words and their box in a group", [plant(), { id: "t", type: "group", name: "", items: [shape("bx", "rect", [160, 58, 46, 22], { fill: plain("#eeeeee"), stroke: stroke(0.75) }), words("w", 166, 61, "Node")] }, line("x", [[84, 120], [158, 74]], { arrow_start: { type: "triangle", w: "sm", len: "sm" } })], ["x"]);
+  take("an arrow from a box with words of its own", [plant(), { ...shape("t", "rect", [160, 58, 46, 22], { fill: plain("#eeeeee"), stroke: stroke(0.75) }), text: words("w", 0, 0, "Node").text }, line("x", [[84, 120], [158, 74]], { arrow_start: { type: "triangle", w: "sm", len: "sm" } })], ["x"]);
   take("an elbow with a dot", [plant(), words("t", 160, 60, "Bud"), line("x", [[80, 128], [120, 68], [168, 68]], { arrow_start: { type: "oval", w: "med", len: "med" } })], ["x"]);
   take("an arrow with its head at its other end", [plant(), words("t", 160, 60, "Leaf"), line("x", [[168, 68], [80, 120]], { arrow_end: { type: "stealth", w: "med", len: "med" } })], ["x"]);
   take("an arrow between nothing", [arc("x", [84, 70, 150, 100], 0, 200, 280)], ["x"]);

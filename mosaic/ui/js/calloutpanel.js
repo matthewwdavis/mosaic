@@ -10,7 +10,7 @@ import { isArea } from "./callouttool.js";
 import { areaName } from "./calloutzoom.js";
 import { ROUND_MAX, ROUND_START } from "./fuse.js";
 import { DASHES, HEADS, SIZES, button, checkField, colorField, inspector, numField, pictureField, row, section, selectField, tip } from "./inspector.js";
-import { bracePicture, dashPicture, fillPicture, framePicture, flarePicture, headPicture, leaderPicture, zoomKindPicture, zoomShapePicture } from "./pictures.js";
+import { bracePicture, capPicture, dashPicture, fillPicture, framePicture, flarePicture, headPicture, joinPicture, leaderPicture, zoomKindPicture, zoomShapePicture } from "./pictures.js";
 import { store } from "./store.js";
 import { linked } from "./swatches.js";
 import { clone, fmt, h, itemLabel, luminance, parseHex } from "./util.js";
@@ -86,6 +86,7 @@ function from(app, g, { end, missing }, edit) {
   }
   const marks = marksFor(end, kind), gap = tip(numField(one1 ? "Gap at the point" : "Gap", f.gap || 0, "pt", (v) => edit("Callout’s gap", (k) => { if (v > 0) k.from.gap = v; else delete k.from.gap; }), { min: 0, step: 0.5 }),
     one1 ? "Gap at the point" : "Gap", one1 ? "Space left between what it points at and the line’s end" : "Space left between what it starts from and the lines");
+  const stacked = one1 ? null : stackField(app, g);
   if (marks.length < 2) kids.push(gap);
   else kids.push(row(tip(selectField("Mark", f.mark || "none", marks.map((m) => [m, MARKS[m]]), (v) => edit("Callout’s mark", (k) => { k.from.mark = v; })),
     "Mark", end.k === "point" ? "What’s drawn on the point it starts from" : "What’s drawn where it starts: an outline round it, or a bracket or two ticks on the side the lines leave"),
@@ -106,11 +107,18 @@ function from(app, g, { end, missing }, edit) {
     })), "Mark has its own line", "Off: the outline round where it starts has the same line as the lines"));
     if (own) kids.push(...lineFields(g, [mark], "Mark", edit));
   }
-  if (one1) return part("Points at", ...kids);
+  if (one1) { kids.push(stackField(app, g)); return part("Points at", ...kids.filter(Boolean)); }
+  if (stacked) kids.push(stacked);
   kids.push(h("div", { class: "button-row" }, tip(button("Swap ends", () => app.swapCallout(), "Swap ends"), "Swap ends", "The callout goes the other way: from what it framed, to a frame round what it started from")));
   return part("Starts from", ...kids);
 }
 
+// Whether it lies over what it starts from, or under it
+function stackField(app, g) {
+  const over = app.calloutOver(g);
+  return over === null ? null : tip(selectField("Lies", over, [...(over === "between" ? [["between", "Between them"]] : []), ["over", "In front of it"], ["under", "Behind it"]], (v) => { if (v !== "between") app.calloutStack(v === "over"); }),
+    "Lies", "In front of what it starts from, so the callout’s end shows over it, or behind, so that covers the callout’s end (a point on a plot stays in view). Bring to front, Send to back and the other Arrange commands change it too");
+}
 // A bracket: what it spans, where it is and its shape
 const SIDES = ["Above", "Right", "Below", "Left"];
 function bracket(app, g, { braces: p, missing }, edit) {
@@ -139,6 +147,7 @@ function bracket(app, g, { braces: p, missing }, edit) {
       "How far along the bracket its tip is, from its left end or its top. Grey: the middle. Empty the box to go back to that"));
   kids.push(row(tips[0] || null, tip(numField(curly ? "Curve" : "Corners", at.curve, "pt", (v) => edit("Bracket’s curve", (x) => { x.bracket.curve = Math.max(v, 0); }), { min: 0, step: 0.5 }), curly ? "Curve" : "Corners",
     curly ? "How far along the brace each of its four curves goes" : "How far along the bracket its two corners’ curves go; 0 is square"), tips[1] || null));
+  kids.push(stackField(app, g));
   return part("Bracket", ...kids.filter(Boolean));
 }
 // What goes on from its tip, and its label
@@ -146,7 +155,8 @@ function fromTip(app, g, state, edit) {
   const { bracket: k, to, label: l } = g.callout, on = to.on.map((id) => store.item(id)).filter(Boolean), go = k.go || "none", own = !!partOf(g, "label"), kids = [];
   if (on.length) {
     kids.push(h("p", { class: "hint callout-on" }, `Opens towards ${on.length === 1 ? itemLabel(on[0], store.doc) : `${on.length} objects`}`));
-    kids.push(h("div", { class: "button-row" }, tip(button("Let go of it", () => app.bracketFree(), "Let go of it"), "Let go of it", "The bracket no longer goes to anything: it stays on the side it’s on")));
+    kids.push(h("div", { class: "button-row" }, on.length === 1 && !own && mayTakeIn(on[0]) ? tip(button("Make it the label", () => app.bracketTakeLabel(), "Make it the label"), "Make it the label", "It becomes the bracket’s label, where it is, box and all: they move, copy and delete together") : null,
+      tip(button("Let go of it", () => app.bracketFree(), "Let go of it"), "Let go of it", "The bracket no longer goes to anything: it stays on the side it’s on")));
   }
   kids.push(tip(pictureField("From the tip", go, [["none", "Nothing"], ["line", "A line"], ["flare", "Lines to a frame"]].map(([value, name]) => ({ value, label: name, picture: () => bracePicture(k.shape || "square", value) })), (v) => app.bracketGo(v)),
     "From the tip", "Nothing: the bracket by itself. A line: from its tip to its label, an object or a place. Lines to a frame: two that flare out to a frame round panels"));
@@ -185,7 +195,7 @@ function label(app, g, { label: it, lost, t, gap, b, ok }, edit) {
 // A leader's line: its way, its ends and its look
 function leader(app, g, state, edit) {
   const it = partOf(g, "line1");
-  return part("Line", ...lineWay(g, state, edit), ...(it ? lineFields(g, [it], "Line", edit) : []));
+  return part("Line", ...lineWay(g, state, edit), ...(it ? lineFields(g, [it], "Line", edit, it.points.length > 2 && it.curve !== "smooth") : []));
 }
 function lineWay(g, { ok, b }, edit) {
   const { lines: l } = g.callout, shape = l.shape || "straight", it = partOf(g, "line1"), kids = [];
@@ -275,20 +285,29 @@ function frame(app, g, edit) {
   return part("Frame", ...kids);
 }
 
-// Width, colour, dash and the second line of some of its objects
-function lineFields(g, its, name, edit) {
+// Width, colour, dash, ends, corners and the second line of some of its objects. corners: whether what they draw has any
+const against = (color) => (luminance(parseHex(color) || "#000000") > 0.4 ? "#000000" : "#ffffff");
+function lineFields(g, its, name, edit, corners = true) {
   const it = its[0], st = it.stroke, ids = new Set(its.map((x) => x.id));
   const each = (label, fn) => edit(label, (k, now) => { const walk = (list) => { for (const x of list) if (x.type === "group") walk(x.items); else if (ids.has(x.id)) fn(x); }; walk(now.items); });
-  const out = [row(colorField(`${name} colour`, st.color || "#000000", (v, sw) => each(`${name} colour`, (x) => { x.stroke = linked({ ...x.stroke, color: v }, sw); }), st.swatch),
+  const out = [row(colorField(`${name} colour`, st.color || "#000000", (v, sw) => each(`${name} colour`, (x) => {
+    // (the edge mosaic chose for the old colour is chosen again for the new one; one chosen by hand stays)
+    if (x.outline && !x.outline.swatch && parseHex(x.outline.color) === against(x.stroke.color)) x.outline = { ...x.outline, color: against(v) };
+    x.stroke = linked({ ...x.stroke, color: v }, sw);
+  }), st.swatch),
     tip(numField(`${name} width`, st.width ?? 1, "pt", (v) => each(`${name} width`, (x) => { x.stroke = { ...x.stroke, width: Math.max(v, 0) }; }), { min: 0, step: 0.25 }), `${name} width`, "How thick it is; the Style tab has everything else")),
   tip(pictureField(`${name} dash`, typeof st.dash === "string" ? st.dash : "solid", DASHES.map(([value, words]) => ({ value, label: words, picture: () => dashPicture(st, value) })),
-    (v) => each(`${name} dash`, (x) => { x.stroke = { ...x.stroke, dash: v }; })), `${name} dash`, "Solid, dashed or dotted; how far apart the dashes are is in the Style tab")];
+    (v) => each(`${name} dash`, (x) => { x.stroke = { ...x.stroke, dash: v }; })), `${name} dash`, "Solid, dashed or dotted; how far apart the dashes are is in the Style tab"),
+  row(tip(pictureField(`${name} ends`, st.cap || "flat", [["round", "Round"], ["flat", "Flat"], ["square", "Square"]].map(([value, words]) => ({ value, label: words, picture: () => capPicture(st, value) })),
+    (v) => each(`${name} ends`, (x) => { x.stroke = { ...x.stroke, cap: v }; })), `${name} ends`, "How its ends are, and its dashes’: round, or cut off flat right where they end, or square and a little past that"),
+  corners ? tip(pictureField(`${name} corners`, st.join || "round", [["round", "Round"], ["miter", "Sharp"], ["bevel", "Bevelled"]].map(([value, words]) => ({ value, label: words, picture: () => joinPicture(st, value) })),
+    (v) => each(`${name} corners`, (x) => { x.stroke = { ...x.stroke, join: v }; })), `${name} corners`, "How it turns at a corner: round, sharp or cut across") : null)];
   out.push(tip(checkField("Double line", !!it.outline, (v) => each(v ? "Double line" : "Single line", (x) => {
-    x.outline = v ? { color: luminance(parseHex(x.stroke.color) || "#000000") > 0.4 ? "#000000" : "#ffffff", width: 0.75, opacity: 1, ...(x.type === "shape" && x.geom !== "custom" ? { type: "both_filled" } : {}) } : null;
-  })), "Double line", "A second colour along both sides of the line"));
+    x.outline = v ? { color: against(x.stroke.color), width: 0.75, opacity: 1, ...(x.type === "shape" && x.geom !== "custom" ? { type: "both_filled" } : {}) } : null;
+  })), "Double line", "A second colour along both sides of the line, so that it shows on light and dark alike. It starts as black or white, whichever stands out from the line, and changes with the line’s colour until you choose an Edge colour"));
   if (it.outline) {
     out.push(row(colorField("Edge colour", it.outline.color, (v, sw) => each("Edge colour", (x) => { x.outline = linked({ ...x.outline, color: v }, sw); }), it.outline.swatch),
-      numField("Edge width", it.outline.width ?? 1, "pt", (v) => each("Edge width", (x) => { x.outline = { ...x.outline, width: Math.max(v, 0.05) }; }), { min: 0.05, step: 0.25 })));
+      tip(numField("Edge width", it.outline.width ?? 1, "pt", (v) => each("Edge width", (x) => { x.outline = { ...x.outline, width: Math.max(v, 0.05) }; }), { min: 0.05, step: 0.25 }), "Edge width", "How thick the second colour is, on each side of the line")));
   }
   return out;
 }
@@ -369,6 +388,14 @@ function between(app, g, edit) {
     kids.push(tip(selectField("Darkest", start ? "start" : "frame", [["start", "Where it starts"], ["frame", "At the frame"]], (v) => {
       if ((v === "start") !== start) set("Fade the other way", (f) => { f.gradient.stops = f.gradient.stops.map((st) => ({ ...st, pos: Math.round((1 - st.pos) * 1e6) / 1e6 })).reverse(); });
     }), "Darkest", "Which end of the fade the colour is strongest at"));
+    // Its other end: clear, so what's under it shows through more and more, or a colour over it all the way
+    const far = start ? gr.stops.reduce((a, b) => (b.pos >= a.pos ? b : a)) : gr.stops.reduce((a, b) => (b.pos < a.pos ? b : a)), solid = (far.opacity ?? 1) > 0.005, at = gr.stops.indexOf(far);
+    kids.push(row(tip(selectField("Fades to", solid ? "solid" : "clear", [["clear", "Clear"], ["solid", "A colour"]], (v) => set("Where the fade ends", (f) => {
+      const st = f.gradient.stops[at];
+      st.opacity = v === "clear" ? 0 : 1;
+      if (v === "solid" && dark({ ...st, opacity: 1 }) > dark(darkest(f.gradient)) - 0.02) { st.color = "#ffffff"; delete st.swatch; }
+    })), "Fades to", "What the fade ends as: clear, so what’s behind it shows through, or a solid colour such as white, which covers that"),
+    solid ? colorField("End colour", far.color, (v, sw) => set("Where the fade ends", (f) => { const st = f.gradient.stops[at]; st.color = v; delete st.swatch; if (sw) st.swatch = sw; }), far.swatch, { prop: "fill" }) : null));
   }
   return part("Between the lines", ...kids);
 }

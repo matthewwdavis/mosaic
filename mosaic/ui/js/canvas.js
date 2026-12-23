@@ -10,7 +10,7 @@ import { finishEdits } from "./symbols.js";
 import { fitFreehand, moveHandle, moveNode, nearestOn, ringsOf, segments, splitAt, toLocal, toPageOf, toggleSmooth, writeRings } from "./pen.js";
 import { barPreview, beside, followScaleBars, gapEdge, gapHandleAt, keepBar, measuredText, sourceToPage } from "./scalebar.js";
 import { ZOOM_ROUNDING, followZooms, noteZooms } from "./zoom.js";
-import { calloutsIn, carryCallout, followCallouts, isBracket, isCallout, isLeader, isZoom, labelOf, partOf } from "./callout.js";
+import { calloutsIn, carryCallout, followCallouts, isBracket, isCallout, isLeader, isZoom, labelOf, partOf, wordsOf } from "./callout.js";
 import { calloutTool } from "./callouttool.js";
 import { spanTool } from "./calloutspan.js";
 import { followLifted, isLifted, isPlot, lift, noteLifted, plotTexts, plotTextsNow, quadOnPage, remapCopies, shownVariants, textAt } from "./liftedtext.js";
@@ -1570,7 +1570,7 @@ export const canvas = {
       return;
     }
     const label = isLeader(hit) || isBracket(hit) ? partOf(hit, "label") : null;
-    if (label && this.hits(label, p, 4 / this.k)) this.startEdit(label.id);   // (a leader's own label, or a bracket's: its words)
+    if (label && this.hits(label, p, 4 / this.k)) this.startEdit((wordsOf(label) || label).id);   // (a leader's own label, or a bracket's: its words)
     else if (hit.type === "group") this.enterGroup(hit.id);
     else if (hit.type === "symbol") this.onEditSymbol?.(hit.id);
     else if (hit.equation) this.onEditEquation?.(hit.id);
@@ -1821,8 +1821,8 @@ export const canvas = {
   },
   // A picture's plot lines on the page: only what its crop shows, mapped through its frame (none
   // for a turned picture); a group's pictures' too
-  plotSnaps(it) {
-    if (it.type === "group") return it.hidden ? [] : it.items.flatMap((k) => this.plotSnaps(k));
+  plotSnaps(it, ticks = false) {   // (ticks: its axes' tick marks instead, for a bracket along one: calloutspan.js)
+    if (it.type === "group") return it.hidden ? [] : it.items.flatMap((k) => this.plotSnaps(k, ticks));
     const data = it.type === "picture" && !it.hidden && !((it.rot || 0) % 360) && this.plotLines?.get(`${it.asset}:${it.page_index || 0}`);
     if (!data) return [];
     const [sw, sh] = data.size, [x, y, w, h] = it.frame, [l, t, r, b] = it.crop || [0, 0, 0, 0];
@@ -1832,15 +1832,15 @@ export const canvas = {
       return i ? y + (it.flip_v ? 1 - f : f) * h : x + (it.flip_h ? 1 - f : f) * w;
     };
     const [ix0, iy0, ix1, iy1] = data.ink || [];
-    const found = [...data.lines, ...(data.ink ? [[0, ix0, iy0, iy1], [0, ix1, iy0, iy1], [1, iy0, ix0, ix1], [1, iy1, ix0, ix1]] : [])];
+    const found = ticks ? data.ticks || [] : [...data.lines, ...(data.ink ? [[0, ix0, iy0, iy1], [0, ix1, iy0, iy1], [1, iy0, ix0, ix1], [1, iy1, ix0, ix1]] : [])];
     const out = [];
-    for (const [axis, at, a, b2] of found) {
+    for (const [axis, at, a, b2, outer] of found) {
       const i = axis ? 1 : 0, j = 1 - i;   // the line is at `at` on axis i, running along axis j
       if (at < lo[i] - 1e-6 || at > hi[i] + 1e-6) continue;
       const s0 = Math.max(a, lo[j]), s1 = Math.min(b2, hi[j]);
       if (s1 < s0) continue;
       const ends = [map(s0, j), map(s1, j)].sort((p, q) => p - q);
-      out.push({ axis: i, v: map(at, i), span: ends });
+      out.push({ axis: i, v: map(at, i), span: ends, ...(ticks ? { outer: outer === null ? null : map(outer, j) } : {}) });
     }
     return out;
   },
@@ -3547,9 +3547,10 @@ export const canvas = {
       }
       const empty = paragraphs.every((p) => p.runs.every((r) => !r.t.trim()));
       if (empty && it.textbox) {
-        const inLeader = store.scopeItems().find((g) => (isLeader(g) || isBracket(g)) && partOf(g, "label")?.id === ed.id);   // (its line stays, to a place)
+        const inLeader = store.scopeItems().find((g) => { const l = isLeader(g) || isBracket(g) ? partOf(g, "label") : null; return l && idsWithin([l]).has(ed.id); });   // (its line stays, to a place)
         store.update(ed.isNew ? "Add text" : "Delete text", (doc) => {
-          const items = inLeader ? store.item(inLeader.id).items : store.container(doc);
+          if (inLeader) { const g = store.item(inLeader.id); g.items = g.items.filter((x) => x.part !== "label"); return; }   // (with its box, if it has one)
+          const items = store.container(doc);
           items.splice(items.findIndex((i) => i.id === ed.id), 1);
         }, { select: inLeader ? [inLeader.id] : [] });
         if (isBracket(inLeader)) announce("No label. Tick Label in the Callout panel for one");

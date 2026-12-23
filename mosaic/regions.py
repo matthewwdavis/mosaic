@@ -303,6 +303,22 @@ def find(region: dict, items: dict) -> dict | None:
     return {"path": _path(face), "frame": _frame(face), "seed": seed, "at": [x0 + seed[0] * w, y0 + seed[1] * h]}
 
 
+def carried(region: dict, before: list[dict], after: list[dict]) -> dict | None:
+    """An area fill that followed some of `before` on what took their place in `after`, lines and shapes it could go
+    round now: {items, seed} for the same area, or None if they don't enclose that (nearly: what took the place of lines
+    drawn by hand may meet more exactly)."""
+    def area(found):
+        path = [flatten(sub, PER_CURVE)[0] for sub in found["path"].subpaths() if sub.segs]
+        return shapely.make_valid(Polygon(max(path, key=len))) if path and len(max(path, key=len)) >= 3 else None
+    was = find(region, {it["id"]: it for it in _flat(before)})
+    now = was and area_at(after, was["at"])
+    then = now and find(now, {it["id"]: it for it in _flat(after)})
+    a, b = (was and area(was)), (then and area(then))
+    if not a or not b or a.intersection(b).area < 0.9 * max(a.union(b).area, 1e-9):
+        return None
+    return {"items": now["items"], "seed": now["seed"]}
+
+
 def _seed(face: Polygon, lines: list[LineString]) -> list[float]:
     """A point well inside the area, as fractions of its lines' combined box."""
     x0, y0, w, h = _box(lines)

@@ -2158,6 +2158,11 @@ class Api(SpellingApi, agentchat.AgentChatApi):
         from .. import regions
         return regions.area_at(items, point)
 
+    def region_carry(self, region: dict, before: list[dict], after: list[dict]) -> dict | None:
+        """An area fill's lines and shapes once others have taken the place of some (regions.carried), or None."""
+        from .. import regions
+        return regions.carried(region, before, after)
+
     def area_path(self, item: dict, local: bool = False) -> dict | None:
         """What clips by an item (a picture's crop shape, a clipping mask's shape) as SVG path
         data, on the page or in the item's own frame (local), for the editor: {d, even_odd}."""

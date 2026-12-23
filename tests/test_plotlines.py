@@ -21,6 +21,7 @@ def test_axis_and_frame_lines_in_a_pdf(tmp_path):
         b"1 1 1 rg 0 0 200 100 re f",                         # white background over the whole page
         b"0 0 0 RG 0.5 w 20 20 m 20 95 l S 20 20 m 190 20 l S",   # the axes: x = 20 and y = 80 from the top
         b"20 20 m 20 17 l S 60 20 m 60 17 l S",               # tick marks
+        b"20 40 m 17 40 l S 150 55 m 150 58 l S 160 55 m 160 58 l S",   # one on its own, and two short lines off the axes: data
         b"100 30 m 100 60 l S",                               # an error bar, under half the y axis
         b"0.92 G 20 50 m 190 50 l S",                         # a light grid line
         b"0 G 120 20 8 50 re S",                              # a bar's outline, narrow
@@ -33,8 +34,19 @@ def test_axis_and_frame_lines_in_a_pdf(tmp_path):
     # The panel background's four sides
     assert {(0, 30.0, 15.0, 75.0), (0, 180.0, 15.0, 75.0), (1, 15.0, 30.0, 180.0), (1, 75.0, 30.0, 180.0)} <= lines
     assert len(lines) == 6
+    # Tick marks, with the end away from their axis
+    assert [tuple(t) for t in found["ticks"]] == [(0, 20.0, 80.0, 83.0, 83.0), (0, 60.0, 80.0, 83.0, 83.0)]
     # Ink: anything not white
-    assert found["ink"] == pytest.approx([19.75, 5.0, 190.25, 83.25], abs=0.3)
+    assert found["ink"] == pytest.approx([17.0, 5.0, 190.25, 83.25], abs=0.3)
+
+
+def test_ticks_with_no_axis_line(tmp_path):
+    # Three or more alike in a row are ticks, without a known outer end; a great many are data
+    row = lambda n, y, step: b" ".join(b"%d %d m %d %d l S" % (20 + i * step, y, 20 + i * step, y + 3) for i in range(n))
+    f = pdf_file(tmp_path / "bare.pdf", b"0 G 0.5 w " + row(4, 10, 40))
+    assert [tuple(t) for t in vectors.plot_lines(f, "pdf", 0)["ticks"]] == [(0, x, 87.0, 90.0, None) for x in (20.0, 60.0, 100.0, 140.0)]
+    f = pdf_file(tmp_path / "many.pdf", b"0 G 0.5 w " + row(60, 10, 2))
+    assert vectors.plot_lines(f, "pdf", 0)["ticks"] == []
 
 
 def test_a_frame_drawn_as_a_rectangle_and_a_blank_page(tmp_path):
@@ -42,7 +54,7 @@ def test_a_frame_drawn_as_a_rectangle_and_a_blank_page(tmp_path):
     assert {tuple(line) for line in vectors.plot_lines(f, "pdf", 0)["lines"]} == {
         (0, 10.0, 10.0, 90.0), (0, 190.0, 10.0, 90.0), (1, 10.0, 10.0, 190.0), (1, 90.0, 10.0, 190.0)}
     blank = pdf_file(tmp_path / "blank.pdf", b"1 1 1 rg 0 0 200 100 re f")
-    assert vectors.plot_lines(blank, "pdf", 0) == {"lines": [], "ink": None, "size": [200.0, 100.0]}
+    assert vectors.plot_lines(blank, "pdf", 0) == {"lines": [], "ticks": [], "ink": None, "size": [200.0, 100.0]}
 
 
 def test_axis_lines_in_an_svg_from_svglite(tmp_path):

@@ -2197,6 +2197,9 @@ const app = {
       // Inside a clipping mask its shape stays the top part, so it goes on clipping the rest
       const group = store.scope.length && findDeep(doc.pages[store.pageIndex].items, store.scope[store.scope.length - 1]);
       const mask = group?.clip && items.length > 1 ? items.pop() : null;
+      // (a callout's frame's fill beside it isn't a step on the way: it goes back under what the frame's round, callout.js)
+      const fills = items.filter((it) => it.callout_of);
+      items.splice(0, items.length, ...items.filter((it) => !it.callout_of));
       const sel = items.filter((it) => ids.has(it.id));
       const rest = items.filter((it) => !ids.has(it.id));
       if (how === "front") items.splice(0, items.length, ...rest, ...sel);
@@ -2211,6 +2214,7 @@ const app = {
           [items[i], items[j]] = [items[j], items[i]];
         }
       }
+      for (const f of fills) items.splice(Math.max(items.findIndex((it) => it.id === f.callout_of), 0), 0, f);
       if (mask) items.push(mask);
     });
     announce({ front: "Brought to front", back: "Sent to back", forward: "Brought forward", backward: "Sent backward" }[how]);
@@ -2755,13 +2759,15 @@ const app = {
     if (!ids.size) return;
     const asked = ids.size;
     // An area fill goes too once none of its lines and shapes are left
-    const left = (id) => !ids.has(id) && findDeep(store.items(), id);
-    for (const it of store.items()) {
-      if (it.geom === "region" && !(it.region?.items || []).some(left)) ids.add(it.id);
-    }
+    // (the lines may be inside a group or a callout that's deleted, and the fill in a group that isn't)
+    const going = idsWithin(store.selected()), left = (id) => !going.has(id) && findDeep(store.items(), id);
+    const fills = new Set(allRegions(store.items()).filter((it) => !going.has(it.id) && (it.region?.items || []).some((id) => going.has(id)) && !it.region.items.some(left)).map((it) => it.id));
+    for (const id of fills) ids.add(id);
     store.update("Delete", (doc) => {
       const items = store.container(doc);
       items.splice(0, items.length, ...items.filter((it) => !ids.has(it.id)));
+      const drop = (list) => { for (let i = list.length - 1; i >= 0; i--) { if (fills.has(list[i].id)) list.splice(i, 1); else if (list[i].type === "group") drop(list[i].items); } };
+      if (fills.size) drop(doc.pages[store.pageIndex].items);
     }, { select: [] });
     announce(`Deleted ${asked} object${asked === 1 ? "" : "s"}${ids.size > asked ? ", and the area fills between them" : ""}`);
   },

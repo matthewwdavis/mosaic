@@ -10,7 +10,7 @@ import { apply, clone, invert, itemBBox, frameMatrix, luminance, parseHex } from
 import * as geo from "./calloutgeom.js";
 import { leaderFrom } from "./calloutleader.js";
 import { bracketFrom } from "./calloutbracket.js";
-import { FADE, MARGIN, drawCopy, endOf, fitMargins, isCallout, newCallout, placeOnItem, radiusOf } from "./callout.js";
+import { FADE, MARGIN, drawCopy, endOf, fitMargins, isBoxed, isCallout, newCallout, placeOnItem, radiusOf } from "./callout.js";
 
 const JOINED = 1.3;      // line ends this near each other are one corner (pt)
 const LANDS = 2.6;       // a line's end this near a frame's side lands on it
@@ -32,6 +32,15 @@ export function leaves(items, groups = [], out = []) {
   for (const it of items) {
     if (isCallout(it) || it.callout_of || it.hidden) continue;
     if (it.type === "group" && !it.clip) leaves(it.items, [...groups, it], out);
+    else out.push({ it, list: items, groups });
+  }
+  return out;
+}
+// The same, a group that's a box and its words as the one object it is
+export function wholes(items, groups = [], out = []) {
+  for (const it of items) {
+    if (isCallout(it) || it.callout_of || it.hidden) continue;
+    if (it.type === "group" && !it.clip && !isBoxed(it)) wholes(it.items, [...groups, it], out);
     else out.push({ it, list: items, groups });
   }
   return out;
@@ -350,7 +359,7 @@ const boxOf = ({ e }) => ({ frame: geo.frameOf(e) });
 // those of a bracket and its label, which are the callout's now}
 // (found: adoptFlares')
 export function takeOver(items, found) {
-  const stay = new Set(found.flatMap((f) => [f.bracket?.id, f.label?.id])), gone = new Set(found.flatMap((f) => [...f.uses]).filter((id) => !stay.has(id))), made = [];
+  const stay = new Set(found.flatMap((f) => [f.bracket?.id, f.label?.id, f.box?.id])), gone = new Set(found.flatMap((f) => [...f.uses]).filter((id) => !stay.has(id))), made = [];
   for (const f of found) {
     const g = takeIn(f, items);
     f.list.splice(Math.max(f.list.indexOf(f.before), 0), 0, g);

@@ -353,6 +353,21 @@ export function markOf(from, end, b, line) {
 // Leaders ---------------------------------------------------------------------------------------------
 
 export const hasWords = (it) => !!it?.text?.paragraphs?.some((p) => p.runs?.some((r) => r.t?.trim()));
+// A label can be a text box, a shape with words in it, or a group of nothing but shapes, some with words (a box and its
+// words). The object in it with the words, and the one that's its box
+const BRACES = ["leftBracket", "rightBracket", "leftBrace", "rightBrace"];
+const shapes = (it) => (it.type === "group" ? !it.callout && !it.clip && !it.grid && it.items.length > 0 && it.items.every(shapes) : it.type === "shape" && it.geom !== "region" && it.geom !== "arc" && !BRACES.includes(it.geom));
+export const isBoxed = (it) => it?.type === "group" && shapes(it) && !!wordsOf(it) && [...listed(it.items)].length <= 8;   // (more is a drawing)
+export const isLabel = (it) => (it?.type === "group" ? isBoxed(it) : it?.type === "shape" && it.geom !== "region" && hasWords(it));
+export const wordsOf = (it) => (it.type !== "group" ? (hasWords(it) ? it : null) : [...listed(it.items)].map(([x]) => x).find(hasWords) || null);
+const seenBox = (it) => it.type === "shape" && (!!it.stroke || (!!it.fill && (it.fill.opacity ?? 1) > 0));
+const boxOf = (it) => (it.type !== "group" ? it : [...listed(it.items)].map(([x]) => x).find((x) => seenBox(x) && !hasWords(x)) || [...listed(it.items)].map(([x]) => x).find(seenBox) || wordsOf(it));
+// An object's box, a group's too; and it moved
+export const boxFrame = (it) => (it.frame && it.type !== "group" ? [...it.frame] : geo.frameOf(endOf(it)));
+export function shiftBy(it, dx, dy) {
+  if (it.type === "group") { it.items.forEach((k) => shiftBy(k, dx, dy)); if (it.pivot) it.pivot = [it.pivot[0] + dx, it.pivot[1] + dy]; } else if (it.points) it.points = it.points.map((p) => [round(p[0] + dx), round(p[1] + dy)]);
+  else it.frame = [round(it.frame[0] + dx), round(it.frame[1] + dy), it.frame[2], it.frame[3]];
+}
 // Whether an object's letters are all there is to see of it, so a line goes to them, not to its box
 export const onlyWords = (it) => it.type === "shape" && (it.textbox || hasWords(it)) && !(it.fill && (it.fill.opacity ?? 1) > 0) && !(it.stroke && (it.stroke.opacity ?? 1) > 0) && !it.outline;
 // How far in a box's letters are, until the engine has said: the room its text leaves round them
@@ -376,6 +391,7 @@ function leaderState(g, find) {
 }
 // Its own label grown or shrunk to its words keeps the place its line leaves it where that was
 function holdLabel(it, { frame, rot }, side, place) {
+  if (it.type === "group") return;
   const [x, y, w, h] = it.frame, share = place ? place[1] : 0.5, k = [[share, 0], [1, share], [1 - share, 1], [0, 1 - share]][side ?? 3];
   if (!(it.text?.wrap === false && it.text.autofit === "shape") || !near(x, frame[0], 1e-6) || !near(y, frame[1], 1e-6) || (near(w, frame[2]) && near(h, frame[3]))) return;
   const at = (f) => apply(frameMatrix(f, rot || 0), k[0] * f[2], k[1] * f[3]), [p, q] = [at(frame), at(it.frame)];
@@ -397,7 +413,7 @@ function drawLeader(g, find, words) {
   if (label) {
     const measured = onlyWords(label) ? words?.(label.id) : null, end = endOf(label);
     if (measured) to.words = measured.map(round); else if (!onlyWords(label)) delete to.words;
-    to.frame = (to.spot ? [...labelEnd(to, label).end.c, 0, 0] : label.frame && label.type !== "group" ? [...label.frame] : geo.frameOf(end)).map(round);
+    to.frame = (to.spot ? [...labelEnd(to, label).end.c, 0, 0] : label.type !== "group" && label.frame ? [...label.frame] : geo.frameOf(end)).map(round);
     to.rot = to.spot ? 0 : round(end.rot || 0);
   }
   if (!from.on.length && from.seen) from.seen.c = from.seen.c.map(round);   // (drawn from where it's kept, so drawing it again changes nothing)
@@ -555,6 +571,12 @@ function draw(g, find, beside, words) {
   return { fill: used.get("fill") || null, under: framed.map((it) => it.id) };
 }
 
+// An area fill that followed a callout's lines or frame follows the one line they are once it's opened, and back
+const INSTEAD = { line1: ["open"], line2: ["open"], frame: ["open"], open: ["line1", "line2", "frame"] };
+function swapped(all, was, now) {
+  const gone = new Map([...was].filter(([part, id]) => INSTEAD[part] && now.get(part) !== id).map(([part, id]) => [id, INSTEAD[part].map((p) => now.get(p)).filter(Boolean)]).filter(([, to]) => to.length));
+  if (gone.size) for (const [it] of all) if (it.region?.items?.some((id) => gone.has(id))) it.region = { ...it.region, items: [...new Set(it.region.items.flatMap((id) => gone.get(id) || [id]))] };
+}
 // Every callout among a page's objects goes where its source and panels are now (canvas.followLinks). words: where
 // an object's letters are in its box (drawLeader)
 export function followCallouts(items, words = null) {
@@ -568,7 +590,9 @@ export function followCallouts(items, words = null) {
     beside.delete(g.id);
     own.add(g.id);
     if (mine) own.add(mine[0].id);
+    const was = new Map([...listed(g.items)].filter(([it]) => it.part).map(([it]) => [it.part, it.id]));
     const { fill, under } = draw(g, (id) => (own.has(id) ? null : byId.get(id)), mine?.[0], words);
+    swapped(all, was, new Map([...listed(g.items)].filter(([it]) => it.part).map(([it]) => [it.part, it.id])));
     if (mine) take(mine);
     if (!fill) continue;
     // Under the lowest panel it frames, if that's under the callout: else in the callout, under its lines
@@ -615,8 +639,8 @@ export function lookOf(g) {
 }
 // A label's letters and box
 export function labelLook(label) {
-  const p = label.text?.paragraphs?.[0], { t, ...run } = p?.runs?.[0] || {};   // eslint-disable-line no-unused-vars
-  return { ...looks(label), text: { run: clone(run), para: Object.fromEntries(PARA.filter((k) => p?.[k] !== undefined).map((k) => [k, p[k]])) } };
+  const p = (wordsOf(label) || label).text?.paragraphs?.[0], { t, ...run } = p?.runs?.[0] || {};   // eslint-disable-line no-unused-vars
+  return { ...looks(boxOf(label) || label), text: { run: clone(run), para: Object.fromEntries(PARA.filter((k) => p?.[k] !== undefined).map((k) => [k, p[k]])) } };
 }
 // A leader's: its line and line ends, how that goes, and its label's letters
 const PARA = ["align", "line_spacing", "space_before", "space_after"], LEADS = ["angle", "stub", "bow"];
@@ -628,12 +652,16 @@ function leaderLook(g) {
   return { kind: "leader", from: { mark: from.mark || "none", ...(from.gap ? { gap: from.gap } : {}) }, to: { ...(to.gap !== undefined ? { gap: to.gap } : {}), ...(to.near ? { near: true } : {}) },
     lines: { shape: lines.shape || "straight", ...Object.fromEntries(LEADS.filter((k) => Number.isFinite(lines[k])).map((k) => [k, lines[k]])) }, area: { show: false }, parts, join: { fuse: join ? !!join.fuse : (kept.join?.fuse ?? true) } };
 }
+export const BOXED = [3, 1.5, 3, 1.5];         // the room round a label's words in a box of its own (pt)
 // A label's letters and box as a look has them (its words stay)
 export function dressLabel(it, look) {
-  const { text, ...box } = look;
-  for (const k of ["stroke", "fill"]) it[k] = clone(box[k] ?? null);
-  if (box.outline) it.outline = clone(box.outline); else delete it.outline;
-  for (const p of it.text?.paragraphs || []) {
+  const { text, ...box } = look, on = boxOf(it) || it;
+  if (it.type !== "group" || box.stroke || box.fill) {   // (a box of its own is what it goes on)
+    if (it.textbox && it.text && !seenBox(it) && (box.stroke || box.fill) && it.text.autofit === "shape" && (it.text.insets || []).every((v) => !v)) it.text.insets = [...BOXED];
+    for (const k of ["stroke", "fill"]) on[k] = clone(box[k] ?? null);
+    if (box.outline) on.outline = clone(box.outline); else delete on.outline;
+  }
+  for (const [x] of listed([it])) for (const p of (hasWords(x) || x === it) && x.text?.paragraphs || []) {
     Object.assign(p, clone(text?.para || {}));
     p.runs = (p.runs || []).map((r) => ({ ...clone(text?.run || {}), t: r.t }));
   }
@@ -693,7 +721,7 @@ export function newCallout({ from, to, kind = "flare" }, look = plainLook(kind))
     return { id: uid("it"), type: "group", name: "Callout", items: label ? [Object.assign(label, { part: "label", name: label.name || NAMES.label })] : [], callout: {
       kind,
       from: { on: from.on || [], at: from.at || null, ...l.from, mark: spot ? "none" : l.from.mark || "none", ...(from.seen ? { seen: from.seen } : {}) },
-      to: { on: label ? [] : to.on || [], ...(label ? { label: true } : {}), ...(to.spot ? { spot: to.spot } : {}), ...l.to, show: false, margin: [0, 0, 0, 0], frame: label ? [...label.frame] : at ? [...at.map((v) => round(v)), 0, 0] : [0, 0, 1, 1], rot: label?.rot || 0 },
+      to: { on: label ? [] : to.on || [], ...(label ? { label: true } : {}), ...(to.spot ? { spot: to.spot } : {}), ...l.to, show: false, margin: [0, 0, 0, 0], frame: label ? boxFrame(label) : at ? [...at.map((v) => round(v)), 0, 0] : [0, 0, 1, 1], rot: label?.rot || 0 },
       lines: l.lines, area: { show: false }, kept: { ...l.parts, join: l.join } } };
   }
   const l = { ...plainLook(kind), ...clone(look), ...(to.bare ? { to: BARE } : {}) }, point = from.at ? from.at.k === "point" : from.on?.length ? false : from.seen?.k === "point";

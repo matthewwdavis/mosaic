@@ -3,8 +3,8 @@
 import { apply, clone, frameMatrix, lineSamples, uid } from "./util.js";
 import * as geo from "./calloutgeom.js";
 import { BOW, bowAt, curve, pullOf, outlineAt, placeNear, wordsEnd } from "./calloutlead.js";
-import { drawCopy, dressLabel, endOf, hasWords, isCallout, newCallout, onlyWords, partOf, placeOnItem, roomIn } from "./callout.js";
-import { leaves } from "./calloutadopt.js";
+import { BOXED, drawCopy, dressLabel, endOf, hasWords, isCallout, isLabel, listed, newCallout, onlyWords, partOf, placeOnItem, roomIn } from "./callout.js";
+import { leaves, wholes } from "./calloutadopt.js";
 
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]), dot = (a, b) => a[0] * b[0] + a[1] * b[1];
 const round = (v, k = 1e4) => Math.round(v * k) / k || 0;
@@ -21,7 +21,7 @@ export function labelAt(p, end, look, text = {}, words = "") {
     text: { paragraphs: [{ align: "l", runs: [run] }], insets: [0, 0, 0, 0], wrap: false, anchor: "t", autofit: "shape" } };
   if (look?.parts?.label) dressLabel(it, look.parts.label);
   it.text.paragraphs[0].align = beside ? (d[0] >= 0 ? "l" : "r") : "ctr";
-  if (it.stroke || it.fill || it.outline) it.text.insets = [3, 1.5, 3, 1.5];
+  if (it.stroke || it.fill || it.outline) it.text.insets = [...BOXED];
   return it;
 }
 const listOf = (items, it) => (items.includes(it) ? items : items.map((g) => (g.type === "group" ? listOf(g.items, it) : null)).find(Boolean) || null);
@@ -39,19 +39,19 @@ export function labelOut(g, items) {
   return label;
 }
 export function labelIn(g, items) {
-  const { to } = g.callout, label = [...leaves(items)].find(({ it }) => it.id === to.on[0]);
-  if (!label || !mayTakeIn(label.it)) return null;
-  label.list.splice(label.list.indexOf(label.it), 1);
-  delete label.it.attach;
-  g.items.push(Object.assign(label.it, { part: "label" }));
+  const { to } = g.callout, [it, list] = [...listed(items)].find(([x]) => x.id === to.on[0]) || [];
+  if (!mayTakeIn(it)) return null;
+  list.splice(list.indexOf(it), 1);
+  delete it.attach;
+  g.items.push(Object.assign(it, { part: "label" }));
   Object.assign(to, { on: [], label: true });
-  return label.it;
+  return it;
 }
-export const mayTakeIn = (it) => it?.type === "shape" && !it.locked && !it.panel_label && hasWords(it);
-// Among several objects, the one that's a leader's label: text, on its own or in a shape. {label, target}, or null
+export const mayTakeIn = (it) => isLabel(it) && !it.locked && !it.panel_label;
+// Among several objects, the one that's a leader's label: text, on its own, in a shape or in a box with it. {label, target}, or null
 export function labelAndTarget(items) {
   if (items.length !== 2) return null;
-  const text = items.filter((it) => it.type === "shape" && it.geom !== "region" && hasWords(it));
+  const text = items.filter(isLabel);
   if (text.length !== 1) return null;
   return { label: text[0], target: items.find((it) => it !== text[0]) };
 }
@@ -119,26 +119,26 @@ function wayOf(pts, it, n) {
 // to set on its key. An arrow points with its head; a line without one, away from the text it touches. not: the ids
 // of objects taken already; words: where an object's letters are (callout.followCallouts)
 export function adoptLeaders(items, ids, not = new Set(), words = null) {
-  const all = leaves(items), found = [];
-  const things = all.filter(({ it }) => it.type !== "line" && it.geom !== "arc" && it.geom !== "region" && !(it.type === "shape" && !it.fill && !it.stroke && !hasWords(it)));
+  const all = leaves(items), found = [];   // (a box and its words, grouped, are one thing to come from)
+  const things = wholes(items).filter(({ it }) => it.type !== "line" && it.geom !== "arc" && it.geom !== "region" && !(it.type === "shape" && !it.fill && !it.stroke && !hasWords(it)));
   for (const { it, list, groups } of all) {
     if (!(ids.has(it.id) || groups.some((g) => ids.has(g.id))) || not.has(it.id) || it.locked) continue;
     let pts = pathOf(it);
     if (!pts || (it.outline?.type && !/^both/.test(it.outline.type))) continue;
     const near = (p, reach, only = () => true) => things.filter((x) => only(x.it)).map((x) => ({ x: x.it, off: offTo(endFor(x.it, words), p) })).filter((v) => v.off <= reach).sort((a, b) => a.off - b.off)[0]?.x || null;
-    const heads = [!!it.arrow_start, !!it.arrow_end], text = [pts[0], pts.at(-1)].map((p) => !!near(p, REACH, hasWords));
+    const heads = [!!it.arrow_start, !!it.arrow_end], text = [pts[0], pts.at(-1)].map((p) => !!near(p, REACH, isLabel));
     if (heads[0] === heads[1] && text[0] === text[1]) continue;   // (nothing says which way it goes)
     const back = heads[0] !== heads[1] ? heads[1] : text[0];
     if (back) pts = [...pts].reverse();
     const [head, tail] = [pts[0], pts.at(-1)], flat = things.filter((x) => geo.outBy(endOf(x.it), head) < 0), under = flat.filter(({ it: x }) => x.type === "picture" || x.type === "symbol").at(-1)?.it || flat.at(-1)?.it || null;
 
     // Its label: the text its tail is at, else whatever is there; else, on something it's over, that place on it
-    const holding = things.filter((x) => geo.outBy(endFor(x.it, words), tail) < -0.05 && !hasWords(x.it)), over = holding.at(-1)?.it || null, level = (x) => things.findIndex((t) => t.it === x);
+    const holding = things.filter((x) => geo.outBy(endFor(x.it, words), tail) < -0.05 && !isLabel(x.it)), over = holding.at(-1)?.it || null, level = (x) => things.findIndex((t) => t.it === x);
     // (something put on what's under the tail, such as a photo on a drawing, is what it comes from)
     const on1 = (x, on) => !on || (level(x) > level(on) && geo.outBy(endOf(on), endOf(x).c) < 0);
     // Text beside the whole arrow says what happens along it, and isn't what it comes from
-    const alongside = (x) => hasWords(x) && offTo(endFor(x, words), head) < offTo(endFor(x, words), tail) + 2;
-    const label = near(tail, REACH, (x) => hasWords(x) && !alongside(x)) || near(tail, REACH, (x) => !alongside(x) && !holding.some((k) => k.it === x) && on1(x, over));
+    const alongside = (x) => isLabel(x) && offTo(endFor(x, words), head) < offTo(endFor(x, words), tail) + 2;
+    const label = near(tail, REACH, (x) => isLabel(x) && !alongside(x)) || near(tail, REACH, (x) => !alongside(x) && !holding.some((k) => k.it === x) && on1(x, over));
     const target = (under && near(head, POINTS_AT / 2, (x) => x !== label && x !== under && !hasWords(x) && on1(x, under))) || under || near(head, POINTS_AT, (x) => x !== label && !hasWords(x));
     const from = target ? { on: [target.id], at: placeOnItem(target, head) } : { on: [], seen: geo.point(...head) }, tries = [];
     if (label) {   // (straight off its outline there: a place on that, and the gap to it)

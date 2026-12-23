@@ -143,7 +143,7 @@ export const calloutTool = {
   calloutDown(p, e) {
     if (this.calloutFrom) { this.op = { type: "calloutto", start: p, cur: p, from: this.calloutFrom, keys: e }; return; }
     if (this.calloutKind === "bracket") {
-      const targets = this.snapTargets([]), at = this.snapPoint(p, targets, e);
+      const targets = this.snapTargets([]), at = this.spanSnap(p, targets, e);
       this.op = { type: "calloutspan", start: at, press: p, cur: at, targets, keys: e };
       return;
     }
@@ -167,6 +167,7 @@ export const calloutTool = {
   calloutHover(p, e) {
     this.calloutAim = p;
     this.calloutKeys = e && { metaKey: e.metaKey, ctrlKey: e.ctrlKey, altKey: e.altKey };
+    this.spanFrom = this.calloutKind === "bracket" && !this.calloutFrom && e && this.snapEnabled(e) && this.tickNear(p) ? this.spanSnap(p, this.snapTargets([]), e) : null;
     this.drawOverlay();
   },
   finishCallout(op, cancelled) {
@@ -231,6 +232,12 @@ export const calloutTool = {
     if (!p && !waiting) { if (this.calloutFrom) this.drawCalloutEnd(o, this.calloutFrom); return; }
     const keys = op?.keys || this.calloutKeys, from = op?.from || this.calloutFrom || (AREAS[this.calloutHow] ? null : this.calloutSource(p, keys, span ? false : undefined));
     if (!from) return;
+    if (span && !this.calloutFrom && this.spanFrom && !op) {   // (on a tick: where the bracket would start)
+      const [x, y] = this.toScreen(...this.spanFrom);
+      this.drawSnapGuides(o);
+      o.append(s("circle", { class: "callout-point", cx: x, cy: y, r: 4 }));
+      return;
+    }
     if (span && !this.calloutFrom) { if (from.on.length) this.drawCalloutEnd(o, { ...from, at: null }); return; }
     this.drawCalloutEnd(o, from);
     if (!this.calloutFrom && !op?.moved) return;
