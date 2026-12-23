@@ -1326,8 +1326,8 @@ or right-click → **Elbow connector**) and it runs in level and upright stretch
   unit, and a screen reader hears them.
 
   ![Plot a selected, Option held over plot b: the gap between them](images/distances.png)
-- **Group (⌘G), Ungroup (⌘⇧G)**; **Order**: bring to front (⌘⇧]), forward (⌘]), backward
-  (⌘[), to back (⌘⇧[), or drag the object's row in the [Objects list](#the-objects-list).
+- **Group (⌘G), Ungroup (⌘⇧G)**; **Order**: bring to front (⌘⇧] or ⌘⇧F), forward (⌘]),
+  backward (⌘[), to back (⌘⇧[ or ⌘⇧B), or drag the object's row in the [Objects list](#the-objects-list).
   A group's lines, arrows and shapes can be drawn as one: [fuse their outlines](#fusing-outlines).
 - **Clipping mask (⌘7)**, on the Combine tab: put a shape on top of the objects it
   should clip, select them all and click **Make mask**. Only what's inside the shape shows, and
@@ -2246,8 +2246,8 @@ Press **?** in mosaic for this list.
 | Delete | Delete | Delete or Backspace |
 | Select all | ⌘A | Ctrl+A |
 | Group, Ungroup | ⌘G, ⌘⇧G | Ctrl+G, Ctrl+Shift+G |
-| Bring to front, Bring forward | ⌘⇧], ⌘] | Ctrl+Shift+], Ctrl+] |
-| Send backward, Send to back | ⌘[, ⌘⇧[ | Ctrl+[, Ctrl+Shift+[ |
+| Bring to front, Bring forward | ⌘⇧] or ⌘⇧F, ⌘] | Ctrl+Shift+] or Ctrl+Shift+F, Ctrl+] |
+| Send backward, Send to back | ⌘[, ⌘⇧[ or ⌘⇧B | Ctrl+[, Ctrl+Shift+[ or Ctrl+Shift+B |
 | In the Objects list: forward, backward | ⌥↑, ⌥↓ | Alt+↑, Alt+↓ |
 | In the Objects list: into the group above, out of its group | ⌥→, ⌥← | Alt+→, Alt+← |
 | In the Objects list: open or close a group | →, ← | →, ← |

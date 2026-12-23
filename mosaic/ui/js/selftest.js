@@ -298,6 +298,86 @@ async function objectsListChecks(app) {
 // misses keeps the selection, and a ⌘-drag on empty page adds a box's objects. With Option (Alt)
 // a box takes what it touches. Select Same picks what shares a look: from the right-click menu's
 // submenu (by pointer and by keyboard), the Mac menu bar's Edit menu and command search.
+// Bring to front and Send to back from the keyboard, two shortcuts each (⌘⇧] and ⌘⇧F, ⌘⇧[ and ⌘⇧B): one
+// object, several, a group, inside a group; nothing while typing; both shown where shortcuts are
+async function orderKeysChecks(app) {
+  const startPage = store.pageIndex;
+  app.run("addPage");
+  await settle();
+  const page = store.pageIndex, mods = { [isMac ? "metaKey" : "ctrlKey"]: true, shiftKey: true };
+  const box = (id, x) => ({ id, type: "shape", geom: "rect", frame: [x, 40, 40, 30], rot: 0, stroke: null, fill: { color: "#0072b2", opacity: 1 } });
+  store.update("Objects to order", (doc) => doc.pages[page].items.push(box("okA", 40), box("okB", 60), box("okC", 80),
+    { id: "okG", type: "group", name: "", items: [box("okX", 200), box("okY", 220), box("okZ", 240)] }), { select: [] });
+  await settle();
+  const ids = (items = store.doc.pages[page].items) => items.map((i) => i.id.slice(2)).join("");
+  const inside = () => ids(store.item("okG").items);
+  const undone = () => store.history.length;
+  const got = [];
+  for (const [f, b] of [["F", "B"], ["f", "b"], ["}", "{"]]) {   // (⇧ gives capitals; small letters with Caps Lock on)
+    store.select(["okA"]); key(f, mods); got.push(ids());
+    key(b, mods); got.push(ids());
+  }
+  check(got.join() === "BCGA,ABCG,BCGA,ABCG,BCGA,ABCG", "⌘⇧F brings to the front and ⌘⇧B sends to the back, as ⌘⇧] and ⌘⇧[ still do", got.join());
+  store.select(["okA", "okC"]); key("F", mods);
+  const several = ids();
+  key("B", mods);
+  const back = ids();
+  store.select(["okG"]); key("B", mods);
+  check(several === "BGAC" && back === "ACBG" && ids() === "GACB", "⌘⇧F and ⌘⇧B on several objects keep their order, and move a group whole",
+    `${several} ${back} ${ids()}`);
+  canvas.enterGroup("okG");
+  store.select(["okX"]); key("F", mods);
+  const front = inside();
+  key("B", mods);
+  check(front === "YZX" && inside() === "XYZ" && ids() === "GACB", "inside a group they order its parts", `${front} ${inside()} ${ids()}`);
+  while (store.scope.length) store.exitGroup();
+  // Without ⇧, or with Option, they're other keys
+  store.select(["okA"]);
+  const n = undone();
+  key("F", { ...mods, altKey: true }); key("B", { ...mods, altKey: true });
+  check(undone() === n, "with Option held they do nothing", `${undone() - n}`);
+  // While typing, on the page and in a field: nothing moves, and the key is left to the text
+  const typed = (el, k) => { const e = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...mods }); el.dispatchEvent(e); return e.defaultPrevented; };
+  canvas.startEdit("okA");
+  await settle();
+  const editing = !!canvas.editing, order = ids(), taken = editing && ["F", "B", "}", "{"].map((k) => typed(canvas.editor, k));
+  check(editing && ids() === order && !!canvas.editing && !taken.includes(true), "while typing in an object all four leave the order alone",
+    `${editing} ${order} ${ids()} ${taken}`);
+  canvas.commitEdit();
+  store.select(["okA"]);
+  inspector.render();
+  const field = document.querySelector("#inspector input[type=number], #inspector input[type=text]");
+  field?.focus();
+  const inField = field && ["F", "B"].map((k) => typed(field, k));
+  check(field && ids() === order && !inField.includes(true), "nor in a field", `${!!field} ${ids()} ${inField}`);
+  field?.blur();
+  // Shown: the Arrange tab's buttons, command search, the shortcuts list; one command to a key
+  const M2 = isMac ? "⌘⇧" : "Ctrl+Shift+";
+  const both = { bringToFront: `${M2}] or ${M2}F`, sendToBack: `${M2}[ or ${M2}B` };
+  const tips = Object.keys(both).map((c) => document.querySelector(`#ribbon [data-cmd="${c}"]`)?.dataset.tipKeys);
+  app.run("commandSearch");
+  await settle();
+  const input = document.querySelector("dialog.labapp-cmdsearch input"), found = [];
+  for (const q of ["bring to front", "send to back"]) {
+    if (!input) break;
+    input.value = q;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    found.push(document.querySelector(".labapp-cmdsearch-item .labapp-cmdsearch-keys")?.textContent);
+  }
+  for (const d of document.querySelectorAll("dialog[open]")) d.close();
+  app.run("shortcuts");
+  const rows = [...document.querySelectorAll("dialog[open] table.shortcuts tr")].map((tr) => tr.textContent);
+  for (const d of document.querySelectorAll("dialog[open]")) d.close();
+  const want = Object.values(both).join();
+  check(tips.join() === want && found.join() === want && rows.includes(`Bring to front${both.bringToFront}`) && rows.includes(`Send to back${both.sendToBack}`),
+    "the Arrange tab's callouts, command search and the shortcuts list show both shortcuts", `${tips} | ${found} | ${rows.filter((r) => /to (front|back)/.test(r))}`);
+  const runs = (k) => Object.entries(app.commands).filter(([, c]) => c.match?.({ key: k, code: `Key${k}`, altKey: false, metaKey: isMac, ctrlKey: !isMac, shiftKey: true })).map(([name]) => name).join();
+  check(runs("F") === "bringToFront" && runs("B") === "sendToBack", "no other command has ⌘⇧F or ⌘⇧B", `${runs("F")} | ${runs("B")}`);
+  await app.deletePages([page], false);
+  store.setPage(startPage);
+  await settle();
+}
+
 async function selectionChecks(app) {
   const startPage = store.pageIndex;
   app.run("addPage");
@@ -9273,6 +9353,7 @@ export async function run(app, params) {
     if (params.get("only") === "journals") { await myJournalsChecks(app); await findJournalChecks(app); throw ONLY; }
     if (params.get("only") === "dialogs") { await dialogDragChecks(app); throw ONLY; }
     if (params.get("only") === "updates") { await updateChecks(app); throw ONLY; }
+    if (params.get("only") === "orderkeys") { await orderKeysChecks(app); throw ONLY; }
     if (params.get("only") === "selection") { await selectionChecks(app); throw ONLY; }
     if (params.get("only") === "windows") { await windowChecks(app, out); throw ONLY; }
     if (params.get("only") === "sizes") { await pageSizeChecks(app); throw ONLY; }
@@ -10601,6 +10682,7 @@ export async function run(app, params) {
       && canvas.els.get("mkOval")?.g.style.display !== "none", "Release separates the shape and what it clipped", store.selection.join());
     await part("objects", objectsListChecks, app);
     await part("selection", selectionChecks, app);
+    await part("orderkeys", orderKeysChecks, app);
     // (on documents of their own: this one comes back as it was, with its own recovery copies, and
     // theirs go, so the recovery offer later lists only its own test copies)
     const keepDoc = JSON.parse(JSON.stringify(store.doc)), keepPage = store.pageIndex, keepKey = store.autosaveKey;

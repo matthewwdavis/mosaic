@@ -44,6 +44,8 @@ function timeLeft(f, ms) {
   if (s < 60) return `about ${Math.round(s / 5) * 5} s left`;
   return `about ${Math.round(s / 60)} min left`;
 }
+// A command's shortcut, and its second one if it has one: "⌘⇧] or ⌘⇧F"
+const allKeys = (c) => [c.keys, c.also].filter(Boolean).join(" or ");
 // The pages an Export or Figure report choice means: every page (null), the selected ones, or the one showing
 function pagesChosen(value, selected) {
   return value === "all" ? null : value === "selected" ? selected : [store.pageIndex];
@@ -336,11 +338,11 @@ export const panels = {
 
   toolButton(cmd, iconName, { tool = null, primary = false } = {}) {
     const c = this.app.commands[cmd];
-    const shortcut = c.keys ? ` (${c.keys})` : "";
+    const shortcut = c.keys ? ` (${allKeys(c)})` : "";
     const b = h("button", { type: "button", class: `tool${primary ? " primary" : ""}`, title: `${c.label}${shortcut}`,
       "aria-label": c.label, "aria-keyshortcuts": c.aria || undefined, "data-cmd": cmd, tabindex: -1,
       // (its callout when the pointer rests on it: its name, its shortcut, what it does: labapp's web/tips.js)
-      "data-tip-name": c.short || c.label, "data-tip-keys": c.keys || "", "data-tip-desc": c.short && c.short !== c.label ? c.label : "" },
+      "data-tip-name": c.short || c.label, "data-tip-keys": allKeys(c), "data-tip-desc": c.short && c.short !== c.label ? c.label : "" },
     icon(iconName), h("span", { class: "tool-label" }, c.short || c.label));
     if (tool) { b.dataset.tool = tool; b.setAttribute("aria-pressed", "false"); }
     b.addEventListener("click", () => {
@@ -2638,7 +2640,7 @@ export const panels = {
       className: "command-search",
       items: () => Object.entries(app.commands).filter(([name, c]) => name !== "commandSearch" && !c.hidden?.())
         .map(([name, c]) => ({ id: name, label: c.label, name: c.label.split(": ")[0], aka: c.short ? [c.short] : [],
-          keys: c.keys || "", words: c.search || "", path: paths[name] || [], checked: !!ticks[name] })),
+          keys: allKeys(c), words: c.search || "", path: paths[name] || [], checked: !!ticks[name] })),
       run: (it) => app.run(it.id),
       recent: () => app.prefs.command_recent || [],
       keep: (ids) => app.rememberUi({ command_recent: ids }),
