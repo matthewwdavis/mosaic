@@ -1,6 +1,6 @@
 // Callouts: lines that flare from something on the page to a frame round panels, and what's between them; or
 // that join an area marked on a picture to a frame for more of it (a zoom); or one line from what it points at to
-// its label (a leader).
+// its label (a leader); or a bracket or brace along what it spans, and what goes on from its tip.
 //
 // A callout is an ordinary group with a `callout` key. The key holds where it goes, the group's objects
 // how it looks; mosaic redraws the objects from the key after every change (followCallouts, from
@@ -9,7 +9,7 @@
 //
 //   kind    "flare": lines flaring to a frame; "zoombox" and "zoomcircle": from an area marked by a box or a
 //           circle (round corners and ellipses too), whose lines go on where the two overlap; "leader": one line
-//           from what it points at to a label
+//           from what it points at to a label; "bracket": calloutbracket.js
 //   from    where it starts. on: ids of the objects (none: a place on the page); at: where on them, {k:
 //           point, p: [u, v]} or {k: box or oval, b: [u0, v0, u1, v1]}, in fractions of the object (of a
 //           picture's whole source, so cropping it changes nothing), or null for the whole object; seen:
@@ -53,10 +53,13 @@
 import { apply, clone, frameMatrix, invert, itemCorners, mul, rotate, scale, smoothSegments, translate, uid } from "./util.js";
 import * as geo from "./calloutgeom.js";
 import { lead, wordsEnd } from "./calloutlead.js";
+import { stretchOf } from "./calloutbrace.js";
+import { bracesOf, bracketLook, bracketState, drawBracket, newBracket, settleBracket, wearBracket } from "./calloutbracket.js";
 
-export const KINDS = [["flare", "Flaring lines to a frame"], ["zoombox", "Zoom box and lines"], ["zoomcircle", "Zoom circle and lines"], ["leader", "Leader line to a label"]];   // (brackets join these)
+export const KINDS = [["flare", "Flaring lines to a frame"], ["zoombox", "Zoom box and lines"], ["zoomcircle", "Zoom circle and lines"], ["leader", "Leader line to a label"], ["bracket", "Bracket or brace"]];
 export const isZoom = (kind) => kind === "zoombox" || kind === "zoomcircle";
 export const isLeader = (g) => (g?.callout?.kind ?? g) === "leader";
+export const isBracket = (g) => (g?.callout?.kind ?? g) === "bracket";
 export const LINE = { color: "#000000", width: 0.75, dash: "solid", cap: "round", join: "round", opacity: 1 };
 export const FADE = { color: "#d1d1d1", opacity: 1, gradient: { type: "linear", angle: 0, scaled: false,
   stops: [{ pos: 0, color: "#d1d1d1", opacity: 0.85 }, { pos: 1, color: "#ffffff", opacity: 0 }] } };
@@ -64,13 +67,14 @@ export const MARGIN = 4, RADIUS = 3;          // a new frame's: how far outside 
 export const LEGS = 3;                         // how long a bracket's ends and ticks are (pt)
 const DOT = 1.6, RING = 2.4;                    // the marks' radius on a point (pt)
 export const WORDS_GAP = 1.5;                  // left between a leader's line and its label's letters, unless it's set (pt)
-const NAMES = { label: "Label", mark2: "Mark", area: "Between the lines", line1: "Line", line2: "Line", frame: "Frame", open: "Lines and frame", mark: "Mark", copy: "Enlarged copy", fill: "Frame fill", join: "Lines and frame" };
+export const NAMES = { brace1: "Bracket", brace2: "Bracket", label: "Label", mark2: "Mark", area: "Between the lines", line1: "Line", line2: "Line", frame: "Frame", open: "Lines and frame", mark: "Mark", copy: "Enlarged copy", fill: "Frame fill", join: "Lines and frame" };
 
-const round = (v) => Math.round(v * 1e4) / 1e4 || 0, near = (a, b, tol = 2e-3) => Math.abs(a - b) <= tol;
+export const round = (v) => Math.round(v * 1e4) / 1e4 || 0;
+const near = (a, b, tol = 2e-3) => Math.abs(a - b) <= tol;
 const same = (a, b, tol) => !!a && !!b && a.length === b.length && a.every((v, i) => near(v, b[i], tol));
 export const isCallout = (it) => it?.type === "group" && !!it.callout;
 // Every object with the list it's in: [object, list], groups' objects too
-function* listed(items) {
+export function* listed(items) {
   for (const it of items) {
     yield [it, items];
     if (it.type === "group") yield* listed(it.items);
@@ -88,11 +92,11 @@ export function partOf(g, part, items = null) {
 export const joinOf = (g) => (g.items || []).find((it) => it.part === "join") || null;
 // What an object of it looks like, without where it is
 const LOOKS = ["stroke", "outline", "fill", "arrow_start", "arrow_end", "shadow", "object_style"];
-const looks = (it) => Object.fromEntries(LOOKS.filter((k) => it[k] !== undefined && it[k] !== null).map((k) => [k, clone(it[k])]));
+export const looks = (it) => Object.fromEntries(LOOKS.filter((k) => it[k] !== undefined && it[k] !== null).map((k) => [k, clone(it[k])]));
 // A line's look on a closed shape and the other way about: a shape's outline runs on both sides of its line
-const onShape = (look) => (look?.outline && !look.outline.type ? { ...look, outline: { ...look.outline, type: "both_filled" } } : look);
-const onLine = (look) => { if (!look?.outline?.type) return look; const { type, ...outline } = look.outline; return { ...look, outline }; };
-const lineLook = (look) => ({ ...(look?.stroke ? { stroke: clone(look.stroke) } : {}), ...(look?.outline ? { outline: clone(look.outline) } : {}) });
+export const onShape = (look) => (look?.outline && !look.outline.type ? { ...look, outline: { ...look.outline, type: "both_filled" } } : look);
+export const onLine = (look) => { if (!look?.outline?.type) return look; const { type, ...outline } = look.outline; return { ...look, outline }; };
+export const lineLook = (look) => ({ ...(look?.stroke ? { stroke: clone(look.stroke) } : {}), ...(look?.outline ? { outline: clone(look.outline) } : {}) });
 
 const alike = (a, b) => { const order = (o) => (o && typeof o === "object" ? Object.keys(o).sort().map((k) => [k, order(o[k])]) : o); return JSON.stringify(order(a)) === JSON.stringify(order(b)); };
 
@@ -135,6 +139,8 @@ function endRound(items) {
   const one = rots.length && rots.every((r) => near(r, rots[0], 1e-6)) && !level(rots[0]) ? rots[0] : 0;
   return boxRound(items, one);
 }
+// Several objects as one, for places on them
+export const together = (on) => (on.length === 1 ? on[0] : { type: "group", items: on, rot: endRound(on)?.rot || 0 });
 // From fractions of an object to the page (a picture's: of its whole source, cropped or not)
 export function ownMatrix(it) {
   if (it.type === "group" || it.type === "line") {
@@ -150,7 +156,7 @@ export const placeOnItem = (it, p) => ({ k: "point", p: apply(invert(ownMatrix(i
 function areaOnPage(m, { k, b, corner }) {
   const [p, q, r] = [apply(m, b[0], b[1]), apply(m, b[2], b[1]), apply(m, b[2], b[3])];
   const mid = [(p[0] + r[0]) / 2, (p[1] + r[1]) / 2], w = Math.hypot(q[0] - p[0], q[1] - p[1]), h = Math.hypot(r[0] - q[0], r[1] - q[1]);
-  let rot = (Math.atan2(q[1] - p[1], q[0] - p[0]) * 180) / Math.PI;
+  let rot = (Math.atan2(...(w > 1e-9 ? [q[1] - p[1], q[0] - p[0]] : [m[1], m[0]])) * 180) / Math.PI;
   if (rot > 90) rot -= 180; else if (rot <= -90) rot += 180;   // (mirrored, it's the same box)
   return (k === "oval" ? geo.oval : (f, t) => geo.box(f, ((corner || 0) * Math.min(w, h)) / 2, t))([mid[0] - w / 2, mid[1] - h / 2, w, h], near(rot, Math.round(rot), 1e-7) ? Math.round(rot) : rot);
 }
@@ -165,6 +171,10 @@ const roundOf = (e) => { const r = Math.hypot(e.w, e.h) / 2; return e.k === "box
 export function sourceEnd(from, find) {
   const on = (from.on || []).map(find).filter(Boolean);
   if (!on.length) return { end: from.seen || geo.point(0, 0), missing: (from.on || []).length > 0 };
+  if (from.at?.k === "stretch") {   // (on something mirrored it goes the other way about, so its sides are where they were on that)
+    const m = ownMatrix(together(on)), ends = [from.at.p, from.at.q].map((p) => apply(m, ...p)), turned = m[0] * m[3] - m[1] * m[2] < 0;
+    return { end: stretchOf(...(turned ? ends.reverse() : ends)), turned };
+  }
   if (!from.at || on.length > 1) { const e = endRound(on); return { end: (e && from.shape === "oval" ? roundOf(e) : e) || from.seen || geo.point(0, 0) }; }
   const m = ownMatrix(on[0]);
   return { end: from.at.k === "point" ? geo.point(...apply(m, ...from.at.p)) : areaOnPage(m, from.at) };
@@ -195,15 +205,37 @@ export function fitMargins(g, items) {
 }
 export const targetEnd = (to) => (to.shape === "oval" ? geo.oval(to.frame, to.rot || 0) : geo.box(to.frame, to.r || 0, to.rot || 0));
 
+// A bracket mirrored: its sides, and how far along them its tip, its span and its label are. (A stretch of an
+// object keeps its place on that, mirrored with it: sourceEnd)
+function mirrorBracket(c, upright) {
+  const b = c.bracket, side = (i) => (upright ? [2, 1, 0, 3] : [0, 3, 2, 1])[i], t = b.to;
+  if (!(c.from.on.length && c.from.at?.k === "stretch")) {
+    const turned = (b.side ?? c.sides?.from ?? 1) % 2 ? !!upright : !upright;
+    if (Number.isInteger(b.side)) b.side = side(b.side);
+    if (Number.isInteger(c.sides?.from)) c.sides.from = side(c.sides.from);
+    if (turned && b.tip !== undefined) b.tip = 1 - b.tip;
+    if (turned && c.label?.off) c.label.off = [-c.label.off[0], c.label.off[1]];
+  }
+  if (t) {
+    const other = (t.side ?? c.sides?.to ?? 3) % 2 ? !!upright : !upright;
+    if (Number.isInteger(t.side)) t.side = side(t.side);
+    if (other && t.tip !== undefined) t.tip = 1 - t.tip;
+    if (other && t.span) t.span = [1 - t.span[1], 1 - t.span[0]];
+  }
+  if (Number.isInteger(c.sides?.to)) c.sides.to = side(c.sides.to);
+}
+
 // Carried along ---------------------------------------------------------------------------------------
 
 // What moves, turns, mirrors or stretches a callout's group does the same to where it goes: `fn` does it
 // to an object. The frame moved so is the user's (moved: followCallouts sees whether it still goes round
 // its panels, as it does when they were moved with it)
-export function carryCallout(g, fn, { mirror = false, stretch = null } = {}) {
+export function carryCallout(g, fn, { mirror = false, stretch = null, shift = false } = {}) {
   const c = g.callout, to = c.to, f = { type: "shape", geom: "rect", frame: [...to.frame], rot: to.rot || 0 };
   fn(f);
   c.moved ||= { margin: [...to.margin] };
+  if (shift) c.moved.shift = true;
+  if (c.label?.frame) { const l = { type: "shape", geom: "rect", frame: [...c.label.frame], rot: 0 }; fn(l); c.label.frame = l.frame.map(round); }
   to.frame = f.frame.map(round);
   to.rot = round(f.rot || 0);
   const seen = c.from.seen;
@@ -224,6 +256,7 @@ export function carryCallout(g, fn, { mirror = false, stretch = null } = {}) {
     c.lines = { ...c.lines, ...(c.lines.leave ? { leave: swap(c.lines.leave) } : {}), ...(c.lines.land ? { land: swap(c.lines.land) } : {}),
       ...(c.lines.shift ? { shift: -c.lines.shift } : {}) };
     if (c.area.turn) c.area.turn = -c.area.turn;
+    if (c.bracket) mirrorBracket(c, mirror);
     if (c.way) c.way = -c.way;
     if (c.lines.way) c.lines.way = -c.lines.way;
     if (to.place) { const [side, share] = to.place; to.place = [mirror ? [2, 1, 0, 3][side] : [0, 3, 2, 1][side], 1 - share]; }
@@ -234,7 +267,7 @@ export function carryCallout(g, fn, { mirror = false, stretch = null } = {}) {
 // Drawing it ------------------------------------------------------------------------------------------
 
 // Page path commands as a freeform's frame and path
-function asPath(cmds, { fill = false, stroke = true } = {}) {   // (each M starts another subpath)
+export function asPath(cmds, { fill = false, stroke = true } = {}) {   // (each M starts another subpath)
   const xs = [], ys = [];
   for (const [, ...v] of cmds) for (let i = 0; i < v.length; i += 2) { xs.push(v[i]); ys.push(v[i + 1]); }
   const x = round(Math.min(...xs)), y = round(Math.min(...ys)), w = Math.max(round(Math.max(...xs) - x), 1e-3), h = Math.max(round(Math.max(...ys) - y), 1e-3);
@@ -243,7 +276,7 @@ function asPath(cmds, { fill = false, stroke = true } = {}) {   // (each M start
 }
 // A line's points, and the way as path commands for what runs along it. A curved one is a smooth line
 // through a few points of its curve, so it's a line like any other (dashes, arrowheads, PowerPoint)
-function linePoints(l) {
+export function linePoints(l) {
   if (!l.way.some((c) => c[0] === "C")) return { points: [l.from.p, ...l.way.map((c) => c.slice(-2))], way: l.way };
   const pts = [l.from.p];
   for (const c of l.way) {
@@ -298,7 +331,7 @@ export function copyable(from, find) {
 // Whether its frame may show it: not one that goes round panels
 export const mayCopy = ({ to }) => !to.on.length || !!to.hand;
 // The mark on the source, by itself: [[part, type, place, look, whether it's on top of the lines]]
-function markOf(from, end, b, line) {
+export function markOf(from, end, b, line) {
   const e = geo.grown(end, from.gap || 0), point = end.k === "point", flat = { rot: 0, flip_h: false, flip_v: false };
   const circle = (r) => ({ geom: "ellipse", ...flat, frame: [end.c[0] - r, end.c[1] - r, 2 * r, 2 * r].map(round) });
   if (point) {
@@ -327,7 +360,7 @@ export const roomIn = (it) => (it.text?.insets || [7.2, 3.6, 7.2, 3.6]).map((v, 
 // A leader's label, if it's an object: its own, or the one it goes to
 export const labelOf = (g, find) => partOf(g, "label") || (g.callout.to.on || []).map(find).find(Boolean) || null;
 // Where a leader's line goes to: {end (a geometry end), gap}
-function labelEnd(to, it) {
+export function labelEnd(to, it) {
   if (it && to.spot) return { end: geo.point(...apply(ownMatrix(it), ...to.spot.p)), gap: 0 };
   if (!it) {
     const [x, y, w, h] = to.frame, e = w > 0.01 && h > 0.01 ? wordsEnd(geo.box(to.frame, 0, to.rot || 0), to.words) : geo.point(x + w / 2, y + h / 2);
@@ -429,6 +462,8 @@ function adoptEdits(c, parts, empty) {
 // under: the panels that has to be under}
 function draw(g, find, beside, words) {
   if (isLeader(g)) return drawLeader(g, find, words);
+  if (isBracket(g) && g.callout.bracket.go !== "flare") return drawBracket(g, find, words);
+  if (isBracket(g)) settleBracket(g, find, words);
   const c = g.callout, { from, to } = c, parts = new Map();
   for (const [it] of listed(g.items)) if (it.part) parts.set(it.part, it);
   if (beside) {
@@ -455,8 +490,8 @@ function draw(g, find, beside, words) {
     else { delete to.shape; to.r = round(((seen.r || 0) / (Math.min(seen.w, seen.h) || 1)) * Math.min(to.frame[2], to.frame[3])); }
   }
   if (copied) inProportion(to, seen.h / (seen.w || 1));
-  const s = marked(from, seen), t = targetEnd(to), wantOpen = to.show !== false && !!to.open;
-  const b = geo.between(s, t, c.lines, { open: wantOpen, was: c.side, over: isZoom(c.kind) }), opened = wantOpen && b.ok;
+  const braces = isBracket(g) ? bracesOf(g, find) : null, s = braces ? braces.s : marked(from, seen), t = braces ? braces.t : targetEnd(to), wantOpen = to.show !== false && !!to.open && !braces?.at.to;
+  const b = braces ? braces.b : geo.between(s, t, c.lines, { open: wantOpen, was: c.side, over: isZoom(c.kind) }), opened = wantOpen && b.ok;
   if (b.ok && b.sides.t !== null) c.side = b.sides.t;
   if (to.rot) g.rot = to.rot; else delete g.rot;
 
@@ -476,7 +511,7 @@ function draw(g, find, beside, words) {
   };
   const flat = { geom: "custom", rot: 0, flip_h: false, flip_v: false };
   const ways = b.ok ? b.lines.map(linePoints) : [], drawn = b.ok ? { ...b, lines: b.lines.map((l, i) => ({ ...l, way: ways[i].way })) } : null;
-  if (b.ok && c.area.show !== false) {
+  if (b.ok && c.area.show !== false && !b.one) {
     // (from two ticks, the lines go on along them: so does the fill between)
     const from1 = from.at ? [] : from.on.map(find).filter(Boolean), ticks = from1.length === 2 && from1.every((it) => it.type === "line" && it.points.length === 2) && !(from.gap > 0);
     const path = geo.areaPath(drawn, s, t, ticks);
@@ -490,13 +525,14 @@ function draw(g, find, beside, words) {
     joined.push(part("open", "shape", { ...flat, ...asPath(geo.openPath(drawn, t)), ...(radius ? { round_joins: radius } : {}) }, line));
   } else {
     if (to.show !== false) joined.push(part("frame", "shape", frameShape(to), onShape(line)));
-    for (const k of b.ok ? [0, 1] : []) {
+    for (const k of b.ok ? (b.one ? [0] : [0, 1]) : []) {
       joined.push(part(`line${k + 1}`, "line", { points: ways[k].points.map((p) => p.map(round)), ...(ways[k].curve ? { curve: ways[k].curve } : {}) }, onLine(line)));
     }
   }
   // (an outline with a line unlike the frame's isn't fused with it: one outline has one look)
   const edge = joined.find((it) => it.type === "shape");
-  for (const [name, type, place, look, top] of markOf(from, seen, b, line)) {
+  if (braces) for (const it of braces.draw(part, line)) (alike(onLine(lineLook(it)), onLine(lineLook(edge || line))) ? joined : under).unshift(it);
+  for (const [name, type, place, look, top] of braces ? [] : markOf(from, seen, b, line)) {
     const it = part(name, type, place, look), other = type === "shape" && edge && !top && !alike(onLine(lineLook(it)), onLine(lineLook(edge)));
     (top ? over : other ? under : joined).push(it);
   }
@@ -512,7 +548,9 @@ function draw(g, find, beside, words) {
   join.items = [...joined, ...inside];
   if (!join.items.length) kept.join = Object.fromEntries(["fuse", "fuse_round", "fuse_colors"].filter((k) => join[k] !== undefined).map((k) => [k, join[k]]));
   if (!Object.keys(kept).length) delete c.kept;
-  g.items = [used.get("area"), used.get("copy"), ...under, join.items.length ? join : null, ...over, ...extra].filter(Boolean);
+  const label = braces ? braces.label(words) : null;
+  if (label) delete kept.label;
+  g.items = [used.get("area"), used.get("copy"), ...under, join.items.length ? join : null, ...over, label, ...extra].filter(Boolean);
   return { fill: used.get("fill") || null, under: framed.map((it) => it.id) };
 }
 
@@ -521,7 +559,7 @@ function draw(g, find, beside, words) {
 export function followCallouts(items, words = null) {
   const all = [...listed(items)], beside = new Map(), gone = [];
   for (const [it, list] of all) if (it.callout_of) { if (beside.has(it.callout_of)) gone.push([it, list]); else beside.set(it.callout_of, [it, list]); }
-  const callouts = all.filter(([it]) => isCallout(it));
+  const all1 = all.filter(([it]) => isCallout(it)), callouts = [...all1.filter(([it]) => isBracket(it)), ...all1.filter(([it]) => !isBracket(it))];   // (others may start from a bracket)
   if (!callouts.length && !beside.size) return;
   const byId = new Map(all.map(([it]) => [it.id, it])), take = ([it, list]) => { const i = list.indexOf(it); if (i >= 0) list.splice(i, 1); };
   for (const [g, list] of callouts) {
@@ -548,6 +586,7 @@ export function followCallouts(items, words = null) {
 // What the panel says about one: whether its ends leave room for the lines, and what it started from has gone
 export function calloutState(g, find) {
   if (isLeader(g)) return leaderState(g, find);
+  if (isBracket(g)) return bracketState(g, find);
   const { kind, from, to, lines, side } = g.callout, src = sourceEnd(from, find);
   const s = marked(from, src.end), t = targetEnd(to), b = geo.between(s, t, lines, { open: to.show !== false && !!to.open, was: side, over: isZoom(kind) });
   return { ok: b.ok, missing: !!src.missing, s, t, b, end: src.end };
@@ -564,13 +603,19 @@ export function lookOf(g) {
   const open = partOf(g, "open"), radius = (open ? open.round_joins : join?.fuse_round) || 0;
   if (open) parts.line1 = parts.line2 = looks(open);
   const even = to.margin.every((v) => near(v, to.margin[0], 0.05));
-  return {
+  const look = {
     from: { mark: from.mark || "none", ...(from.legs ? { legs: from.legs } : {}), ...(from.gap ? { gap: from.gap } : {}) },
     to: { r: to.r || 0, margin: even ? to.margin[0] : MARGIN, ...(to.show === false ? { show: false } : {}), ...(to.open ? { open: true } : {}), ...(to.fill ? { fill: true } : {}), ...(to.shape ? { shape: to.shape } : {}), ...(to.like ? { like: true } : {}) },
     lines: { shape: lines.shape || "straight", run: lines.run || "near", ...Object.fromEntries(["bend", "opening"].filter((k) => Number.isFinite(lines[k])).map((k) => [k, lines[k]])) },
     area: { ...(area.show === false ? { show: false } : {}), ...(area.turn ? { turn: area.turn } : {}) },
     parts, join: { fuse: join ? !!join.fuse : (kept.join?.fuse ?? true), ...(radius ? { fuse_round: radius } : {}) },
   };
+  return isBracket(g) ? bracketLook(g, look) : look;
+}
+// A label's letters and box
+export function labelLook(label) {
+  const p = label.text?.paragraphs?.[0], { t, ...run } = p?.runs?.[0] || {};   // eslint-disable-line no-unused-vars
+  return { ...looks(label), text: { run: clone(run), para: Object.fromEntries(PARA.filter((k) => p?.[k] !== undefined).map((k) => [k, p[k]])) } };
 }
 // A leader's: its line and line ends, how that goes, and its label's letters
 const PARA = ["align", "line_spacing", "space_before", "space_after"], LEADS = ["angle", "stub", "bow"];
@@ -578,10 +623,7 @@ function leaderLook(g) {
   const { from, to, lines, kept = {} } = g.callout, join = joinOf(g), label = partOf(g, "label"), parts = {};
   for (const [name, look] of Object.entries(kept)) if (name !== "join") parts[name] = clone(look);
   for (const name of ["line1", "mark"]) if (partOf(g, name)) parts[name] = looks(partOf(g, name));
-  if (label) {
-    const p = label.text?.paragraphs?.[0], { t, ...run } = p?.runs?.[0] || {};   // eslint-disable-line no-unused-vars
-    parts.label = { ...looks(label), text: { run: clone(run), para: Object.fromEntries(PARA.filter((k) => p?.[k] !== undefined).map((k) => [k, p[k]])) } };
-  }
+  if (label) parts.label = labelLook(label);
   return { kind: "leader", from: { mark: from.mark || "none", ...(from.gap ? { gap: from.gap } : {}) }, to: { ...(to.gap !== undefined ? { gap: to.gap } : {}), ...(to.near ? { near: true } : {}) },
     lines: { shape: lines.shape || "straight", ...Object.fromEntries(LEADS.filter((k) => Number.isFinite(lines[k])).map((k) => [k, lines[k]])) }, area: { show: false }, parts, join: { fuse: join ? !!join.fuse : (kept.join?.fuse ?? true) } };
 }
@@ -597,6 +639,7 @@ export function dressLabel(it, look) {
 }
 // A callout given another's look (Paste Style), from lookOf: where it goes, and whether its frame shows, stay
 export function wearLook(g, look) {
+  if (isBracket(g)) return wearBracket(g, look);
   if (isLeader(g)) {
     const c = g.callout, l = clone(look), { on, at, seen } = c.from, label = partOf(g, "label");
     c.from = { on, at, ...(seen ? { seen } : {}), ...l.from };
@@ -626,11 +669,13 @@ export const PLAIN = { from: { mark: "none" }, to: { r: RADIUS, margin: MARGIN }
 const HEAD = { type: "triangle", w: "xs", len: "xs" }, BOWED = 0.18;
 const LEAD = { kind: "leader", from: { mark: "none" }, to: {}, lines: { shape: "curved", bow: BOWED }, area: { show: false }, join: { fuse: true },
   parts: { line1: { stroke: { ...LINE, color: "#ffffff" }, outline: { color: "#000000", width: 0.75, opacity: 1 }, arrow_start: HEAD } } };
-export const plainLook = (kind) => (isLeader(kind) ? clone(LEAD) : isZoom(kind) ? { ...clone(PLAIN), from: { mark: "outline" }, to: { ...PLAIN.to, like: true } } : clone(PLAIN));
+// The first bracket: a plain line, nothing from its tip
+const SPAN = { kind: "bracket", bracket: { shape: "square", go: "none" }, from: { mark: "none" }, to: { r: RADIUS, margin: MARGIN }, lines: { shape: "straight", run: "near" }, area: {}, parts: {}, join: { fuse: true } };
+export const plainLook = (kind) => (isBracket(kind) ? clone(SPAN) : isLeader(kind) ? clone(LEAD) : isZoom(kind) ? { ...clone(PLAIN), from: { mark: "outline" }, to: { ...PLAIN.to, like: true } } : clone(PLAIN));
 // Whether a panel is round, so a frame round it is
 export const isRound = (it) => it?.type !== "group" && endOf(it).k === "oval";
 // The marks an end can have
-export const marksFor = (end, kind = null) => (isLeader(kind) ? (end?.k === "point" ? ["none"] : ["none", "outline"]) : end?.k === "point" ? ["none", "dot", "ring"] : ["none", "outline", "bracket", "ticks"]);
+export const marksFor = (end, kind = null) => (isBracket(kind) ? ["none"] : isLeader(kind) ? (end?.k === "point" ? ["none"] : ["none", "outline"]) : end?.k === "point" ? ["none", "dot", "ring"] : ["none", "outline", "bracket", "ticks"]);
 
 // A line, a tick or a bracket: lines go right up to one, with no frame round it
 export const isThin = (it) => it.type === "line" || it.type === "bracket" || (it.type === "shape" && !it.textbox && it.geom !== "region" && Math.min(it.frame[2], it.frame[3]) < 12);
@@ -641,6 +686,7 @@ const BARE = { show: false, r: 0, margin: 0 };
 // rot}; look: lookOf another
 // A leader's to: {on: [an object]}, {label: a text box of its own}, or {at: a place on the page}
 export function newCallout({ from, to, kind = "flare" }, look = plainLook(kind)) {
+  if (isBracket(kind)) return newBracket(from, to, { ...plainLook(kind), ...clone(look) });
   if (isLeader(kind)) {
     const l = { ...plainLook(kind), ...clone(look) }, spot = from.at ? from.at.k === "point" : !from.on?.length && from.seen?.k === "point", { at, label } = to;
     return { id: uid("it"), type: "group", name: "Callout", items: label ? [Object.assign(label, { part: "label", name: label.name || NAMES.label })] : [], callout: {
@@ -674,7 +720,7 @@ export function drawCopy(callout, items, words = null) {
 // lowest panel it frames
 export function placeCallout(list, g) {
   const holds = (it, ids) => ids.includes(it.id) || (it.type === "group" && it.items.some((k) => holds(k, ids)));
-  if (isLeader(g)) {   // (over both of its ends)
+  if (isLeader(g) || isBracket(g)) {   // (over both of its ends)
     const top = list.findLastIndex((it) => holds(it, [...g.callout.from.on, ...g.callout.to.on]));
     list.splice(top >= 0 && g.callout.from.on.length ? top + 1 : list.length, 0, g);
     return;
@@ -691,10 +737,12 @@ export function dissolve(g, list) {
   const plain = (it) => { for (const k of ["part", "callout_of"]) delete it[k]; if (it.type === "group") it.items.forEach(plain); return it; };
   const beside = list.find((it) => it.callout_of === g.id);
   if (beside) delete plain(beside).locked;
+  // (a bracket and its line look the same by themselves, unless what's round them, or shows through them, makes them one)
+  const apart = isBracket(g) && g.callout.bracket.go !== "flare" && (joinOf(g)?.items || []).every((it) => !it.outline && !it.fill && (it.stroke?.opacity ?? 1) === 1);
   const out = g.items.flatMap((it) => {
     const joined = it.part === "join";
     plain(it);
-    return joined && (!it.fuse || it.items.length < 2) ? it.items : [it];
+    return joined && (!it.fuse || it.items.length < 2 || apart) ? it.items : [it];
   });
   const i = list.indexOf(g);
   if (i >= 0) list.splice(i, 1, ...out);
