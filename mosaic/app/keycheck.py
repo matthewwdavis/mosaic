@@ -128,6 +128,12 @@ def click(win, at, flags: int = 0, count: int = 1, to=None) -> None:
                 kind, where(p), flags, AppKit.NSProcessInfo.processInfo().systemUptime(), win.windowNumber(), None, 0, count,
                 0.0 if kind == AppKit.NSEventTypeLeftMouseUp else 1.0))
         return str(view.className())
+    # (WebKit asks the mouse itself which buttons are down, for these clicks too: a button someone is holding just then
+    # makes a press or release arrive as a move, and what is being dragged is never let go. So wait till none is.)
+    for _ in range(1500):
+        if not on_main(lambda: int(AppKit.NSEvent.pressedMouseButtons())):
+            break
+        time.sleep(0.02)
     return on_main(deliver)
 
 
@@ -162,7 +168,7 @@ TAB_JS = """(() => {
   const box = (id, x, y, w, h) => ({ id, type: "shape", geom: "rect", frame: [x, y, w, h], rot: 0, stroke: line, fill: { color: "#ffffff", opacity: 1 } });
   const find = (id) => s.items().find((it) => it.id === id || it.items?.some((x) => x.id === id));
   const onStage = ([x, y]) => { const r = c.stage.getBoundingClientRect(); return [x + r.left, y + r.top]; };
-  const tab = () => find("tabFrame")?.items.find((x) => x.tab), mid = (f) => onStage(c.toScreen(f[0] + f[2] / 2, f[1] + f[3] / 2));
+  const tab = () => find("tabFrame")?.items?.find((x) => x.tab), mid = (f) => onStage(c.toScreen(f[0] + f[2] / 2, f[1] + f[3] / 2));
   window.__tabs = {
     async start() {
       c.commitEdit();
@@ -180,7 +186,7 @@ TAB_JS = """(() => {
     handle: () => onStage(c.tabHandles(c.pickedTab()).find((h) => h.part === "end" && h.end === 1).at),
     mid: () => mid(tab().frame),
     pivot: () => { s.select(["tabGroup"]); const r = c.stage.getBoundingClientRect(); for (let y = 0; y < r.height; y += 3) for (let x = 0; x < r.width; x += 3) if (c.handleAt([x, y])?.kind === "pivot") return onStage([x + 3, y + 3]); return null; },
-    state: () => ({ wide: window.__tabs.wide, width: tab()?.frame[2], at: tab()?.tab.at ?? 0.5, editing: c.editing === tab()?.id || c.editing?.id === tab()?.id, pivot: find("tabGroup")?.pivot || null }),
+    state: () => ({ wide: window.__tabs.wide ?? 0, width: tab()?.frame[2] ?? 1e6, at: tab()?.tab.at ?? 0.5, editing: c.editing === tab()?.id || c.editing?.id === tab()?.id, pivot: find("tabGroup")?.pivot || null }),
   };
   window.__tabs.start();
   return true;
@@ -620,8 +626,11 @@ def run(window, ns_window) -> dict:
                   ("a double-click on a moved pivot puts it back in the middle",
                    lambda: (window.evaluate_js("window.FA.canvas.commitEdit(); true"), twice(spot("pivot"))), lambda s: not s["pivot"]))
         for what, act, cond in clicks:
-            act()
-            ok = comes(cond)
+            try:
+                act()
+                ok = comes(cond)
+            except Exception:   # noqa: BLE001 (nothing to press: the step before it failed)
+                ok = False
             passed += ok
             if not ok:
                 failed.append({"keys": "mouse", "wanted": what, "ran": [], "keydown": [], "state": tabs()})
