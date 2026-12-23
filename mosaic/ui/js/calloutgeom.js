@@ -90,13 +90,12 @@ export function apart(s, t) {
   return best;
 }
 
-// Whether a page point is in an end, not just on its outline
-export function holds(e, p) {
+// How far outside an end a page point is (inside it, under 0): exact for a box, near enough beside an oval
+function outBy(e, p) {
   const d = sub(p, e.c), x = Math.abs(dot(d, across(e))), y = Math.abs(dot(d, down(e)));
-  if (e.k === "point") return false;
-  if (e.k === "oval") return (x / (e.w / 2 || EPS)) ** 2 + (y / (e.h / 2 || EPS)) ** 2 < 1 - EPS;
+  if (e.k === "oval") return (Math.hypot(x / (e.w / 2 || EPS), y / (e.h / 2 || EPS)) - 1) * Math.min(e.w, e.h) / 2;
   const [a, b] = [x - e.w / 2 + e.r, y - e.h / 2 + e.r];
-  return e.r > 0 ? Math.hypot(Math.max(a, 0), Math.max(b, 0)) < e.r - EPS && a < e.r - EPS && b < e.r - EPS : a < -EPS && b < -EPS;
+  return Math.hypot(Math.max(a, 0), Math.max(b, 0)) + Math.min(Math.max(a, b), 0) - e.r;
 }
 // The way from one end to another it overlaps: the direction in which the second reaches past the first by
 // the most, and the first past the second the other way. null: one is inside the other, or they cross like
@@ -280,16 +279,29 @@ function ring(e) {
     },
   };
 }
-// Where an outline, walked from a place on it, first goes into another end (null: it doesn't)
+// Where an outline, walked from a place on it, first goes into another end; where it only just touches that,
+// where it's nearest
 function goesIn(e, from, other, clockwise) {
-  const r = ring(e), a = r.of(from), k = clockwise ? 1 : -1, n = 720;
-  for (let i = 1; i <= n; i++) {
-    if (!holds(other, r.at(a + (k * i) / n).p)) continue;
-    let [lo, hi] = [(i - 1) / n, i / n];
-    for (let j = 0; j < 40; j++) { const m = (lo + hi) / 2; if (holds(other, r.at(a + k * m).p)) hi = m; else lo = m; }
-    return r.at(a + k * lo);
+  const r = ring(e), a = r.of(from), k = clockwise ? 1 : -1, n = 360, off = (f) => outBy(other, r.at(a + k * f).p);
+  const lowest = (f) => {   // (near f, between it and the places looked at beside it)
+    let v = off(f);
+    for (let step = 1 / n; step > 1e-9; step /= 2) for (const d of [-step, step]) { const w = off(f + d); if (w < v) { v = w; f += d; } }
+    return [v, f];
+  };
+  let best = [Infinity, 0], was = Infinity, now = off(1 / n), into = null;
+  for (let i = 1; i < n && into === null; i++) {
+    const next = off((i + 1) / n);
+    if (now < 0) into = i / n;
+    else if (now <= was && now <= next) {   // (a corner of it may be in between two of them)
+      const low = lowest(i / n);
+      if (low[0] < -1e-9) into = low[1]; else if (low[0] < best[0]) best = low;
+    }
+    [was, now] = [now, next];
   }
-  return null;
+  if (into === null) return r.at(a + k * best[1]);
+  let [lo, hi] = [Math.max(into - 1 / n, 0), into];
+  for (let j = 0; j < 40; j++) { const m = (lo + hi) / 2; if (off(m) < 0) hi = m; else lo = m; }
+  return r.at(a + k * lo);
 }
 
 // The callout -----------------------------------------------------------------------------------------
@@ -389,6 +401,13 @@ function back(p, way) {
   }
   return out;
 }
+// Along an end from one line to the other. Both at one corner, the end's between them where the rest of it is on
+// the way (m) from there: a small box beside a large frame, its lines from its far corner. Then all the way round
+function nearSide(e, from, to, clockwise, m) {
+  if (e.k === "point" || len(sub(from.p, to.p)) > 1e-6 || dot(sub(e.c, from.p), m) <= 1e-6) return walk(e, from, to, clockwise);
+  const r = ring(e), half = r.at(r.of(from) + 0.5);
+  return [...walk(e, from, half, clockwise), ...walk(e, half, to, clockwise)];
+}
 // The area between: down one line, along the target's near edge, back up the other and along the source
 // (over: round behind it, so the area goes over what it starts from: between two ticks). Between ends that
 // overlap, what's left of it on each side of them, as far as where their outlines meet
@@ -397,10 +416,10 @@ export function areaPath(g, s, t, over = false) {
   if (g.over) {
     return [[a, false], [b, true]].flatMap(([l, clockwise]) => {
       const [p, q] = [goesIn(t, l.to, s, clockwise), goesIn(s, l.from, t, !clockwise)];
-      return p && q ? [["M", ...l.from.p], ...l.way, ...walk(t, l.to, p, clockwise), ["L", ...q.p], ...walk(s, q, l.from, clockwise), ["Z"]] : [];
+      return [["M", ...l.from.p], ...l.way, ...walk(t, l.to, p, clockwise), ["L", ...q.p], ...walk(s, q, l.from, clockwise), ["Z"]];
     });
   }
-  return [["M", ...a.from.p], ...a.way, ...walk(t, a.to, b.to, false), ...back(b.from.p, b.way), ...walk(s, b.from, a.from, over), ["Z"]];
+  return [["M", ...a.from.p], ...a.way, ...nearSide(t, a.to, b.to, false, g.m.map((v) => -v)), ...back(b.from.p, b.way), ...nearSide(s, b.from, a.from, over, g.m), ["Z"]];
 }
 // The lines and the frame opened between them, as one path: in along one line, round the frame the far
 // way, and back out along the other
