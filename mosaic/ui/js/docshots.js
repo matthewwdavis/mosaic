@@ -8,6 +8,7 @@ import { inspector } from "./inspector.js";
 import { store } from "./store.js";
 import { PALETTES } from "./swatches.js";
 import { formatOf as lookOf } from "./objectstyles.js";
+import { plainLook } from "./callout.js";
 import { writeRings } from "./pen.js";
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -178,6 +179,55 @@ export async function run(app, params) {
     await settle();
     store.select([]);
     centreOn(186, 134, 1.8);
+    return finish();
+  }
+
+  if (scene === "bracket") {
+    // A brace beside the rows it spans, with its label, and the Callout panel
+    const row = (id, y, color) => ({ id, type: "shape", geom: "roundRect", adj: { adj: 0.2 }, frame: [30, y, 104, 18], rot: 0, flip_h: false, flip_v: false, fill: { color, opacity: 1 }, stroke: null });
+    store.update("Rows", (doc) => doc.pages[0].items.push(row("r1", 40, "#56b4e9"), row("r2", 64, "#56b4e9"), row("r3", 88, "#56b4e9"), row("r4", 118, "#e69f00"), row("r5", 142, "#e69f00")), { select: [] });
+    app.prefs.callout_looks = { bracket: { ...plainLook("bracket"), bracket: { shape: "brace", go: "none" } } };
+    app.addCallout({ kind: "bracket", from: { on: ["r4", "r5"] }, to: { side: 1 } });
+    app.prefs.callout_looks = { bracket: { ...plainLook("bracket"), bracket: { shape: "brace", go: "none" }, label: true } };
+    app.addCallout({ kind: "bracket", from: { on: ["r1", "r2", "r3"] }, to: { at: [170, 73] } });
+    await new Promise((r) => setTimeout(r, 300));
+    document.execCommand("insertText", false, "Same clone");
+    canvas.commitEdit();
+    await settle();
+    store.select([store.items().find((it) => it.callout?.label).id]);
+    app.prefs.callout_looks = {};
+    centreOn(124, 98, 2.2);
+    inspector.render();
+    document.getElementById("itab-arrange")?.click();
+    inspector.showCallout();
+    return finish();
+  }
+
+  if (scene === "bracketlooks") {
+    // Brackets as they look with other settings: under part of an axis, to an object, at both ends, and opening into a frame
+    const line = (color, width) => ({ color, width, dash: "solid", cap: "round", join: "round", opacity: 1 });
+    const box = (id, frame, color) => ({ id, type: "shape", geom: "rect", frame, rot: 0, flip_h: false, flip_v: false, fill: { color, opacity: 1 }, stroke: null });
+    const axis = { id: "x", type: "line", points: [[24, 90], [164, 90]], arrow_start: null, arrow_end: null, stroke: line("#1b1b1b", 1) };
+    const bars = [34, 40, 26, 44, 50, 30].map((h, i) => box(`h${i}`, [30 + i * 22, 90 - h, 16, h], i < 3 ? "#56b4e9" : "#e69f00"));
+    store.update("Panels", (doc) => doc.pages[0].items.push(...bars, axis, box("a", [210, 40, 50, 24], "#009e73"), box("b", [210, 70, 50, 24], "#009e73"), box("c", [316, 50, 44, 34], "#d3ecdf"),
+      box("d", [24, 150, 46, 70], "#cc79a7"), box("e", [130, 160, 40, 50], "#f0dbe6"), box("f", [210, 150, 40, 70], "#e69f00"), box("g", [294, 146, 66, 36], "#f7e3bd"), box("h", [294, 188, 66, 36], "#f7e3bd")), { select: [] });
+    const add = (from, to, bracket, change = () => {}) => {
+      app.prefs.callout_looks = {};
+      app.addCallout({ kind: "bracket", from, to });
+      app.editCallout("Look", (k, g) => { Object.assign(k.bracket, bracket); change(k, g); });
+    };
+    const says = (t) => (k, g) => { k.label = {}; g.items.push({ id: `t${t}`, part: "label", type: "shape", geom: "rect", textbox: true, name: "Label", frame: [0, 0, 60, 11], rot: 0, stroke: null, fill: null,
+      text: { paragraphs: [{ align: "ctr", runs: [{ t, font: "Helvetica", size: 9, color: "#000000", kern: true }] }], insets: [0, 0, 0, 0], wrap: false, anchor: "t", autofit: "shape" } }); };
+    add({ on: ["h0", "h1", "h2"] }, { side: 2 }, { gap: 4 }, says("Leaves"));
+    add({ on: ["h3", "h4", "h5"] }, { side: 2 }, { gap: 4 }, says("Roots"));
+    add({ on: ["a", "b"] }, { on: ["c"] }, { shape: "brace", go: "line" });
+    add({ on: ["d"] }, { on: ["e"] }, { go: "line", where: "both", shape: "round" });
+    add({ on: ["f"] }, { on: ["g", "h"] }, {});
+    app.bracketGo("flare");
+    app.prefs.callout_looks = {};
+    await settle();
+    store.select([]);
+    centreOn(196, 130, 1.7);
     return finish();
   }
 

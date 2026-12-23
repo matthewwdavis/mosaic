@@ -107,10 +107,11 @@ export const calloutActions = {
   bracketSpan(all) {
     this.editCallout("What the bracket spans", (k, it, doc) => {
       if (!all) { asStretch(it, finder(doc)); return; }
-      const { sides } = bracketPlaces(it, finder(doc)), side = sides.from;
+      const { sides, target } = bracketPlaces(it, finder(doc)), side = sides.from;
       k.from.at = null;
       k.sides = { ...k.sides, from: side };
       delete k.bracket.side;
+      if (!target) k.bracket.side = side;   // (with nothing to face, it's the side it was on)
     });
   },
   bracketFree() {

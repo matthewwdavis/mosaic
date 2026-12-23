@@ -448,6 +448,23 @@ def test_make_callout_takes_over_arrows_drawn_by_hand(tmp_path):
     assert m["from"]["on"] == [] and not m["to"].get("on")
 
 
+def test_make_callout_takes_over_brackets_drawn_by_hand(tmp_path):
+    """Brackets and braces, turned, mirrored, cased and dashed: one callout each, on what it's beside, drawn the same.
+    A significance bracket is left as it is."""
+    from PIL import Image
+    cases = json.loads(_run("hand"))
+    by = {c["name"]: c for c in cases}
+    star = by["a significance bracket"]
+    assert star["made"] == [] and star["before"] == star["after"]
+    before, after = (_pngs(tmp_path, k, *[c[k] for c in cases]) for k in ("before", "after"))
+    for c, a, b in zip(cases, before, after):
+        assert c["still"] and [m["kind"] for m in c["made"]] == ([] if c is star else ["bracket"]), c["name"]
+        assert _differ(a, b) < 0.006 * _differ(a, Image.new("RGB", a.size, "#ffffff"), 40), (c["name"], _differ(a, b))
+    for name, on in (("a square bracket beside rows", ["r0", "r1", "r2"]), ("a left bracket", ["r0", "r1"]), ("a brace turned under them, cased", ["r2"]), ("a dashed one at an angle, by itself", [])):
+        assert by[name]["made"][0]["from"]["on"] == on, (name, by[name]["made"])
+    assert by["a brace and its words"]["made"][0]["parts"] == ["brace1", "label"]
+
+
 def test_a_zoom_inset_converted_looks_the_same(tmp_path):
     """Convert to Callout, on each shape of Zoom inset: the same pixels, or a few along edges by a shade."""
     from PIL import Image
@@ -484,9 +501,9 @@ def _plain(items):
 
 
 def test_an_older_mosaic_draws_the_same(tmp_path):
-    looks = json.loads(_run("looks")) + json.loads(_run("leaderlooks"))
+    looks = json.loads(_run("looks")) + json.loads(_run("leaderlooks")) + json.loads(_run("bracketlooks"))
     a, b = (_pngs(tmp_path, n, *pages, dpi=150) for n, pages in (("with", [c["items"] for c in looks]), ("without", [_plain(c["items"]) for c in looks])))
-    assert len(a) == 38 and all(x.tobytes() == y.tobytes() for x, y in zip(a, b))
+    assert len(a) == 65 and all(x.tobytes() == y.tobytes() for x, y in zip(a, b))
 
 
 def test_the_key_is_kept_in_the_file(tmp_path):
@@ -562,6 +579,76 @@ def test_leaders_go_to_powerpoint_as_shapes(tmp_path):
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             xml = "".join(z.read(n).decode() for n in z.namelist() if "/drawing" in n and n.endswith(".xml"))
         assert "<a:pic" not in xml and "Graft union" in xml and not [n for n in notes if "picture" in n], (c, notes)
+
+
+def test_brackets_go_to_powerpoint_as_shapes(tmp_path):
+    """In every look: plain ones as PowerPoint's own brackets, cased and dashed ones as what they paint, drawn the same."""
+    import io
+    from mosaic import fuse
+    from mosaic.assets import AssetCache
+    from mosaic.export.gvmlwriter import write_gvml
+    from mosaic.export.run import export_document
+    looks = json.loads(_run("bracketlooks"))
+    got = export_document(_doc(*[c["items"] for c in looks]), str(tmp_path / "deck"), formats=("pptx",))
+    assert not got.get("errors") and not [w for w in got.get("warnings", []) if "exact picture" in w], got.get("warnings")
+    with zipfile.ZipFile(got["files"][0]) as z:
+        for i, c in enumerate(looks):
+            xml = z.read(f"ppt/slides/slide{i + 1}.xml").decode()
+            assert "<p:pic" not in xml and ("Clone" in xml) == c["label"], c
+            assert all(it["stroke"]["width"] > 0 for g in c["items"] if g.get("callout") for k in g["items"] for it in [k, *k.get("items", [])] if it.get("part") in ("brace1", "brace2", "line1", "line2")), c
+            if c["look"] == "plain" and c["go"] == "none":
+                assert f'prst="{"rightBrace" if c["shape"] == "brace" else "rightBracket"}"' in xml, c
+    for c in looks:
+        doc = _doc(c["items"])
+        data, notes = write_gvml(doc, doc["pages"][0], doc["pages"][0]["items"], AssetCache(str(tmp_path / "cache")))
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            xml = "".join(z.read(n).decode() for n in z.namelist() if "/drawing" in n and n.endswith(".xml"))
+        assert "<a:pic" not in xml and not [n for n in notes if "picture" in n], (c, notes)
+    painted = [next(it for g in c["items"] if g.get("callout") for it in g["items"] if it.get("part") == "brace1") for c in looks if c["go"] == "none" and c["look"] != "plain"]
+    drawn = []
+    for it in painted:
+        one = {**fuse.fused([it]), "id": "o"}
+        for i, k in enumerate(one.get("items", [])):
+            k["id"] = f"o{i}"
+        drawn.append([one])
+    for it, x, y in zip(painted, _pngs(tmp_path, "own", *[[it] for it in painted]), _pngs(tmp_path, "shapes", *drawn)):
+        assert _differ(x, y, 64) < 3, (it, _differ(x, y, 64))
+
+
+def test_combine_keeps_a_brackets_label_off_its_tip():
+    """What it spans moved here, its label dragged and its line restyled there: all kept, and no conflict. Compared, what
+    follows isn't the callout restyled."""
+    from mosaic.app.figurecombine import merge
+    from mosaic.app.figurediff import compare
+    base = _doc(next(c["items"] for c in json.loads(_run("bracketlooks")) if c["label"]))
+
+    def callout(doc):
+        return next(g for g in doc["pages"][0]["items"] if g.get("callout"))
+
+    def shift(doc, dy):   # (as the editor draws it again)
+        for it in callout(doc)["items"]:
+            it["frame"][1] += dy
+        k = callout(doc)["callout"]
+        k["label"]["frame"][1] += dy
+        k["from"]["seen"]["c"][1] += dy
+    mine, theirs = copy.deepcopy(base), copy.deepcopy(base)
+    for it in mine["pages"][0]["items"]:
+        if it["id"] in ("a", "b"):
+            it["frame"][1] += 12
+    shift(mine, 12)
+    got = {o["name"] or o["id"]: o["changes"] for o in compare(base, mine)["objects"]}
+    assert set(map(tuple, got.values())) == {("moved",)} and "Callout" not in got, got
+    k = callout(theirs)["callout"]
+    k["label"]["off"] = [0, 15]
+    k["label"]["frame"][0] += 15
+    next(it for it in callout(theirs)["items"] if it["part"] == "label")["frame"][0] += 15
+    next(it for it in callout(theirs)["items"] if it["part"] == "brace1")["stroke"]["color"] = "#ff0000"
+    got = merge(base, mine, theirs)
+    assert got["conflicts"] == [], got["conflicts"]
+    c = callout(got["doc"])
+    by = {it["part"]: it for it in c["items"]}
+    assert by["brace1"]["stroke"]["color"] == "#ff0000" and by["brace1"]["frame"] == callout(mine)["items"][0]["frame"]
+    assert c["callout"]["label"]["off"] == [0, 15] and c["callout"]["label"]["frame"] == callout(mine)["callout"]["label"]["frame"]
 
 
 def test_compare_and_combine_know_a_leaders_label_and_its_bare_end():

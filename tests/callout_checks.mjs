@@ -12,6 +12,8 @@
 //                                                                          a page's objects, made} once Make Callout took it over
 //   node callout_checks.mjs <calloutgeom.js url> looks                     pages of callouts in every look, for the exports
 //   node callout_checks.mjs <calloutgeom.js url> leaderlooks               the same for leaders
+//   node callout_checks.mjs <calloutgeom.js url> bracketlooks              the same for brackets and braces
+//   node callout_checks.mjs <calloutgeom.js url> hand                      brackets and braces drawn by hand, as "drawn"
 //   node callout_checks.mjs <calloutgeom.js url> arrows                    arrows drawn by hand, as "drawn"
 //   node callout_checks.mjs <calloutgeom.js url> moved                     a page with a callout, its panel moved, its margin changed
 const [, , moduleUrl, mode, count, seed] = process.argv;   // (checks: calloutgeom.js is beside callout.js)
@@ -379,7 +381,27 @@ if (mode === "leaderlooks") {   // (every line shape and end mark, cased and not
   process.stdout.write(JSON.stringify(out));
 }
 
-if (mode === "arrows") {
+// (a bracket's callout, on what `from` says, with its key changed)
+const bracketOf = (co, br, items, from, to, change, part = null) => {
+  const look = co.plainLook("bracket"), g = br.newBracket(from, to, { ...look, parts: part ? { brace1: part, brace2: part, line1: part, line2: part } : {} });
+  Object.assign(g.callout.bracket, change);
+  co.placeCallout(items, g);
+  return g;
+};
+
+if (mode === "bracketlooks") {   // (each shape, at either end or both, with what goes on from its tip, cased or dashed, a label or none)
+  const co = await import(new URL("callout.js", moduleUrl).href), br = await import(new URL("calloutbracket.js", moduleUrl).href), out = [];
+  const cased = { stroke: stroke(0.75, { color: "#ffffff" }), outline: { color: "#000000", width: 0.75, opacity: 1 } };
+  for (const shp of ["square", "round", "brace"]) for (const [look, part] of [["plain", null], ["cased", cased], ["dashed", { stroke: stroke(1, { dash: "dash" }) }]]) for (const [go, where] of [["none", "from"], ["line", "both"], ["flare", "from"]]) {
+    const items = [shape("a", "rect", [40, 40, 50, 40], { fill: plain("#56b4e9") }), shape("b", "rect", [40, 90, 50, 50], { fill: plain("#009e73") }), shape("p", "rect", [200, 50, 90, 80], { fill: plain("#e69f00") })];
+    const label = go === "none", g = bracketOf(co, br, items, { on: ["a", "b"] }, label ? { side: 1, label: words("t", 0, 0, "Clone") } : { on: ["p"] }, { shape: shp, go, where }, part);
+    co.followCallouts(items, inside);
+    out.push({ shape: shp, look, go, where, label, items });
+  }
+  process.stdout.write(JSON.stringify(out));
+}
+
+if (mode === "arrows" || mode === "hand") {
   const { takeOver } = await import(new URL("calloutadopt.js", moduleUrl).href), { adoptCallouts } = await import(new URL("calloutzoom.js", moduleUrl).href), co = await import(new URL("callout.js", moduleUrl).href), out = [];
   const cased = { stroke: stroke(0.75, { color: "#ffffff" }), outline: { color: "#000000", width: 0.75, opacity: 1 } }, xs = { type: "triangle", w: "xs", len: "xs" };
   const arc = (id, frame, rot, a, b, more) => shape(id, "arc", frame, { rot, adj: { adj1: a, adj2: b }, fill: null, arrow_start: xs, ...cased, ...more });
@@ -391,6 +413,18 @@ if (mode === "arrows") {
     out.push({ name, before, after: items, gone: [...gone], still: JSON.stringify(items) === was, made: made.map((g) => ({ kind: g.callout.kind, from: g.callout.from, to: g.callout.to, lines: g.callout.lines, parts: g.items.map((it) => it.part) })) });
   };
   const plant = (more = {}) => shape("plant", "rect", [20, 100, 60, 80], { fill: plain("#cfe3f5"), ...more });
+  if (mode === "hand") {
+    const rows = () => [20, 60, 100].map((y, i) => shape(`r${i}`, "rect", [30, y, 80, 30], { fill: plain("#56b4e9") })), hand = (id, geom, frame, more) => shape(id, geom, frame, { stroke: stroke(1), fill: null, ...more });
+    take("a square bracket beside rows", [...rows(), hand("x", "rightBracket", [114, 20, 4, 110], { adj: { adj: 0 } })], ["x"]);
+    take("a left bracket", [...rows(), hand("x", "leftBracket", [22, 20, 5, 70])], ["x"]);
+    take("a brace turned under them, cased", [...rows(), hand("x", "rightBrace", [66, 94, 8, 80], { rot: 90, adj: { adj1: 0.5, adj2: 0.3 }, stroke: stroke(0.75, { color: "#ffffff" }), outline: { color: "#000000", width: 0.75, opacity: 1 } })], ["x"]);
+    take("a brace mirrored, its tip off the middle", [...rows(), hand("x", "rightBrace", [20, 20, 7, 110], { flip_h: true, flip_v: true, adj: { adj1: 0.3, adj2: 0.7 } })], ["x"]);
+    take("a dashed one at an angle, by itself", [hand("x", "rightBracket", [100, 40, 12, 90], { rot: 33, stroke: stroke(1.5, { dash: "dash" }), adj: { adj: 0.5 } })], ["x"]);
+    take("a brace and its words", [...rows(), hand("x", "rightBrace", [113, 20, 7, 110]), words("t", 114, 67, "Clone")], ["x", "t"]);
+    take("a significance bracket", [...rows(), { id: "x", type: "bracket", frame: [30, 4, 60, 12], rot: 0, stroke: stroke(0.75), label: "***", size: 8, font: "Helvetica" }], ["x"]);
+    process.stdout.write(JSON.stringify(out));
+    process.exit(0);
+  }
   take("a curve from words to a drawing", [plant(), words("t", 118, 58, "Graft union"), arc("x", [84, 70, 150, 100], 0, 185, 235)], ["x"]);
   take("an ellipse's curve, turned and mirrored", [plant({ frame: [20, 100, 66, 80] }), words("t", 112, 126, "Scion"), arc("x", [84, 78, 90, 50], 25, 200, 280, { flip_v: true })], ["x"]);
   take("a straight arrow from words", [plant(), words("t", 160, 60, "Node"), line("x", [[84, 120], [168, 74]], { arrow_start: { type: "triangle", w: "sm", len: "sm" } })], ["x"]);

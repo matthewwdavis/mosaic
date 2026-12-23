@@ -2574,6 +2574,15 @@ async function fitTextChecks(app, picture = null) {   // (picture: a file, for a
   Object.assign(le.callout.from, { mark: "outline", own: true });
   Object.assign(lb.callout.lines, { shape: "bent", angle: 60 });
   store.update("Leaders", (doc) => doc.pages[0].items.push(le, lb));
+  // (and brackets: one at each end, its label dragged and an elbow between, its tip put by hand; and one whose lines flare)
+  const letters = JSON.parse(JSON.stringify(store.item("ftT"))), both = newCallout({ kind: "bracket", from: { on: ["ftS"], at: { k: "stretch", p: [1, 0.1], q: [1, 0.9] } }, to: { on: ["ftF"], side: 0, label: { ...letters, id: "ftW" } } });
+  Object.assign(both.callout.bracket, { go: "line", where: "both", shape: "brace", tip: 0.3, to: { tip: 0.4 } });
+  Object.assign(both.callout.lines, { shape: "bent", angle: 60 });
+  Object.assign(both.callout.label, { off: [4, 20] });
+  const opens = newCallout({ kind: "bracket", from: { on: ["ftS"] }, to: { on: ["ftT"] } });
+  opens.callout.bracket.go = "none";
+  store.update("Brackets", (doc) => doc.pages[0].items.push(both, opens), { select: [opens.id] });
+  app.bracketGo("flare");
   const zoomed = [];
   if (picture) {   // (a zoom of a rounded area shown enlarged, its mark and its frame with lines of their own; and a zoom inset)
     await app.placeFiles([picture], [200, 300], false);
@@ -2586,7 +2595,7 @@ async function fitTextChecks(app, picture = null) {   // (picture: a file, for a
     await settle();
     zoomed.push(["zoom callout", [zo.id]], ["zoom inset", [store.items().find((it) => it.inset).id]], ["zoom inset's box", [store.items().find((it) => it.zoom).id]]);
   }
-  const kinds = [["callout", [co.id]], ["leader", [le.id]], ["leader to a place", [lb.id]], ...zoomed, ["page", []], ["shape", ["ftS"]], ["line", ["ftL"]], ["text", ["ftT"]], ["several", ["ftS", "ftL", "ftT"]], ["fused", fused]];   // (fused: with its Round joins and their radius in a row)
+  const kinds = [["callout", [co.id]], ["leader", [le.id]], ["leader to a place", [lb.id]], ["bracket", [both.id]], ["bracket and frame", [opens.id]], ...zoomed, ["page", []], ["shape", ["ftS"]], ["line", ["ftL"]], ["text", ["ftT"]], ["several", ["ftS", "ftL", "ftT"]], ["fused", fused]];   // (fused: with its Round joins and their radius in a row)
   const cutFused = new Set();   // (the fused group's own labels that end in "…")
   // Every label there is, by kind, tab and place in it: its size at a width
   const measure = async () => {

@@ -266,14 +266,15 @@ class PptxWriter:
             if kind == "line":
                 return [self.line(it)]
             return [self.shape(it)]
-        # A callout's lines and opened frame, one open line, or a leader's line with its arrowheads
+        # A callout's lines and opened frame, one open line, a leader's line with its arrowheads, or a bracket
         # (ui/js/callout.js): what it paints as shapes, as a fused group's lines are, so it stays editable with a
         # second line round it, evenly spaced dashes or a head of a size PowerPoint hasn't got
         ends = it.get("arrow_start") or it.get("arrow_end")
-        if (why in ("an outline", "even dashes") and it.get("part") == "open" and not ends) or (it.get("part") == "line1" and it.get("type") == "line"):
+        if (why in ("an outline", "even dashes") and it.get("part") == "open" and not ends) or (it.get("part") == "line1" and it.get("type") == "line") \
+                or (why in ("an outline", "even dashes") and it.get("part") in ("brace1", "brace2") and not it.get("fill")):
             one = fuse.fused([it])
             if one:
-                one = {**one, "id": it.get("id"), "name": it.get("name") or ("Line" if it["part"] == "line1" else "Lines and frame")}
+                one = {**one, "id": it.get("id"), "name": it.get("name") or {"line1": "Line", "open": "Lines and frame"}.get(it["part"], "Bracket")}
                 for i, piece in enumerate(one.get("items", [])):
                     piece["id"] = f"{it.get('id')}-{i + 1}"
                 return self.item(one)

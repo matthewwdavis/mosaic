@@ -570,7 +570,9 @@ def _settled(base: dict, mine: dict, theirs: dict) -> tuple[dict, dict]:
             item, at = w["item"], next((o[iid]["item"] for o in others if iid in o), None)
             if at is None:
                 continue
-            if item.get("part") and at.get("part") == item["part"] and item.get("type") != "group" and item["part"] != "label":   # (a leader's label is where it was put)
+            # (a leader's label is where it was put; a bracket's is as far off its tip as its callout says)
+            held = item.get("part") == "label" and (side[w["parent"]]["item"].get("callout") or {}).get("kind") != "bracket" if w["parent"] in side else True
+            if item.get("part") and at.get("part") == item["part"] and item.get("type") != "group" and not held:
                 put(item, at, _PLACE)
                 if fade(item) and fade(at):
                     put(fade(item), fade(at), ("angle",))
@@ -578,11 +580,11 @@ def _settled(base: dict, mine: dict, theirs: dict) -> tuple[dict, dict]:
             if not (isinstance(c, dict) and isinstance(a, dict)):
                 continue
             put(item, at, ("rot",))
-            put(c, a, ("side", "way"))
+            put(c, a, ("side", "way", "sides"))
             # (an end on nothing, or a frame put by hand, is where it was put, not where something else is)
             at_from, to = c.get("from") or {}, c.get("to") or {}
             follows = (to.get("on") or to.get("label")) and not to.get("hand")
-            for k, keys in (("from", ("seen",) if at_from.get("on") else ()), ("area", ("angle",)), ("to", ("frame", "rot", "words") if follows else ("words",))):
+            for k, keys in (("from", ("seen",) if at_from.get("on") else ()), ("area", ("angle",)), ("to", ("frame", "rot", "words") if follows else ("words",)), ("label", ("frame", "words"))):
                 if isinstance(c.get(k), dict) and isinstance(a.get(k), dict):
                     put(c[k], a[k], keys)
     return base, theirs
