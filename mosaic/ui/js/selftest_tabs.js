@@ -410,6 +410,14 @@ async function moreTabChecks(app, h, t) {
   store.select([now().id]); await settle();
   await set("Title tab", false);
   check(!store.items().some((x) => x.type === "group" && tabBase(x)?.id === "fa") && it("fa").stroke, "the tick cleared, the frame is as it was", J(it("fa")));
+  // In a grid layout the frames line up, and its gap is left between their tabs
+  await start(rect("ga", 40, 60, 80, 50), rect("gb", 140, 62, 80, 50), rect("gc", 40, 150, 80, 50), rect("gd", 140, 150, 80, 50));
+  for (const id of ["ga", "gc", "gd"]) { store.select([id]); await app.titleTab(); await settle(); if (canvas.editing) canvas.commitEdit(); await settle(); }
+  canvas.tabPick = null; store.select(store.items().map((x) => x.id)); await app.run("gridLayout"); await settle(); await settle();
+  { const g = store.items()[0], f = (id) => it(id).frame, tall = () => tabsOf(g.items.find((x) => tabBase(x)?.id === "gc"))[0].frame[3], gap = () => f("gc")[1] - f("ga")[1] - 50 - tall();
+    check(g.grid && near(f("ga")[1], f("gb")[1]) && near(f("gc")[1], f("gd")[1]) && near(gap(), g.grid.gap[1], 0.01), "in a grid layout frames line up, and its gap is left between their title tabs", J([g.grid, gap()]));
+    const g1 = gap(); store.update("Bigger words", () => { for (const r of tabsOf(g.items.find((x) => tabBase(x)?.id === "gc"))[0].text.paragraphs[0].runs) r.size = 14; }); await settle(); await settle(); await settle();
+    check(tall() > 14 && near(gap(), g1, 0.01) && near(tabsOf(g.items.find((x) => tabBase(x)?.id === "gc"))[0].frame[1] + tall(), f("gc")[1], 0.01), "larger words in a tab, the row makes room", J([tall(), gap(), g1])); }
   void panel; void screenOf; void pointer;
 }
 const boxGap = (e, x, s) => { const c = [x.frame[0] + x.frame[2] / 2, x.frame[1] + x.frame[3] / 2], side = sideOf(e, s.side), [a, y] = side.to(c); return Math.hypot(a - (s.a0 + s.a1) / 2, y - (s.lo + s.hi) / 2); };

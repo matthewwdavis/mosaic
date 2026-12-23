@@ -28,7 +28,7 @@
 //           fill    a number: the frame's line's colour, that strong; "own": the shape's own fill (or none); absent: as
 //                   the frame is filled
 //           line    {stroke, outline}: a line of its own, where it isn't joined; absent: the frame's
-import { apply, clone, frameMatrix, invert, tabBase, uid } from "./util.js";
+import { apply, clone, frameMatrix, invert, itemBBox, tabBase, uid } from "./util.js";
 import * as geo from "./calloutgeom.js";
 import * as tg from "./tabgeom.js";
 import { endOf, fitFrame, hasWords, listed, lineLook, radiusOf, round } from "./callout.js";
@@ -354,6 +354,14 @@ export function newTab(look, { side = 0, at = 0.5, words = "Title" } = {}) {
 export function boxAt(e, s) {
   const side = tg.sideOf(e, s.side), q = [[s.a0, s.lo], [s.a1, s.lo], [s.a1, s.hi], [s.a0, s.hi]].map((v) => side.at(...v)), xs = q.map((v) => v[0]), ys = q.map((v) => v[1]);
   return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+}
+// How far a frame's tabs are past its box on the left, top, right and bottom of the page (none: 0)
+export function tabsOut(g) {
+  const base = tabBase(g), out = [0, 0, 0, 0];
+  if (!base) return out;
+  const e = endOf(base), b = itemBBox(base);
+  for (const s of setOut(e, tabsOf(g), g.tabs.rows).values()) boxAt(e, s).forEach((v, i) => { out[i] = Math.max(out[i], i < 2 ? b[i] - v : v - b[i]); });
+  return out;
 }
 // A place along a side for another tab: the middle, an end, or between those; null with no room for it among the
 // others. taken: page boxes to keep clear of, such as a panel's letter

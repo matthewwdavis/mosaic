@@ -11,12 +11,14 @@
 // - When every part has moved together (the grid resized or turned), the grid starts where they
 //   now start.
 import { shiftItem } from "./canvas.js";
+import { tabsOut } from "./tabs.js";
 import { itemBBox, itemsBBox } from "./util.js";
 
 const near = (a, b) => Math.abs(a - b) <= 1e-6;
 export const DEFAULT_GAP = 72 / 25.4 * 3;   // 3 mm
 
-// The cells: the parts in order, and the columns' lefts and widths and rows' tops and heights
+// The cells: the parts in order, and the columns' lefts and widths and rows' tops and heights. Frames with title tabs
+// line up by the frames; the gaps are left between the tabs, those round the outside of the grid stick out of it
 export function gridCells(g) {
   const byId = new Map(g.items.map((it) => [it.id, it])), listed = (g.grid.order || []).filter((id) => byId.has(id));
   const order = [...listed, ...g.items.map((it) => it.id).filter((id) => !listed.includes(id))];
@@ -33,9 +35,10 @@ export function gridCells(g) {
     const room = widths.slice(c0).reduce((sum, w) => sum + w, 0) + gx * (cols - 1 - c0);
     if (b[2] - b[0] > room) widths[cols - 1] += b[2] - b[0] - room;
   }
-  const lefts = [], tops = [];
-  widths.reduce((x, w, c) => { lefts[c] = x; return x + w + gx; }, g.grid.origin[0]);
-  heights.reduce((y, h, r) => { tops[r] = y; return y + h + gy; }, g.grid.origin[1]);
+  const lefts = [], tops = [], out = order.map((id) => tabsOut(byId.get(id)));
+  const past = (n, side, of) => Math.max(0, ...out.filter((_, k) => k !== (side % 2 ? -1 : across) && of(k) === n).map((o) => o[side])), col = (k) => k % cols, row = (k) => Math.floor(k / cols);
+  widths.reduce((x, w, c) => { lefts[c] = c ? x + past(c, 0, col) : x; return lefts[c] + w + past(c, 2, col) + gx; }, g.grid.origin[0]);
+  heights.reduce((y, h, r) => { tops[r] = r ? y + past(r, 1, row) : y; return tops[r] + h + past(r, 3, row) + gy; }, g.grid.origin[1]);
   return { order, byId, cols, gap: [gx, gy], widths, heights, lefts, tops };
 }
 
@@ -88,7 +91,7 @@ function layOut(g) {
 // row before joins it), each left to right, as many columns as the longest row; the gaps the
 // median of the gaps between them, or 3 mm
 export function gridFor(items) {
-  const parts = items.map((it) => ({ id: it.id, b: itemBBox(it) })).sort((p, q) => p.b[1] - q.b[1]);
+  const parts = items.map((it) => ({ id: it.id, b: itemBBox(it), o: tabsOut(it) })).sort((p, q) => p.b[1] - q.b[1]);
   const rows = [];
   for (const p of parts) {
     const last = rows[rows.length - 1];
@@ -97,8 +100,8 @@ export function gridFor(items) {
   }
   rows.forEach((r) => r.parts.sort((p, q) => p.b[0] - q.b[0]));
   const median = (v) => (v.length ? [...v].sort((a, b) => a - b)[Math.floor((v.length - 1) / 2)] : DEFAULT_GAP);
-  const across = rows.flatMap((r) => r.parts.slice(1).map((p, i) => p.b[0] - r.parts[i].b[2])).filter((d) => d > 0);
-  const down = rows.slice(1).map((r, i) => Math.min(...r.parts.map((p) => p.b[1])) - Math.max(...rows[i].parts.map((p) => p.b[3])))
+  const across = rows.flatMap((r) => r.parts.slice(1).map((p, i) => p.b[0] - p.o[0] - r.parts[i].b[2] - r.parts[i].o[2])).filter((d) => d > 0);
+  const down = rows.slice(1).map((r, i) => Math.min(...r.parts.map((p) => p.b[1] - p.o[1])) - Math.max(...rows[i].parts.map((p) => p.b[3] + p.o[3])))
     .filter((d) => d > 0);
   const box = itemsBBox(items);
   return { cols: Math.max(...rows.map((r) => r.parts.length)), gap: [median(across), median(down)], origin: [box[0], box[1]],
