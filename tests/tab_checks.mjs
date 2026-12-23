@@ -250,6 +250,11 @@ if (mode === "checks") {
   console.log(JSON.stringify(out));
 }
 
+if (mode === "again") {   // (a figure from a file, its first page's tabs drawn again)
+  const { readFileSync } = await import("node:fs"), doc = JSON.parse(readFileSync(count, "utf8"));
+  T.followTabs(doc.pages[0].items);
+  console.log(JSON.stringify(doc));
+}
 if (mode === "looks") {
   const items = [], looks = [{}, { round: 2 }, { between: false }, { join: false }, { sit: "across" }, { sit: "in" }, { gap: 1.5 }, { fill: 0.5 }];
   const lines = [{}, { outline: { color: "#000000", width: 0.35, type: "both" } }, { stroke: { color: "#AA3333", width: 1, dash: "dash" } }, { fill: { color: "#FFF1C9" }, outline: { color: "#000000", width: 0.35 } }];

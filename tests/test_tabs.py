@@ -2,6 +2,7 @@
 checked with shapely, and what a frame with tabs is to the rest of mosaic (an ordinary group). The editor's side of
 it is in the self-test (selftest_tabs.js)."""
 import collections
+import copy
 import json
 import os
 import pathlib
@@ -146,3 +147,155 @@ def test_the_model():
     checks = json.loads(_run("checks"))
     assert len(checks) > 40
     assert not {k: v for k, v in checks.items() if v is not True}
+
+
+# What a frame with title tabs is to the rest of mosaic -----------------------------------------------
+
+
+def _looks():
+    """A page of frames with tabs in every look, by row (plain, a line round the line, dashed and turned, filled) and
+    column (_COLUMNS)."""
+    return json.loads(_run("looks"))
+
+
+_COLUMNS = ("plain", "round joins", "no line between", "own line", "across", "inside", "gap", "tinted")
+
+
+def _redrawn(doc, tmp_path):
+    (tmp_path / "again.json").write_text(json.dumps(doc), encoding="utf-8")
+    return json.loads(_run("again", tmp_path / "again.json"))
+
+
+def _whole(looks, *groups):
+    """A figure of some of the page's frames."""
+    from mosaic import model
+    doc = model.new_document("Tabs")
+    doc["pages"][0].update(width=looks["pages"][0]["width"], height=looks["pages"][0]["height"], items=copy.deepcopy(list(groups) or looks["pages"][0]["items"]))
+    return doc
+
+
+def _of(doc, i=0):
+    g = doc["pages"][0]["items"][i]
+    base, tab, edge = (next((it for it in g["items"] if f(it)), None) for f in (lambda x: x.get("part") == "base", lambda x: x.get("tab"), lambda x: x.get("part") == "edge"))
+    return g, base, tab, edge
+
+
+def test_drawn_again_nothing_changes(tmp_path):
+    doc = _whole(_looks())
+    assert _redrawn(doc, tmp_path)["pages"][0]["items"] == doc["pages"][0]["items"]
+
+
+def _png(doc, base, dpi=200):
+    from PIL import Image
+    from mosaic.assets import AssetCache
+    from mosaic.export.run import export_document
+    r = export_document(doc, str(base), formats=("png",), pages=[0], dpi=dpi, transparent=False, cache=AssetCache(str(base) + "-cache"))
+    assert not r.get("errors"), r
+    return Image.open(r["files"][0]).convert("RGB")
+
+
+def _far_off(a, b, over=24):
+    from PIL import ImageChops
+    return sum(ImageChops.difference(a, b).convert("L").histogram()[over + 1:])
+
+
+def test_powerpoint_has_them_as_shapes_with_their_words(tmp_path):
+    """No pictures: the frame, its tabs with their words as text, and the lines round them as lines, which paint what the
+    page has."""
+    import re
+    import zipfile
+    from mosaic.assets import AssetCache
+    from mosaic.export import pptxwriter
+    from mosaic.export.run import export_document
+    from mosaic.resolve import Resolver
+    doc = _whole(_looks())
+    r = export_document(doc, str(tmp_path / "tabs"), formats=("pptx",), pages=[0], cache=AssetCache(str(tmp_path / "cache")))
+    assert not r.get("errors") and not r["warnings"], r
+    slide = zipfile.ZipFile(r["files"][0]).read("ppt/slides/slide1.xml").decode()
+    assert "<p:pic" not in slide and len(re.findall("<a:t>Mutant</a:t>", slide)) == 32
+    writer = next(v for v in vars(pptxwriter).values() if isinstance(v, type) and hasattr(v, "_apart"))
+    writer = writer.__new__(writer)
+    writer.resolver = Resolver({})
+    split = 0
+
+    def apart(items):
+        nonlocal split
+        out = []
+        for it in items:
+            if it["type"] == "group":
+                out.append({**it, "items": apart(it["items"])})
+            elif writer.why_picture(it):
+                out += writer._apart(it)
+                split += 1
+            else:
+                out.append(it)
+        return out
+    two = copy.deepcopy(doc)
+    two["pages"][0]["items"] = apart(two["pages"][0]["items"])
+    assert split >= 24 and _far_off(_png(doc, tmp_path / "a"), _png(two, tmp_path / "b"), 96) < 20   # (a pixel here and there, where an outline kept off its frame is an area)
+
+
+def test_an_older_mosaic_draws_the_frame_and_its_tabs(tmp_path):
+    """Its groups have no title tabs: what's there is the frame, the boxes with their words and the outline, as they were
+    last drawn."""
+    doc = _whole(_looks())
+    old = copy.deepcopy(doc)
+    for g in old["pages"][0]["items"]:
+        g.pop("tabs")
+        for it in g["items"]:
+            it.pop("tab", None), it.pop("part", None)
+    assert _far_off(_png(doc, tmp_path / "new"), _png(old, tmp_path / "old"), 0) == 0
+
+
+def test_compare_says_what_was_done_to_a_tab(tmp_path):
+    from mosaic.app.figurediff import compare
+    a = _whole(_looks(), _looks()["pages"][0]["items"][0])
+
+    def said(change):
+        b = copy.deepcopy(a)
+        change(*_of(b))
+        return {(o["name"] or o["id"]): o["changes"] for o in compare(a, _redrawn(b, tmp_path))["objects"]}
+    group = _of(a)[0]["name"]
+    # The frame moved: everything on it has, and its group isn't restyled
+    got = said(lambda g, base, tab, edge: base.update(frame=[base["frame"][0] + 9, *base["frame"][1:]]))
+    assert group not in got and got["Title tab"] == ["moved"] and got["Outline"] == ["moved"], got
+    got = said(lambda g, base, tab, edge: tab["tab"].update(at=0.2))
+    assert group not in got and got["Title tab"] == ["moved", "restyled"], got
+    got = said(lambda g, base, tab, edge: tab["text"]["paragraphs"][0]["runs"][0].update(t="Type 2"))
+    assert got == {"Title tab": ["text"]}, got
+    got = said(lambda g, base, tab, edge: g["tabs"]["seen"].update(line={}))
+    assert got == {}, got
+
+
+def test_combine_brings_in_both_sides_of_a_tab(tmp_path):
+    """The frame moved and its line's colour changed here; the tab put along, reworded and tinted there: all of it comes
+    in and nothing's asked."""
+    from mosaic.app.figurecombine import merge
+    base = _whole(_looks(), *_looks()["pages"][0]["items"][:2])
+    mine, theirs = copy.deepcopy(base), copy.deepcopy(base)
+    _, frame, _, edge = _of(mine)
+    frame["frame"][0] += 30
+    frame["frame"][3] += 12
+    edge["stroke"]["color"] = "#ff0000"
+    _, _, tab, _ = _of(theirs)
+    tab["tab"].update(at=0.25, fill=0.4)
+    tab["text"]["paragraphs"][0]["runs"][0]["t"] = "Rescue"
+    tab["fill"] = {"color": _of(theirs)[3]["stroke"]["color"], "opacity": 0.4}
+    tab["frame"][2] += 3
+    _, other, _, _ = _of(theirs, 1)
+    other["frame"][1] += 20   # (their other frame moved: a frame is where it's put)
+    mine, theirs = _redrawn(mine, tmp_path), _redrawn(theirs, tmp_path)
+    got = merge(base, mine, theirs)
+    assert got["conflicts"] == [], got["conflicts"]
+    doc = _redrawn(got["doc"], tmp_path)
+    g, frame, tab, edge = _of(doc)
+    assert frame["frame"] == _of(mine)[1]["frame"] and edge["stroke"]["color"] == "#ff0000"
+    assert tab["tab"]["at"] == 0.25 and tab["tab"]["fill"] == 0.4 and tab["text"]["paragraphs"][0]["runs"][0]["t"] == "Rescue"
+    assert tab["fill"] == {"color": "#ff0000", "opacity": 0.4}   # (their tint, of the line's colour here)
+    assert abs(tab["frame"][1] + tab["frame"][3] - frame["frame"][1]) < 1e-3   # (on the frame where it is now)
+    assert _of(doc, 1)[1]["frame"] == _of(theirs, 1)[1]["frame"]
+    assert _redrawn(doc, tmp_path) == doc
+    # The same setting put two ways is the one thing to choose
+    _of(mine)[2]["tab"]["at"] = 0.8
+    got = merge(base, mine, theirs)
+    assert len(got["conflicts"]) == 1, got["conflicts"]

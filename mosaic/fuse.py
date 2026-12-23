@@ -815,6 +815,22 @@ def _bare(item: dict) -> list:
     return [p for p in prims if seen(p)]
 
 
+def covered(prims: list, clip: list = ()) -> Path | None:
+    """The area some drawn paths paint together, inside each of some clips ((path, even_odd)); None if it's nothing,
+    or can't be had."""
+    try:
+        area = pathops.Path()
+        for p in prims:
+            for a in _painted(p, Matrix()):
+                area = pathops.op(area, a, pathops.PathOp.UNION)
+        for path, even_odd in clip:
+            area = pathops.op(area, _to_skia(path, even_odd), pathops.PathOp.INTERSECTION)
+    except (pathops.PathOpsError, ValueError):
+        return None
+    out = _tidy(from_skia(area).transformed(Matrix.scale(1.0 / SCALE)))
+    return out if out.segs else None
+
+
 def _painted(prim: DrawPath, to: Matrix) -> list:
     out, path = [], prim.path.transformed(to)
     if prim.fill is not None:

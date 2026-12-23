@@ -545,12 +545,38 @@ def let_go(doc: dict) -> None:
 # Where a callout's objects are follows from what it joins (ui/js/callout.js draws them again after a
 # combine), so it isn't a change of its own: each side moving another panel of one isn't a conflict
 _PLACE = ("type", "geom", "frame", "points", "path", "adj", "curve", "rot", "flip_h", "flip_v", "crop", "mask")
+# (and where a frame's title tabs and the outline round them are, from the frame: ui/js/tabs.js)
+_TAB_PLACE = (*_PLACE, "rounding")
+
+
+def _dressed(item: dict, was: dict | None, now: dict | None) -> None:
+    """A title tab whose fill and line are its frame's (tabs.js: fillFor), in what the frame has in this figure (now)
+    rather than in its own (was): which colour that is isn't a change of the tab's."""
+    if not (isinstance(was, dict) and isinstance(now, dict) and isinstance(item.get("tab"), dict)):
+        return
+    t = item["tab"]
+
+    def fill(seen: dict):
+        if isinstance(t.get("fill"), (int, float)):
+            line = seen.get("line") or {}
+            ink = line.get("stroke") or line.get("outline") or {}
+            return {"color": ink["color"], "opacity": t["fill"], **({"swatch": ink["swatch"]} if ink.get("swatch") else {})} if ink.get("color") else None
+        return seen.get("fill")
+    if t.get("fill") != "own" and _sm(item.get("fill"), fill(was)):
+        item["fill"] = copy.deepcopy(fill(now))
+    if t.get("join") is False and not t.get("line"):
+        for k in ("stroke", "outline"):
+            a, b = ((seen.get("line") or {}).get(k) for seen in (was, now))
+            if _sm(item.get(k), a):
+                item[k] = copy.deepcopy(b)
+                if b is None and k == "outline":
+                    del item[k]
 
 
 def _settled(base: dict, mine: dict, theirs: dict) -> tuple[dict, dict]:
-    """`base` and `theirs` with their callouts' objects where this figure has them (or the base, for those
-    it hasn't got): copies, as they are where there's no callout."""
-    if not any(w["item"].get("callout") for doc in (base, theirs) for w in figurediff.index(doc).values()):
+    """`base` and `theirs` with their callouts' objects and title tabs where this figure has them (or the
+    base, for those it hasn't got): copies, as they are where there's neither."""
+    if not any(w["item"].get("callout") or w["item"].get("tabs") for doc in (base, theirs) for w in figurediff.index(doc).values()):
         return base, theirs
     base, theirs = copy.deepcopy(base), copy.deepcopy(theirs)
     ib, im, it = (figurediff.index(d) for d in (base, mine, theirs))
@@ -586,10 +612,23 @@ def _settled(base: dict, mine: dict, theirs: dict) -> tuple[dict, dict]:
         def there(iid):
             return next((o[iid]["item"] for o in others if iid in o), None)   # noqa: B023
         rides = {iid for iid, w in side.items() if carried(side, w, there)}   # (before any of them is put anywhere)
+        seen = {iid: (w["item"].get("tabs") or {}).get("seen") for iid, w in side.items() if isinstance(w["item"].get("tabs"), dict)}
         for iid, w in side.items():
             item, at = w["item"], there(iid)
             if at is None:
                 continue
+            box = side[w["parent"]]["item"] if w["parent"] in side else {}
+            tabs = box.get("tabs") if isinstance(box.get("tabs"), dict) else {}
+            if item.get("tab") and at.get("tab"):
+                put(item, at, _TAB_PLACE)
+                _dressed(item, seen.get(w["parent"]), ((there(w["parent"]) or {}).get("tabs") or {}).get("seen"))
+                if isinstance(item["tab"], dict) and isinstance(at["tab"], dict):
+                    put(item["tab"], at["tab"], ("n",))
+            if isinstance(item.get("tabs"), dict) and isinstance(at.get("tabs"), dict):
+                put(item["tabs"], at["tabs"], ("at", "seen"))
+                put(item, at, ("rot",))
+            if item.get("part") == "base" and not (tabs.get("on") and not tabs.get("hand")):
+                continue   # (a frame is where it's put, unless it's one that goes round what it's for)
             # (a leader's label is where it was put; a bracket's is as far off its tip as its callout says)
             held = item.get("part") == "label" and (side[w["parent"]]["item"].get("callout") or {}).get("kind") != "bracket" if w["parent"] in side else True
             if item.get("part") and at.get("part") == item["part"] and item.get("type") != "group" and not held:

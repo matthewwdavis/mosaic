@@ -76,7 +76,12 @@ Every item has an `id` and a `type`:
             their own colours. callout: {kind, from, to, lines, area, side, kept}, a callout: where it
             starts, what its frame goes round and how its lines run, which the editor draws its items
             from again when what it joins moves (ui/js/callout.js has the keys); its items are
-            as they were last drawn, so nothing else needs it
+            as they were last drawn, so nothing else needs it. tabs: {rows, on, margin, r, hand, at, seen, lent, away}: a
+            frame with title tabs, which the editor places and draws again as the frame, or their words, change
+            (ui/js/tabs.js has the keys): the frame (part base), its tabs (shapes with their words and tab:
+            {side, at, sit, gap, over, end, r, join, between, round, reads, pad, w, h, fill, line, n}), and the
+            frame's line, which goes round them all (part edge; the frame has none itself meanwhile). In a
+            callout the tabs are in its own group, on its frame
 part    what an object of a callout is (area, copy, line1, line2, frame, open, mark, fill, join, label, brace1, brace2; copy: a
         zoom's area enlarged, the picture again with its crop kept in step; label: a leader's or bracket's
         own text; brace1, brace2: the bracket or brace on what it starts from and on what it goes to);

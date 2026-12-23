@@ -301,13 +301,27 @@ class PptxWriter:
             look = {**look, "type": look.get("type", "outside").replace("outside", "outside_only")}   # (it's under the fill)
         out = []
         for n, prim in enumerate(self.resolver.resolve({**it, "fill": None, "text": None, "outline": look}).prims):
-            line = self._as_line(it, prim) if isinstance(prim, DrawPath) else None
+            line = self._as_line(it, prim) if isinstance(prim, DrawPath) else self._as_area(prim)
             if line is None:
                 return None
             out.append({**line, "id": f"{it.get('id')}-line{n + 1}", "name": "Line"})
         if it.get("fill") or (it.get("text") or {}).get("paragraphs"):
             out.insert(0, {**it, "stroke": None, "outline": None})
         return out if len(out) > 1 else [{**x, "id": it.get("id"), "name": it.get("name")} for x in out]
+
+    def _as_area(self, prim) -> dict | None:
+        """What an outline kept off its shape's inside paints, or one that's see-through, as an area in its colour (None:
+        it's something else, or has more than one)."""
+        inks = [p.stroke or p.fill for p in getattr(prim, "prims", [])]
+        if not inks or getattr(prim, "matrix", None) or any(getattr(i, "gradient", None) or (i.color, i.opacity) != (inks[0].color, inks[0].opacity) for i in inks):
+            return None
+        path = fuse.covered(prim.prims, prim.clip)
+        if path is None:
+            return None
+        x0, y0, x1, y1 = path.bbox()
+        frame = [x0, y0, max(x1 - x0, 1e-3), max(y1 - y0, 1e-3)]
+        return {"type": "shape", "geom": "custom", "frame": frame, "rot": 0, "stroke": None, "path": custom_path(path, frame),
+                "fill": {"color": inks[0].color, "opacity": inks[0].opacity * prim.opacity}}
 
     def _as_line(self, it: dict, prim: DrawPath) -> dict | None:
         """One line an object paints as a freeform in a plain stroke, its dashes each a line of its own (None: it's

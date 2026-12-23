@@ -88,6 +88,16 @@ def _callout(v):
     return out
 
 
+def _tabs(v):
+    """A frame's title tabs' key (ui/js/tabs.js) without what's noted of where the frame is and its look."""
+    return {k: w for k, w in v.items() if k not in ("at", "seen")} if isinstance(v, dict) else v
+
+
+def _tab(v):
+    """A title tab's settings, without which one of its frame's it is."""
+    return {k: w for k, w in v.items() if k != "n"} if isinstance(v, dict) else v
+
+
 def _text_of(text) -> str:
     if not isinstance(text, dict):
         return ""
@@ -159,10 +169,15 @@ def changes(a: dict, b: dict, assets_a: dict | None = None, assets_b: dict | Non
     if not _same(_text_look(a.get("text")), _text_look(b.get("text"))):
         out.add("restyled")
     keys = (set(a) | set(b)) - SKIP
-    if a.get("part") and a.get("part") == b.get("part"):   # (a callout's object, drawn again where what it joins is)
-        if not out & {"moved", "resized"} and any(not _same(a.get(k), b.get(k)) for k in ("path", "adj", "crop")):
+    tab = bool(a.get("tab") and b.get("tab"))
+    if tab or (a.get("part") and a.get("part") == b.get("part")):   # (a callout's object, or a title tab or its frame's outline, drawn again where what it joins is)
+        shaped = ("path", "adj", "crop", *(("geom", "rounding") if tab else ()))
+        if not out & {"moved", "resized"} and any(not _same(a.get(k), b.get(k)) for k in shaped):
             out.add("resized")
-        keys -= {"path", "adj"} | ({"crop", "mask"} if a["part"] == "copy" else set())
+        keys -= {"path", "adj"} | ({"crop", "mask"} if a.get("part") == "copy" else set()) | ({"geom", "rounding"} if tab else set())
+    for k, bare in (("tabs", _tabs), ("tab", _tab)):
+        if k in keys and _same(bare(a.get(k)), bare(b.get(k))):
+            keys.remove(k)
     if "callout" in keys and _same(_callout(a.get("callout")), _callout(b.get("callout"))):
         keys.remove("callout")
     if any(not _same(_link(a.get(k)), _link(b.get(k))) for k in keys):
