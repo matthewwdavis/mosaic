@@ -167,15 +167,21 @@ export async function calloutChecks(app, h) {
       await again();
       app.addZoomInset(pic.id, [px + 12, py + 12, 36, 26], shape);
       await settle();
-      const inset = store.items().find((x) => x.inset), bx = store.items().find((x) => x.zoom), ls = store.items().filter((x) => x.zoomline).map((x) => J(x.points.map((q) => q.map((v) => Math.round(v * 20) / 20)))).sort(), fr = [...inset.frame], crop = [...inset.crop];
+      const inset = store.items().find((x) => x.inset), bx = store.items().find((x) => x.zoom), ls = store.items().filter((x) => x.zoomline).map((x) => x.points.map((q) => [...q])), fr = [...inset.frame], crop = [...inset.crop];
       inspector.render();
       const there = [...document.querySelectorAll("#inspector button")].some((e) => e.textContent.trim() === "Convert to callout");
       await app.run("zoomToCallout");
       await settle();
-      const c = now(), got = c && ends().map((p) => J(p.map((q) => q.map((v) => Math.round(v * 20) / 20)))).sort();
+      const c = now(), got = c && ends();
       check(there && c?.callout.kind === (shape === "ellipse" || shape === "circle" ? "zoomcircle" : "zoombox") && part("copy").id === inset.id && part("mark").id === bx.id && all(part("copy").frame, fr, 0.02) && all(part("copy").crop, crop, 1e-4)
         && part("mark").stroke.color === "#e69f00" && store.items().length === 4 && !J(store.items()).includes("zoomline"), `a zoom inset (${shape}) becomes a callout in its place`, J(c?.callout));
-      check(got?.every((p, i) => p === ls[i] || JSON.parse(p).flat().every((v, k) => near(v, JSON.parse(ls[i]).flat()[k], 0.11))), `with its lines where they were (${shape})`, `${got} ${ls}`);
+      // (an inset's lines end at one of 720 points round an ellipse, a callout's where they touch it: up to half a
+      // step further along, the line itself in the same place)
+      const step = (Math.PI * Math.max(fr[2], fr[3])) / 720 + 0.02, apart = (p, q) => {
+        const [dx, dy] = [q[1][0] - q[0][0], q[1][1] - q[0][1]], n = Math.hypot(dx, dy);
+        return p.map(([x, y], k) => [Math.abs((x - q[k][0]) * dy - (y - q[k][1]) * dx) / n, Math.abs((x - q[k][0]) * dx + (y - q[k][1]) * dy) / n]);
+      };
+      check(got?.length === 2 && ls.length === 2 && [0, 1].some((k) => got.every((p, i) => apart(p, ls[i ^ k]).every(([across, along]) => across < 0.01 && along < step))), `with its lines where they were (${shape})`, J([got, ls]));
       if (shape === "rect") check(!app.prefs.callout_looks.zoombox, "the next callout doesn't take its look");
       store.undo();
       await settle();
