@@ -6,7 +6,7 @@
 // just there; it pulls level or upright, and onto edges and ticks. Then a click on another object has it open towards
 // that, and one beside what it spans puts it on that side; Enter puts it on the side with more room.
 import { store } from "./store.js";
-import { endOf, isThin } from "./callout.js";
+import { endOf, isCallout, isThin } from "./callout.js";
 import * as geo from "./calloutgeom.js";
 import { alongside, asStretch, bracketPlaces, offNow, setStretch, spanOf } from "./calloutbracket.js";
 import { endsOf, inOrder, sideAt, stretchOf } from "./calloutbrace.js";
@@ -42,14 +42,15 @@ export const spanTool = {
     }
     return best;
   },
-  // The picture whose axis a drag went along, from tick to tick, though it may have been over the one beside it
+  // The picture whose axis a drag went along, from tick to tick, though it may have been over the one beside it (or the
+  // group with that picture in it)
   ticked(p, q) {
     const axis = Math.abs(p[1] - q[1]) < 1e-6 ? 0 : Math.abs(p[0] - q[0]) < 1e-6 ? 1 : null, near = (it) => {
       const own = this.plotSnaps(it, true).filter((t) => t.axis === axis), hit = [p, q].map((v) => own.find((t) => Math.abs(t.v - v[axis]) < 1e-3));
       return hit.every(Boolean) && geo.outBy(endOf(it), p) < 5 && geo.outBy(endOf(it), q) < 5 ? Math.max(...hit.map((t) => Math.max(t.span[0] - p[1 - axis], p[1 - axis] - t.span[1], 0))) : Infinity;
     };
     if (axis === null) return null;
-    const best = store.scopeItems().filter((it) => holds(it) && !it.hidden && !it.locked).map((it) => [near(it), it]).sort((a, b) => a[0] - b[0])[0];
+    const best = store.scopeItems().filter((it) => (holds(it) || it.type === "group") && !isCallout(it) && !it.hidden && !it.locked).map((it) => [near(it), it]).sort((a, b) => a[0] - b[0])[0];
     return best && best[0] * this.k <= ACROSS ? best[1] : null;
   },
   // Where a drag's other end is: from `start`, level or upright if it's nearly that or Shift is held, and on what's near

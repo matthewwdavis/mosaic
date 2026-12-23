@@ -223,7 +223,7 @@ export async function calloutPartChecks(app, t) {
     await t.drag([xs[0] + z * 0.8, y], [xs[3] - z * 0.8, y]);
     await click([(xs[0] + xs[3]) / 2, y + 40]);
     const e = now() && calloutState(now(), find).braces.from.ends.map((p) => p[0]).sort((a, b) => a - b);
-    check(e && near(e[0], xs[0], 0.02) && near(e[1], xs[3], 0.02), "a bracket drawn along the axis goes from tick to tick", J([e, xs, canvas.k, canvas.plotSnaps(it(pic.id)).filter((s) => !s.axis), it(pic.id).frame]));
+    check(e && near(e[0], xs[0], 0.02) && near(e[1], xs[3], 0.02) && now().callout.from.on.join() === pic.id, "a bracket drawn along the axis goes from tick to tick", J([e, xs, canvas.k, canvas.plotSnaps(it(pic.id)).filter((s) => !s.axis), it(pic.id).frame]));
     app.run("toolCalloutBracket");
     await t.drag([xs[0] + z * 0.8, y], [xs[3] - z * 0.8, y], { metaKey: true });
     await click([(xs[0] + xs[3]) / 2, y + 60]);
