@@ -269,6 +269,204 @@ export async function calloutChecks(app, h) {
     check(calloutsIn(store.items()).length === 1 && canvas.els.get(labelOf().id)?.g.isConnected, "and leaves it there", "");
   };
 
+  // 13. Brackets and braces along what they span: the tool, handles, panel, label, other kinds, one drawn by hand
+  const brackets = async (pic) => {
+    const one = (g = now()) => partOf(g, "brace1"), two = (g = now()) => partOf(g, "brace2"), lineOf = (g = now()) => partOf(g, "line1"), labelOf = (g = now()) => partOf(g, "label");
+    const at = (end = "from") => calloutState(now(), (id) => store.item(id)).braces[end], tool = () => app.run("toolCalloutBracket"), hdl = (part, end = "from", k = null) => canvas.calloutHandles(now()).find((x) => x.part === part && x.end === end && (k === null || x.k === k));
+    const row = () => start(rect("coA", 60, 60, 60, 40), rect("coB", 60, 110, 60, 30), rect("coC", 60, 150, 60, 50), rect("coP", 260, 90, 90, 80));
+    await row();
+    tool();
+    check(canvas.tool === "callout" && canvas.calloutKind === "bracket", "Bracket: the menu's entry starts it", canvas.calloutKind);
+    await drag([124, 61], [125, 199]);
+    check(canvas.tool === "callout" && canvas.calloutFrom?.on.join() === "coA,coB,coC", "a drag beside a row of objects spans all of them", J(canvas.calloutFrom));
+    await click([160, 130]);
+    let g = now();
+    check(g?.callout.kind === "bracket" && one() && !lineOf() && !two() && g.items.length === 1, "then a click on the side it goes on draws it, by itself", J(g?.callout));
+    check(one().geom === "rightBracket" && all(at().ends.flat(), [122, 60, 122, 200], 0.02) && all(at().tip, [125, 130], 0.02) && one().stroke.width === 0.75 && one().stroke.color === "#000000" && !one().outline, "the first: a plain square bracket, 2 pt off them and 3 pt deep", J([one(), at()]));
+    check(store.undo() && !now() && store.redo() && !!now(), "drawn: one step to undo", "");
+    await settle();
+    store.update("Taller", () => { it("coC").frame[3] = 80; });
+    await settle();
+    check(all(at().ends.flat(), [122, 60, 122, 230], 0.02), "one of them made taller, it spans them still", J(at().ends));
+    store.undo();
+    await settle();
+
+    // Its handles: an end along the side, onto an edge; the tip along it, and deeper; back by a double-click
+    store.select([now().id]);
+    await pull(hdl("span", "from", 0), 0, 48);
+    check(now().callout.from.at?.k === "stretch" && near(at().ends[0][1], 110, 0.05) && near(at().ends[1][1], 200, 0.05), "an end dragged along the side pulls onto an object's edge: part of the side", J([now().callout.from, at().ends]));
+    await pull(hdl("span", "from", 1), 0, -17, { metaKey: true });
+    check(near(at().ends[1][1], 183, 0.6) && near(at().ends[0][1], 110, 0.05), "with ⌘ held it goes anywhere", J(at().ends));
+    await pull(hdl("tip"), 0, 20);
+    check(near(at().tip[1], 166.5, 1) && Number.isFinite(now().callout.bracket.tip) && now().callout.bracket.depth === undefined, "the tip dragged along the bracket stays there, as deep", J([at().tip, now().callout.bracket]));
+    await pull(hdl("tip"), 9, 0);
+    check(near(at().depth, 12, 0.6), "and dragged out, the bracket is deeper", J(now().callout.bracket));
+    canvas.resetCalloutHandle(now(), hdl("tip"));
+    await settle();
+    check(now().callout.bracket.tip === undefined && near(at().tip[1], (at().ends[0][1] + at().ends[1][1]) / 2, 0.01), "double-clicked, the tip is in the middle", J(now().callout.bracket));
+    canvas.resetCalloutHandle(now(), hdl("span", "from", 1));
+    await settle();
+    check(!now().callout.from.at && all([at().ends[0][1], at().ends[1][1]], [60, 200], 0.02), "and an end, the bracket goes along all of the side", J([now().callout.from, at().ends]));
+
+    // Its panel: shape, side, depth, gap, tip, its label, what goes on from the tip
+    await set("Shape", "brace");
+    check(one().geom === "rightBrace" && near(at().depth, 6), "as a brace", J(one()));
+    await set("Side", "3");
+    check(at().n[0] < -0.99 && near(at().ends[0][0], 58, 0.02) && one().rot === 180, "on the other side", J([at(), one().rot]));
+    await set("Side", "1");
+    await set("Depth", "8");
+    await set("Gap", "-1");
+    await set("Tip at", "25");
+    check(near(at().depth, 8) && near(at().ends[0][0], 119, 0.02) && near(at().tip[1], 95, 0.02) && near(one().adj.adj2, 0.25, 1e-5), "depth, gap and tip as typed", J([at(), one()]));
+    await set("Tip at", "");
+    check(near(at().tip[1], 130, 0.02), "the tip's box emptied, it's the middle again", J(at().tip));
+    await set("Label", true);
+    await type("Rootstocks");
+    const letters = () => { const x = labelOf(), [l, t, r, b] = canvas.els.get(x.id)?.words || [0, 0, 0, 0], [x0, y0, w, h] = x.frame; return [x0 + l, y0 + t, x0 + w - r, y0 + h - b]; };
+    let w = letters();
+    check(near(w[0], at().tip[0] + 1.5, 0.05) && near((w[1] + w[3]) / 2, at().tip[1], 0.05), "a label, its letters just off the tip and level with it", J([w, at().tip]));
+    store.update("Move", () => { for (const id of ["coA", "coB", "coC"]) it(id).frame[1] += 20; });
+    await settle();
+    w = letters();
+    check(near((w[1] + w[3]) / 2, 150, 0.05), "it goes where the bracket does", J(w));
+    store.undo();
+    await settle();
+    store.select([now().id]);
+    w = letters();
+    await drag([(w[0] + w[2]) / 2, (w[1] + w[3]) / 2], [(w[0] + w[2]) / 2 + 30, (w[1] + w[3]) / 2 + 25]);
+    let v = letters();
+    check(near(v[0] - w[0], 30, 0.6) && near(v[1] - w[1], 25, 0.6) && near(at().tip[1], 130, 0.02) && now().callout.label.off, "the label dragged by itself stays off the tip by as much", J([w, v, now().callout.label]));
+    await set("From the tip", "line");
+    check(lineOf() && all(lineOf().points[0], at().tip, 0.02) && near(lineOf().points.at(-1)[0], letters()[0] - 1.5, 0.6), "a line from its tip to the label", J([lineOf()?.points, letters()]));
+    check(joinOf(now())?.fuse && one().part === "brace1", "joined to the bracket", J(joinOf(now())?.items.map((x) => x.part)));
+    await press2("Put the label back");
+    v = letters();
+    check(near(v[0], at().tip[0] + 14 + 1.5, 0.6) && near((v[1] + v[3]) / 2, 130, 0.05), "Put the label back: straight out, with room for the line", J([v, at().tip]));
+    await set("Label", false);
+    check(!labelOf() && store.items().filter((x) => x.textbox).length === 1 && lineOf(), "without its label, that's an object of its own and the line stays", J(store.items().map((x) => x.id)));
+
+    // Towards a panel: a line to it, then lines to a frame round it; on the panel, and on both
+    await row();
+    app.prefs.callout_looks = {};
+    tool();
+    await click([90, 125]);
+    check(canvas.calloutFrom?.on.join() === "coB" && !canvas.calloutFrom.at, "a click on an object spans a side of it", J(canvas.calloutFrom));
+    await click([300, 130]);
+    check(now()?.callout.to.on.join() === "coP" && at().n[0] > 0.99 && !lineOf(), "then a click on another has it open towards that", J(now()?.callout));
+    await set("From the tip", "line");
+    check(near(lineOf().points.at(-1)[0], 260, 0.02) && all(lineOf().points[0], at().tip, 0.02), "a line to it", J(lineOf().points));
+    store.update("Move", () => { it("coP").frame = [60, 240, 90, 80]; });
+    await settle();
+    check(at().n[1] > 0.99 && near(lineOf().points.at(-1)[1], 240, 0.02), "moved below, the bracket goes on the side that faces it", J([at().n, lineOf()?.points]));
+    await set("From the tip", "flare");
+    g = now();
+    check(partOf(g, "frame") && all(g.callout.to.frame, [56, 236, 98, 88], 0.02) && partOf(g, "line2") && partOf(g, "area") && all([...lineOf().points[0], ...partOf(g, "line2").points[0]].sort((a, b) => a - b), [60, 120, 145, 145], 0.02), "lines from its two ends to a frame round it, a fade between", J([lineOf()?.points, partOf(g, "line2")?.points]));
+    await set("From the ends of the bracket", false);
+    check(all(lineOf().points[0], at().tip, 0.02) && all(partOf(now(), "line2").points[0], at().tip, 0.02), "or both from its tip", J(lineOf().points));
+    await set("Is on", "to");
+    check(!one() && two() && !partOf(now(), "frame") && at("to").n[1] < -0.99 && near(at("to").ends[0][1], 238, 0.02), "on what it goes to, in the frame's place", J([now().callout, two()?.frame]));
+    await set("From the tip", "line");
+    await set("Is on", "both");
+    check(one() && two() && all(lineOf().points[0], at().tip, 0.02) && all(lineOf().points.at(-1), at("to").tip, 0.02), "one on each, a line from tip to tip", J(lineOf()?.points));
+    await pull(hdl("span", "to", 1), -45, 0);
+    check(now().callout.bracket.to.span?.[1] < 0.6 && near(at("to").long, 45, 1), "the other's end dragged, it spans part of that side", J(now().callout.bracket));
+    await press2("Let go of it");
+    check(!now().callout.to.on.length && one() && !two() && lineOf(), "let go of, it's on what it spans, its line where that was", J(now().callout));
+
+    // The next is like the last; Copy style, Match brackets; other kinds and back
+    tool();
+    await click([90, 80]);
+    key("Enter");
+    await settle();
+    g = store.selected()[0];
+    check(isCallout(g) && callouts().length === 2 && lineOf(g) && g.callout.from.on.join() === "coA", "Enter puts it where there's more room, looking like the last", J(g?.callout));
+    await set("Shape", "round");
+    await set("Line colour", "#0072b2");
+    app.calloutNow();
+    await press2("Match brackets");
+    check(callouts().every((x) => one(x).stroke.color === "#0072b2" && x.callout.bracket.shape === "round"), "Match brackets gives the others on the page its look", J(callouts().map((x) => x.callout.bracket)));
+    store.update("One", (doc) => { const l = doc.pages[store.pageIndex].items; l.splice(l.findIndex((x) => isCallout(x) && x.id !== g.id), 1); }, { select: [g.id] });
+    await settle();
+    const was = J(now().callout.from);
+    app.calloutKind("leader");
+    await settle();
+    check(now().callout.kind === "leader" && lineOf() && !one(), "as a leader, its line points at what it spanned", J(now().callout));
+    app.calloutKind("bracket");
+    await settle();
+    check(now().callout.kind === "bracket" && one().stroke.color === "#0072b2" && J(now().callout.from.on) === J(JSON.parse(was).on), "and a bracket again, on that", J(now().callout));
+    app.calloutKind("flare");
+    await settle();
+    check(now().callout.kind === "flare" && !one() && partOf(now(), "frame") && partOf(now(), "line2"), "as flaring lines", J([now().callout, now().items.map((x) => x.part)]));
+    app.calloutKind("bracket");
+    await settle();
+    check(one() && now().callout.bracket.go === "flare" && partOf(now(), "frame"), "and back, its lines to the frame still", J(now().callout));
+
+    // On the empty page, level; turned and mirrored with others; copied; opened again; Ungroup
+    await start(rect("coP", 260, 90, 90, 80));
+    tool();
+    await drag([80, 150], [160, 152]);
+    check(canvas.calloutFrom && !canvas.calloutFrom.on.length && canvas.calloutFrom.seen.rot === 0 && near(canvas.calloutFrom.seen.w, 80, 0.6), "a drag on the empty page, level where it was nearly that", J(canvas.calloutFrom));
+    await click([120, 200]);
+    store.select([now().id]);
+    await set("Shape", "brace");
+    await set("Tip at", "30");
+    check(at().n[1] > 0.99 && near(at().tip[0], at().ends.map((q) => q[0]).sort((a, b) => a - b)[0] + 24, 0.3), "below it, where the click was; its tip 30% from the left", J(at()));
+    const tip0 = at().tip[0], span0 = at().ends.map((q) => q[0]);
+    app.flipItems("Flip", [now().id], 0);
+    await settle();
+    check(near(at().tip[0], span0[0] + span0[1] - tip0, 0.02) && at().n[1] > 0.99, "flipped, its tip is as far from the other end", J([tip0, span0, at().tip]));
+    await set("Label", true);
+    await type("Trunk");
+    app.run("duplicate");
+    await settle();
+    check(callouts().length === 2 && labelOf(callouts()[1]).id !== labelOf(callouts()[0]).id, "duplicated with its label", "");
+    const saved = J(store.items()), again = JSON.parse(J(store.doc));
+    store.setDoc(again);
+    await settle();
+    await settle();
+    check(J(store.items()) === saved, "opened again, nothing about it changes", "");
+    store.select([callouts()[1].id]);
+    app.run("ungroup");
+    await settle();
+    check(store.selected().map((x) => x.geom).join() === "rightBrace,rect" && store.selected().every((x) => !x.part), "Ungroup: a brace and its label, ordinary objects", J(store.selected().map((x) => [x.type, x.geom, x.part])));
+
+    // One drawn by hand becomes a callout in the same place, with text beside it its label; a significance bracket doesn't
+    const hand = { ...rect("coX", 128, 60, 6, 140, { geom: "rightBrace", fill: null, stroke: stroke(1, { color: "#d55e00" }), adj: { adj1: 0.4, adj2: 0.4 } }) };
+    await start(rect("coA", 60, 60, 60, 40), rect("coB", 60, 110, 60, 30), rect("coC", 60, 150, 60, 50), hand, text("coT", 137, 112, "Clones"));
+    await until(() => canvas.els.get("coT")?.words);
+    const [box0, text0] = [canvas.els.get("coX").bbox, clone(it("coT").frame)];
+    store.select(["coX", "coT"]);
+    app.run("makeCallout");
+    await settle();
+    g = now();
+    check(g?.callout.kind === "bracket" && one()?.id === "coX" && labelOf()?.id === "coT" && g.callout.from.on.join() === "coA,coB,coC", "Make callout on a brace drawn by hand and its text: a bracket on what it's beside", J(g?.callout));
+    check(canvas.els.get("coX").bbox.every((x, i) => near(x, box0[i], 0.02)) && all(labelOf().frame, text0, 0.01), "in the same place", J([box0, canvas.els.get("coX")?.bbox, text0, labelOf()?.frame]));
+    store.update("Taller", () => { it("coC").frame[3] = 70; });
+    await settle();
+    check(near(at().ends[1][1], 220, 0.02), "and it follows them now", J(at().ends));
+
+    // The menu, and the panel at its narrowest
+    await start();
+    document.querySelector('#ribbon [aria-label="More ways to make a callout"]').click();
+    const entry = [...document.querySelectorAll(".context-menu .menu-item")].find((m) => m.textContent.includes("Bracket or brace"));
+    check(!!entry, "Bracket or brace is in Callout’s menu", "");
+    contextMenu.close?.();
+    if (pic) {
+      store.update("Picture", (doc) => doc.pages[store.pageIndex].items.push(clone(pic)));
+      await settle();
+      const [x, y, pw, ph] = pic.frame;
+      tool();
+      await drag([x + 10, y + ph * 0.2], [x + 10, y + ph * 0.8], { metaKey: false });
+      check(canvas.calloutFrom?.on.join() === pic.id && canvas.calloutFrom.at?.k === "stretch", "a drag on a picture spans that stretch of it", J(canvas.calloutFrom));
+      await click([x - 14, y + ph / 2]);
+      check(now() && at().n[0] < -0.99, "and a click beside it, on that side", J(now()?.callout));
+      const s0 = clone(at().ends);
+      store.update("Smaller", () => { it(pic.id).frame = [x, y, pw / 2, ph / 2]; });
+      await settle();
+      check(near(at().ends[0][1] - y, (s0[0][1] - y) / 2, 0.05) && near(at().ends[1][1] - y, (s0[1][1] - y) / 2, 0.05), "the picture resized, it's on the same part of it", J([s0, at().ends]));
+    }
+  };
+
   // 11. Zooms: an area of a picture marked with a box or a circle, an empty frame of its shape, and lines along the
   // outside of both; the area enlarged in the frame; Zoom insets converted
   const zooms = async (pic) => {
@@ -681,6 +879,7 @@ export async function calloutChecks(app, h) {
     check(findDeep(store.items(), g.id).callout.to.on.join() === "coA,coB" && !findDeep(store.items(), g.id).callout.to.hand, "and Frame what's inside finds the panels there", J(findDeep(store.items(), g.id).callout.to));
 
     await leaders();
+    await brackets(null);
 
     // 10. From a point of a picture, and from a box dragged on one: they keep their place on it
     if (picture) {
@@ -703,7 +902,9 @@ export async function calloutChecks(app, h) {
       check(canvas.tool === "callout" && canvas.calloutFrom?.at?.k === "box", "from an area: a box dragged on the picture marks what it starts from", J(canvas.calloutFrom));
       await click([360, 100]);
       check(now()?.callout.from.at?.k === "box" && now().callout.to.on.join() === "coA" && near(now().callout.from.seen.w, 30, 1), "then a click on a panel frames it", J(now()?.callout.from));
+      const plot = clone(it(pic.id));
       await zooms(it(pic.id));
+      await brackets(plot);
     }
   } finally {
     contextMenu.close?.();

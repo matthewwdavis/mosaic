@@ -3434,7 +3434,7 @@ app.commands = {
     "C", (e) => plain(e) && !e.shiftKey && e.key.toLowerCase() === "c", "Callout"),
   toolLeader: cmd("Leader line: drag from what it points at to where its label goes, then type the label", () => canvas.startCallout("leader"),
     `${S}C`, (e) => plain(e) && e.shiftKey && e.key.toLowerCase() === "c", "Leader line"),
-  toolBracket: cmd("Bracket or brace: drag along what it spans, or click an object, then click its side or what it opens towards", () => canvas.startCallout("bracket"),
+  toolCalloutBracket: cmd("Bracket or brace: drag along what it spans, or click an object, then click its side or what it opens towards", () => canvas.startCallout("bracket"),
     null, null, "Bracket or brace"),
   toolCalloutBox: cmd("Zoom callout from a box: drag a box round an area of a picture, then click where its frame goes, or a panel to frame", () => canvas.startCallout("rect"),
     null, null, "Zoom box and lines"),

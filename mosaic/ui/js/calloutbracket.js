@@ -41,10 +41,11 @@ export const isWide = (k) => k.wide ?? k.shape !== "brace";
 function places(g, find) {
   const c = g.callout, { from, to, bracket: k } = c, src = sourceEnd(from, find), end = src.end, on = (to.on || []).map(find).filter(Boolean), label = partOf(g, "label");
   let target = null, gap = 0;
-  if (k.go === "flare") target = targetEnd(to);
+  const wants = k.where && k.where !== "from";   // (on a flare's panels a bracket's as far off them as anywhere: there's no frame)
+  if (k.go === "flare") target = wants && on.length && !to.hand ? endOf(together(on)) : targetEnd(to);
   else if (on.length > 1 && !to.spot) target = endOf(together(on));
   else if (on.length || (k.go === "line" && !label)) ({ end: target, gap } = labelEnd(to, on[0] || null));
-  const there = !!target && target.k !== "point" && k.where && k.where !== "from", here = !there || k.where === "both";
+  const there = !!target && target.k !== "point" && wants, here = !there || k.where === "both";
   // (a side with no length, as a stretch's ends have, is no place for one)
   const fits = (e, side, other) => (Number.isInteger(side) && (longOf(e, side) > 0.5 || !(longOf(e, side + 1) > 0.5)) ? side : other ? sideTo(e, other) : longOf(e, 1) > 0.5 ? 1 : 0);
   const span = end.k === "point" ? { k: "box", c: end.c, w: 0, h: 0, rot: 0, r: 0 } : end;

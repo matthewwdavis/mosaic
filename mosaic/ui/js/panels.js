@@ -466,7 +466,7 @@ export const panels = {
     more.addEventListener("click", () => {
       const r = more.getBoundingClientRect(), sel = store.selected();
       contextMenu.show([{ label: "Flaring lines to a frame", keys: "C", picture: flarePicture(), run: () => this.app.run("toolCallout") }, { label: "Leader line to a label", keys: isMac ? "⇧C" : "Shift+C", picture: leaderPicture(), run: () => this.app.run("toolLeader") },
-        { label: "Bracket or brace", picture: bracePicture("brace"), run: () => this.app.run("toolBracket") }, "-",
+        { label: "Bracket or brace", picture: bracePicture("brace"), run: () => this.app.run("toolCalloutBracket") }, "-",
         { label: "Zoom box and lines", picture: zoomKindPicture("rect"), run: () => this.app.run("toolCalloutBox") },
         { label: "Zoom rounded box and lines", picture: zoomKindPicture("round"), run: () => this.app.run("toolCalloutRound") },
         { label: "Zoom circle and lines", picture: zoomKindPicture("circle"), run: () => this.app.run("toolCalloutOval") },
