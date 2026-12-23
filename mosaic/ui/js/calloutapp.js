@@ -1,9 +1,10 @@
 // What the commands and the Callout panel do to callouts (methods of the app).
 import { rpc } from "./api.js";
 import { allRegions, canvas, detachRegion, findDeep, idsWithin } from "./canvas.js";
-import { PLAIN, calloutState, dissolve, fitMargins, isCallout, isThin, joinOf, lookOf, marksFor, newCallout, ownMatrix, placeCallout, radiusOf } from "./callout.js";
-import { adoptFlares, takeOver } from "./calloutadopt.js";
-import { isFrame, levels } from "./callouttool.js";
+import { PLAIN, areaAt, calloutState, copyable, dissolve, fitMargins, isCallout, isThin, isZoom, joinOf, lookOf, marksFor, newCallout, ownMatrix, placeCallout, plainLook, radiusOf } from "./callout.js";
+import { takeOver } from "./calloutadopt.js";
+import { adoptCallouts, areaOf, calloutFromInset, insetsAmong, kindOf, whyNot } from "./calloutzoom.js";
+import { isArea, isFrame, levels } from "./callouttool.js";
 import * as geo from "./calloutgeom.js";
 import { inspector } from "./inspector.js";
 import { store } from "./store.js";
@@ -15,8 +16,8 @@ const pathTo = (items, it) => (items.includes(it) ? [] : items.map((g) => { cons
 const listOf = (items, it) => (items.includes(it) ? items : items.map((g) => (g.type === "group" ? listOf(g.items, it) : null)).find(Boolean) || null);
 
 export const calloutActions = {
-  // The look a new callout starts with: the last one's of its kind, or the plain first (callout.PLAIN)
-  calloutLook(kind = "flare") { return this.prefs.callout_looks?.[kind] || PLAIN; },
+  // The look a new callout starts with: the last one's of its kind, or the plain first (callout.plainLook)
+  calloutLook(kind = "flare") { return this.prefs.callout_looks?.[kind] || plainLook(kind); },
   // The callout selected, or the one being edited inside
   calloutNow() {
     const sel = store.selected();
@@ -41,13 +42,13 @@ export const calloutActions = {
   // (one to a bracket has no frame because of what it goes to: the next one's frame looks like the last there was)
   keepCalloutLook(g) {
     const look = lookOf(g), { kind, to } = g.callout, on = to.on.map((id) => findDeep(store.items(), id)).filter(Boolean);
-    if (to.show === false && on.length && on.every(isThin)) look.to = (this.prefs.callout_looks?.[kind] || PLAIN).to;
+    if (to.show === false && on.length && on.every(isThin)) look.to = this.calloutLook(kind).to;
     this.rememberUi({ callout_looks: { ...(this.prefs.callout_looks || {}), [kind]: look } });
   },
 
   // From the tool: from what, to what ({on}, {frame} or {adopt: an empty frame's id})
-  addCallout({ from, to }) {
-    let look = this.calloutLook(), gone = null;
+  addCallout({ from, to, kind = "flare" }) {
+    let look = this.calloutLook(kind), gone = null;
     if (to.adopt) {   // (a frame already round something: it becomes the callout's, looking as it did)
       const f = store.item(to.adopt), b = itemBBox(f), scope = store.scopeItems();
       const on = scope.filter((it) => it !== f && !from.on.includes(it.id) && !isCallout(it) && !it.hidden && it.geom !== "region" && within(itemBBox(it), b)).map((it) => it.id);
@@ -55,7 +56,7 @@ export const calloutActions = {
       look = frameLook(look, f);
       gone = f.id;
     }
-    const g = newCallout({ from, to }, look);
+    const g = newCallout({ from, to, kind }, look);
     inspector.toCallout = true;   // (its panel comes into view)
     store.update("Callout", (doc) => {
       const list = store.container(doc);
@@ -75,6 +76,7 @@ export const calloutActions = {
   async makeCallout() {
     const sel = store.selected().filter((it) => !it.locked && !isCallout(it));
     if (!sel.length) return canvas.startCallout();
+    if (insetsAmong(store.items(), new Set(sel.map((it) => it.id))).length) return this.zoomToCallout();
     const taken = this.takeOver(sel);
     if (taken) return taken;
     if (sel.length === 1) return canvas.startCallout("point", { on: [sel[0].id] });
@@ -87,13 +89,13 @@ export const calloutActions = {
   // null if there's none
   takeOver(sel) {
     const ids = new Set(sel.map((it) => it.id));
-    if (!adoptFlares(store.items(), ids).length) return null;
+    if (!adoptCallouts(store.items(), ids).length) return null;
     const scope = [...store.scope];
     let got = null;
     inspector.toCallout = true;
     store.update("Make callout", (doc) => {
       const items = doc.pages[store.pageIndex].items;
-      got = takeOver(items, ids);
+      got = takeOver(items, adoptCallouts(items, ids));
       // An area fill that followed one of the lines keeps its area
       for (const it of allRegions(items)) if ((it.region?.items || []).some((id) => got.gone.has(id))) detachRegion(it, canvas.els.get(it.id)?.regionPath);
     });
@@ -104,6 +106,30 @@ export const calloutActions = {
     announce(made.length === 1 ? `${plural(gone.size, "object")} drawn by hand ${gone.size === 1 ? "is" : "are"} one callout now, which follows what it joins`
       : `${made.length} callouts, from ${plural(gone.size, "object")} drawn by hand`);
     return made.map((g) => g.id);
+  },
+
+  // Convert to Callout: the Zoom insets among what's selected, each as a zoom callout that looks the same and shows
+  // the area enlarged in its frame. The next callout drawn doesn't take their look
+  zoomToCallout() {
+    const ids = new Set(store.selected().map((it) => it.id)), found = insetsAmong(store.items(), ids);
+    if (!found.length) return announce("Select a zoom inset, or its box, to convert it to a callout");
+    const good = found.filter((z) => !whyNot(z)), scope = [...store.scope], made = [];
+    let why = found.map(whyNot).find(Boolean);
+    if (good.length) {
+      inspector.toCallout = true;
+      store.update("Convert to callout", (doc) => {
+        const items = doc.pages[store.pageIndex].items;
+        for (const z of insetsAmong(items, ids)) {
+          const g = whyNot(z) ? null : calloutFromInset(z, items);
+          if (g) made.push(g.id); else why ||= "its box and its enlarged copy are one inside the other";
+        }
+      });
+      store.setScope(scope);
+      store.select(store.scopeItems().filter((it) => made.some((id) => idsWithin([it]).has(id))).map((it) => it.id));
+    }
+    announce(!made.length ? `This zoom inset can’t be a callout that looks the same: ${why}`
+      : `${made.length === 1 ? "The zoom inset is a callout now" : `${made.length} zoom insets are callouts now`}, and ${made.length === 1 ? "looks" : "look"} the same${made.length < found.length ? `. ${plural(found.length - made.length, "zoom inset")} left as ${found.length - made.length === 1 ? "it was" : "they were"}: ${why}` : ""}`);
+    return made;
   },
 
   // The Callout panel's changes: fn changes the callout's key (and may change its objects)
@@ -125,6 +151,54 @@ export const calloutActions = {
     this.editCallout("Frame what’s inside", (k, it) => { k.to.on = on; fitMargins(it, at); });
     announce(this.calloutNow().callout.to.hand ? `The frame is round ${plural(on.length, "object")}; turned as it is, it stays where it is` : `The frame follows the ${plural(on.length, "object")} in it`);
   },
+  // Another kind, its two ends and its looks as they are as far as they go. A zoom starts from an area: one round the
+  // point a flare started from, outlined; going to a circle, a box becomes one as large
+  calloutKind(kind) {
+    const g = this.calloutNow(), c = g.callout, was = c.kind;
+    if (kind === was) return;
+    const { end } = calloutState(g, (id) => store.item(id)), area = isArea(c.from), round = kind === "zoomcircle";
+    this.editCallout("Kind of callout", (k) => {
+      k.kind = kind;
+      delete k.lines.leave;
+      delete k.lines.land;
+      delete k.from.shape;
+      if (!isZoom(kind)) { if (k.from.mark === "outline") k.from.mark = "none"; delete k.to.copy; return; }
+      if (["none", "dot", "ring"].includes(k.from.mark || "none")) k.from.mark = "outline";
+      if (end.k === "point") this.setArea(k, round ? "circle" : "rect", geo.box([end.c[0] - 12, end.c[1] - 12, 24, 24]));
+      else if (area && (end.k === "oval") !== round) this.setArea(k, round ? "circle" : "rect", end);
+      else if (!area && round) k.from.shape = "oval";   // (round all of what it starts from)
+    });
+  },
+  // The area a callout (its key, k) starts from as one of the tool's: a box, a rounded one, an ellipse or a circle,
+  // where `end` is on the page and as large
+  setArea(k, how, end) {
+    const { round, ...at } = areaOf(how), [w, h] = round ? Array(2).fill(Math.sqrt(end.w * end.h)) : [end.w, end.h], f = [end.c[0] - w / 2, end.c[1] - h / 2, w, h], rot = end.rot || 0;
+    const now = at.k === "oval" ? geo.oval(f, round ? 0 : rot) : geo.box(f, ((at.corner || 0) * Math.min(w, h)) / 2, rot), on = k.from.on.length === 1 ? store.item(k.from.on[0]) : null;
+    if (on) k.from.at = areaAt(on, now, at); else Object.assign(k.from, { on: [], at: null, seen: now });
+    delete k.from.shape;
+    if (isZoom(k.kind)) k.kind = kindOf(how);
+    if (k.to.like && !k.to.on.length && round) {   // (its empty frame's a circle too, as large as it was)
+      const [x, y, fw, fh] = k.to.frame, d = Math.sqrt(fw * fh);
+      k.to.frame = [x + (fw - d) / 2, y + (fh - d) / 2, d, d];
+    }
+  },
+  calloutArea(how) {
+    const g = this.calloutNow(), { end } = calloutState(g, (id) => store.item(id));
+    this.editCallout("Shape of the area", (k) => this.setArea(k, how, end));
+  },
+  // The area shown enlarged in the frame, or not; all of it has to be on its picture
+  calloutCopy(on) {
+    const g = this.calloutNow();
+    this.editCallout(on ? "Show enlarged copy" : "No enlarged copy", (k) => {
+      if (!on) { delete k.to.copy; return; }
+      if (!copyable(k.from, (id) => store.item(id))) return;
+      const b = k.from.at.b, [w, h] = [b[2] - b[0], b[3] - b[1]], s = Math.min(1, 1 / w, 1 / h), hold = (v, long) => Math.min(Math.max(v, 0), 1 - long);
+      const [x, y] = [hold((b[0] + b[2] - w * s) / 2, w * s), hold((b[1] + b[3] - h * s) / 2, h * s)];
+      k.from.at = { ...k.from.at, b: [x, y, x + w * s, y + h * s] };
+      k.to.copy = true;
+    });
+    if (on) announce(store.item(g.id)?.callout?.to.copy ? "The frame shows the area enlarged, and follows it" : "It shows an area of one picture");
+  },
   panelUnits() { return inspector.units(); },
   // Where on its object it starts: a point, a box or a circle round where it starts now, or all of it
   calloutFrom(how) {
@@ -134,6 +208,9 @@ export const calloutActions = {
     const half = end.k !== "point" && c.from.at ? [end.w / 2, end.h / 2] : [Math.min(12, pt[0] / 4), Math.min(12, pt[1] / 4)];
     const r = Math.min(...half), size = how === "oval" ? [r, r] : half;
     this.editCallout("Callout starts from", (k) => {
+      if (how === "area") { this.setArea(k, k.kind === "zoomcircle" ? "circle" : "rect", geo.box([end.c[0] - Math.min(12, pt[0] / 4), end.c[1] - Math.min(12, pt[1] / 4), 2 * Math.min(12, pt[0] / 4), 2 * Math.min(12, pt[1] / 4)])); return; }
+      if (how === "all" && k.kind === "zoomcircle") k.from.shape = "oval"; else delete k.from.shape;
+      if (how === "all") delete k.to.copy;
       k.from.at = how === "all" ? null : how === "point" ? { k: "point", p: [u, v] } : { k: how, b: [u - size[0] / pt[0], v - size[1] / pt[1], u + size[0] / pt[0], v + size[1] / pt[1]] };
       if (!marksFor({ k: how === "point" ? "point" : "box" }).includes(k.from.mark)) k.from.mark = "none";
       delete k.lines.leave;
@@ -143,13 +220,19 @@ export const calloutActions = {
   swapCallout() {
     const g = this.calloutNow(), c = g?.callout, { end } = calloutState(g, (id) => store.item(id));
     const here = (ids) => ids.filter((id) => store.item(id));
-    const to = here(c.to.on), from = here(c.from.on);
+    // (from a zoom's area, the frame goes where that was: empty, and as it was shaped)
+    const to = here(c.to.on), marked = isZoom(c.kind) && isArea(c.from), from = marked ? [] : here(c.from.on);
     this.editCallout("Swap the callout’s ends", (k) => {
       const box = geo.frameOf(end), was = { ...k.to };
-      k.from = { ...k.from, on: to, at: null, seen: geo.box(was.frame, was.r || 0, was.rot || 0), mark: marksFor({ k: "box" }).includes(k.from.mark) ? k.from.mark : "none" };
+      k.from = { ...k.from, on: to, at: null, seen: (was.shape === "oval" ? geo.oval(was.frame, was.rot || 0) : geo.box(was.frame, was.r || 0, was.rot || 0)), mark: marksFor({ k: "box" }).includes(k.from.mark) ? k.from.mark : "none" };
       const wide = end.k === "point" ? [box[0] - 30, box[1] - 20, 60, 40] : box;
       k.to = { ...k.to, on: from, frame: wide, rot: end.rot || 0, margin: Array(4).fill(was.margin.every((v) => v === was.margin[0]) ? was.margin[0] : 4) };
       delete k.to.hand;
+      delete k.to.copy;
+      delete k.from.shape;
+      if (k.kind === "zoomcircle" && to.length) k.from.shape = "oval";
+      if (marked) { delete k.to.like; if (end.k === "oval") k.to.shape = "oval"; else { delete k.to.shape; k.to.r = end.r || 0; } }
+      if (isZoom(k.kind) && !to.length) k.kind = was.shape === "oval" ? "zoomcircle" : "zoombox";
       const on = from.map((id) => store.item(id));
       if (on.length && on.every(isThin)) Object.assign(k.to, { show: false, r: 0, margin: [0, 0, 0, 0] });   // (lines right up to it)
       else if (was.show === false) { delete k.to.show; Object.assign(k.to, { r: PLAIN.to.r, margin: Array(4).fill(PLAIN.to.margin) }); }
@@ -189,6 +272,8 @@ const within = (a, b, pad = 1) => a[0] >= b[0] - pad && a[1] >= b[1] - pad && a[
 function frameLook(look, f) {
   const l = clone(look), edge = { stroke: clone(f.stroke), ...(f.outline ? { outline: clone(f.outline) } : {}) };
   l.to = { ...l.to, r: radiusOf(f), ...(f.geom === "ellipse" ? { shape: "oval" } : {}) };
+  if (f.geom !== "ellipse") delete l.to.shape;
+  delete l.to.like;
   delete l.to.open;
   delete l.to.fill;
   l.parts = { ...l.parts, frame: edge };

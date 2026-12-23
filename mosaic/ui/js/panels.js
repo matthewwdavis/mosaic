@@ -23,7 +23,7 @@ import { listDrag } from "./listdrag.js";
 import { updates } from "./updates.js";
 import { spelling } from "./spelling.js";
 import { intoPlace, locate, moveItems, moveToPage, slotPlaces, treeRows } from "./layers.js";
-import { flarePicture, zoomShapePicture } from "./pictures.js";
+import { flarePicture, zoomKindPicture, zoomShapePicture } from "./pictures.js";
 import { ZOOM_SHAPES } from "./zoom.js";
 import { cropMenu } from "./crop.js";
 import { textRibbon } from "./textribbon.js";
@@ -463,9 +463,11 @@ export const panels = {
       "aria-haspopup": "menu", tabindex: -1 }, "▾");
     more.addEventListener("click", () => {
       const r = more.getBoundingClientRect(), sel = store.selected();
-      contextMenu.show([{ label: "From a point or an object", keys: "C", picture: flarePicture(), run: () => this.app.run("toolCallout") },
-        { label: "From an area of a picture", picture: zoomShapePicture("rect"), run: () => this.app.run("toolCalloutBox") },
-        { label: "From a circle on a picture", picture: zoomShapePicture("circle"), run: () => this.app.run("toolCalloutOval") }, "-",
+      contextMenu.show([{ label: "Flaring lines to a frame", keys: "C", picture: flarePicture(), run: () => this.app.run("toolCallout") }, "-",
+        { label: "Zoom box and lines", picture: zoomKindPicture("rect"), run: () => this.app.run("toolCalloutBox") },
+        { label: "Zoom rounded box and lines", picture: zoomKindPicture("round"), run: () => this.app.run("toolCalloutRound") },
+        { label: "Zoom circle and lines", picture: zoomKindPicture("circle"), run: () => this.app.run("toolCalloutOval") },
+        { label: "Zoom ellipse and lines", picture: zoomKindPicture("ellipse"), run: () => this.app.run("toolCalloutEllipse") }, "-",
         { label: "Make callout from the selection", disabled: !sel.length, run: () => this.app.run("makeCallout") }],
       r.left, r.bottom + 2, more, { label: "Callout" });
     });

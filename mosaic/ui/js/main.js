@@ -2620,7 +2620,7 @@ const app = {
       c("group", { disabled: sel.length < 2 }), c("ungroup", { disabled: !sel.some((it) => it.type === "group") }),
       c("fuseOutlines", { disabled: !this.fuseNow(), checked: !!this.fuseNow()?.on }),
       this.fuseNow()?.on && c("fusePermanent"),
-      c("makeCallout", { disabled: !sel.some((it) => !it.locked && !isCallout(it)) }),
+      sel.some((it) => it.inset || it.zoom || it.zoomline) ? c("zoomToCallout") : c("makeCallout", { disabled: !sel.some((it) => !it.locked && !isCallout(it)) }),
       c("gridLayout", { disabled: sel.filter((it) => !it.attach).length < 2 }),
       "-",
       c("bringToFront"), c("bringForward"), c("sendBackward"), c("sendToBack"),
@@ -2632,7 +2632,7 @@ const app = {
       "-",
       one?.equation && { label: "Edit equation", keys: "Enter", run: () => this.editEquation(one.id) },
       one?.type === "picture" && { label: "Crop picture", keys: one.equation ? null : "Enter", run: () => canvas.startCrop(one.id) },
-      one?.type === "picture" && !one.inset && !one.equation && { label: "Crop to aspect ratio", items: ratioEntries(one.id, () => panels.askRatio()) },
+      one?.type === "picture" && !one.inset && one.part !== "copy" && !one.equation && { label: "Crop to aspect ratio", items: ratioEntries(one.id, () => panels.askRatio()) },
       drawnPair().pic && c("cropToDrawnShape", { label: "Crop to shape drawn over it" }),
       one?.type === "picture" && c("replacePicture", { label: "Replace picture…" }),
       asset?.variants[asset.primary]?.src && c("revealPicture"),
@@ -3432,12 +3432,18 @@ app.commands = {
     () => canvas.startZoom("circle"), null, null, "Circle"),
   toolCallout: cmd("Callout: drag from what it starts from to what it frames, for lines that flare out to a frame", () => canvas.startCallout(),
     "C", (e) => plain(e) && !e.shiftKey && e.key.toLowerCase() === "c", "Callout"),
-  toolCalloutBox: cmd("Callout from an area: drag a box on a picture, then click what the callout frames", () => canvas.startCallout("box"),
-    null, null, "From an area"),
-  toolCalloutOval: cmd("Callout from a circle: drag a circle on a picture, then click what the callout frames", () => canvas.startCallout("oval"),
-    null, null, "From a circle"),
+  toolCalloutBox: cmd("Zoom callout from a box: drag a box round an area of a picture, then click where its frame goes, or a panel to frame", () => canvas.startCallout("rect"),
+    null, null, "Zoom box and lines"),
+  toolCalloutRound: cmd("Zoom callout from a rounded box: drag one round an area of a picture, then click where its frame goes, or a panel to frame", () => canvas.startCallout("round"),
+    null, null, "Zoom from a rounded box"),
+  toolCalloutEllipse: cmd("Zoom callout from an ellipse: drag one round an area of a picture, then click where its frame goes, or a panel to frame", () => canvas.startCallout("ellipse"),
+    null, null, "Zoom from an ellipse"),
+  toolCalloutOval: cmd("Zoom callout from a circle: drag one round an area of a picture, then click where its frame goes, or a panel to frame", () => canvas.startCallout("circle"),
+    null, null, "Zoom circle and lines"),
   makeCallout: cmd("Make callout: from the smallest object selected to the others, or from lines and a frame drawn by hand", () => app.makeCallout(),
     null, null, "Make callout"),
+  zoomToCallout: cmd("Convert to callout: the selected zoom inset as a zoom callout that looks the same", () => app.zoomToCallout(),
+    null, null, "Convert to callout"),
   toolSigBracket: cmd("Significance bracket: drag across the bars it compares (or upright)", () => canvas.setTool("sigbracket"),
     null, null, "Bracket"),
   stackBrackets: cmd("Stack the selected brackets in tidy levels, the narrowest lowest", () => app.stackBrackets(), null, null, "Stack"),
@@ -3958,7 +3964,7 @@ async function start() {
   canvas.onScaleBarCorner = (id) => app.addScaleBar(id);   // (Enter with the tool)
   canvas.onZoomBox = (id, box, shape) => app.addZoomInset(id, box, shape);
   canvas.onCallout = (ends) => app.addCallout(ends);
-  canvas.calloutLook = () => app.calloutLook();
+  canvas.calloutLook = (kind) => app.calloutLook(kind);
   canvas.onContextMenu = (x, y) => app.contextMenuAt(x, y);
   canvas.onEditSymbol = (id) => app.editSymbol(id);
   canvas.onEditEquation = (id) => app.editEquation(id);

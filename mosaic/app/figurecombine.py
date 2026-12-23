@@ -544,7 +544,7 @@ def let_go(doc: dict) -> None:
 
 # Where a callout's objects are follows from what it joins (ui/js/callout.js draws them again after a
 # combine), so it isn't a change of its own: each side moving another panel of one isn't a conflict
-_PLACE = ("type", "geom", "frame", "points", "path", "adj", "curve", "rot", "flip_h", "flip_v")
+_PLACE = ("type", "geom", "frame", "points", "path", "adj", "curve", "rot", "flip_h", "flip_v", "crop", "mask")
 
 
 def _settled(base: dict, mine: dict, theirs: dict) -> tuple[dict, dict]:

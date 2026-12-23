@@ -34,7 +34,7 @@ const runsOf = (it) => (it.type === "scalebar" ? (it.label === "none" ? [] : [{ 
   : (it.text?.paragraphs || []).flatMap((p) => p.runs || []).filter((r) => (r.t || "").length));
 
 function kindOf(it) {
-  if (it.type === "picture") return it.equation ? "equation" : it.inset ? "inset" : "picture";
+  if (it.type === "picture") return it.equation ? "equation" : it.inset || it.part === "copy" ? "inset" : "picture";
   if (it.type === "line") return it.arrow_start || it.arrow_end ? "arrow" : "line";
   if (it.type === "shape") return it.textbox ? "textbox" : it.geom === "region" ? "region" : `shape ${it.geom}`;
   if (it.type === "group") return it.clip ? "clip" : "group";

@@ -36,7 +36,7 @@ def take_new_file(item: dict, old_size, new_size) -> bool:
     goes to 100% of the new file, uncropped, no crop shape, its top-left corner and everything
     else kept, and what it had is kept in before_reload {size, frame, crop, mask, shown} for
     Restore previous adjustments (not when it was at 100% and uncropped already). The same size,
-    or a zoom inset: its crop and scale kept. True if it was reset with something to restore."""
+    or a zoom inset or a callout's enlarged copy: its crop and scale kept. True if it was reset with something to restore."""
     item.pop("before_reload", None)
     if not old_size or not new_size:
         return False
@@ -44,7 +44,7 @@ def take_new_file(item: dict, old_size, new_size) -> bool:
     if not (ow > 0 and oh > 0 and nw > 0 and nh > 0):
         return False
     f = item["frame"]
-    if item.get("inset") or (abs(ow - nw) <= SAME_SIZE and abs(oh - nh) <= SAME_SIZE):
+    if item.get("inset") or item.get("part") == "copy" or (abs(ow - nw) <= SAME_SIZE and abs(oh - nh) <= SAME_SIZE):
         item["frame"] = [f[0], f[1], f[2] * nw / ow, f[3] * nh / oh]
         return False
     crop = list(item.get("crop") or [0.0, 0.0, 0.0, 0.0])

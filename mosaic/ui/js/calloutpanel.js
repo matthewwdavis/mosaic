@@ -1,10 +1,12 @@
 // The Callout panel (Properties, under the tabs): everything a selected callout has, or the one being
 // edited inside. Its changes go through app.editCallout, which marks the key as the one to draw from.
-import { FADE, KINDS, LEGS, LINE, calloutState, marksFor, partOf } from "./callout.js";
+import { FADE, KINDS, LEGS, LINE, calloutState, copyable, isZoom, marksFor, mayCopy, partOf } from "./callout.js";
 import * as geo from "./calloutgeom.js";
+import { isArea } from "./callouttool.js";
+import { areaName } from "./calloutzoom.js";
 import { ROUND_MAX, ROUND_START } from "./fuse.js";
 import { DASHES, button, checkField, colorField, inspector, numField, pictureField, row, section, selectField, tip } from "./inspector.js";
-import { dashPicture, fillPicture, framePicture, flarePicture } from "./pictures.js";
+import { dashPicture, fillPicture, framePicture, flarePicture, zoomKindPicture, zoomShapePicture } from "./pictures.js";
 import { store } from "./store.js";
 import { linked } from "./swatches.js";
 import { clone, fmt, h, itemLabel, luminance, parseHex } from "./util.js";
@@ -17,13 +19,15 @@ const part = (title, ...kids) => h("fieldset", { class: "callout-part" }, h("leg
 // Its lines, and its frame where that looks as they do (own: it has a look of its own, left alone)
 const lineParts = (g) => {
   const out = [];
-  const walk = (list) => { for (const it of list) if (it.type === "group") walk(it.items); else if (["line1", "line2", "open", "mark", "mark2"].includes(it.part) && it.stroke) out.push(it); };
+  const walk = (list) => { for (const it of list) if (it.type === "group") walk(it.items); else if (["line1", "line2", "open", "mark", "mark2"].includes(it.part) && it.stroke && !(it.part === "mark" && ownMark(g))) out.push(it); };
   walk(g.items);
   return out;
 };
 const sameLine = (a, b) => ["color", "width", "dash"].every((k) => (a?.stroke?.[k] ?? LINE[k]) === (b?.stroke?.[k] ?? LINE[k])) && !!a?.outline === !!b?.outline
   && (!a?.outline || (a.outline.color === b.outline.color && a.outline.width === b.outline.width));
 const ownFrame = (g) => { const f = partOf(g, "frame"), l = partOf(g, "line1"); return !!f && !!l && (!!g.callout.to.own || !sameLine(f, l)); };
+// (an outline round what it starts from may too)
+const ownMark = (g) => { const m = partOf(g, "mark"), l = partOf(g, "line1") || partOf(g, "open"); return g.callout.from.mark === "outline" && !!m && !!l && (!!g.callout.from.own || !sameLine(m, l)); };
 // The darkest stop of a fade, which its Colour and Strength are
 const darkest = (gr) => gr.stops.reduce((a, b) => (dark(b) > dark(a) + 1e-6 ? b : a));
 const dark = (st) => (1 - luminance(parseHex(st.color) || "#000000")) * (st.opacity ?? 1);
@@ -32,9 +36,10 @@ export function calloutSection(app) {
   const g = app.calloutNow();
   if (!g) return null;
   const c = g.callout, find = (id) => store.item(id), state = calloutState(g, find), edit = (label, fn) => app.editCallout(label, fn);
-  const kids = [tip(pictureField("Kind", c.kind, KINDS.map(([value, name]) => ({ value, label: name, picture: () => flarePicture(c.lines.shape) })),
-    (v) => edit("Kind of callout", (k) => { k.kind = v; })), "Kind", "What the callout is: lines that flare out from one place to a frame round others")];
+  const kids = [tip(pictureField("Kind", c.kind, KINDS.map(([value, name]) => ({ value, label: name, picture: () => (value === "flare" ? flarePicture(c.lines.shape) : zoomKindPicture(value === "zoombox" ? "rect" : "circle")) })),
+    (v) => app.calloutKind(v)), "Kind", "Lines that flare out from one place to a frame round others, or a box or circle round an area of a picture joined to a frame for more of it. Changed, the callout goes from and to the same places and keeps its looks")];
   if (state.missing) kids.push(h("p", { class: "hint why" }, "What it started from has gone, so it starts from where that was. Drag its round handle onto something else."));
+  else if (!state.ok && isZoom(c.kind)) kids.push(h("p", { class: "hint why" }, "One of its ends is inside the other, so no lines go between them. Move the frame away from where it starts."));
   else if (!state.ok) kids.push(h("p", { class: "hint why" }, "Its two ends overlap, so there’s no room for the lines. Move the frame away from where it starts."));
   kids.push(from(app, g, state, edit), frame(app, g, edit), lines(app, g, state, edit), between(app, g, edit));
   if (partOf(g, "open")) kids.push(joins(g, edit));
@@ -47,12 +52,24 @@ export function calloutSection(app) {
 }
 
 function from(app, g, { end, missing }, edit) {
-  const { from: f } = g.callout, on = f.on.map((id) => store.item(id)).filter(Boolean), one = on.length === 1 ? on[0] : null, kids = [];
+  const { kind, from: f } = g.callout, zoom = isZoom(kind), on = f.on.map((id) => store.item(id)).filter(Boolean), one = on.length === 1 ? on[0] : null, kids = [];
   const what = !on.length ? "A place on the page" : one ? itemLabel(one, store.doc) : `${on.length} objects`;
   kids.push(h("p", { class: "hint callout-on" }, what));
-  if (one && !missing) {
+  if (one && !missing && zoom) {
+    kids.push(tip(selectField("Where", isArea(f) ? "area" : f.at ? "point" : "all", [["area", "An area of it"], ["all", "All of it"], ...(f.at?.k === "point" ? [["point", "A point on it"]] : [])],
+      (v) => app.calloutFrom(v)), "Where it starts", "An area marked on the picture, which keeps its place on it as the picture moves, turns or is resized; or all of it. Drag the area’s round handle or its outline to move it, and its corners to resize it"));
+  } else if (one && !missing) {
     kids.push(tip(selectField("Where", f.at?.k || "all", [["all", "All of it"], ["point", "A point on it"], ["box", "A box on it"], ["oval", "A circle on it"]],
       (v) => app.calloutFrom(v)), "Where it starts", "All of the object, or a point, box or circle on it, which keeps its place on the object as that moves, turns or is resized. Drag its handles on the page to move it"));
+  }
+  if (zoom && isArea(f)) {
+    const at = !missing && f.at ? f.at : { k: end.k, ellipse: end.k === "oval" && Math.abs(end.w - end.h) > 0.01, corner: end.r || 0 };
+    kids.push(tip(pictureField("Area", areaName(at), [["rect", "Rectangle"], ["round", "Rounded rectangle"], ["ellipse", "Ellipse"], ["circle", "Circle"]].map(([value, name]) => ({ value, label: name, picture: () => zoomShapePicture(value) })),
+      (v) => app.calloutArea(v)), "Area", "The shape round the area. An empty frame has the same shape until you choose it another"));
+    if (f.at?.corner > 0) {
+      kids.push(tip(numField("Area corners", f.at.corner * 100, "%", (v) => edit("Area’s corners", (k) => { k.from.at = { ...k.from.at, corner: hold(v / 100, 0, 1) }; }), { min: 0, max: 100, step: 5 }),
+        "Area corners", "How round the area’s corners are, from square at 0% to as round as they go at 100%"));
+    }
   }
   const marks = marksFor(end);
   kids.push(row(tip(selectField("Mark", f.mark || "none", marks.map((m) => [m, MARKS[m]]), (v) => edit("Callout’s mark", (k) => { k.from.mark = v; })),
@@ -63,12 +80,24 @@ function from(app, g, { end, missing }, edit) {
     kids.push(tip(numField(f.mark === "ticks" ? "Tick length" : "Bracket ends", f.legs || LEGS, "pt", (v) => edit("Mark’s length", (k) => { k.from.legs = hold(v, 0.25, 72); }), { min: 0.25, step: 0.5 }),
       "Length", "How long the ticks, or the bracket’s two ends, are"));
   }
+  const mark = f.mark === "outline" ? partOf(g, "mark") : null, line = partOf(g, "line1") || partOf(g, "open");
+  if (mark && line) {
+    const own = ownMark(g);
+    kids.push(tip(checkField("Mark has its own line", own, (v) => edit(v ? "Mark’s own line" : "Mark’s line as the lines’", (k, it) => {
+      if (v) { k.from.own = true; return; }
+      delete k.from.own;
+      const l = partOf(it, "line1") || partOf(it, "open"), m = partOf(it, "mark");
+      m.stroke = clone(l.stroke);
+      m.outline = l.outline ? { ...clone(l.outline), type: "both_filled" } : null;
+    })), "Mark has its own line", "Off: the outline round where it starts has the same line as the lines"));
+    if (own) kids.push(...lineFields(g, [mark], "Mark", edit));
+  }
   kids.push(h("div", { class: "button-row" }, tip(button("Swap ends", () => app.swapCallout(), "Swap ends"), "Swap ends", "The callout goes the other way: from what it framed, to a frame round what it started from")));
   return part("Starts from", ...kids);
 }
 
 function frame(app, g, edit) {
-  const { to } = g.callout, on = to.on.filter((id) => store.item(id)), u = app.panelUnits(), shown = to.show !== false, follows = on.length > 0 && !to.hand, kids = [];
+  const { kind, from: f, to } = g.callout, zoom = isZoom(kind), on = to.on.filter((id) => store.item(id)), u = app.panelUnits(), shown = to.show !== false, follows = on.length > 0 && !to.hand, kids = [];
   const n = on.length;
   kids.push(tip(checkField("Show the frame", shown, (v) => edit(v ? "Show callout’s frame" : "Hide callout’s frame", (k) => { if (v) delete k.to.show; else k.to.show = false; })),
     "Show the frame", "Off: only the lines are drawn, up to where the frame would be"));
@@ -76,13 +105,23 @@ function frame(app, g, edit) {
     kids.push(tip(checkField(n === 1 ? "Follow what’s in it" : `Follow the ${n} objects in it`, follows, (v) => edit(v ? "Frame follows" : "Frame stays", (k) => { if (v) delete k.to.hand; else k.to.hand = true; })),
       "Follow what’s in it", "The frame stays round its panels as they move or change size. Dragging the frame yourself turns this off; ticking it puts the frame back round them"));
   }
+  const pic = zoom && copyable(f, (id) => store.item(id));
+  if ((pic || to.copy) && mayCopy({ to })) {
+    kids.push(tip(checkField("Show enlarged copy", !!to.copy, (v) => app.calloutCopy(v)), "Show enlarged copy",
+      "The area of the picture, enlarged to fill the frame. It follows the area as you move, resize or reshape that, and the frame keeps its proportions"));
+  }
   kids.push(h("div", { class: "button-row" }, tip(button("Frame what’s inside", () => app.calloutTakeIn(), "Frame what’s inside"), "Frame what’s inside",
     "The frame stays where it is, and follows everything that’s in it now")));
   kids.push(row(tip(numField("Margin", to.margin[0], u, (v) => edit("Callout’s margin", (k) => { k.to.margin = [v, v, v, v]; if (k.to.on.length) delete k.to.hand; }),
     { mixed: to.margin.some((v) => Math.abs(v - to.margin[0]) > 0.05) }), "Margin", "How far outside its panels the frame is, on every side"),
-  tip(numField("Corners", to.r || 0, "pt", (v) => edit("Callout’s corners", (k) => { k.to.r = Math.max(v, 0); }), { min: 0, step: 0.5 }), "Corners", "The radius of the frame’s corners; 0 is square")));
-  kids.push(tip(pictureField("Shape", to.shape || "box", [["box", "Rectangle"], ["oval", "Ellipse"]].map(([value, name]) => ({ value, label: name, picture: () => framePicture(value) })),
-    (v) => edit("Callout’s frame", (k) => { if (v === "oval") k.to.shape = "oval"; else delete k.to.shape; })), "Shape", "A rectangle or an ellipse round the panels"));
+  tip(numField("Corners", to.r || 0, "pt", (v) => edit("Callout’s corners", (k) => { k.to.r = Math.max(v, 0); if (!k.to.on.length) delete k.to.like; }), { min: 0, step: 0.5 }), "Corners", "The radius of the frame’s corners; 0 is square")));
+  const like = zoom && !n;
+  kids.push(tip(pictureField("Shape", like && to.like ? "like" : to.shape || "box", [...(like ? [["like", "As the area"]] : []), ["box", "Rectangle"], ["oval", "Ellipse"]].map(([value, name]) => ({ value, label: name, picture: () => (value === "like" ? zoomKindPicture(to.shape === "oval" ? "circle" : "rect") : framePicture(value)) })),
+    (v) => edit("Callout’s frame", (k) => {
+      if (v === "like") { k.to.like = true; return; }
+      if (!k.to.on.length) delete k.to.like;
+      if (v === "oval") k.to.shape = "oval"; else delete k.to.shape;
+    })), "Shape", zoom ? "The frame’s shape: the area’s own, or a rectangle or an ellipse whatever that is" : "A rectangle or an ellipse round the panels"));
   if (!shown) return part("Frame", ...kids);
   kids.push(tip(checkField("Open between the lines", !!to.open, (v) => edit(v ? "Open the frame" : "Close the frame", (k) => { if (v) k.to.open = true; else delete k.to.open; })),
     "Open between the lines", "The side the lines land on is left out between them, so the frame opens into the flare"));
@@ -131,10 +170,11 @@ function lines(app, g, { ok, b, s, t }, edit) {
   const { lines: l } = g.callout, shape = l.shape || "straight", kids = [], its = lineParts(g);
   kids.push(tip(pictureField("Lines", shape, [["straight", "Straight"], ["bent", "With a bend"], ["curved", "Curved"]].map(([value, name]) => ({ value, label: name, picture: () => flarePicture(value) })),
     (v) => edit("Callout’s lines", (k) => { k.lines.shape = v; })), "Lines", "Straight to the frame, with one corner on the way, or curved"));
+  if (ok && b.over) kids.push(h("p", { class: "hint" }, "The two ends overlap, so the lines go straight along the outside of both."));
   kids.push(tip(selectField("Lines go to", l.run === "outside" ? "outside" : "near", [["near", "The side that faces"], ["outside", "The outside edges"]],
     (v) => edit("Where lines go", (k) => { k.lines.run = v; delete k.lines.leave; delete k.lines.land; })),
   "Lines go to", "The side that faces: to the two corners on the frame’s nearest side. The outside edges: past them, touching each end at its widest"));
-  if (ok) {
+  if (ok && !b.over) {
     // Where each line leaves and lands, along its side: mosaic's place, or the one typed or dragged
     const field = (what, k) => {
       const land = what === "land", e = land ? t : s, side = land ? b.sides.t : b.sides.s, at = geo.shareAt(e, side, land ? b.lines[k].to.p : b.lines[k].from.p, b.m, land);

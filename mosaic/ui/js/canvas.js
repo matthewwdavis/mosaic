@@ -10,7 +10,7 @@ import { finishEdits } from "./symbols.js";
 import { fitFreehand, moveHandle, moveNode, nearestOn, ringsOf, segments, splitAt, toLocal, toPageOf, toggleSmooth, writeRings } from "./pen.js";
 import { barPreview, beside, followScaleBars, gapEdge, gapHandleAt, keepBar, measuredText, sourceToPage } from "./scalebar.js";
 import { ZOOM_ROUNDING, followZooms, noteZooms } from "./zoom.js";
-import { calloutsIn, carryCallout, followCallouts, isCallout } from "./callout.js";
+import { calloutsIn, carryCallout, followCallouts, isCallout, isZoom } from "./callout.js";
 import { calloutTool } from "./callouttool.js";
 import { followLifted, isLifted, isPlot, lift, noteLifted, plotTexts, plotTextsNow, quadOnPage, remapCopies, shownVariants, textAt } from "./liftedtext.js";
 import { across, bracketGapEdge, bracketStroke, keepBar as keepBracketBar, labelLook, labelRoom, plainOf, setPlainLabel, syncLabels, trimRuns,
@@ -2896,7 +2896,8 @@ export const canvas = {
   // Enter with a drawing tool: one object in the middle of the view (off the page too)
   placeDefault() {
     if (this.tool === "fill") return announce("Click inside an area that lines and shapes enclose to fill it");
-    if (this.tool === "callout") return announce("Click what the callout starts from, then what it goes to; or select them all and choose Make callout");
+    if (this.tool === "callout" && this.calloutFrom && isZoom(this.calloutKind)) return this.makeCalloutTo(this.calloutFrom, this.calloutBeside(this.calloutFrom));
+    if (this.tool === "callout") return announce(this.calloutHow !== "point" ? "Drag round the area to show more of first" : "Click what the callout starts from, then what it goes to; or select them all and choose Make callout");
     if (this.tool === "scalebar") {
       const id = this.scaleBarTarget();
       if (!id) return announce("Click a picture first, then drag across it to draw its scale bar");

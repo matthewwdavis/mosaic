@@ -983,10 +983,10 @@ export const inspector = {
         }), "100%")),
       // A typed size for what shows: cropped from the middle, at the same scale (Width and Height
       // above the tabs scale it instead)
-      ...(it.inset ? [] : [row(numField("Crop to width", it.frame[2], this.units(), (v) => cropToSize(it.id, 2, v), { bind: "w", min: 0.1 }),
+      ...(it.inset || it.part === "copy" ? [] : [row(numField("Crop to width", it.frame[2], this.units(), (v) => cropToSize(it.id, 2, v), { bind: "w", min: 0.1 }),
         numField("Crop to height", it.frame[3], this.units(), (v) => cropToSize(it.id, 3, v), { bind: "h", min: 0.1 })),
       h("p", { class: "hint" }, "Crops equally from both sides, keeping the picture's scale. Width and Height at the top scale it instead.")]),
-      ...(it.inset ? [] : this.cropShapeFields(it)),   // (an inset's shape is set in its Zoom inset section)
+      ...(it.inset || it.part === "copy" ? [] : this.cropShapeFields(it)),   // (an inset's shape is set in its Zoom inset section)
       selectField("Export from", it.source || "auto", exportKinds, (v) => this.edit("Export source", (o) => { o.source = v; })),
       kind, kind ? h("p", { class: "hint" }, "Journals ask for more dpi for line art than for photos; Check goes by this.") : null,
       h("div", { class: "button-row" },
@@ -1066,7 +1066,11 @@ export const inspector = {
       ...(box?.zoom ? this.zoomShapeFields(box, it, false) : []),
       h("p", { class: "hint" }, box && pic ? `It shows the area in its box on ${itemLabel(pic, store.doc)}, enlarged, and follows `
         + "the box. Resize it to enlarge it more or less." : "Its box has gone, so it stays as it is."),
-      box ? button("Select its box on the picture", () => store.select([box.id]), "Select the box") : null]);
+      box ? h("div", { class: "button-row" }, button("Select its box on the picture", () => store.select([box.id]), "Select the box"), this.toCalloutButton()) : null]);
+  },
+  toCalloutButton() {
+    return tip(button("Convert to callout", () => this.app.run("zoomToCallout"), "Convert to callout"), "Convert to callout",
+      "Makes the box, its lines and the enlarged copy one callout that looks the same, with the Callout panel’s settings");
   },
   // A zoom inset's shape, on its box's panel and its inset's: the Shape list, Corner rounding for
   // a rounded rectangle, and whether the two share their shape (zoom.js)
@@ -1093,7 +1097,7 @@ export const inspector = {
       ...(inset ? this.zoomShapeFields(it, inset, true) : []),
       h("p", { class: "hint" }, inset ? "Its area is shown enlarged in the inset, which follows it: drag or resize the box to show "
         + "another area. It stays over the same part of its picture when the picture moves." : "Its inset has gone."),
-      inset ? button("Select the enlarged copy", () => store.select([inset.id]), "Select the inset") : null]);
+      inset ? h("div", { class: "button-row" }, button("Select the enlarged copy", () => store.select([inset.id]), "Select the inset"), this.toCalloutButton()) : null]);
   },
   // A picture's scale, for scale bars: a pixel's size typed (a point of a PDF's or SVG's), a known
   // length measured on it, or what the file says (ImageJ, OME-TIFF)

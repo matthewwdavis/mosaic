@@ -117,6 +117,7 @@ export function drawnPair() {
   const pics = sel.filter((it) => it.type === "picture"), shapes = sel.filter((it) => it.type === "shape" && it.geom !== "region");
   if (sel.length !== 2 || pics.length !== 1 || shapes.length !== 1) return { why: "select a picture and a shape drawn over it" };
   if (pics[0].inset) return { why: "a zoom inset takes its shape from its box" };
+  if (pics[0].part === "copy") return { why: "a callout’s enlarged copy takes its shape from the frame" };
   return { pic: pics[0], shape: shapes[0] };
 }
 const sameTurn = (a, b) => Math.abs((((a || 0) - (b || 0)) % 360 + 540) % 360 - 180) < 1e-6;
@@ -198,8 +199,9 @@ export function cropMenu(customRatio) {
   const it = selectedPicture(), pair = drawnPair(), none = it ? null : "select a picture";
   const off = { disabled: !it, note: none };
   // (a zoom inset shows what its box covers, in the box's shape: zoom.js)
-  const own = it?.inset ? { disabled: true, note: "a zoom inset follows its box" } : off;
-  const ratios = it && !it.inset ? ratioEntries(it.id, customRatio) : [];
+  const follows = it && (it.inset || it.part === "copy");   // (a callout's enlarged copy shows its area: callout.js)
+  const own = follows ? { disabled: true, note: it.inset ? "a zoom inset follows its box" : "it follows the callout’s area" } : off;
+  const ratios = it && !follows ? ratioEntries(it.id, customRatio) : [];
   const geoms = shapeCatalog.groups.map((g) => [g.title, g.shapes.filter((geom) => shapeCatalog.shapes[geom]?.closed)])
     .filter(([, list]) => list.length);
   const now = it?.mask?.geom || "";
@@ -209,7 +211,7 @@ export function cropMenu(customRatio) {
   return [
     { label: "Crop", keys: "Enter", ...off, run: () => canvas.startCrop(it.id) },
     { label: "Aspect ratio", ...own, items: ratios },
-    { label: "Crop to shape", ...own, items: it && !it.inset ? shapes : [] },
+    { label: "Crop to shape", ...own, items: it && !follows ? shapes : [] },
     { label: "Crop to shape drawn over it", disabled: !pair.pic, note: pair.why, run: () => cropToDrawnShape() },
     "-",
     { label: "Reset crop", ...off, run: () => resetCrop(it.id) },

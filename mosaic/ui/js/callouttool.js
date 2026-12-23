@@ -5,10 +5,13 @@
 // all of it), on anything else from the whole object, on one of several selected objects from all of them,
 // and on the empty page, or with ⌘ held, from that place. Let go on a panel (or one of several selected),
 // it goes round it; on a bracket or a line, straight to that; on an empty frame, it takes the frame's place; on the empty page, it gets a frame there.
-// The tool's other ways to start mark an area of a picture first, a box or a circle.
+// The tool's other ways to start are the zooms (calloutzoom.js): the first drag marks an area of a picture, with
+// a box or a circle. Then an empty frame of the same shape goes where a click is, or where a drag draws it; a
+// click on a panel frames that instead. Enter puts the frame beside the picture.
 import { store } from "./store.js";
-import { calloutState, drawCopy, isCallout, isThin, newCallout, ownMatrix, placeOnItem } from "./callout.js";
+import { areaAt, calloutState, copyable, drawCopy, endOf, isCallout, isRound, isThin, isZoom, mayCopy, newCallout, ownMatrix, partOf, placeOnItem, sourceEnd, targetEnd } from "./callout.js";
 import * as geo from "./calloutgeom.js";
+import { AREAS, areaOf, framePlace, frameSize, kindOf } from "./calloutzoom.js";
 import { announce, apply, clone, distToSegment, frameMatrix, invert, itemCorners, lineSamples, rotate, s } from "./util.js";
 
 const NEAR_EDGE = 5;             // a press this near a picture's edge takes the whole picture, CSS px
@@ -19,6 +22,21 @@ const TURN_SNAP = 4;             // turning pulls onto 0°, 45°, 90°… within
 const CORNER = 6;                // a landing this near a frame's corner goes to it, CSS px
 
 const holdsPicture = (it) => it.type === "picture" || it.type === "symbol" || (it.type === "group" && it.items.some(holdsPicture));
+// Whether a callout starts from an area marked on something, or on the page
+export const isArea = (from) => (from.on.length ? from.on.length === 1 && !!from.at && from.at.k !== "point" : from.seen?.k !== "point");
+// Where that is: {m: from its own fractions to the page, b: the area in those, at: what kind it is}. On the
+// page, it's all of its own box
+function areaPlace(from, find) {
+  const it = from.on.length ? find(from.on[0]) : null;
+  if (it && from.at) return { m: ownMatrix(it), b: from.at.b, at: from.at };
+  const e = from.seen;
+  return { m: ownMatrix({ type: "shape", geom: "rect", frame: geo.frameOf(e), rot: e.rot || 0 }), b: [0, 0, 1, 1], at: { k: e.k, ellipse: Math.abs(e.w - e.h) > 0.01 } };
+}
+function setAreaPlace(from, m, b, find) {
+  if (from.at && find(from.on[0])) { from.at = { ...from.at, b }; return; }
+  const e = from.seen, [w, h] = [(b[2] - b[0]) * Math.hypot(m[0], m[1]), (b[3] - b[1]) * Math.hypot(m[2], m[3])];
+  from.seen = { ...e, c: apply(m, (b[0] + b[2]) / 2, (b[1] + b[3]) / 2), w, h, ...(e.r ? { r: (e.r / (Math.min(e.w, e.h) || 1)) * Math.min(w, h) } : {}) };
+}
 // An empty frame drawn round something: a rectangle or ellipse with a line and nothing in it
 export const isFrame = (it) => it?.type === "shape" && ["rect", "roundRect", "ellipse"].includes(it.geom) && !!it.stroke && !it.textbox
   && !it.fill?.gradient && !it.text?.paragraphs?.some((p) => p.runs?.some((r) => r.t));
@@ -37,16 +55,18 @@ export function levels(items, path) {
 }
 
 export const calloutTool = {
-  // Start the tool. how: "point" (a press on a picture starts from there), "box" or "oval" (the first drag
-  // marks an area of a picture); from: what it starts from, chosen already
+  // Start the tool. how: "point" (a press on a picture starts from there), or a zoom's area, which the first
+  // drag marks (AREAS: rect, round, ellipse or circle); from: what it starts from, chosen already
   startCallout(how = "point", from = null) {
     this.setTool("callout");
     this.calloutHow = how;
+    this.calloutKind = kindOf(how);
     this.calloutFrom = from;
+    this.calloutAim = null;
     this.drawOverlay();
-    announce(from ? "Click the panel the callout goes to, or the empty page for a frame there"
+    announce(from ? (isZoom(this.calloutKind) ? "Click where its frame goes, or a panel to frame that; Enter puts it beside the picture" : "Click the panel the callout goes to, or the empty page for a frame there")
       : how === "point" ? "Drag from what the callout starts from to the panel it goes to"
-        : `Drag ${how === "box" ? "a box" : "a circle"} on a picture round what the callout starts from`);
+        : `Drag ${AREAS[how]} round the area to show more of`);
   },
   // The object under p a callout can join (not another callout). up: outside the group being worked in too
   calloutHit(p, up = false) {
@@ -74,11 +94,28 @@ export const calloutTool = {
       const round = !(e?.metaKey || e?.ctrlKey) && store.scopeItems().findLast((it) => isFrame(it) && !it.locked && !it.hidden && !from.on.includes(it.id) && this.inside(it, p));
       if (round) return { adopt: round.id };
     }
+    if ((!hit || from.on.includes(hit.id)) && isZoom(this.calloutKind)) {   // (an empty frame of the area's shape)
+      const end = this.calloutEnd(from), [fw, fh] = frameSize(end);
+      return { frame: [p[0] - fw / 2, p[1] - fh / 2, fw, fh], rot: end.rot || 0 };
+    }
     if (!hit || from.on.includes(hit.id)) return { frame: [p[0] - w / 2, p[1] - h / 2, w, h] };
     if (isFrame(hit) && store.scopeItems().includes(hit)) return { adopt: hit.id };
     const sel = store.selected().filter((it) => !it.locked && !isCallout(it) && !from.on.includes(it.id));
     const on = sel.length > 1 && sel.includes(hit) ? sel : [hit];
-    return on.every(isThin) ? { on: on.map((it) => it.id), bare: true } : { on: this.withLabels(on) };
+    return on.every(isThin) ? { on: on.map((it) => it.id), bare: true } : { on: this.withLabels(on), round: on.length === 1 && isRound(on[0]) };
+  },
+  calloutEnd(from) { return sourceEnd(from, (id) => store.item(id)).end; },
+  // The frame a drag draws once an area's marked, round for a circle; null unless it began off everything
+  calloutDrawn(op) {
+    if (op?.type !== "calloutto" || !op.moved || this.calloutHit(op.start)) return null;
+    const [x0, y0, x1, y1] = this.calloutHow === "circle" ? this.roundDrag(op)
+      : [Math.min(op.start[0], op.cur[0]), Math.min(op.start[1], op.cur[1]), Math.max(op.start[0], op.cur[0]), Math.max(op.start[1], op.cur[1])];
+    return { frame: [x0, y0, x1 - x0, y1 - y0] };
+  },
+  // Beside the picture, for Enter, and to show before the pointer says where
+  calloutBeside(from) {
+    const end = this.calloutEnd(from), pic = from.on.length === 1 ? store.item(from.on[0]) : null, page = store.page();
+    return { frame: framePlace(end, pic, page), rot: end.rot || 0 };
   },
   // Panels' ids with their letters': a letter that goes with its panel is framed with it
   withLabels(items) {
@@ -88,9 +125,8 @@ export const calloutTool = {
   calloutDown(p, e) {
     if (this.calloutFrom) { this.op = { type: "calloutto", start: p, cur: p, from: this.calloutFrom, keys: e }; return; }
     if (this.calloutHow !== "point") {
-      const pic = this.calloutHit(p);
-      if (!pic || !holdsPicture(pic)) { announce(`Drag ${this.calloutHow === "box" ? "a box" : "a circle"} on a picture`); return; }
-      this.op = { type: "calloutarea", pic: pic.id, start: p, cur: p };
+      const on = e?.metaKey || e?.ctrlKey ? null : this.calloutHit(p);   // (on the empty page, that place on it)
+      this.op = { type: "calloutarea", on: on && !isThin(on) ? on.id : null, start: p, cur: p };
       return;
     }
     this.op = { type: "calloutdraw", start: p, cur: p, from: this.calloutSource(p, e) };
@@ -112,9 +148,8 @@ export const calloutTool = {
     this.drawOverlay();
     if (cancelled) return;
     if (op.type === "calloutarea") {
-      const pic = store.item(op.pic), at = pic && this.areaDragged(op, pic);
-      if (!at) return;
-      return this.startCallout(this.calloutHow, { on: [pic.id], at });
+      const from = this.areaDragged(op);
+      return from ? this.startCallout(this.calloutHow, from) : undefined;
     }
     if (op.type === "calloutdraw" && !op.moved) {   // (a click: what it goes to is the next one)
       this.calloutFrom = op.from;
@@ -124,23 +159,22 @@ export const calloutTool = {
       return;
     }
     // From an area already marked, a drag on the empty page draws the frame itself
-    const box = [Math.min(op.start[0], op.cur[0]), Math.min(op.start[1], op.cur[1]), Math.abs(op.cur[0] - op.start[0]), Math.abs(op.cur[1] - op.start[1])];
-    const to = op.type === "calloutto" && op.moved && !this.calloutHit(op.start) ? { frame: box } : this.calloutTarget(op.cur, op.keys, op.from);
+    this.makeCalloutTo(op.from, this.calloutDrawn(op) || this.calloutTarget(op.cur, op.keys, op.from));
+  },
+  makeCalloutTo(from, to) {
+    const kind = this.calloutKind;
     this.calloutFrom = null;
     this.setTool("select");
-    this.onCallout?.({ from: op.from, to });
+    this.onCallout?.({ from, to, kind });
   },
-  // The box or circle dragged on a picture, in fractions of it
-  areaDragged(op, pic) {
-    const back = invert(ownMatrix(pic)), size = Math.hypot(op.cur[0] - op.start[0], op.cur[1] - op.start[1]) * this.k;
-    if (size < 6) return null;
-    if (this.calloutHow === "box") {
-      const [a, b] = [apply(back, ...op.start), apply(back, ...op.cur)];
-      return { k: "box", b: [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])] };
-    }
-    const [x0, y0, x1, y1] = this.roundDrag(op), mid = apply(back, (x0 + x1) / 2, (y0 + y1) / 2);   // (round on the page: the picture's own sides may be scaled)
-    const m = ownMatrix(pic), r = (x1 - x0) / 2, [u, v] = [r / Math.hypot(m[0], m[1]), r / Math.hypot(m[2], m[3])];
-    return { k: "oval", b: [mid[0] - u, mid[1] - v, mid[0] + u, mid[1] + v] };
+  // The area dragged, on what it's on: a level box or circle on the page, or a turned picture's own way round
+  areaDragged(op) {
+    const it = op.on && store.item(op.on), look = areaOf(this.calloutHow);
+    if (Math.hypot(op.cur[0] - op.start[0], op.cur[1] - op.start[1]) * this.k < 6) return null;
+    const [x0, y0, x1, y1] = look.round ? this.roundDrag(op) : [...op.start, ...op.cur], c = [(x0 + x1) / 2, (y0 + y1) / 2], { round, ...at } = look;
+    const rot = it && !round ? ((it.rot || 0) % 180 + 180) % 180 : 0, [dx, dy] = apply(rotate(-rot), x1 - x0, y1 - y0), box = [c[0] - Math.abs(dx) / 2, c[1] - Math.abs(dy) / 2, Math.abs(dx), Math.abs(dy)];
+    const end = at.k === "oval" ? geo.oval(box, rot) : geo.box(box, ((at.corner || 0) * Math.min(box[2], box[3])) / 2, rot);
+    return it ? { on: [it.id], at: areaAt(it, end, at) } : { on: [], seen: end };
   },
   roundDrag({ start, cur }) {   // a circle, as wide as the pointer went either way
     const d = Math.max(Math.abs(cur[0] - start[0]), Math.abs(cur[1] - start[1]));
@@ -160,31 +194,31 @@ export const calloutTool = {
   drawCalloutTool(o) {
     const op = this.op?.type?.startsWith("callout") ? this.op : null, items = store.items(), p = op?.cur || this.calloutAim;
     if (op?.type === "calloutarea") {
-      const [x0, y0, x1, y1] = this.calloutHow === "oval" ? this.roundDrag(op) : [Math.min(op.start[0], op.cur[0]), Math.min(op.start[1], op.cur[1]), Math.max(op.start[0], op.cur[0]), Math.max(op.start[1], op.cur[1])];
+      const oval = areaOf(this.calloutHow).k === "oval", [x0, y0, x1, y1] = this.calloutHow === "circle" ? this.roundDrag(op) : [Math.min(op.start[0], op.cur[0]), Math.min(op.start[1], op.cur[1]), Math.max(op.start[0], op.cur[0]), Math.max(op.start[1], op.cur[1])];
       const [a, b] = [this.toScreen(x0, y0), this.toScreen(x1, y1)], w = b[0] - a[0], h = b[1] - a[1];
-      o.append(this.calloutHow === "oval" ? s("ellipse", { class: "callout-area", cx: a[0] + w / 2, cy: a[1] + h / 2, rx: w / 2, ry: h / 2 })
-        : s("rect", { class: "callout-area", x: a[0], y: a[1], width: w, height: h }));
+      o.append(oval ? s("ellipse", { class: "callout-area", cx: a[0] + w / 2, cy: a[1] + h / 2, rx: w / 2, ry: h / 2 })
+        : s("rect", { class: "callout-area", x: a[0], y: a[1], width: w, height: h, rx: ((areaOf(this.calloutHow).corner || 0) * Math.min(w, h)) / 2 }));
       return;
     }
-    if (!p) { if (this.calloutFrom) this.drawCalloutEnd(o, this.calloutFrom); return; }
+    const waiting = !p && this.calloutFrom && isZoom(this.calloutKind);
+    if (!p && !waiting) { if (this.calloutFrom) this.drawCalloutEnd(o, this.calloutFrom); return; }
     const keys = op?.keys || this.calloutKeys, from = op?.from || this.calloutFrom || (this.calloutHow === "point" ? this.calloutSource(p, keys) : null);
     if (!from) return;
     this.drawCalloutEnd(o, from);
     if (!this.calloutFrom && !op?.moved) return;
-    const box = op?.type === "calloutto" && op.moved && !this.calloutHit(op.start)
-      ? { frame: [Math.min(op.start[0], op.cur[0]), Math.min(op.start[1], op.cur[1]), Math.abs(op.cur[0] - op.start[0]), Math.abs(op.cur[1] - op.start[1])] } : null;
-    let to = box || this.calloutTarget(p, keys, from);
+    let to = waiting ? this.calloutBeside(from) : this.calloutDrawn(op) || this.calloutTarget(p, keys, from);
     if (to.adopt) { const f = store.item(to.adopt); to = { frame: f.frame, rot: f.rot || 0 }; }
     for (const id of to.on || []) { const it = store.item(id); if (it) o.append(this.outline(itemCorners(it), "callout-end")); }
-    for (const it of drawCopy(newCallout({ from, to }, this.calloutLook?.()), items).parts) this.drawCalloutGhost(o, it);
+    for (const it of drawCopy(newCallout({ from, to, kind: this.calloutKind }, this.calloutLook?.(this.calloutKind)), items).parts) this.drawCalloutGhost(o, it);
   },
   drawCalloutEnd(o, from) {
     const on = from.on.map((id) => store.item(id)).filter(Boolean);
-    if (from.at?.k === "point" || !on.length) {
+    if (from.at?.k === "point" || (!on.length && from.seen.k === "point")) {
       const [x, y] = this.toScreen(...(on.length ? apply(ownMatrix(on[0]), ...from.at.p) : from.seen.c));
       o.append(s("circle", { class: "callout-point", cx: x, cy: y, r: 5 }));
       return;
     }
+    if (!on.length) { const [x, y, w, h] = geo.frameOf(from.seen); o.append(this.outline(itemCorners({ type: "shape", frame: [x, y, w, h], rot: from.seen.rot || 0 }), "callout-end")); }
     for (const it of on) {
       const m = from.at && ownMatrix(it), [u0, v0, u1, v1] = from.at?.b || [];
       o.append(this.outline(m ? [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map((q) => apply(m, ...q)) : itemCorners(it), "callout-end"));
@@ -196,8 +230,8 @@ export const calloutTool = {
     if (it.type === "line") o.append(s("path", { class: cls, d: `M${lineSamples(it).map((q) => at(...q)).join("L")}` }));
     else if (it.geom === "custom") {
       const [x, y] = it.frame;
-      o.append(s("path", { class: cls, d: it.path.subpaths[0].cmds.map(([op, ...v]) => op + [0, 2, 4].filter((i) => i < v.length).map((i) => at(v[i] + x, v[i + 1] + y)).join(" ")).join("") }));
-    } else if (it.part !== "fill") {
+      o.append(s("path", { class: cls, d: it.path.subpaths.flatMap((q) => q.cmds).map(([op, ...v]) => op + [0, 2, 4].filter((i) => i < v.length).map((i) => at(v[i] + x, v[i + 1] + y)).join(" ")).join("") }));
+    } else if (it.part !== "fill" && it.part !== "copy") {
       const [x, y, w, h] = it.frame, [sx, sy] = this.toScreen(x, y), [cx, cy] = this.toScreen(x + w / 2, y + h / 2), r = (it.adj?.adj || 0) * Math.min(w, h) * this.k;
       o.append(it.geom === "ellipse" ? s("ellipse", { class: cls, cx, cy, rx: (w * this.k) / 2, ry: (h * this.k) / 2, transform: `rotate(${it.rot || 0} ${cx} ${cy})` })
         : s("rect", { class: cls, x: sx, y: sy, width: w * this.k, height: h * this.k, rx: r, transform: `rotate(${it.rot || 0} ${cx} ${cy})` }));
@@ -216,12 +250,12 @@ export const calloutTool = {
     if (ok) {
       const [l, r] = b.lines, apartBy = Math.hypot(l.from.p[0] - r.from.p[0], l.from.p[1] - r.from.p[1]) * this.k;
       b.lines.forEach((line, k) => { if (line.bend) co("bend", line.bend, { k }); });
-      b.lines.forEach((line, k) => co("land", line.to.p, { k }));
-      if (apartBy > 24 && (src.k === "oval" || b.sides.s !== null)) b.lines.forEach((line, k) => co("leave", line.from.p, { k }));
-      co("from", end.k === "point" ? end.c : end.k === "oval" ? end.c : [(l.from.p[0] + r.from.p[0]) / 2, (l.from.p[1] + r.from.p[1]) / 2]);
+      if (!b.over) b.lines.forEach((line, k) => co("land", line.to.p, { k }));   // (over each other, their lines go along the outside)
+      if (!b.over && apartBy > 24 && (src.k === "oval" || b.sides.s !== null)) b.lines.forEach((line, k) => co("leave", line.from.p, { k }));
+      co("from", end.k === "point" || end.k === "oval" || isArea(c.from) ? end.c : [(l.from.p[0] + r.from.p[0]) / 2, (l.from.p[1] + r.from.p[1]) / 2]);
     } else co("from", end.c);
-    if (c.from.at && c.from.at.k !== "point" && c.from.on.length === 1 && find(c.from.on[0])) {
-      const m = ownMatrix(find(c.from.on[0])), [u0, v0, u1, v1] = c.from.at.b;
+    if (isArea(c.from)) {
+      const { m, b: [u0, v0, u1, v1] } = areaPlace(c.from, find);
       [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].forEach((q, k) => co("area", apply(m, ...q), { k }));
     }
     if (c.to.show === false) return out;
@@ -237,8 +271,13 @@ export const calloutTool = {
   // The handle a press takes: the nearest within reach (some of a callout's stand close together)
   calloutHandleAt(g, pt) {
     const far = (hd) => Math.max(Math.abs(pt[0] - hd.at[0]), Math.abs(pt[1] - hd.at[1]));
-    return this.calloutHandles(g).filter((hd) => far(hd) <= GRAB).sort((a, b) => far(a) - far(b))[0] || null;
+    const near = this.calloutHandles(g).filter((hd) => far(hd) <= GRAB).sort((a, b) => far(a) - far(b))[0];
+    if (near || !isArea(g.callout.from) || g.callout.from.mark !== "outline") return near || null;
+    // An area's outline moves the area, as its round handle does
+    const mark = partOf(g, "mark"), p = this.toPage(...pt), on = mark && Math.abs(geo.outBy(sourceEnd({ ...g.callout.from, gap: 0 }, (id) => store.item(id)).end, p) - (g.callout.from.gap || 0)) * this.k;
+    return on !== null && on <= 4 && !this.overFrame(g, p) ? { kind: "callout", part: "from", at: pt } : null;
   },
+  overFrame(g, p) { return g.callout.to.show !== false && Math.abs(geo.outBy(targetEnd(g.callout.to), p)) * this.k <= 4; },
   drawCalloutHandles(o, g) {
     const to = g.callout.to;
     if (to.show !== false) o.append(this.outlineAround(itemCorners({ type: "shape", frame: to.frame, rot: to.rot || 0 }), "sel-outline"));
@@ -269,7 +308,9 @@ export const calloutTool = {
     const c = g.callout, state = calloutState(op.orig, (id) => store.item(id)), { b, s: src, t } = state;
     c.set = 1;
     this.snapGuides = [];
-    if (op.part === "from") {
+    if (op.part === "from" && isArea(op.orig.callout.from) && !e.altKey) {
+      this.dragCalloutPlace(c, op, p, e, state.end);
+    } else if (op.part === "from") {
       const { on, at, seen } = this.calloutSource(p, e);
       Object.assign(c.from, { on, at: at || null, ...(seen ? { seen } : {}) });
       if (!["none", "dot", "ring"].includes(c.from.mark) && (at?.k === "point" || !on.length)) c.from.mark = "none";
@@ -303,17 +344,33 @@ export const calloutTool = {
     store.live();
   },
   dragCalloutArea(c, op, p, e) {
-    const pic = store.item(c.from.on[0]), m = pic && ownMatrix(pic);
-    if (!m) return;
-    const [u, v] = apply(invert(m), ...p), b = [...c.from.at.b], i = [0, 3].includes(op.k) ? 0 : 2, j = op.k < 2 ? 1 : 3;
-    b[i] = u;
-    b[j] = v;
-    if (c.from.at.k === "oval" || e.shiftKey) {   // (a circle stays round, a box with Shift square: on the page)
-      const [mx, my] = [Math.hypot(m[0], m[1]), Math.hypot(m[2], m[3])], d = Math.max(Math.abs(b[2] - b[0]) * mx, Math.abs(b[3] - b[1]) * my);
-      b[i] = b[2 - i] + (Math.sign(b[i] - b[2 - i]) || 1) * (d / mx);
-      b[j] = b[4 - j] + (Math.sign(b[j] - b[4 - j]) || 1) * (d / my);
+    const { from } = op.orig.callout, find = (id) => store.item(id), { m, b: was, at } = areaPlace(from, find), b = [...was];
+    const kept = !!c.to.copy && mayCopy(c) && !!copyable(from, find), hold = (x) => (kept ? Math.min(Math.max(x, 0), 1) : x);   // (enlarged, it stays on its picture)
+    const [u, v] = apply(invert(m), ...p), i = [0, 3].includes(op.k) ? 0 : 2, j = op.k < 2 ? 1 : 3;
+    b[i] = hold(u);
+    b[j] = hold(v);
+    if ((at.k === "oval" && !at.ellipse) || e.shiftKey) {   // (a circle stays round, anything else with Shift: on the page)
+      const [mx, my] = [Math.hypot(m[0], m[1]), Math.hypot(m[2], m[3])], [sx, sy] = [Math.sign(b[i] - b[2 - i]) || 1, Math.sign(b[j] - b[4 - j]) || 1];
+      let d = Math.max(Math.abs(b[2] - b[0]) * mx, Math.abs(b[3] - b[1]) * my);
+      if (kept) d = Math.min(d, (sx > 0 ? 1 - b[2 - i] : b[2 - i]) * mx, (sy > 0 ? 1 - b[4 - j] : b[4 - j]) * my);
+      b[i] = b[2 - i] + (sx * d) / mx;
+      b[j] = b[4 - j] + (sy * d) / my;
     }
-    c.from.at.b = [Math.min(b[0], b[2]), Math.min(b[1], b[3]), Math.max(b[0], b[2]), Math.max(b[1], b[3])];
+    setAreaPlace(c.from, m, [Math.min(b[0], b[2]), Math.min(b[1], b[3]), Math.max(b[0], b[2]), Math.max(b[1], b[3])], find);
+  },
+  // An area carried to another place on its picture, as large as it is; right off it and onto another, it's on that
+  dragCalloutPlace(c, op, p, e, end) {
+    const { from } = op.orig.callout, mid = [end.c[0] + p[0] - op.start[0], end.c[1] + p[1] - op.start[1]], moved = { ...end, c: mid };
+    let it = store.item(from.on[0]);
+    if (!it) { Object.assign(c.from, { on: [], at: null, seen: moved }); return; }
+    if (geo.outBy(endOf(it), mid) > 0) { const hit = e.metaKey || e.ctrlKey ? null : this.calloutHit(mid); if (hit && holdsPicture(hit)) it = hit; }
+    const at = areaAt(it, moved, from.at);
+    if (c.to.copy && it.type === "picture") for (const k of [0, 1]) {   // (enlarged, all of it stays on its picture)
+      const off = at.b[k] < 0 ? -at.b[k] : at.b[k + 2] > 1 ? Math.max(1 - at.b[k + 2], -at.b[k]) : 0;
+      at.b[k] += off;
+      at.b[k + 2] += off;
+    }
+    Object.assign(c.from, { on: [it.id], at });
   },
   // The frame dragged by a handle, along its own sides: Shift keeps its proportions, Option its middle
   dragCalloutFrame(c, op, p, e) {
@@ -321,7 +378,14 @@ export const calloutTool = {
     const q = apply(invert(m), ...this.snapPoint(apply(m, ...apply(invert(m), ...p).map((v, i) => v - op.grab[i])), op.targets, e));
     let [x0, y0, x1, y1] = [d.includes("w") ? q[0] : 0, d.includes("n") ? q[1] : 0, d.includes("e") ? q[0] : w, d.includes("s") ? q[1] : h];
     if (e.altKey) { if (d.includes("w")) x1 = w - x0; if (d.includes("e")) x0 = w - x1; if (d.includes("n")) y1 = h - y0; if (d.includes("s")) y0 = h - y1; }
-    if (e.shiftKey && d.length === 2) {
+    // Showing the area enlarged it keeps the area's proportions, and a circle's empty frame stays a circle
+    const { from, to } = op.orig.callout, find = (id) => store.item(id), end = this.calloutEnd(from);
+    const tied = to.copy && mayCopy({ to }) && copyable(from, find) ? end.h / (end.w || 1) : to.like && !to.on.length && isArea(from) && end.k === "oval" && !(from.at || {}).ellipse && Math.abs(end.w - end.h) < 0.01 ? 1 : null;
+    if (tied && d.length === 1) {   // (a side: the other two go with it, about the middle)
+      const along = ["n", "s"].includes(d);
+      if (along) { const half = (y1 - y0) / tied / 2; [x0, x1] = [w / 2 - half, w / 2 + half]; } else { const half = ((x1 - x0) * tied) / 2; [y0, y1] = [h / 2 - half, h / 2 + half]; }
+    }
+    if ((e.shiftKey || tied) && d.length === 2) {
       const k = Math.max(Math.abs(x1 - x0) / w, Math.abs(y1 - y0) / h), [mx, my] = [(x0 + x1) / 2, (y0 + y1) / 2];
       if (e.altKey) [x0, x1, y0, y1] = [mx - (k * w) / 2, mx + (k * w) / 2, my - (k * h) / 2, my + (k * h) / 2];
       else { if (d.includes("w")) x0 = x1 - k * w; else x1 = x0 + k * w; if (d.includes("n")) y0 = y1 - k * h; else y1 = y0 + k * h; }

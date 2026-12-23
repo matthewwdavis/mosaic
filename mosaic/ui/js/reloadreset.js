@@ -33,7 +33,7 @@ export function takeNewFile(it, oldSize, newSize) {
   if (!oldSize || !newSize) return false;
   const [ow, oh] = oldSize, [nw, nh] = newSize;
   if (!(ow > 0 && oh > 0 && nw > 0 && nh > 0)) return false;
-  if (it.inset || sameSize(oldSize, newSize)) {
+  if (it.inset || it.part === "copy" || sameSize(oldSize, newSize)) {
     it.frame = [it.frame[0], it.frame[1], it.frame[2] * nw / ow, it.frame[3] * nh / oh];
     return false;
   }

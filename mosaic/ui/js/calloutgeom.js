@@ -91,7 +91,7 @@ export function apart(s, t) {
 }
 
 // How far outside an end a page point is (inside it, under 0): exact for a box, near enough beside an oval
-function outBy(e, p) {
+export function outBy(e, p) {
   const d = sub(p, e.c), x = Math.abs(dot(d, across(e))), y = Math.abs(dot(d, down(e)));
   if (e.k === "oval") return (Math.hypot(x / (e.w / 2 || EPS), y / (e.h / 2 || EPS)) - 1) * Math.min(e.w, e.h) / 2;
   const [a, b] = [x - e.w / 2 + e.r, y - e.h / 2 + e.r];

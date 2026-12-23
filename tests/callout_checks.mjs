@@ -207,10 +207,10 @@ const group = (id, items, more = {}) => ({ id, type: "group", name: "", items, .
 
 // Callouts as people draw them from lines and shapes: what Make Callout takes over
 if (mode === "drawn") {
-  const co = await import(new URL("callout.js", moduleUrl).href), { takeOver, adoptFlares } = await import(new URL("calloutadopt.js", moduleUrl).href), out = [];
+  const co = await import(new URL("callout.js", moduleUrl).href), { takeOver } = await import(new URL("calloutadopt.js", moduleUrl).href), { adoptCallouts } = await import(new URL("calloutzoom.js", moduleUrl).href), out = [];
   const panel = (id, x, y, w, h) => shape(id, "rect", [x, y, w, h], { fill: plain("#cfe3f5") });
   const take = (name, items, ids) => {
-    const before = JSON.parse(JSON.stringify(items)), { made, gone } = takeOver(items, new Set(ids));
+    const before = JSON.parse(JSON.stringify(items)), { made, gone } = takeOver(items, adoptCallouts(items, new Set(ids)));
     co.followCallouts(items);
     const was = JSON.stringify(items);
     co.followCallouts(items);
@@ -242,7 +242,7 @@ if (mode === "drawn") {
   // Two short lines from a photo's corners to a bracket: no frame at all
   take("lines from a photo to a bracket", [panel("photo", 20, 40, 80, 100), shape("br", "leftBracket", [115, 50, 3, 80], { stroke: stroke() }), line("a", [[100, 40], [115, 50]]), line("b", [[100, 140], [115, 130]])], ["photo", "br", "a", "b"]);
   const loose = [panel("p", 10, 10, 60, 60), shape("f", "rect", [100, 10, 60, 60], { stroke: stroke() }), line("a", [[70, 40], [100, 40]]), line("x", [[10, 90], [90, 90]])];
-  out.push({ name: "nothing", found: adoptFlares(loose, new Set(loose.map((it) => it.id))).length });
+  out.push({ name: "nothing", found: adoptCallouts(loose, new Set(loose.map((it) => it.id))).length });
   process.stdout.write(JSON.stringify(out));
 }
 

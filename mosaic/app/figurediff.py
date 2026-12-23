@@ -82,6 +82,8 @@ def _callout(v):
     out = {**v, **{k: {x: y for x, y in v[k].items() if x not in keys} for k, keys in (("from", ("seen",)), ("to", ("frame", "rot")), ("area", ("angle",)))
                    if isinstance(v.get(k), dict)}}
     out.pop("side", None)
+    if isinstance(out.get("from"), dict) and isinstance(out["from"].get("at"), dict):   # (where on it, not which shape)
+        out["from"] = {**out["from"], "at": {k: w for k, w in out["from"]["at"].items() if k not in ("p", "b")}}
     return out
 
 
@@ -157,9 +159,9 @@ def changes(a: dict, b: dict, assets_a: dict | None = None, assets_b: dict | Non
         out.add("restyled")
     keys = (set(a) | set(b)) - SKIP
     if a.get("part") and a.get("part") == b.get("part"):   # (a callout's object, drawn again where what it joins is)
-        if not out & {"moved", "resized"} and any(not _same(a.get(k), b.get(k)) for k in ("path", "adj")):
+        if not out & {"moved", "resized"} and any(not _same(a.get(k), b.get(k)) for k in ("path", "adj", "crop")):
             out.add("resized")
-        keys -= {"path", "adj"}
+        keys -= {"path", "adj"} | ({"crop", "mask"} if a["part"] == "copy" else set())
     if "callout" in keys and _same(_callout(a.get("callout")), _callout(b.get("callout"))):
         keys.remove("callout")
     if any(not _same(_link(a.get(k)), _link(b.get(k))) for k in keys):
