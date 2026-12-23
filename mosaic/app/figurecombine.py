@@ -583,8 +583,10 @@ def _settled(base: dict, mine: dict, theirs: dict) -> tuple[dict, dict]:
         return False
 
     for side, others in ((it, (im, ib)), (ib, (im,))):
+        def there(iid):
+            return next((o[iid]["item"] for o in others if iid in o), None)   # noqa: B023
+        rides = {iid for iid, w in side.items() if carried(side, w, there)}   # (before any of them is put anywhere)
         for iid, w in side.items():
-            there = lambda k: next((o[k]["item"] for o in others if k in o), None)
             item, at = w["item"], there(iid)
             if at is None:
                 continue
@@ -594,7 +596,7 @@ def _settled(base: dict, mine: dict, theirs: dict) -> tuple[dict, dict]:
                 put(item, at, _PLACE)
                 if fade(item) and fade(at):
                     put(fade(item), fade(at), ("angle",))
-            elif not item.get("part") and carried(side, w, there):
+            elif not item.get("part") and iid in rides:
                 put(item, at, ("frame",))
             c, a = item.get("callout"), at.get("callout")
             if not (isinstance(c, dict) and isinstance(a, dict)):
