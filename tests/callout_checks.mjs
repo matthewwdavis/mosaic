@@ -2,6 +2,7 @@
 //
 //   node callout_checks.mjs <calloutgeom.js url> cases <how many> <seed>   random callouts, one JSON a line,
 //                                                                          for shapely to check
+//   node callout_checks.mjs <calloutgeom.js url> leaders <how many> <seed> random leaders, moved a little and back
 //   node callout_checks.mjs <calloutgeom.js url> zooms <how many> <seed>   random zooms: circles, ellipses and boxes, turned
 //                                                                          and overlapping, as drawn on the page
 //   node callout_checks.mjs <calloutgeom.js url> checks                    {check name: true or what's wrong}
@@ -24,8 +25,8 @@ const rnd = () => {
 const R = (a, b) => a + (b - a) * rnd();
 const pick = (list) => list[Math.floor(rnd() * list.length)];
 
-if (mode === "cases") {
-  const out = [];
+if (mode === "cases") {   // (each written as it's made: many together are longer than one string can be)
+  const out = { push: (row) => process.stdout.write(`${row}\n`) };
   for (let i = 0; i < Number(count); i++) {
     const turned = i % 4 === 3;
     const s = [() => g.point(0, 0), () => g.box([-R(2, 30), -R(2, 30), R(5, 60), R(5, 60)], pick([0, R(0, 6)]), turned ? R(-180, 180) : 0),
@@ -42,7 +43,29 @@ if (mode === "cases") {
       near: g.samples([["M", ...b.lines[0].to.p], ...g.walk(t, b.lines[0].to, b.lines[1].to, false)], 24),
       far: g.samples([["M", ...b.lines[0].to.p], ...g.walk(t, b.lines[0].to, b.lines[1].to, true)], 24) } : {}) }));
   }
-  process.stdout.write(out.join("\n") + "\n");
+}
+
+// Random leaders: labels turned or not, square, rounded or round, and what they point at, a place or a thing, with
+// the line then moved a little and back
+if (mode === "leaders") {
+  const { ANGLES, BOW, lead } = await import(new URL("calloutlead.js", moduleUrl).href);
+  for (let i = 0; i < Number(count); i++) {
+    const turned = i % 3 === 2, rot = turned ? R(-180, 180) : 0, w = R(4, 90), h = R(4, 40), a = R(0, 2 * Math.PI), far = R(5, 160);
+    const t = [() => g.box([-w / 2, -h / 2, w, h], 0, rot), () => g.box([-w / 2, -h / 2, w, h], R(0, 8), rot), () => g.oval([-w / 2, -h / 2, w, h], rot), () => g.point(0, 0)][pick([0, 0, 0, 1, 1, 2, 3])]();
+    const c = [far * Math.cos(a), far * Math.sin(a)], sw = R(3, 40), sh = R(3, 40), srot = i % 5 === 4 ? R(-180, 180) : 0;
+    const s0 = [() => g.point(...c), () => g.point(...c), () => g.box([c[0] - sw / 2, c[1] - sh / 2, sw, sh], pick([0, 3]), srot), () => g.oval([c[0] - sw / 2, c[1] - sh / 2, sw, sh], srot)][i % 4]();
+    const s = g.grown(s0, pick([0, 0, R(0, 4)])), gap = pick([0, 1.5, R(0, 6)]);
+    const lines = { shape: ["straight", "bent", "curved", "curved"][i % 4 === 0 ? i % 16 >> 2 : Math.floor(rnd() * 4)], ...(rnd() < 0.7 ? { angle: pick(ANGLES) } : { stub: R(0, 30) }), bow: R(0, BOW), ...(rnd() < 0.3 ? { lean: R(0.25, 0.75) } : {}), ...(rnd() < 0.3 ? { way: pick([1, -1]) } : {}) };
+    if (lines.stub !== undefined) delete lines.angle;
+    const how = { gap, near: rnd() < 0.3, ...(rnd() < 0.3 ? { place: [Math.floor(R(0, 4)), rnd()] } : {}) };
+    const b = lead(s, t, lines, how);
+    if (!b.ok) { process.stdout.write(`${JSON.stringify({ i, ok: false, s, t, gap })}\n`); continue; }
+    const was = { side: b.side, way: b.turn }, again = lead(s, t, lines, { ...how, was }), d = R(0, 2 * Math.PI), by = [0.2 * Math.cos(d), 0.2 * Math.sin(d)];
+    const moved = lead({ ...s, c: g.point(s.c[0] + by[0], s.c[1] + by[1]).c }, t, lines, { ...how, was }), back = moved.ok ? lead(s, t, lines, { ...how, was: { side: moved.side, way: moved.turn } }) : null;
+    const path = (x) => g.samples([["M", ...x.from], ...x.way], 48);
+    process.stdout.write(`${JSON.stringify({ i, ok: true, s, t, lines, how, from: b.from, to: b.to, n: b.n, way: b.way, side: b.side, turn: b.turn, hand: b.hand, fits: b.fits, handle: b.handle, path: path(b),
+      again: path(again), moved: moved.ok ? { side: moved.side, turn: moved.turn, path: path(moved) } : null, back: back?.ok ? { side: back.side, turn: back.turn } : null })}\n`);
+  }
 }
 
 if (mode === "zooms") {

@@ -73,6 +73,7 @@ class Resolved:
     label_gap: float | None = None              # a scale bar's gap between its bar and its letters
     label_w: float | None = None                # a scale bar's label beside it: its letters' width
     text_box: list | None = None                # a bracket's label's box, in frame coordinates
+    words: list | None = None                   # a shape's letters: how far in from its frame's left, top, right and bottom they start
     fused: dict | None = None                   # a fused group's merged shape, as drawn (fuse.py)
 
 
@@ -918,6 +919,10 @@ class Resolver:
             tm = frame_matrix(item["frame"], item.get("rot", 0.0) + (180.0 if item.get("flip_v") else 0.0))
             if layout.runs:
                 r.prims.append(DrawText(layout.runs, tm @ Matrix.translate(tx0, ty0), meta={"item": item.get("id")}))
+                left, top, right, bottom = ink_box(layout)
+                r.words = [tx0 + left, ty0 + top, w - tx0 - right, h - ty0 - bottom]
+                if item.get("flip_v"):
+                    r.words = r.words[2:] + r.words[:2]
             if body.get("autofit") == "shape":
                 new_h = layout.autofit_height + (h - (ty1 - ty0))
                 new_w = w if body.get("wrap", True) else layout.autofit_width + (w - (tx1 - tx0))

@@ -51,6 +51,7 @@ function normal(e, side) {
   const u = across(e), v = down(e);
   return [[-v[0], -v[1]], u, v, [-u[0], -u[1]]][side];
 }
+export const faceOf = normal;   // (which way a side of a box faces, turned as it is)
 function pieces(e) {
   if (e.k === "point") return [{ c: e.c, r: 0 }];
   if (e.k === "oval") return [{ c: e.c, rx: e.w / 2, ry: e.h / 2, u: across(e), v: down(e) }];

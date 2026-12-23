@@ -2124,6 +2124,8 @@ class Api(SpellingApi, agentchat.AgentChatApi):
                 if it.get("type") == "shape" and not it.get("textbox") and presets.is_preset(it.get("geom", "")):
                     # Where the shape's adjust handles sit, in frame coordinates
                     res["handles"] = presets.handles(it["geom"], it["frame"][2], it["frame"][3], it.get("adj"))
+                if r.words is not None:
+                    res["words"] = [round(v, 3) for v in r.words]   # (where its letters are: a leader line stops at them)
                 if r.label_gap is not None:
                     # A scale bar's letters: how far from the bar, and the handle that moves them
                     res["handles"], res["label_gap"] = r.handles, r.label_gap

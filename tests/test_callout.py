@@ -30,6 +30,18 @@ def _run(*args):
                           capture_output=True, text=True, encoding="utf-8", check=True).stdout
 
 
+def _rows(*args):
+    """What a run prints, a line at a time (many random cases are more than fits in one string)."""
+    node = _node()
+    if not node:
+        pytest.skip("no Node here")
+    with subprocess.Popen([node, os.path.join(HERE, "callout_checks.mjs"), (JS / "calloutgeom.js").as_uri(), *map(str, args)],
+                          stdout=subprocess.PIPE, text=True, encoding="utf-8") as run:
+        for line in run.stdout:
+            yield json.loads(line)
+    assert run.returncode == 0
+
+
 def _body(e):
     """An end's shape on the page (None for a point)."""
     if e["k"] == "point":
@@ -86,8 +98,7 @@ def _wrong(c):
 def test_lines_never_cross_or_run_through_or_miss_an_end():
     """Random sources (points, boxes, ovals, turned or not) and frames, with every shape and run of line."""
     drawn, bad = 0, {}
-    for row in _run("cases", int(os.environ.get("CALLOUT_CASES", 4000)), 1).splitlines():
-        c = json.loads(row)
+    for c in _rows("cases", int(os.environ.get("CALLOUT_CASES", 4000)), 1):
         if not c["ok"] or c["gap"] < 2:
             continue
         drawn += 1
@@ -95,6 +106,81 @@ def test_lines_never_cross_or_run_through_or_miss_an_end():
             bad.setdefault(name, []).append(c)
     assert drawn > 1000
     assert not bad, {k: (len(v), {x: v[0][x] for x in ("i", "s", "t", "lines", "open", "sides", "touch")}) for k, v in bad.items()}
+
+
+def _wrong_leader(c):
+    """What's wrong with one random leader, by name."""
+    bad, line, s, t = set(), LineString(c["path"]), _body(c["s"]), _body(c["t"])
+    ends = [Point(c["path"][0]), Point(c["path"][-1])]
+    gap, cx = c["how"]["gap"], c["s"]["c"]
+    if t is None:
+        if ends[1].distance(Point(c["t"]["c"])) > .01:
+            bad.add("it ends off the place it goes to")
+    else:
+        round_ = c["t"]["k"] == "oval" or c["t"].get("r", 0) > 0
+        if abs(t.exterior.distance(ends[1]) - gap) > (.02 if round_ else .001) + (.02 * gap if round_ else 0):
+            bad.add("it ends off its label")
+        if line.intersection(t.buffer(-.02)).length > .001:
+            bad.add("it crosses its label")
+        if t.buffer(-.02).contains(ends[0]):
+            bad.add("it starts in its label")
+    if s is None:
+        if ends[0].distance(Point(cx)) > .001:
+            bad.add("it ends off the point")
+    else:
+        if s.exterior.distance(ends[0]) > .02:
+            bad.add("it ends off what it points at")
+        if line.intersection(s.buffer(-.03)).length > .02:
+            bad.add("it runs into what it points at")
+    # An elbow: out of the label's side, then at its angle straight to the middle of what it points at
+    if c["lines"]["shape"] == "bent" and len(c["way"]) == 2:
+        k, to, n = c["way"][0][1:], c["to"], c["n"]
+        a, b = (k[0] - to[0], k[1] - to[1]), (cx[0] - k[0], cx[1] - k[1])
+        if abs(a[0] * n[1] - a[1] * n[0]) > 1e-6 * (1 + math.hypot(*a)):
+            bad.add("its elbow isn't straight out of the label")
+        turn = math.degrees(math.atan2(abs(a[0] * b[1] - a[1] * b[0]), a[0] * b[0] + a[1] * b[1]))
+        if "angle" in c["lines"] and c["fits"] and abs(turn - c["lines"]["angle"]) > .01:
+            bad.add("its elbow has another angle")
+        if turn > 90.01:
+            bad.add("its elbow turns back")
+    elif c["lines"]["shape"] == "bent" and "angle" in c["lines"] and c["fits"] and s is None:
+        a, n = (cx[0] - c["to"][0], cx[1] - c["to"][1]), c["n"]
+        turn = math.degrees(math.atan2(abs(a[0] * n[1] - a[1] * n[0]), a[0] * n[0] + a[1] * n[1]))
+        if min(turn, abs(turn - c["lines"]["angle"])) > .5 and math.hypot(*a) > .5:
+            bad.add("its elbow is missing")
+    if c["path"] != c["again"]:
+        bad.add("drawn again, it changes")
+    m = c["moved"]
+    if m and c["fits"] and (m["side"], m["turn"]) == (c["side"], c["turn"]):
+        clear = Point(cx).distance(t if t is not None else Point(c["t"]["c"])) > gap + 3
+        if clear and s is None and line.hausdorff_distance(LineString(m["path"])) > 6:
+            bad.add("a small move moves it a long way")
+    return bad
+
+
+def test_leaders_end_where_they_should_and_never_cross_their_label():
+    """Random labels (turned or not, square, rounded, round, or none) and what they point at, with every shape of
+    line: on the label's edge and at the point, no line over its own label, elbows at their angle, and a small
+    move not changing which way a curve goes."""
+    drawn, moved, flips, flickers, bad = 0, 0, 0, 0, {}
+    for c in _rows("leaders", int(os.environ.get("CALLOUT_CASES", 4000)), 3):
+        if not c["ok"]:
+            s, t = _body(c["s"]) or Point(c["s"]["c"]), _body(c["t"]) or Point(c["t"]["c"])
+            if s.distance(t) > c["gap"] + .1:
+                bad.setdefault("no line where there's room for one", []).append(c)
+            continue
+        drawn += 1
+        for name in _wrong_leader(c):
+            bad.setdefault(name, []).append(c)
+        if c["moved"] and c["lines"]["shape"] == "curved":
+            moved += 1
+            flips += (c["moved"]["side"], c["moved"]["turn"]) != (c["side"], c["turn"])
+            flickers += bool(c["back"]) and (c["moved"]["side"], c["moved"]["turn"]) != (c["side"], c["turn"]) and (c["back"]["side"], c["back"]["turn"]) == (c["side"], c["turn"])
+    assert drawn > 1000
+    if len(bad.get("a small move moves it a long way", [])) < .0005 * drawn:   # (beside a round label's corner, from one place on it to another)
+        bad.pop("a small move moves it a long way", None)
+    assert not bad, {k: (len(v), {x: v[0].get(x) for x in ("i", "s", "t", "lines", "how", "from", "to", "side", "way", "fits")}) for k, v in bad.items()}
+    assert flips < .02 * moved and flickers < .002 * moved, (moved, flips, flickers)
 
 
 def _reach(e, nx, ny):

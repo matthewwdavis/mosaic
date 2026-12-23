@@ -1,5 +1,6 @@
 // Callouts: lines that flare from something on the page to a frame round panels, and what's between them; or
-// that join an area marked on a picture to a frame for more of it (a zoom).
+// that join an area marked on a picture to a frame for more of it (a zoom); or one line from what it points at to
+// its label (a leader).
 //
 // A callout is an ordinary group with a `callout` key. The key holds where it goes, the group's objects
 // how it looks; mosaic redraws the objects from the key after every change (followCallouts, from
@@ -7,7 +8,8 @@
 // it is. The key:
 //
 //   kind    "flare": lines flaring to a frame; "zoombox" and "zoomcircle": from an area marked by a box or a
-//           circle (round corners and ellipses too), whose lines go on where the two overlap
+//           circle (round corners and ellipses too), whose lines go on where the two overlap; "leader": one line
+//           from what it points at to a label
 //   from    where it starts. on: ids of the objects (none: a place on the page); at: where on them, {k:
 //           point, p: [u, v]} or {k: box or oval, b: [u0, v0, u1, v1]}, in fractions of the object (of a
 //           picture's whole source, so cropping it changes nothing), or null for the whole object; seen:
@@ -27,25 +29,40 @@
 //   side    the frame's side the lines come to (so it only changes when another is clearly nearer)
 //   kept    the looks of objects not drawn now, by what they are
 //
+// A leader's `from` is what it points at (its line's first point, whose end mark is the line's own arrow_start; mark:
+// none, or an outline round an area or an object), and the rest of its key is (calloutlead.lead):
+//   to      where its label is. label: a text box of its own, one of its objects; else on: the object it goes to
+//           (a text box, a picture...); neither: a place on the page. frame, rot: where that is, or was; words:
+//           how far in from the frame its letters are, for one with no line or fill, whose line goes to the
+//           letters; gap: points left before it (unset: a little for letters, none for anything else); place:
+//           [side, share], where the line leaves it, set by hand; near: from the side's nearest place, not its middle
+//   lines   shape; angle, or stub (a bent one's: how far straight out of the label it goes first, pt); bow, lean,
+//           way (a curved one's; way only when the user chose the side)
+//   side, way  the label's side it leaves and the way it curves now, kept while they do
+// Moved, a leader takes its own label along and still points where it did.
+//
 // Its objects say what they are in `part`: area (the fill between the lines), copy (the picture's area,
 // enlarged: a copy of the picture, its crop kept in step), line1 and line2, frame, open
 // (the lines and the opened frame, one path), mark, fill (the frame's fill, an object of its own: a frame
 // with a fill would swallow the lines when they fuse) and join, a group of the ones that join up, whose
-// Fuse outlines draws them as one. When the callout is over a panel its frame goes round, the fill can't be
+// Fuse outlines draws them as one, and label (a leader's own; its line is line1, joined only to a mark). When the callout is over a panel its frame goes round, the fill can't be
 // in it (it would hide the panel): it's then an object beside it, under the lowest of those panels, locked
 // so clicks go through it, with callout_of: the callout's id.
 import { apply, clone, frameMatrix, invert, itemCorners, mul, rotate, scale, smoothSegments, translate, uid } from "./util.js";
 import * as geo from "./calloutgeom.js";
+import { lead, wordsEnd } from "./calloutlead.js";
 
-export const KINDS = [["flare", "Flaring lines to a frame"], ["zoombox", "Zoom box and lines"], ["zoomcircle", "Zoom circle and lines"]];   // (leaders and brackets join these)
+export const KINDS = [["flare", "Flaring lines to a frame"], ["zoombox", "Zoom box and lines"], ["zoomcircle", "Zoom circle and lines"], ["leader", "Leader line to a label"]];   // (brackets join these)
 export const isZoom = (kind) => kind === "zoombox" || kind === "zoomcircle";
+export const isLeader = (g) => (g?.callout?.kind ?? g) === "leader";
 export const LINE = { color: "#000000", width: 0.75, dash: "solid", cap: "round", join: "round", opacity: 1 };
 export const FADE = { color: "#d1d1d1", opacity: 1, gradient: { type: "linear", angle: 0, scaled: false,
   stops: [{ pos: 0, color: "#d1d1d1", opacity: 0.85 }, { pos: 1, color: "#ffffff", opacity: 0 }] } };
 export const MARGIN = 4, RADIUS = 3;          // a new frame's: how far outside its panels, and its corners (pt)
 export const LEGS = 3;                         // how long a bracket's ends and ticks are (pt)
 const DOT = 1.6, RING = 2.4;                    // the marks' radius on a point (pt)
-const NAMES = { mark2: "Mark", area: "Between the lines", line1: "Line", line2: "Line", frame: "Frame", open: "Lines and frame", mark: "Mark", copy: "Enlarged copy", fill: "Frame fill", join: "Lines and frame" };
+export const WORDS_GAP = 1.5;                  // left between a leader's line and its label's letters, unless it's set (pt)
+const NAMES = { label: "Label", mark2: "Mark", area: "Between the lines", line1: "Line", line2: "Line", frame: "Frame", open: "Lines and frame", mark: "Mark", copy: "Enlarged copy", fill: "Frame fill", join: "Lines and frame" };
 
 const round = (v) => Math.round(v * 1e4) / 1e4 || 0, near = (a, b, tol = 2e-3) => Math.abs(a - b) <= tol;
 const same = (a, b, tol) => !!a && !!b && a.length === b.length && a.every((v, i) => near(v, b[i], tol));
@@ -205,6 +222,9 @@ export function carryCallout(g, fn, { mirror = false, stretch = null } = {}) {
     c.lines = { ...c.lines, ...(c.lines.leave ? { leave: swap(c.lines.leave) } : {}), ...(c.lines.land ? { land: swap(c.lines.land) } : {}),
       ...(c.lines.shift ? { shift: -c.lines.shift } : {}) };
     if (c.area.turn) c.area.turn = -c.area.turn;
+    if (c.way) c.way = -c.way;
+    if (c.lines.way) c.lines.way = -c.lines.way;
+    if (to.place) { const [side, share] = to.place; to.place = [mirror ? [2, 1, 0, 3][side] : [0, 3, 2, 1][side], 1 - share]; }
     if (Number.isInteger(c.side) && !mirror) c.side = [0, 3, 2, 1][c.side]; else if (Number.isInteger(c.side)) c.side = [2, 1, 0, 3][c.side];
   }
 }
@@ -295,6 +315,84 @@ function markOf(from, end, b, line) {
     : [["mark", "line", pts([back(p), p]), onLine(line)], ["mark2", "line", pts([back(q), q]), onLine(line)]];
 }
 
+// Leaders ---------------------------------------------------------------------------------------------
+
+export const hasWords = (it) => !!it?.text?.paragraphs?.some((p) => p.runs?.some((r) => r.t?.trim()));
+// Whether an object's letters are all there is to see of it, so a line goes to them, not to its box
+const onlyWords = (it) => it.type === "shape" && (it.textbox || hasWords(it)) && !(it.fill && (it.fill.opacity ?? 1) > 0) && !(it.stroke && (it.stroke.opacity ?? 1) > 0) && !it.outline;
+// How far in a box's letters are, until the engine has said: the room its text leaves round them
+const roomIn = (it) => (it.text?.insets || [7.2, 3.6, 7.2, 3.6]).map((v, i) => Math.min(v, it.frame[2 + (i % 2)] / 2 - 0.5));
+// A leader's label, if it's an object: its own, or the one it goes to
+export const labelOf = (g, find) => partOf(g, "label") || (g.callout.to.on || []).map(find).find(Boolean) || null;
+// Where a leader's line goes to: {end (a geometry end), gap}
+function labelEnd(to, it) {
+  if (!it) {
+    const [x, y, w, h] = to.frame, e = w > 0.01 && h > 0.01 ? wordsEnd(geo.box(to.frame, 0, to.rot || 0), to.words) : geo.point(x + w / 2, y + h / 2);
+    return { end: e, gap: e.k === "point" ? 0 : to.gap ?? (to.words ? WORDS_GAP : 0) };
+  }
+  const words = onlyWords(it);
+  return { end: words ? wordsEnd(geo.box(it.frame, 0, it.rot || 0), to.words || roomIn(it)) : endOf(it), gap: to.gap ?? (words ? WORDS_GAP : 0) };
+}
+function leaderState(g, find) {
+  const c = g.callout, { from, to, lines } = c, src = sourceEnd(from, find), label = labelOf(g, find), { end: t, gap } = labelEnd(to, label), s = geo.grown(src.end, from.gap || 0);
+  const b = lead(s, t, lines, { gap, place: to.place || null, near: !!to.near, was: { side: c.side, way: c.way } });
+  return { ok: b.ok, missing: !!src.missing, lost: !label && to.on.length > 0, s, t, b, end: src.end, label, gap };
+}
+// Its own label grown or shrunk to its words keeps the place its line leaves it where that was
+function holdLabel(it, { frame, rot }, side, place) {
+  const [x, y, w, h] = it.frame, share = place ? place[1] : 0.5, k = [[share, 0], [1, share], [1 - share, 1], [0, 1 - share]][side ?? 3];
+  if (!(it.text?.wrap === false && it.text.autofit === "shape") || !near(x, frame[0], 1e-6) || !near(y, frame[1], 1e-6) || (near(w, frame[2]) && near(h, frame[3]))) return;
+  const at = (f) => apply(frameMatrix(f, rot || 0), k[0] * f[2], k[1] * f[3]), [p, q] = [at(frame), at(it.frame)];
+  it.frame = [x + p[0] - q[0], y + p[1] - q[1], w, h].map(round);
+}
+// words: where an object's letters are in its box, by its id, as the engine last measured them (or undefined)
+function drawLeader(g, find, words) {
+  const c = g.callout, { from, to } = c, parts = new Map();
+  for (const [it] of listed(g.items)) if (it.part) parts.set(it.part, it);
+  const kept = (c.kept ||= {}), own = parts.get("label");
+  if (to.label && !own) {   // (its label deleted: it goes to where the line ended)
+    const last = parts.get("line1")?.points.at(-1) || [to.frame[0] + to.frame[2] / 2, to.frame[1] + to.frame[3] / 2];
+    Object.assign(to, { frame: [...last, 0, 0], rot: 0 });
+    for (const k of ["label", "words", "place"]) delete to[k];
+  }
+  if (own && to.label && !c.moved) holdLabel(own, to, c.side, to.place);
+  for (const k of ["set", "moved"]) delete c[k];
+  const label = labelOf(g, find);
+  if (label) {
+    const measured = onlyWords(label) ? words?.(label.id) : null, end = endOf(label);
+    if (measured) to.words = measured.map(round); else if (!onlyWords(label)) delete to.words;
+    to.frame = (label.frame && label.type !== "group" ? [...label.frame] : geo.frameOf(end)).map(round);
+    to.rot = round(end.rot || 0);
+  }
+  const { ok, b, end } = leaderState(g, find);
+  from.seen = { ...end, c: end.c.map(round), ...(end.k === "point" ? {} : { w: round(end.w), h: round(end.h), rot: round(end.rot || 0) }) };
+  if (ok) { c.side = b.side; if (b.turn) c.way = b.turn; }
+  if (own && to.rot) g.rot = to.rot; else delete g.rot;
+
+  const line = { stroke: clone(LINE), ...looks(parts.get("line1") || {}), ...(parts.has("line1") ? {} : kept.line1 || {}) }, used = new Map();
+  const part = (name, type, place, look) => {
+    const old = parts.get(name), it = old?.type === type ? old : { id: old?.id || `${g.id}-${name}`, type, part: name, name: NAMES[name], ...clone(kept[name] || look) };
+    for (const k of ["adj", "rounding", "curve"]) if (place[k] === undefined) delete it[k];
+    used.set(name, Object.assign(it, type === "shape" ? { stroke: it.stroke || null, fill: it.fill || null } : { arrow_start: it.arrow_start || null, arrow_end: it.arrow_end || null }, place));
+    return it;
+  };
+  const joined = [];
+  for (const [name, type, place, look] of from.mark === "outline" ? markOf(from, from.seen, b, lineLook(line)) : []) joined.push(part(name, type, place, look));
+  if (ok) {
+    const { points, curve } = linePoints({ from: { p: b.from }, way: b.way });
+    joined.push(part("line1", "line", { points: points.map((p) => p.map(round)), ...(curve ? { curve } : {}) }, line));
+  }
+  for (const name of Object.keys(kept)) if (used.has(name) || (name === "label" && own)) delete kept[name];
+  for (const [name, it] of parts) if (!used.has(name) && !["join", "open", "copy", "label"].includes(name)) kept[name] = looks(it);
+  // (an outline and the line to it are one where they meet)
+  const was = parts.get("join"), join = joined.length > 1 ? { ...(was || { id: `${g.id}-join`, type: "group", part: "join", name: "Line and mark", fuse: true, ...clone(kept.join || {}) }), items: joined } : null;
+  if (join) delete kept.join; else if (was) kept.join = Object.fromEntries(["fuse", "fuse_round", "fuse_colors"].filter((k) => was[k] !== undefined).map((k) => [k, was[k]]));
+  if (!Object.keys(kept).length) delete c.kept;
+  const extra = [...g.items.filter((it) => !it.part), ...(was?.items || []).filter((it) => !it.part)];
+  g.items = [...(join ? [join] : joined), ...(own ? [own] : []), ...extra];
+  return { fill: null, under: [] };
+}
+
 // What the user did to its objects themselves, put in the key: a frame moved, resized or reshaped while
 // editing inside the callout, a fill given to it, an object deleted
 function adoptEdits(c, parts, empty) {
@@ -325,7 +423,8 @@ function adoptEdits(c, parts, empty) {
 // Redraw one callout's objects from its key. find: an object of the page by id; beside: its frame's fill,
 // where it's an object beside it. Gives {fill: the frame's fill, if it has one, to go in it or beside it;
 // under: the panels that has to be under}
-function draw(g, find, beside) {
+function draw(g, find, beside, words) {
+  if (isLeader(g)) return drawLeader(g, find, words);
   const c = g.callout, { from, to } = c, parts = new Map();
   for (const [it] of listed(g.items)) if (it.part) parts.set(it.part, it);
   if (beside) {
@@ -413,8 +512,9 @@ function draw(g, find, beside) {
   return { fill: used.get("fill") || null, under: framed.map((it) => it.id) };
 }
 
-// Every callout among a page's objects goes where its source and panels are now (canvas.followLinks)
-export function followCallouts(items) {
+// Every callout among a page's objects goes where its source and panels are now (canvas.followLinks). words: where
+// an object's letters are in its box (drawLeader)
+export function followCallouts(items, words = null) {
   const all = [...listed(items)], beside = new Map(), gone = [];
   for (const [it, list] of all) if (it.callout_of) { if (beside.has(it.callout_of)) gone.push([it, list]); else beside.set(it.callout_of, [it, list]); }
   const callouts = all.filter(([it]) => isCallout(it));
@@ -425,7 +525,7 @@ export function followCallouts(items) {
     beside.delete(g.id);
     own.add(g.id);
     if (mine) own.add(mine[0].id);
-    const { fill, under } = draw(g, (id) => (own.has(id) ? null : byId.get(id)), mine?.[0]);
+    const { fill, under } = draw(g, (id) => (own.has(id) ? null : byId.get(id)), mine?.[0], words);
     if (mine) take(mine);
     if (!fill) continue;
     // Under the lowest panel it frames, if that's under the callout: else in the callout, under its lines
@@ -443,6 +543,7 @@ export function followCallouts(items) {
 
 // What the panel says about one: whether its ends leave room for the lines, and what it started from has gone
 export function calloutState(g, find) {
+  if (isLeader(g)) return leaderState(g, find);
   const { kind, from, to, lines, side } = g.callout, src = sourceEnd(from, find);
   const s = marked(from, src.end), t = targetEnd(to), b = geo.between(s, t, lines, { open: to.show !== false && !!to.open, was: side, over: isZoom(kind) });
   return { ok: b.ok, missing: !!src.missing, s, t, b, end: src.end };
@@ -452,6 +553,7 @@ export function calloutState(g, find) {
 
 // What a new callout copies of one: everything about its look, nothing about where it goes
 export function lookOf(g) {
+  if (isLeader(g)) return leaderLook(g);
   const { from, to, lines, area, kept = {} } = g.callout, join = joinOf(g), parts = {};
   for (const [name, look] of Object.entries(kept)) if (name !== "join") parts[name] = clone(look);
   for (const [it] of listed(g.items)) if (it.part && !["join", "open", "copy"].includes(it.part)) parts[it.part] = looks(it);
@@ -466,8 +568,42 @@ export function lookOf(g) {
     parts, join: { fuse: join ? !!join.fuse : (kept.join?.fuse ?? true), ...(radius ? { fuse_round: radius } : {}) },
   };
 }
+// A leader's: its line and line ends, how that goes, and its label's letters
+const PARA = ["align", "line_spacing", "space_before", "space_after"], LEADS = ["angle", "stub", "bow"];
+function leaderLook(g) {
+  const { from, to, lines, kept = {} } = g.callout, join = joinOf(g), label = partOf(g, "label"), parts = {};
+  for (const [name, look] of Object.entries(kept)) if (name !== "join") parts[name] = clone(look);
+  for (const name of ["line1", "mark"]) if (partOf(g, name)) parts[name] = looks(partOf(g, name));
+  if (label) {
+    const p = label.text?.paragraphs?.[0], { t, ...run } = p?.runs?.[0] || {};   // eslint-disable-line no-unused-vars
+    parts.label = { ...looks(label), text: { run: clone(run), para: Object.fromEntries(PARA.filter((k) => p?.[k] !== undefined).map((k) => [k, p[k]])) } };
+  }
+  return { kind: "leader", from: { mark: from.mark || "none", ...(from.gap ? { gap: from.gap } : {}) }, to: { ...(to.gap !== undefined ? { gap: to.gap } : {}), ...(to.near ? { near: true } : {}) },
+    lines: { shape: lines.shape || "straight", ...Object.fromEntries(LEADS.filter((k) => Number.isFinite(lines[k])).map((k) => [k, lines[k]])) }, area: { show: false }, parts, join: { fuse: join ? !!join.fuse : (kept.join?.fuse ?? true) } };
+}
+// A label's letters and box as a look has them (its words stay)
+export function dressLabel(it, look) {
+  const { text, ...box } = look;
+  for (const k of ["stroke", "fill"]) it[k] = clone(box[k] ?? null);
+  if (box.outline) it.outline = clone(box.outline); else delete it.outline;
+  for (const p of it.text?.paragraphs || []) {
+    Object.assign(p, clone(text?.para || {}));
+    p.runs = (p.runs || []).map((r) => ({ ...clone(text?.run || {}), t: r.t }));
+  }
+}
 // A callout given another's look (Paste Style), from lookOf: where it goes, and whether its frame shows, stay
 export function wearLook(g, look) {
+  if (isLeader(g)) {
+    const c = g.callout, l = clone(look), { on, at, seen } = c.from, label = partOf(g, "label");
+    c.from = { on, at, ...(seen ? { seen } : {}), ...l.from };
+    if (at?.k === "point" || (!on.length && seen?.k === "point")) c.from.mark = "none";
+    for (const k of ["gap", "near"]) if (l.to[k] === undefined) delete c.to[k]; else c.to[k] = l.to[k];
+    c.lines = { ...l.lines, ...Object.fromEntries(["lean", "way"].filter((k) => c.lines[k] !== undefined).map((k) => [k, c.lines[k]])) };
+    if (label && l.parts.label) dressLabel(label, l.parts.label);
+    c.kept = { ...l.parts, join: l.join };
+    g.items = g.items.flatMap((it) => (it.part === "join" ? it.items : [it])).filter((it) => !it.part || it.part === "label");
+    return;
+  }
   const c = g.callout, l = clone(look), { margin, show, ...to } = l.to;   // eslint-disable-line no-unused-vars
   c.from = { on: c.from.on, at: c.from.at, ...(c.from.shape ? { shape: c.from.shape } : {}), ...(c.from.seen ? { seen: c.from.seen } : {}), ...l.from };
   if (!marksFor(sourceEnd(c.from, () => null).end).includes(c.from.mark)) c.from.mark = "none";
@@ -482,11 +618,15 @@ export function wearLook(g, look) {
 // The very first: a plain line, a closed frame and a grey fade
 export const PLAIN = { from: { mark: "none" }, to: { r: RADIUS, margin: MARGIN }, lines: { shape: "straight", run: "near" }, area: {}, parts: {}, join: { fuse: true } };
 // A zoom's: the same with the area it starts from outlined, and an empty frame of the area's shape
-export const plainLook = (kind) => (isZoom(kind) ? { ...clone(PLAIN), from: { mark: "outline" }, to: { ...PLAIN.to, like: true } } : clone(PLAIN));
+// The first leader: a white curved arrow with a black outline
+const HEAD = { type: "triangle", w: "xs", len: "xs" }, BOWED = 0.18;
+const LEAD = { kind: "leader", from: { mark: "none" }, to: {}, lines: { shape: "curved", bow: BOWED }, area: { show: false }, join: { fuse: true },
+  parts: { line1: { stroke: { ...LINE, color: "#ffffff" }, outline: { color: "#000000", width: 0.75, opacity: 1 }, arrow_start: HEAD } } };
+export const plainLook = (kind) => (isLeader(kind) ? clone(LEAD) : isZoom(kind) ? { ...clone(PLAIN), from: { mark: "outline" }, to: { ...PLAIN.to, like: true } } : clone(PLAIN));
 // Whether a panel is round, so a frame round it is
 export const isRound = (it) => it?.type !== "group" && endOf(it).k === "oval";
 // The marks an end can have
-export const marksFor = (end) => (end?.k === "point" ? ["none", "dot", "ring"] : ["none", "outline", "bracket", "ticks"]);
+export const marksFor = (end, kind = null) => (isLeader(kind) ? (end?.k === "point" ? ["none"] : ["none", "outline"]) : end?.k === "point" ? ["none", "dot", "ring"] : ["none", "outline", "bracket", "ticks"]);
 
 // A line, a tick or a bracket: lines go right up to one, with no frame round it
 export const isThin = (it) => it.type === "line" || it.type === "bracket" || (it.type === "shape" && !it.textbox && it.geom !== "region" && Math.min(it.frame[2], it.frame[3]) < 12);
@@ -495,7 +635,16 @@ const BARE = { show: false, r: 0, margin: 0 };
 // A new callout, for followCallouts to draw. from: {on, at} (or {on: [], seen: an end on the page}); to:
 // {on} (it follows them; bare: with no frame round them; round: they're round, for a zoom's frame) or {frame,
 // rot}; look: lookOf another
+// A leader's to: {on: [an object]}, {label: a text box of its own}, or {at: a place on the page}
 export function newCallout({ from, to, kind = "flare" }, look = plainLook(kind)) {
+  if (isLeader(kind)) {
+    const l = { ...plainLook(kind), ...clone(look) }, spot = from.at ? from.at.k === "point" : !from.on?.length && from.seen?.k === "point", { at, label } = to;
+    return { id: uid("it"), type: "group", name: "Callout", items: label ? [Object.assign(label, { part: "label", name: label.name || NAMES.label })] : [], callout: {
+      kind,
+      from: { on: from.on || [], at: from.at || null, ...l.from, mark: spot ? "none" : l.from.mark || "none", ...(from.seen ? { seen: from.seen } : {}) },
+      to: { on: label ? [] : to.on || [], ...(label ? { label: true } : {}), ...l.to, show: false, margin: [0, 0, 0, 0], frame: label ? [...label.frame] : at ? [...at, 0, 0] : [0, 0, 1, 1], rot: label?.rot || 0 },
+      lines: l.lines, area: { show: false }, kept: { ...l.parts, join: l.join } } };
+  }
   const l = { ...plainLook(kind), ...clone(look), ...(to.bare ? { to: BARE } : {}) }, point = from.at ? from.at.k === "point" : from.on?.length ? false : from.seen?.k === "point";
   const marks = marksFor({ k: point ? "point" : "box" });
   if (!to.on?.length) delete l.to.show;   // (an empty frame is all there is to see)
