@@ -445,6 +445,32 @@ export async function calloutChecks(app, h) {
     await settle();
     check(near(at().ends[1][1], 220, 0.02), "and it follows them now", J(at().ends));
 
+    // Its look onto another; turned with what it spans; a significance bracket isn't one of these
+    store.select([now().id]);
+    app.copyStyle();
+    await start(rect("coA", 60, 60, 60, 40), rect("coP", 260, 60, 60, 40));
+    app.prefs.callout_looks = {};
+    app.addBracket({ on: ["coA"] }, { side: 1 });
+    await settle();
+    store.select([callouts()[0].id]);
+    app.pasteStyle();
+    await settle();
+    check(one(callouts()[0]).geom === "rightBrace" && one(callouts()[0]).stroke.color === "#d55e00" && callouts()[0].callout.from.on.join() === "coA", "Paste style gives a bracket another's shape and line, where it is", J(callouts()[0]?.callout));
+    store.select(["coA", callouts()[0].id]);
+    app.turnItems("Rotate", ["coA", callouts()[0].id], 30);
+    await settle();
+    store.select([callouts()[0].id]);
+    check(near(at().n[0], Math.cos(Math.PI / 6), 0.01) && near(at().n[1], 0.5, 0.01) && near(at().long, 40, 0.05), "turned with what it's on, it stays on that side of it", J(at()));
+    const stars = { id: "coS", type: "bracket", frame: [60, 20, 100, 14], rot: 0, stroke: stroke(0.75), label: "***", size: 8, font: "Helvetica" };
+    await start(rect("coA", 60, 60, 60, 40), rect("coB", 130, 60, 60, 40), stars);
+    const stood = J(it("coS"));
+    store.select(["coS"]);
+    app.run("makeCallout");
+    await settle();
+    check(!callouts().length && J(it("coS")) === stood, "a significance bracket isn't taken for one", J(store.items().map((x) => x.type)));
+    key("Escape");
+    canvas.setTool("select");
+
     // The menu, and the panel at its narrowest
     await start();
     document.querySelector('#ribbon [aria-label="More ways to make a callout"]').click();
