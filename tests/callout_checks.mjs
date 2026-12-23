@@ -13,6 +13,8 @@
 //   node callout_checks.mjs <calloutgeom.js url> looks                     pages of callouts in every look, for the exports
 //   node callout_checks.mjs <calloutgeom.js url> leaderlooks               the same for leaders
 //   node callout_checks.mjs <calloutgeom.js url> bracketlooks              the same for brackets and braces
+//   node callout_checks.mjs <calloutgeom.js url> cuts                      callouts with parts of their outlines left out: each
+//                                                                          {name, items, on, off: page points there's a line at, or not}
 //   node callout_checks.mjs <calloutgeom.js url> hand                      brackets and braces drawn by hand, as "drawn"
 //   node callout_checks.mjs <calloutgeom.js url> arrows                    arrows drawn by hand, as "drawn"
 //   node callout_checks.mjs <calloutgeom.js url> moved                     a page with a callout, its panel moved, its margin changed
@@ -364,6 +366,56 @@ if (mode === "looks") {
 const words = (id, x, y, t, more = {}) => ({ id, type: "shape", geom: "rect", textbox: true, frame: [x, y, 60, 16], rot: 0, stroke: null, fill: null,
   text: { paragraphs: [{ align: "ctr", runs: [{ t, font: "Helvetica", size: 8, color: "#000000" }] }], insets: [4, 3, 4, 3], wrap: true, anchor: "ctr", autofit: "none" }, ...more });
 const inside = () => [10, 4, 10, 4];
+
+if (mode === "cuts") {
+  const co = await import(new URL("callout.js", moduleUrl).href), cut = await import(new URL("calloutcut.js", moduleUrl).href), out = [];
+  const dark = { stroke: stroke(1) }, thick = { stroke: stroke(1.5, { cap: "flat", join: "miter" }) }, cased = { stroke: stroke(0.75, { color: "#ffffff" }), outline: { color: "#000000", width: 0.75, opacity: 1 } }, dashed = { stroke: stroke(1, { dash: "dash" }) };
+  const add = (name, kind, { rot = 0, at = null, look = dark, own = null, to = {}, from = {}, lines = {}, panel = false, fill = false }) => {
+    const items = [shape("s", "rect", [30, 60, 90, 90], { fill: plain("#cfe3f5"), rot }), shape("p", "rect", [190, 40, 100, 120], { fill: plain("#fbe3b5"), rot })], l = co.plainLook(kind);
+    l.parts = { line1: look, line2: look, ...(own ? { mark: own, frame: own } : {}) };
+    const box = { k: kind === "zoomcircle" ? "oval" : "box", b: [0.3, 0.3, 0.7, 0.7], ...(at || {}) }, made = co.newCallout({ kind, from: { on: ["s"], ...(kind === "flare" ? {} : { at: box }) }, to: panel ? { on: ["p"] } : { frame: [190, 50, 90, 90], rot } }, l), c = made.callout;
+    c.from.mark = "outline";
+    if (kind === "flare") c.from.gap = 3;
+    Object.assign(c.from, from); Object.assign(c.to, to, fill ? { fill: true } : {}); Object.assign(c.lines, lines);
+    if (!panel) items.pop();
+    co.placeCallout(items, made);
+    co.followCallouts(items, inside);
+    const was = JSON.stringify(items);
+    co.followCallouts(items, inside);
+    const find = (id) => items.find((it) => it.id === id), on = [], off = [], o = co.outlinesOf(items.find((it) => it.callout), find);
+    for (const [end, { e, choices }] of Object.entries(o)) for (const x of choices) {
+      const pts = g_samples([["M", ...x.a.q.p], ...g.walk(e, x.a.q, x.b.q, true)]), long = pts.slice(1).reduce((n, p, i) => n + Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1]), 0), half = long / 2;
+      if (long < 5) continue;
+      let d = 0, i = 0, l;
+      while (d + (l = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1])) < half) { d += l; i++; }
+      (x.off ? off : on).push([...[0, 1].map((k) => pts[i][k] + ((pts[i + 1][k] - pts[i][k]) * (half - d)) / (l || 1)), `${end} ${cut.cutName(e, x.cut)}`]);
+    }
+    out.push({ name, items, on, off, still: JSON.stringify(items) === was, dashed: look === dashed });
+  };
+  const g_samples = (cmds) => g.samples(cmds, 24), left = [7, 0, 1], top = [1, 0, 1], right = [3, 0, 1], bottom = [5, 0, 1];
+  for (const [look, l] of [["plain", dark], ["thick", thick], ["cased", cased], ["dashed", dashed]]) {
+    add(`${look}: a mark without its far side`, "zoombox", { look: l, from: { hide: [left] }, at: { corner: 0.3 } });
+    add(`${look}: both open between the lines`, "zoombox", { look: l, from: { open: true }, to: { open: true } });
+    add(`${look}: both open, the frame without its top and its far side`, "zoombox", { look: l, from: { open: true }, to: { open: true, hide: [top, right, [2, 0, 1]] }, fill: true });
+    add(`${look}: circles, open`, "zoomcircle", { look: l, from: { open: true }, to: { open: true } });
+    add(`${look}: a circle without its far quarter, a frame closed without its top`, "zoomcircle", { look: l, from: { hide: [left] }, to: { hide: [top], shape: null, r: 4 } });
+    add(`${look}: part of a side`, "flare", { look: l, from: { hide: [[7, 0.2, 0.7]] }, to: { hide: [[3, 0.25, 0.75]] }, panel: true });
+    add(`${look}: from where a line lands`, "flare", { look: l, lines: { land: [0.25, 0.7], leave: [0.2, 0.8] }, to: { hide: [[7, 0, "2"]] }, from: { hide: [[3, "2", 1]] } });
+    add(`${look}: turned`, "zoombox", { look: l, rot: 24, from: { open: true, hide: [bottom] }, to: { open: true, hide: [bottom] } });
+  }
+  add("lines of their own", "zoombox", { own: { stroke: stroke(1.5, { color: "#cc3311" }) }, from: { open: true, hide: [top] }, to: { hide: [bottom] } });
+  add("bent lines", "zoombox", { lines: { shape: "bent" }, from: { open: true }, to: { open: true, hide: [right] } });
+  add("curved lines", "zoombox", { lines: { shape: "curved" }, look: thick, from: { open: true }, to: { open: true, hide: [right] } });
+  // On something turned, mirrored or both, a side left out is the thing's own
+  for (const [name, more] of [["a quarter turn", { rot: 90 }], ["turned past upright", { rot: 200 }], ["mirrored", { flip_h: true }], ["upside down", { flip_v: true }]]) {
+    const items = [shape("s", "rect", [30, 60, 90, 90], { fill: plain("#cfe3f5"), ...more })], c = co.newCallout({ kind: "zoombox", from: { on: ["s"], at: { k: "box", b: [0.1, 0.2, 0.5, 0.9] } }, to: { frame: [190, 50, 90, 90] } }), m = (u, v) => co.ownMatrix(items[0]).reduce((q, x, i) => { q[i % 2] += x * [u, u, v, v, 1, 1][i]; return q; }, [0, 0]);
+    c.callout.from.hide = [left, [1, 0, 0.5]];
+    co.placeCallout(items, c);
+    co.followCallouts(items, inside);
+    out.push({ name, items, still: true, on: [[...m(0.5, 0.45), "right"], [...m(0.4, 0.2), "top’s other half"], [...m(0.3, 0.9), "bottom"]], off: [[...m(0.1, 0.55), "left"], [...m(0.2, 0.2), "top’s first half"]] });
+  }
+  process.stdout.write(JSON.stringify(out));
+}
 
 if (mode === "leaderlooks") {   // (every line shape and end mark, cased and not, solid and dashed, a label of its own or a text box beside it)
   const co = await import(new URL("callout.js", moduleUrl).href), out = [];

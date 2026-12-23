@@ -509,6 +509,22 @@ def _plain(items):
     return out
 
 
+def test_parts_of_outlines_left_out(tmp_path):
+    """Sides, corners, stretches and the part between the lines, of the frame and of the outline round what it starts from:
+    no line there, the rest as it was. Following again changes nothing; what's filled stays filled."""
+    cases = json.loads(_run("cuts"))
+    assert len(cases) == 39
+    for c, im in zip(cases, _pngs(tmp_path, "cuts", *[c["items"] for c in cases])):
+        assert c["still"], c["name"]
+        s = 300 / 72
+        dark = lambda p, r=1.0: min(sum(im.getpixel((round(p[0] * s) + i, round(p[1] * s) + j))) for i in range(-round(r * s), round(r * s) + 1) for j in range(-round(r * s), round(r * s) + 1))
+        assert c["on"] and c["off"]
+        for p in c["on"]:
+            assert dark(p, 5 if c.get("dashed") else 1) < 330, (c["name"], p)
+        for p in c["off"]:
+            assert dark(p) > 480, (c["name"], p)
+
+
 def test_an_older_mosaic_draws_the_same(tmp_path):
     looks = json.loads(_run("looks")) + json.loads(_run("leaderlooks")) + json.loads(_run("bracketlooks"))
     a, b = (_pngs(tmp_path, n, *pages, dpi=150) for n, pages in (("with", [c["items"] for c in looks]), ("without", [_plain(c["items"]) for c in looks])))

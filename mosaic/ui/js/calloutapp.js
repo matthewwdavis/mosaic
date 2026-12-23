@@ -1,13 +1,14 @@
 // What the commands and the Callout panel do to callouts (methods of the app).
 import { rpc } from "./api.js";
 import { allLines, allRegions, canvas, detachRegion, findDeep, idsWithin } from "./canvas.js";
-import { PLAIN, areaAt, calloutState, copyable, dissolve, fitMargins, calloutsIn, followCallouts, isBracket, isCallout, isLeader, isThin, isZoom, joinOf, lookOf, marksFor, newCallout, ownMatrix, partOf, placeCallout, placeOnItem, plainLook, radiusOf, sourceEnd, wearLook, wordsOf } from "./callout.js";
+import { PLAIN, areaAt, calloutState, copyable, dissolve, fitMargins, calloutsIn, followCallouts, isBracket, isCallout, isLeader, isThin, isZoom, joinOf, lookOf, markCut, marksFor, newCallout, outlinesOf, ownMatrix, partOf, placeCallout, placeOnItem, plainLook, radiusOf, sourceEnd, wearLook, wordsOf } from "./callout.js";
 import { leaves, takeOver } from "./calloutadopt.js";
 import { asStretch, bracketPlaces, fromBracket, isBracketShape, letGo, letLabelGo, newBracket, newLabel, setGo, setTip, setWhere, toBracket, towardsIn } from "./calloutbracket.js";
 import { sideAt } from "./calloutbrace.js";
 import { fromLeader, labelAndTarget, labelAt, labelIn, labelOut, toLeader } from "./calloutleader.js";
 import { adoptCallouts, areaOf, calloutFromInset, insetsAmong, kindOf, whyNot } from "./calloutzoom.js";
 import { isArea, isFrame, levels } from "./callouttool.js";
+import { cutName, toOwn, toggled } from "./calloutcut.js";
 import * as geo from "./calloutgeom.js";
 import { inspector } from "./inspector.js";
 import { store } from "./store.js";
@@ -360,6 +361,49 @@ export const calloutActions = {
       delete k.lines.leave;
     });
   },
+  // What's left out of one of its outlines, by the page's sides
+  calloutOutline(c, end) { return (end === "to" ? c.to.hide : markCut(c.from, (id) => store.item(id), c.from.seen).hide) || []; },
+  // One stretch of an outline (calloutcut.choices) left out, or put back
+  calloutCutAt(end, choice, label = null) {
+    const g = this.calloutNow(), o = outlinesOf(g, (id) => store.item(id))[end];
+    if (!o) return;
+    const { sides, hide, e, lines } = o, own = (list) => (end === "from" ? toOwn(list, sides) : list), off = !choice.off;
+    this.editCallout(label || (off ? "Leave out a line" : "Put a line back"), (k) => {
+      const x = k[end];
+      if (choice.cut) x.hide = own(toggled(hide, choice, e, lines, end));
+      else {
+        if (off) x.open = true; else delete x.open;
+        if (!off) x.hide = own(hide.filter((c) => !o.choices.some((z) => !z.cut && z.off && inFace(c, z))));
+      }
+      if (!x.hide?.length) delete x.hide;
+    });
+    announce(`${end === "to" ? "Frame" : "Mark"}: ${cutName(e, choice.cut).toLowerCase()} ${off ? "left out" : "drawn again"}`);
+  },
+  // A whole side of one, however many stretches it's in
+  calloutCutSide(end, i, off) {
+    const g = this.calloutNow(), { sides, hide, e, lines, choices } = outlinesOf(g, (id) => store.item(id))[end], k = 2 * i + 1;
+    let list = hide.filter((c) => c[0] !== k);
+    if (off) list = toggled(list, { cut: [k, 0, 1], off: false }, e, lines, end); else list = toggled(hide, { cut: [k, 0, 1], off: true }, e, lines, end);
+    this.editCallout(off ? "Leave out a side" : "Put a side back", (c) => {
+      c[end].hide = end === "from" ? toOwn(list, sides) : list;
+      if (!c[end].hide.length) delete c[end].hide;
+    });
+    return choices;
+  },
+  calloutAllLines(end = null) {
+    this.editCallout("Show all lines", (k) => { for (const x of end ? [k[end]] : [k.from, k.to]) { delete x.hide; delete x.open; } });
+    announce("All of its lines are drawn");
+  },
+  // Clicking them on the page (calloutcuttool.js)
+  calloutCut() {
+    const g = this.calloutNow();
+    if (!g) return announce("Select a callout first");
+    if (canvas.cutting) return canvas.endCut();
+    const o = outlinesOf(g, (id) => store.item(id));
+    if (!o.from && !o.to) return announce("This callout draws no outline to leave part of out: turn its frame on, or outline what it starts from");
+    canvas.startCut(g.id);
+  },
+
   // Its two ends the other way about: from what it framed to a frame round what it started from
   swapCallout() {
     const g = this.calloutNow(), c = g?.callout, { end } = calloutState(g, (id) => store.item(id));
@@ -374,6 +418,11 @@ export const calloutActions = {
       delete k.to.hand;
       delete k.to.copy;
       delete k.from.shape;
+      // (what's left out of each outline goes with it)
+      const left = [this.calloutOutline(c, "from"), was.hide || []], open = [!!c.from.open, !!was.open];
+      k.to.hide = left[0]; k.from.hide = left[1];
+      k.to.open = open[0]; k.from.open = open[1];
+      for (const x of [k.from, k.to]) { if (!x.hide.length) delete x.hide; if (!x.open) delete x.open; }
       if (k.kind === "zoomcircle" && to.length) k.from.shape = "oval";
       if (marked) { delete k.to.like; if (end.k === "oval") k.to.shape = "oval"; else { delete k.to.shape; k.to.r = end.r || 0; } }
       if (isZoom(k.kind) && !to.length) k.kind = was.shape === "oval" ? "zoomcircle" : "zoombox";
@@ -422,6 +471,8 @@ function stackOf(items, g) {
   const on = list ? g.callout.from.on.filter((id) => findDeep(items, id)).map((id) => list.findIndex((it) => it !== g && holds(it, id))) : [];
   return !on.length || on.includes(-1) ? null : { list, at: list.indexOf(g), low: Math.min(...on), top: Math.max(...on) };
 }
+// Whether a part left out is wholly in the stretch between the lines
+const inFace = ([k, a, b], z) => { const t = (v) => (((k + v - z.a.t) % 8) + 8) % 8; return typeof a === "number" && typeof b === "number" && t(a) <= z.b.t - z.a.t + 1e-6 && t(b) <= z.b.t - z.a.t + 1e-6; };
 const finder = (doc) => { const items = doc.pages[store.pageIndex].items; return (id) => findDeep(items, id); };
 // A new bracket for the tool: from what it spans, to what it goes to, or towards a place clicked (at), with a label there
 // if the last had one

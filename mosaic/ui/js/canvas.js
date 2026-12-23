@@ -13,6 +13,7 @@ import { ZOOM_ROUNDING, followZooms, noteZooms } from "./zoom.js";
 import { calloutsIn, carryCallout, followCallouts, isBracket, isCallout, isLeader, isZoom, labelOf, partOf, wordsOf } from "./callout.js";
 import { calloutTool } from "./callouttool.js";
 import { spanTool } from "./calloutspan.js";
+import { cutTool } from "./calloutcuttool.js";
 import { followLifted, isLifted, isPlot, lift, noteLifted, plotTexts, plotTextsNow, quadOnPage, remapCopies, shownVariants, textAt } from "./liftedtext.js";
 import { across, bracketGapEdge, bracketStroke, keepBar as keepBracketBar, labelLook, labelRoom, plainOf, setPlainLabel, syncLabels, trimRuns,
   upgradeItems } from "./brackets.js";
@@ -112,6 +113,7 @@ export const canvas = {
   editing: null,
   spaceDown: false,
   snapGuides: [],
+  cutting: null,           // a callout whose outlines' parts are being chosen (calloutcuttool.js)
   reordering: false,         // objects are being dragged in the Objects list (panels.js)
   onToolChange: null,
   defaults: null,
@@ -758,6 +760,7 @@ export const canvas = {
       return;
     }
     if (this.tool === "callout") return this.drawCalloutTool(o);
+    if (this.cutting) { if (sel.length === 1 && sel[0].id === this.cutting.id) return this.drawCut(o); setTimeout(() => { if (this.cutting) this.setTool("select"); }); }
     if (this.tool === "measure") this.drawMeasuredBefore(o);
     if (this.op?.type === "measure") {
       const [a, b] = [this.toScreen(...this.op.start), this.toScreen(...this.op.cur)];
@@ -1292,6 +1295,7 @@ export const canvas = {
       return;
     }
     if (this.tool === "callout") return this.calloutDown(p, e);
+    if (this.cutting) return this.cutDown(p);
     if (this.tool === "pen" || this.tool === "freeform") return this.penDown(p, e);
     if (this.tool !== "select") return this.startDraw(p, e);
     if (this.pointEdit && this.pointDown(pt, p)) return;
@@ -1370,6 +1374,7 @@ export const canvas = {
     }
     if (["calloutdraw", "calloutto", "calloutarea", "calloutspan"].includes(op.type)) return this.calloutDrag(p, e);
     if (op.type === "callout") return this.calloutDragTo(p, e);
+    if (op.type === "cutend") return this.cutDrag(p, e);
     if (op.type === "move") return this.moveTo(p, e);
     if (op.type === "resize") return this.resizeTo(p, e);
     if (op.type === "boxresize") return this.boxResizeTo(p, e);
@@ -1489,6 +1494,7 @@ export const canvas = {
   hover(pt, p, e = null) {
     this.hoverAt = p;
     if (this.tool === "callout") return this.calloutHover(p, e);
+    if (this.cutting) return this.cutHover(pt);
     if (this.dangerous) this.hoverPlotText(p);
     if (this.altDown && store.selection.length) this.drawOverlay();
     if (["line", "arrow"].includes(this.tool)) {
@@ -2842,6 +2848,7 @@ export const canvas = {
     if (this.editing) this.commitEdit();
     if (tool === "shape" && geom) this.shapeGeom = geom;
     if (tool !== "callout" && this.tool === "callout") { this.calloutFrom = this.calloutAim = null; requestAnimationFrame(() => this.drawOverlay()); }
+    if (this.cutting && tool !== "calloutcut") { this.cutting = null; requestAnimationFrame(() => this.drawOverlay()); }
     this.tool = tool;
     this.stage.style.cursor = tool === "select" ? "default" : tool === "painter" ? "copy" : "crosshair";
     if (this.onToolChange) this.onToolChange(tool);
@@ -4424,4 +4431,4 @@ function gapMarks(i, pairs, fin) {
 export { SUBSCRIPT, SUPERSCRIPT };
 
 // The Callout tool and a callout's handles (callouttool.js)
-Object.assign(canvas, calloutTool, spanTool);
+Object.assign(canvas, calloutTool, spanTool, cutTool);

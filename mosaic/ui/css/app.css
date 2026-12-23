@@ -480,6 +480,10 @@ body.list-dragging, body.list-dragging * { cursor: grabbing !important; user-sel
 .callout-area { fill: rgba(10, 99, 214, 0.1); stroke: var(--sel); stroke-width: 1.5; stroke-dasharray: 4 3; }
 .callout-point { fill: var(--sel); stroke: #fff; stroke-width: 1.5; }
 .callout-ghost { fill: none; stroke: var(--sel); stroke-width: 1.5; pointer-events: none; }
+/* (parts of its outlines, to click away: one left out is dashed) */
+.callout-cut { fill: none; stroke: var(--sel); stroke-width: 3; stroke-opacity: 0.45; stroke-linecap: round; }
+.callout-cut.off { stroke-dasharray: 1 6; stroke-opacity: 0.8; }
+.callout-cut.over { stroke-width: 7; stroke-opacity: 0.75; }
 .callout-ghost.area { fill: color-mix(in srgb, var(--sel) 14%, transparent); stroke: none; }
 .site.dash { fill: var(--sel); stroke: none; opacity: 0.7; }
 .site.active { fill: var(--sel); stroke: #fff; stroke-width: 2; }
@@ -587,7 +591,7 @@ kbd { font-family: var(--font); border: 1px solid var(--line); border-radius: 0.
 
 /* Windows high-contrast mode: let the system colours through */
 @media (forced-colors: active) {
-  .sel-outline, .handle, .snap-guide, .marquee, .draw-preview, .callout-end, .callout-area, .callout-ghost { stroke: Highlight; }
+  .sel-outline, .handle, .snap-guide, .marquee, .draw-preview, .callout-end, .callout-area, .callout-ghost, .callout-cut { stroke: Highlight; }
   .handle { fill: Canvas; }
   .handle.adjust { fill: Highlight; stroke: CanvasText; }
   .site, .site.dash { fill: Canvas; stroke: Highlight; }
@@ -720,6 +724,7 @@ body.eyedropping.eyedrop-busy .stage, body.eyedropping.eyedrop-busy .stage * { c
 /* The Callout panel: settings that belong together under a small heading */
 .callout-part { border: none; border-top: 1px solid var(--line); margin: 0.55rem 0 0; padding: 0.1rem 0 0; min-width: 0; }
 .callout-part > legend { font-size: calc(0.86 * var(--fit)); font-weight: 600; color: var(--text); padding: 0 0.35rem 0 0; }
+.callout-sides .button-row { gap: 0.25rem; }
 .callout-part .callout-on { margin: 0.15rem 0 0.3rem; overflow-wrap: anywhere; }
 /* Fused outlines (fuse.js): an object drawn in its group's merged outline shows only its text */
 .fused-part > :not(text) { display: none; }

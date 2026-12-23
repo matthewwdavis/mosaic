@@ -3452,6 +3452,8 @@ app.commands = {
     null, null, "Zoom circle and lines"),
   makeCallout: cmd("Make callout: from the smallest object selected to the others, or from lines and a frame drawn by hand", () => app.makeCallout(),
     null, null, "Make callout"),
+  calloutCut: cmd("Leave out lines of a callout: click the parts of its frame, or of the outline round what it starts from", () => app.calloutCut(),
+    null, null, "Leave out lines"),
   zoomToCallout: cmd("Convert to callout: the selected zoom inset as a zoom callout that looks the same", () => app.zoomToCallout(),
     null, null, "Convert to callout"),
   toolSigBracket: cmd("Significance bracket: drag across the bars it compares (or upright)", () => canvas.setTool("sigbracket"),
@@ -3977,6 +3979,7 @@ async function start() {
   canvas.onScaleBarCorner = (id) => app.addScaleBar(id);   // (Enter with the tool)
   canvas.onZoomBox = (id, box, shape) => app.addZoomInset(id, box, shape);
   canvas.onCallout = (ends) => app.addCallout(ends);
+  canvas.onCut = (end, choice) => app.calloutCutAt(end, choice);
   canvas.calloutLook = (kind) => app.calloutLook(kind);
   canvas.calloutBracket = (from, to) => newBracketTo(from, to, app.calloutLook("bracket"));
   canvas.onContextMenu = (x, y) => app.contextMenuAt(x, y);

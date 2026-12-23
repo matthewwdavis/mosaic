@@ -22,7 +22,8 @@
 //           shape (box or oval); margin [left, top, right, bottom]: how far outside the panels the frame
 //           is; hand: moved by hand, so it no longer follows them; show: whether the frame is drawn;
 //           open: opened between the lines; fill: whether it has a fill; like: empty, it has the shape of
-//           what it starts from; copy: it shows the area marked, enlarged
+//           what it starts from; copy: it shows the area marked, enlarged; hide: parts of its outline left out
+//           (calloutcut.js), beside the one between the lines. An outline round the source has open and hide too
 //   lines   shape, run, bend, opening, shift, leave, land: calloutgeom.between
 //   area    show; angle: the fade's angle as last set, and turn: how far the user turned it from the way
 //           the lines go
@@ -54,6 +55,7 @@ import { apply, clone, frameMatrix, invert, itemCorners, mul, rotate, scale, smo
 import * as geo from "./calloutgeom.js";
 import { lead, wordsEnd } from "./calloutlead.js";
 import { stretchOf } from "./calloutbrace.js";
+import * as cut from "./calloutcut.js";
 import { bracesOf, bracketLook, bracketState, drawBracket, newBracket, settleBracket, wearBracket } from "./calloutbracket.js";
 
 export const KINDS = [["flare", "Flaring lines to a frame"], ["zoombox", "Zoom box and lines"], ["zoomcircle", "Zoom circle and lines"], ["leader", "Leader line to a label"], ["bracket", "Bracket or brace"]];
@@ -256,6 +258,8 @@ export function carryCallout(g, fn, { mirror = false, stretch = null, shift = fa
     c.lines = { ...c.lines, ...(c.lines.leave ? { leave: swap(c.lines.leave) } : {}), ...(c.lines.land ? { land: swap(c.lines.land) } : {}),
       ...(c.lines.shift ? { shift: -c.lines.shift } : {}) };
     if (c.area.turn) c.area.turn = -c.area.turn;
+    if (to.hide) to.hide = cut.mirrorCut(to.hide, !!mirror);
+    if (c.from.hide && !c.from.on.length) c.from.hide = cut.mirrorCut(c.from.hide, !!mirror);   // (on something, its sides are that's)
     if (c.bracket) mirrorBracket(c, mirror);
     if (c.way) c.way = -c.way;
     if (c.lines.way) c.lines.way = -c.lines.way;
@@ -330,8 +334,32 @@ export function copyable(from, find) {
 }
 // Whether its frame may show it: not one that goes round panels
 export const mayCopy = ({ to }) => !to.on.length || !!to.hand;
+// An outline as a shape with the parts of it that aren't left out: all of it (as `shape` is), some as a path, or null.
+// look: its line's, for how it meets the lines it's joined to
+function cutShape(shape, e, lines, end, { open, hide }, look = null) {
+  const left = open || hide?.length ? cut.drawn(e, lines, end, { open, hide }) : null, st = look?.stroke;
+  if (!left) return shape;
+  const nib = st && (st.dash || "solid") === "solid" && !((st.cap || "flat") === "round" && (st.join || "round") === "round") ? 2 * (st.width || 1) : 0;
+  return left.length ? cut.asPieces(shape, left.map((p) => cut.pieceWay(e, p, lines, end, nib))) : null;
+}
+// The source's outline as its own sides are on the page (calloutcut.sidesOn), and what's left out of that by the page's
+export function markCut(from, find, end) {
+  const on = (from.on || []).map(find).filter(Boolean), sides = cut.sidesOn(on.length ? ownMatrix(together(on)) : null, end);
+  return { sides, open: !!from.open, hide: from.hide ? cut.toPage(from.hide, sides) : [] };
+}
+// What can be chosen of a callout's two outlines, for the ones it has: {from, to}, each {e, lines, open, hide (by the
+// page's sides), choices, sides}
+export function outlinesOf(g, find) {
+  const c = g.callout, out = {};
+  if (isLeader(g) || (isBracket(g) && c.bracket.go !== "flare")) return out;
+  const st = calloutState(g, find), lines = st.ok ? st.b.lines : [], one = (e, end, open, hide, sides = null) => ({ e, lines, open, hide, sides, choices: cut.choices(e, lines, end, { open, hide }) });
+  if (!isBracket(g) && c.from.mark === "outline" && st.end.k !== "point") { const m = markCut(c.from, find, st.end); out.from = one(geo.grown(st.end, c.from.gap || 0), "from", m.open, m.hide, m.sides); }
+  if (c.to.show !== false) out.to = one(targetEnd(c.to), "to", !!c.to.open, c.to.hide || []);
+  if (isBracket(g) && c.to.show !== false && bracesOf(g, find).at.to) Object.assign(out.to, { lines: [], choices: cut.choices(out.to.e, [], "to", out.to) });
+  return out;
+}
 // The mark on the source, by itself: [[part, type, place, look, whether it's on top of the lines]]
-export function markOf(from, end, b, line) {
+export function markOf(from, end, b, line, left = {}, look = line) {
   const e = geo.grown(end, from.gap || 0), point = end.k === "point", flat = { rot: 0, flip_h: false, flip_v: false };
   const circle = (r) => ({ geom: "ellipse", ...flat, frame: [end.c[0] - r, end.c[1] - r, 2 * r, 2 * r].map(round) });
   if (point) {
@@ -339,7 +367,8 @@ export function markOf(from, end, b, line) {
     return from.mark === "ring" ? [["mark", "shape", circle(RING), onShape(line)]] : [];
   }
   if (from.mark === "outline") {
-    return [["mark", "shape", frameShape({ frame: geo.frameOf(e).map(round), rot: round(e.rot || 0), r: e.r || 0, shape: e.k === "oval" ? "oval" : "box" }), onShape(line)]];
+    const whole = frameShape({ frame: geo.frameOf(e).map(round), rot: round(e.rot || 0), r: e.r || 0, shape: e.k === "oval" ? "oval" : "box" }), shape = cutShape(whole, e, b.ok && !b.shape ? b.lines || [] : [], "from", left, look);
+    return shape ? [["mark", "shape", shape, onShape(line)]] : [];
   }
   if ((from.mark !== "bracket" && from.mark !== "ticks") || !b.ok) return [];
   // A bracket along the side that faces the frame, its ends turned back over the source; or just the ends
@@ -521,8 +550,11 @@ function draw(g, find, beside, words) {
   const part = (name, type, place, look) => {
     let it = parts.get(name);
     if (it?.type !== type) it = { id: it?.id || `${g.id}-${name}`, type, part: name, name: NAMES[name], ...clone(kept[name] || look) };
-    for (const k of ["adj", "rounding", "curve", "round_joins"]) if (place[k] === undefined) delete it[k];
+    for (const k of ["adj", "rounding", "curve", "round_joins", "path"]) if (place[k] === undefined) delete it[k];
     used.set(name, Object.assign(it, type === "shape" ? { stroke: it.stroke || null, fill: it.fill || null } : { arrow_start: it.arrow_start || null, arrow_end: it.arrow_end || null }, place));
+    // (an outline with parts left out is a line, with its second colour on both sides of that)
+    if (name === "frame" || (name === "mark" && type === "shape")) Object.assign(it, place.path ? onLine({ outline: it.outline }) : onShape({ outline: it.outline }));
+    if (!it.outline) delete it.outline;
     return it;
   };
   const flat = { geom: "custom", rot: 0, flip_h: false, flip_v: false };
@@ -539,9 +571,10 @@ function draw(g, find, beside, words) {
   if (to.show !== false && to.fill) part("fill", "shape", { ...frameShape(to), stroke: null }, { fill: { color: "#ffffff", opacity: 1 } });
   const joined = [], over = [], under = [];
   if (opened) {
-    joined.push(part("open", "shape", { ...flat, ...asPath(geo.openPath(drawn, t)), ...(radius ? { round_joins: radius } : {}) }, line));
+    joined.push(part("open", "shape", { ...flat, ...asPath(to.hide?.length ? cut.openWays(drawn, t, cut.drawn(t, b.lines, "to", { open: true, hide: to.hide }) || []) : geo.openPath(drawn, t)), ...(radius ? { round_joins: radius } : {}) }, line));
   } else {
-    if (to.show !== false) joined.push(part("frame", "shape", frameShape(to), onShape(line)));
+    const shape = to.show === false ? null : cutShape(frameShape(to), targetEnd(to), b.ok && !braces?.at.to ? b.lines : [], "to", { open: false, hide: to.hide }, frameLook || line);
+    if (shape) joined.push(part("frame", "shape", shape, onShape(line)));
     for (const k of b.ok ? (b.one ? [0] : [0, 1]) : []) {
       joined.push(part(`line${k + 1}`, "line", { points: ways[k].points.map((p) => p.map(round)), ...(ways[k].curve ? { curve: ways[k].curve } : {}) }, onLine(line)));
     }
@@ -549,7 +582,7 @@ function draw(g, find, beside, words) {
   // (an outline with a line unlike the frame's isn't fused with it: one outline has one look)
   const edge = joined.find((it) => it.type === "shape");
   if (braces) for (const it of braces.draw(part, line)) (alike(onLine(lineLook(it)), onLine(lineLook(edge || line))) ? joined : under).unshift(it);
-  for (const [name, type, place, look, top] of braces ? [] : markOf(from, seen, b, line)) {
+  for (const [name, type, place, look, top] of braces ? [] : markOf(from, seen, b, line, markCut(from, find, seen), parts.get("mark") || kept.mark || line)) {
     const it = part(name, type, place, look), other = type === "shape" && edge && !top && !alike(onLine(lineLook(it)), onLine(lineLook(edge)));
     (top ? over : other ? under : joined).push(it);
   }
@@ -629,7 +662,7 @@ export function lookOf(g) {
   if (open) parts.line1 = parts.line2 = looks(open);
   const even = to.margin.every((v) => near(v, to.margin[0], 0.05));
   const look = {
-    from: { mark: from.mark || "none", ...(from.legs ? { legs: from.legs } : {}), ...(from.gap ? { gap: from.gap } : {}) },
+    from: { mark: from.mark || "none", ...(from.legs ? { legs: from.legs } : {}), ...(from.gap ? { gap: from.gap } : {}), ...(from.open ? { open: true } : {}) },
     to: { r: to.r || 0, margin: even ? to.margin[0] : MARGIN, ...(to.show === false ? { show: false } : {}), ...(to.open ? { open: true } : {}), ...(to.fill ? { fill: true } : {}), ...(to.shape ? { shape: to.shape } : {}), ...(to.like ? { like: true } : {}) },
     lines: { shape: lines.shape || "straight", run: lines.run || "near", ...Object.fromEntries(["bend", "opening"].filter((k) => Number.isFinite(lines[k])).map((k) => [k, lines[k]])) },
     area: { ...(area.show === false ? { show: false } : {}), ...(area.turn ? { turn: area.turn } : {}) },
@@ -681,9 +714,9 @@ export function wearLook(g, look) {
     return;
   }
   const c = g.callout, l = clone(look), { margin, show, ...to } = l.to;   // eslint-disable-line no-unused-vars
-  c.from = { on: c.from.on, at: c.from.at, ...(c.from.shape ? { shape: c.from.shape } : {}), ...(c.from.seen ? { seen: c.from.seen } : {}), ...l.from };
+  c.from = { on: c.from.on, at: c.from.at, ...(c.from.shape ? { shape: c.from.shape } : {}), ...(c.from.seen ? { seen: c.from.seen } : {}), ...(c.from.hide ? { hide: c.from.hide } : {}), ...l.from };
   if (!marksFor(sourceEnd(c.from, () => null).end).includes(c.from.mark)) c.from.mark = "none";
-  c.to = { ...Object.fromEntries(["on", "margin", "frame", "rot", "hand", "show", "copy"].filter((k) => c.to[k] !== undefined).map((k) => [k, c.to[k]])), ...to };
+  c.to = { ...Object.fromEntries(["on", "margin", "frame", "rot", "hand", "show", "copy", "hide"].filter((k) => c.to[k] !== undefined).map((k) => [k, c.to[k]])), ...to };
   if (c.to.show !== false && !c.to.hand) c.to.margin = Array(4).fill(margin ?? MARGIN);
   c.lines = { ...l.lines, ...Object.fromEntries(["leave", "land"].filter((k) => c.lines[k]).map((k) => [k, c.lines[k]])) };
   c.area = l.area;

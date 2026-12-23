@@ -1,9 +1,10 @@
 // The Callout panel (Properties, under the tabs): everything a selected callout has, or the one being
 // edited inside. Its changes go through app.editCallout, which marks the key as the one to draw from.
-import { FADE, KINDS, LEGS, LINE, calloutState, copyable, isBracket, isLeader, isZoom, marksFor, mayCopy, partOf } from "./callout.js";
+import { FADE, KINDS, LEGS, LINE, calloutState, copyable, isBracket, isLeader, isZoom, marksFor, mayCopy, outlinesOf, partOf } from "./callout.js";
 import * as geo from "./calloutgeom.js";
 import { DEPTH, GAP, SHAPES } from "./calloutbrace.js";
 import { isWide, tipShare } from "./calloutbracket.js";
+import { SIDE_NAMES, cutName } from "./calloutcut.js";
 import { ANGLES, BOW } from "./calloutlead.js";
 import { mayTakeIn } from "./calloutleader.js";
 import { isArea } from "./callouttool.js";
@@ -11,6 +12,7 @@ import { areaName } from "./calloutzoom.js";
 import { ROUND_MAX, ROUND_START } from "./fuse.js";
 import { DASHES, HEADS, SIZES, button, checkField, colorField, inspector, numField, pictureField, row, section, selectField, tip } from "./inspector.js";
 import { bracePicture, capPicture, dashPicture, fillPicture, framePicture, flarePicture, headPicture, joinPicture, leaderPicture, zoomKindPicture, zoomShapePicture } from "./pictures.js";
+import { canvas } from "./canvas.js";
 import { store } from "./store.js";
 import { linked } from "./swatches.js";
 import { clone, fmt, h, itemLabel, luminance, parseHex } from "./util.js";
@@ -106,6 +108,10 @@ function from(app, g, { end, missing }, edit) {
       m.outline = l.outline ? { ...clone(l.outline), type: "both_filled" } : null;
     })), "Mark has its own line", "Off: the outline round where it starts has the same line as the lines"));
     if (own) kids.push(...lineFields(g, [mark], "Mark", edit));
+  }
+  if (f.mark === "outline" && !one1) {
+    kids.push(tip(checkField("Open between the lines", !!f.open, (v) => edit(v ? "Open the mark" : "Close the mark", (k) => { if (v) k.from.open = true; else delete k.from.open; })),
+      "Open between the lines", "The part of the outline between the two lines is left out, so it opens into them"), ...sidesField(app, g, "from"));
   }
   if (one1) { kids.push(stackField(app, g)); return part("Points at", ...kids.filter(Boolean)); }
   if (stacked) kids.push(stacked);
@@ -233,6 +239,24 @@ function lineWay(g, { ok, b }, edit) {
   return kids;
 }
 
+// Which sides of an outline are drawn: end "from", the one round what it starts from, or "to", its frame
+function sidesField(app, g, end) {
+  const o = outlinesOf(g, (id) => store.item(id))[end];
+  if (!o) return [];
+  const { e, choices, hide } = o, name = (i) => cutName(e, [2 * i + 1, 0, 1]), sides = [0, 1, 2, 3].filter((i) => choices.some((c) => c.cut?.[0] === 2 * i + 1)).sort((i, j) => SIDE_NAMES.indexOf(name(i)) - SIDE_NAMES.indexOf(name(j)));
+  const buttons = sides.map((i) => {
+    const mine = choices.filter((c) => c.cut?.[0] === 2 * i + 1), on = mine.some((c) => !c.off), some = on && mine.some((c) => c.off);
+    const b = button(name(i), () => app.calloutCutSide(end, i, on && !some), name(i));
+    b.classList.add("toggle");
+    b.setAttribute("aria-pressed", some ? "mixed" : on ? "true" : "false");
+    return tip(b, name(i), some ? "Part of this side is left out: click to draw all of it" : on ? "This side is drawn: click to leave it out" : "This side is left out: click to draw it");
+  });
+  const picking = canvas.cutting?.id === g.id, some = hide.length > 0 || o.open;
+  return [h("div", { class: "field callout-sides", role: "group", "aria-label": end === "to" ? "Frame’s sides drawn" : "Mark’s sides drawn" }, h("span", { class: "label" }, "Sides drawn"), h("div", { class: "button-row" }, ...buttons)),
+    h("div", { class: "button-row" }, tip(button(picking ? "Done choosing" : "Choose on the page", () => app.calloutCut(), "Choose on the page"), "Choose on the page", "Click any part of the frame, or of the outline round what it starts from, to leave it out or draw it again: a side, a corner, or as far as where a line lands. Round handles at the ends of a part move them. Escape ends it"),
+      some ? tip(button("Show all lines", () => app.calloutAllLines(end), "Show all lines"), "Show all lines", "Draws the whole outline again") : null)];
+}
+
 function frame(app, g, edit) {
   const { kind, from: f, to } = g.callout, zoom = isZoom(kind), on = to.on.filter((id) => store.item(id)), u = app.panelUnits(), shown = to.show !== false, follows = on.length > 0 && !to.hand, kids = [];
   const n = on.length;
@@ -261,7 +285,7 @@ function frame(app, g, edit) {
     })), "Shape", zoom ? "The frame’s shape: the area’s own, or a rectangle or an ellipse whatever that is" : "A rectangle or an ellipse round the panels"));
   if (!shown) return part("Frame", ...kids);
   kids.push(tip(checkField("Open between the lines", !!to.open, (v) => edit(v ? "Open the frame" : "Close the frame", (k) => { if (v) k.to.open = true; else delete k.to.open; })),
-    "Open between the lines", "The side the lines land on is left out between them, so the frame opens into the flare"));
+    "Open between the lines", "The side the lines land on is left out between them, so the frame opens into the flare"), ...sidesField(app, g, "to"));
   const fill = to.fill ? partOf(g, "fill", store.items())?.fill : null;
   kids.push(tip(checkField("Fill", !!to.fill, (v) => edit(v ? "Fill the frame" : "No fill in the frame", (k) => { if (v) k.to.fill = true; else delete k.to.fill; })),
     "Fill", "A colour behind the framed panels. It goes under them, whatever the callout is over"));

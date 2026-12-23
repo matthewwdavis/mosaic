@@ -280,6 +280,27 @@ function ring(e) {
     },
   };
 }
+// Places by stretches, eight of them clockwise: 2i is corner i's curve and 2i + 1 side i (an oval's sides are quarters,
+// round the middles of its top, right, bottom and left, with nothing for corners). How long one is, the place a
+// share of the way along it, and how far round (0 to 8) a place is; after: past a corner that has no curve
+export const stretchLong = (e, k) => (e.k === "point" ? 0 : e.k === "oval" ? (k % 2 ? (Math.PI * (e.w + e.h)) / 8 : 0) : k % 2 ? Math.max(((k - 1) / 2 % 2 ? e.h : e.w) - 2 * e.r, 0) : (e.r * Math.PI) / 2);
+export function onStretch(e, k, f) {
+  const i = Math.floor(k / 2), u = across(e), v = down(e), ps = pieces(e);
+  if (e.k === "oval") { const w = at((i + (k % 2 ? f : 0)) * (TAU / 4) - (3 * TAU) / 8); return spot(ps[0], add(add(e.c, u, (w[0] * e.w) / 2), v, (w[1] * e.h) / 2)); }
+  if (!(k % 2)) { const w = at(Math.PI + ((i + f) * Math.PI) / 2); return spot(ps[i], add(add(ps[i].c, u, w[0] * e.r), v, w[1] * e.r)); }
+  const n = normal(e, i), dir = normal(e, (i + 1) % 4), all = i % 2 ? e.h : e.w, along = e.r + f * Math.max(all - 2 * e.r, 0);
+  return { p: add(add(add(e.c, n, (i % 2 ? e.w : e.h) / 2), dir, -all / 2), dir, along), i, edge: i, along, n };
+}
+export function roundTo(e, q, after = false) {
+  if (e.k === "oval") { const x = ((((inOval(e, q.p) + (3 * TAU) / 8) % TAU) + TAU) % TAU) / (TAU / 4), i = Math.min(Math.floor(x), 3); return 2 * i + 1 + (x - i); }
+  if (q.edge !== undefined) {
+    const all = (q.edge % 2 ? e.h : e.w) - 2 * e.r;
+    return 2 * q.edge + 1 + (all > EPS ? clamp((q.along - e.r) / all, 0, 1) : 0);
+  }
+  if (q.sharp || !(e.r > 0)) return 2 * q.i + (after ? 1 : 0);
+  const d = sub(q.p, pieces(e)[q.i].c);
+  return 2 * q.i + clamp(wrap(Math.atan2(dot(d, down(e)), dot(d, across(e))) - (Math.PI + (q.i * Math.PI) / 2)), 0, Math.PI / 2) / (Math.PI / 2);
+}
 // Where an outline, walked from a place on it, first goes into another end; where it only just touches that,
 // where it's nearest
 function goesIn(e, from, other, clockwise) {
@@ -394,7 +415,7 @@ export function bendAt(s, t, lines, k, p, was = null, one = false) {
 }
 
 // A way run backwards, from its end back to p
-function back(p, way) {
+export function back(p, way) {
   const pts = [p, ...way.map((c) => c.slice(-2))], out = [];
   for (let i = way.length - 1; i >= 0; i--) {
     const c = way[i];
