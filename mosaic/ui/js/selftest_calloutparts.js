@@ -354,6 +354,8 @@ async function calloutRandomRun(app, t, { seed, steps, out, picture }) {
     fill: () => edit("Fill", (k) => { if (k.to.fill) delete k.to.fill; else k.to.fill = true; }),
     area: () => edit("Area", (k) => { if (k.area.show === false) delete k.area.show; else k.area.show = false; }),
     from: () => { if (pick() && !["leader", "bracket"].includes(now().callout.kind)) app.calloutFrom(any(["all", "point", "box", "oval"])); },
+    linesOff: () => edit("Lines off", (k) => { if (k.lines.show === false) delete k.lines.show; else k.lines.show = false; }),
+    wide: () => { if (pick() && now().callout.to.copy && !now().callout.to.on.length) app.calloutWide(between(10, 200)); },
     copyIn: () => { if (pick()) app.calloutCopy(yes()); },
     swap: () => { if (pick() && !["leader", "bracket"].includes(now().callout.kind)) app.swapCallout(); },
     stack: () => { if (pick() && app.calloutOver(now()) !== null) app.calloutStack(yes()); },

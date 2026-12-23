@@ -16,7 +16,7 @@ import {
   allLines, allRegions, idsWithin, noteFollowers, shiftItem, turnable, turnedFrame, withRegionLines,
 } from "./canvas.js";
 import { calloutActions, newBracketTo } from "./calloutapp.js";
-import { followCallouts, isCallout } from "./callout.js";
+import { followCallouts, isCallout, partOf } from "./callout.js";
 import { contextMenu } from "./contextmenu.js";
 import { ROUND_MAX, ROUND_START, areasWith, fusePlace, fuseSwitch, fusedIn, roundOf } from "./fuse.js";
 import { gridFor } from "./gridlayout.js";
@@ -1757,7 +1757,9 @@ const app = {
   // on the picture clicked next (canvas.startScaleBar)
   scaleBarTool(picId = null) {
     const sel = store.selected(), bar = sel.find((it) => it.type === "scalebar");
-    const pic = (picId && store.item(picId)) || sel.find((it) => it.type === "picture") || (bar && store.item(bar.picture));
+    const g = sel.length === 1 && isCallout(sel[0]) ? sel[0] : null, copy = !picId && g && partOf(g, "copy");
+    if (copy) store.enterGroup(g.id);   // (a callout's enlarged copy: the bar goes in the callout with it)
+    const pic = (picId && store.item(picId)) || copy || sel.find((it) => it.type === "picture") || (bar && store.item(bar.picture));
     canvas.startScaleBar(pic?.type === "picture" ? pic.id : null);
   },
   // A bar drawn from a to b on a picture (canvas.onScaleBar): with a scale, a bar as drawn (round
@@ -1831,7 +1833,9 @@ const app = {
   },
   // Zoom insets (zoom.js): a box on a picture, the area enlarged beside it, and two lines between
   // them, all in one colour (Okabe-Ito's orange shows on dark images and white pages alike). The
-  // box is a rectangle, a rounded rectangle, an ellipse or a circle, and the inset takes its shape
+  // box is a rectangle, a rounded rectangle, an ellipse or a circle, and the inset takes its shape.
+  // Nothing in the window makes one any more (a zoom callout does what they did): this is how the
+  // self-tests get the ones older figures have
   addZoomInset(picId, rect, shape = "rect") {
     const pic = store.item(picId);
     if (!pic) return;
@@ -3429,14 +3433,6 @@ app.commands = {
   }, null, null, "Crop"),
   cropToDrawnShape: cmd("Crop to shape drawn over it: select a picture and a shape on top of it", () => cropToDrawnShape(),
     null, null, "Crop to drawn shape"),
-  zoomInset: cmd("Zoom inset: drag a box on a picture to show that area enlarged beside it", () => canvas.startZoom(), null, null,
-    "Zoom inset"),
-  zoomInsetRound: cmd("Zoom inset, rounded rectangle: drag a box with rounded corners on a picture to show that area enlarged",
-    () => canvas.startZoom("round"), null, null, "Rounded rectangle"),
-  zoomInsetEllipse: cmd("Zoom inset, ellipse: drag an ellipse on a picture to show that area enlarged beside it",
-    () => canvas.startZoom("ellipse"), null, null, "Ellipse"),
-  zoomInsetCircle: cmd("Zoom inset, circle: drag a circle on a picture to show that area enlarged beside it",
-    () => canvas.startZoom("circle"), null, null, "Circle"),
   toolCallout: cmd("Callout: drag from what it starts from to what it frames, for lines that flare out to a frame", () => canvas.startCallout(),
     "C", (e) => plain(e) && !e.shiftKey && e.key.toLowerCase() === "c", "Callout"),
   toolLeader: cmd("Leader line: drag from what it points at to where its label goes, then type the label", () => canvas.startCallout("leader"),
@@ -3451,6 +3447,14 @@ app.commands = {
     null, null, "Zoom ellipse and lines"),
   toolCalloutOval: cmd("Zoom callout from a circle: drag one round an area of a picture, then click where its frame goes, or a panel to frame", () => canvas.startCallout("circle"),
     null, null, "Zoom circle and lines"),
+  toolEnlargeBox: cmd("Zoom with enlarged copy, box: drag a box round an area of a picture to show it enlarged beside it (a zoom inset)", () => canvas.startCallout("rect", null, true),
+    null, null, "Enlarge a box"),
+  toolEnlargeRound: cmd("Zoom with enlarged copy, rounded box: drag one round an area of a picture to show it enlarged beside it (a zoom inset)", () => canvas.startCallout("round", null, true),
+    null, null, "Enlarge a rounded box"),
+  toolEnlargeCircle: cmd("Zoom with enlarged copy, circle: drag one round an area of a picture to show it enlarged beside it (a zoom inset)", () => canvas.startCallout("circle", null, true),
+    null, null, "Enlarge a circle"),
+  toolEnlargeEllipse: cmd("Zoom with enlarged copy, ellipse: drag one round an area of a picture to show it enlarged beside it (a zoom inset)", () => canvas.startCallout("ellipse", null, true),
+    null, null, "Enlarge an ellipse"),
   makeCallout: cmd("Make callout: from the smallest object selected to the others, or from lines and a frame drawn by hand", () => app.makeCallout(),
     null, null, "Make callout"),
   calloutCut: cmd("Leave out lines of a callout: click the parts of its frame, or of the outline round what it starts from", () => app.calloutCut(),
@@ -3978,7 +3982,6 @@ async function start() {
   canvas.onMeasure = (id, a, b) => app.measured(id, a, b);
   canvas.onScaleBar = (id, a, b, mods) => app.drawnScaleBar(id, a, b, mods);
   canvas.onScaleBarCorner = (id) => app.addScaleBar(id);   // (Enter with the tool)
-  canvas.onZoomBox = (id, box, shape) => app.addZoomInset(id, box, shape);
   canvas.onCallout = (ends) => app.addCallout(ends);
   canvas.onCut = (end, choice) => app.calloutCutAt(end, choice);
   canvas.calloutLook = (kind) => app.calloutLook(kind);

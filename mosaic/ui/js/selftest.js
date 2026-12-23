@@ -4168,7 +4168,7 @@ async function groupRotateChecks(app, out = null) {
   app.setPictureScale(pic.id, 0.5, "µm", "typed");
   app.addScaleBar(pic.id);
   await settle();
-  canvas.onZoomBox?.(pic.id, [pic.frame[0] + 20, pic.frame[1] + 20, 20, 15], "rect");
+  app.addZoomInset(pic.id, [pic.frame[0] + 20, pic.frame[1] + 20, 20, 15], "rect");
   await settle();
   const everything = its().map((o) => o.id), look = () => its().flatMap(leaves).map((o) => [o.type, +(o.rot || 0).toFixed(3), corner(o)]);
   const sameLook = (a, b) => a.length === b.length && a.every((v, i) => v[0] === b[i][0] && near(v[1], b[i][1], 1e-3) && same(v[2], b[i][2], 0.01));
@@ -6493,8 +6493,8 @@ async function exportProgressChecks(app, out) {
   }
 }
 
-// Zoom inset shapes: the Zoom inset button's ▾ menu offers a rounded rectangle, an ellipse and a
-// circle beside the rectangle a plain click makes; the inset takes its box's shape, and the lines
+// Zoom insets, as figures from before 23 December 2026 have them (nothing in the window makes one now):
+// a rectangle, a rounded rectangle, an ellipse or a circle; the inset takes its box's shape, and the lines
 // run along the outside, touching both; the Zoom shape list changes both, or one alone with Same
 // shape unticked (ticked again, the other takes its shape); a circle's box stays round
 // Scale bars (2026-11-17): measuring a picture again (from the bar's own tab too), with the line and
@@ -7215,23 +7215,13 @@ async function zoomShapeChecks(app) {
       return gap(a, be) < 0.05 && gap(b, ie) < 0.05 && (Math.max(...sides) < 0.02 || Math.min(...sides) > -0.02);
     });
   };
-  const fromMenu = async (label) => {
-    document.querySelector('#rpanel-figure .tool-more[aria-label="Zoom inset shapes"]').click();
-    const items = [...document.querySelectorAll(".context-menu .menu-item")];
-    const shown = items.map((b) => b.textContent.trim()).join(", "), pictured = items.every((b) => b.querySelector(".menu-pic svg"));
-    items.find((b) => b.textContent.trim().endsWith(label))?.click();
-    return { shown, pictured };
-  };
-
-  const menu = await fromMenu("Circle");
-  check(menu.shown === "Rectangle, Rounded rectangle, Ellipse, Circle" && menu.pictured && canvas.tool === "zoom",
-    "Zoom inset's ▾ menu has a rectangle, a rounded rectangle, an ellipse and a circle, each pictured", menu.shown);
-  await drag([px + 40, py + 20], [px + 90, py + 50]);
+  app.addZoomInset(pic.id, [px + 40, py + 20, 50, 50], "circle");
+  await settle();
   made();
   let { box, inset } = parts();
   check(box?.geom === "ellipse" && box.zoom.circle && near(box.frame[2], 50, 1e-6) && near(box.frame[3], 50, 1e-6)
     && inset?.mask?.geom === "ellipse" && near(inset.frame[2], inset.frame[3], 1e-6),
-  "a circle dragged wider than tall stays a circle, and its inset is a circle too", JSON.stringify([box?.frame, box?.zoom, inset?.mask]));
+  "a circle has a round box, and its inset is a circle too", JSON.stringify([box?.frame, box?.zoom, inset?.mask]));
   check(touching(), "the two lines run along the outside of the circles, touching both", JSON.stringify(parts().lines.map((l) => l.points)));
   const insetEl = canvas.els.get(inset.id)?.g;
   await until(() => insetEl?.querySelector(":scope > g[clip-path] > svg"), 3000);   // (the clip comes from the engine)
@@ -7251,12 +7241,12 @@ async function zoomShapeChecks(app) {
   check(near(parts().box.frame[2], 60, 0.01) && near(parts().box.frame[3], 60, 0.01), "and its Width field keeps it round",
     JSON.stringify(parts().box.frame));
 
-  await fromMenu("Rounded rectangle");
-  await drag([px + 100, py + 30], [px + 160, py + 70]);
+  app.addZoomInset(pic.id, [px + 100, py + 30, 60, 40], "round");
+  await settle();
   made();
   ({ box, inset } = parts());
   check(box?.geom === "rect" && near(box.rounding, 0.2, 1e-9) && inset?.mask?.geom === "rect" && near(inset.mask.rounding, 0.2, 1e-9),
-    "a rounded rectangle (dragged from the circle's edge) starts at 20% rounding, its inset rounded the same",
+    "a rounded rectangle starts at 20% rounding, its inset rounded the same",
     JSON.stringify([box?.rounding, inset?.mask]));
   check(touching(), "the lines touch the rounded corners, not the corners of the frames", JSON.stringify(parts().lines.map((l) => l.points)));
 
@@ -10846,13 +10836,27 @@ export async function run(app, params) {
       items.splice(items.findIndex((i) => i.id === sbId), 1);
     }, { select: [] });
 
-    // Zoom insets: a box dragged on a picture; the area enlarged beside it, joined by two lines
+    // An area of a picture enlarged: from Callout's ▾ menu, which the Zoom inset button's place went to
     store.select([pics[0].id]);
-    document.querySelector('#rpanel-figure [data-cmd="zoomInset"]').click();
+    check(!document.querySelector('[data-cmd^="zoomInset"], .tool-more[aria-label="Zoom inset shapes"]') && !Object.entries(app.commands).some(([k, c]) => /^zoomInset/.test(k) || /^Zoom inset/.test(c.title || "")),
+      "there's no Zoom inset button or command");
+    document.querySelector('#rpanel-figure .tool-more[aria-label="More ways to make a callout"]').click();
+    [...document.querySelectorAll(".context-menu .menu-item")].find((b) => b.textContent.trim().startsWith("Zoom with enlarged copy"))?.click();
+    const ways = [...document.querySelectorAll(".context-menu.submenu .menu-item")];
+    check(ways.map((b) => b.textContent.trim()).join() === "Box,Rounded box,Circle,Ellipse" && ways.every((b) => b.querySelector("svg")), "Callout's ▾ menu has Zoom with enlarged copy: a box, a rounded box, a circle or an ellipse, each pictured", ways.map((b) => b.textContent.trim()).join());
+    ways[0]?.click();
     const zp = store.item(pics[0].id).frame, zcrop = store.item(pics[0].id).crop || [0, 0, 0, 0];
     const zBox = [zp[0] + zp[2] * 0.2, zp[1] + zp[3] * 0.3, zp[2] * 0.25, zp[3] * 0.2];
-    check(canvas.tool === "zoom", "Zoom inset waits for a box to be dragged on a picture", canvas.tool);
+    check(canvas.tool === "callout" && canvas.calloutCopy, "Box waits for a box to be dragged on a picture", canvas.tool);
     await drag([zBox[0], zBox[1]], [zBox[0] + zBox[2], zBox[1] + zBox[3]]);
+    const zCall = store.selected()[0], zFrom = zCall?.callout?.from;
+    check(zCall?.callout?.kind === "zoombox" && zFrom.on[0] === pics[0].id && zFrom.at.k === "box" && zCall.callout.to.copy && zCall.items.some((it) => it.part === "copy") && near(zFrom.seen.w / zp[2], 0.25, 0.01) && canvas.tool === "select"
+      && !store.items().some((it) => it.zoom || it.inset), "dragging a box makes a zoom callout that shows it enlarged beside the picture", JSON.stringify(zCall?.callout));
+    store.undo();
+    check(!store.item(zCall?.id), "in one step");
+    // A zoom inset, as older figures have: the area enlarged beside its box, joined by two lines
+    app.addZoomInset(pics[0].id, zBox);
+    await wait(50);
     const zAll = () => store.items();
     const zBoxItem = () => zAll().find((it) => it.zoom?.picture === pics[0].id);
     const zInset = () => zAll().find((it) => it.inset?.box === zBoxItem()?.id);
@@ -10863,7 +10867,7 @@ export async function run(app, params) {
       && near(cropOf()[1], wantCrop(zBoxItem().frame, zp)[1], 1e-6)
       && near(zInset().frame[3] / zInset().frame[2], zBoxItem().frame[3] / zBoxItem().frame[2], 1e-6)
       && zLines().every((l) => l.points.length === 2),
-    "dragging a box makes the box, the area enlarged beside the picture and two lines joining them",
+    "a zoom inset is a box, the area enlarged beside the picture and two lines joining them",
     `${JSON.stringify(cropOf())} ${JSON.stringify(zBoxItem()?.frame)}`);
     // Moving the box shows another area; moving the picture takes the box along
     store.select([zBoxItem().id]);

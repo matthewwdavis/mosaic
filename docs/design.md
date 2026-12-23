@@ -1007,6 +1007,12 @@ pre-export check says so.
   frame at every draw. The frame keeps its width and takes the area's proportions, so the copy is never stretched. An older mosaic
   shows it as the cropped picture it is.
   *A mark with a line unlike the frame's* is drawn beside the fused group, since a fused outline has one look.
+  *In place of the Zoom inset button* (2026-12-23, the author's choice: one way in, Callout's): `startCallout(how, null, true)` needs only
+  the drag on the picture; `enlargeArea` cuts the area to what the picture shows and puts the frame beside it. It's an entry of its own
+  in the menu, not a remembered tick, so the plain zooms always start empty. `lines.show: false` leaves the lines out, though a new
+  callout always starts with them. Enlarged ones keep a look of their own (`callout_looks.zoombox_copy`…), the first
+  orange as insets were, with no fade: that would lie over the rest of the picture. Scale bars follow a second time after the callouts, as one on an enlarged copy depends on it. Insets
+  (zoom.js) are only drawn, edited and converted now; `app.addZoomInset` is there for the self-tests.
   *Zoom insets converted* (`calloutFromInset`): the box, lines and inset become the callout's parts with their ids, so what's
   attached to them stays attached. Nothing is converted without being asked, and the inset code is untouched.
   *Leader lines* (kind `leader`; the author's choices: a white curved arrow with a black outline first, then like the last) have one

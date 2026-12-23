@@ -523,7 +523,9 @@ export async function run(app, params) {
     const f = fr(c);
     store.update("Narrower", (doc) => { const it = doc.pages[0].items.find((i) => i.id === c); it.frame[2] *= 0.6; it.frame[3] *= 0.6; });
     const g = fr(c);
-    app.addZoomInset(c, [g[0] + g[2] * 0.42, g[1] + g[3] * 0.25, g[2] * 0.2, g[3] * 0.45]);
+    app.prefs.callout_looks = {};
+    app.addCallout({ kind: "zoombox", from: { on: [c], at: { k: "box", b: [0.42, 0.25, 0.62, 0.7] } }, to: { frame: [g[0] + g[2] + 12, g[1], g[2] * 0.6, g[3] * 1.35] }, copy: true });
+    app.prefs.callout_looks = {};
     await settle();
     void f;
     return finish();
@@ -532,8 +534,10 @@ export async function run(app, params) {
     // The dose-response plot's steep part circled and shown enlarged in a round inset, zoomed in
     store.update("Narrower", (doc) => { const it = doc.pages[0].items.find((i) => i.id === c); it.frame[2] *= 0.6; it.frame[3] *= 0.6; });
     const g = fr(c), d = g[3] * 0.38;
-    app.addZoomInset(c, [g[0] + g[2] * 0.56 - d / 2, g[1] + g[3] * 0.45 - d / 2, d, d], "circle");
-    const inset = store.selected()[0].frame;
+    app.prefs.callout_looks = {};
+    app.addCallout({ kind: "zoomcircle", from: { on: [c], at: { k: "oval", b: [0.56 - d / 2 / g[2], 0.45 - d / 2 / g[3], 0.56 + d / 2 / g[2], 0.45 + d / 2 / g[3]] } }, to: { frame: [g[0] + g[2] + 12, g[1], d * 3, d * 3] }, copy: true });
+    app.prefs.callout_looks = {};
+    const inset = store.selected()[0].callout.to.frame;
     store.select([]);
     centreOn((g[0] + inset[0] + inset[2]) / 2, (Math.min(g[1], inset[1]) + Math.max(g[1] + g[3], inset[1] + inset[3])) / 2, 1.6);
     await settle();

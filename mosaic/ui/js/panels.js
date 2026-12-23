@@ -23,8 +23,7 @@ import { listDrag } from "./listdrag.js";
 import { updates } from "./updates.js";
 import { spelling } from "./spelling.js";
 import { intoPlace, locate, moveItems, moveToPage, slotPlaces, treeRows } from "./layers.js";
-import { bracePicture, flarePicture, leaderPicture, zoomKindPicture, zoomShapePicture } from "./pictures.js";
-import { ZOOM_SHAPES } from "./zoom.js";
+import { bracePicture, flarePicture, leaderPicture, zoomKindPicture } from "./pictures.js";
 import { cropMenu } from "./crop.js";
 import { textRibbon } from "./textribbon.js";
 import { fontChoices } from "./textformat.js";
@@ -118,7 +117,7 @@ const ICONS = {
   again: "M17 2l4 4-4 4M3 11V9a3 3 0 013-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 01-3 3H3",
   sameWidth: "M5 6h14M5 4v4M19 4v4M5 15h14M5 13v4M19 13v4", sameHeight: "M6 5v14M4 5h4M4 19h4M15 5v14M13 5h4M13 19h4",
   scalebar: "M4 16h16v3H4zM7 9h10", measure: "M3 17L17 3l4 4L7 21zM7 13l2 2M10 10l2 2M13 7l2 2",
-  callout: "M3 12L11 5M3 12L11 19M11 5h10v14H11z", zoomInset: "M3 4h8v6H3zM13 9h8v11h-8zM11 4l2 5M11 10l2 10", crop: "M7 2v15h15M2 7h15v15",
+  callout: "M3 12L11 5M3 12L11 19M11 5h10v14H11z", crop: "M7 2v15h15M2 7h15v15",
   sigBracket: "M4 20v-6h16v6M10 9l2-4 2 4M8 7h8", stackBrackets: "M7 20v-3h10v3M4 13v-3h16v3M9 6h6",
   unite: "M4 4h10v6h6v10H10v-6H4z", minusFront: "M4 4h10v6h-4v4H4zM12 12h8v8h-8z",
   intersect: "M4 4h10v10H4zM10 10h10v10H10zM10 10h4v4h-4zM11 12h2M12 11v2", exclude: "M4 4h10v6h-4v4H4zM14 10h6v10H10v-6h4z",
@@ -448,17 +447,6 @@ export const panels = {
     (this.zoomBoxes ||= []).push(box);
     return box.el;
   },
-  // Zoom inset (Figure tab): a click drags a rectangle, and ▾ beside it offers every shape
-  zoomInsetButton() {
-    const more = h("button", { type: "button", class: "tool tool-more", title: "Zoom inset shapes", "aria-label": "Zoom inset shapes",
-      "aria-haspopup": "menu", tabindex: -1 }, "▾");
-    more.addEventListener("click", () => {
-      const r = more.getBoundingClientRect();
-      contextMenu.show(ZOOM_SHAPES.map(([cmd, shape, label]) => ({ label, picture: zoomShapePicture(shape), run: () => this.app.run(cmd) })),
-        r.left, r.bottom + 2, more, { label: "Zoom inset shapes" });
-    });
-    return h("div", { class: "tool-split" }, this.toolButton("zoomInset", "zoomInset"), more);
-  },
   // Callout (Figure tab): the tool; ▾ beside it offers its other starts, and Make callout from what's selected
   calloutButton() {
     const more = h("button", { type: "button", class: "tool tool-more", title: "More ways to make a callout", "aria-label": "More ways to make a callout",
@@ -467,6 +455,8 @@ export const panels = {
       const r = more.getBoundingClientRect(), sel = store.selected();
       contextMenu.show([{ label: "Flaring lines to a frame", keys: "C", picture: flarePicture(), run: () => this.app.run("toolCallout") }, { label: "Leader line to a label", keys: isMac ? "⇧C" : "Shift+C", picture: leaderPicture(), run: () => this.app.run("toolLeader") },
         { label: "Bracket or brace", picture: bracePicture("brace"), run: () => this.app.run("toolCalloutBracket") }, "-",
+        { label: "Zoom with enlarged copy", picture: zoomKindPicture("rect", true), items: [["Box", "rect", "toolEnlargeBox"], ["Rounded box", "round", "toolEnlargeRound"], ["Circle", "circle", "toolEnlargeCircle"], ["Ellipse", "ellipse", "toolEnlargeEllipse"]]
+          .map(([label, how, name]) => ({ label, picture: zoomKindPicture(how, true), run: () => this.app.run(name) })) },
         { label: "Zoom box and lines", picture: zoomKindPicture("rect"), run: () => this.app.run("toolCalloutBox") },
         { label: "Zoom rounded box and lines", picture: zoomKindPicture("round"), run: () => this.app.run("toolCalloutRound") },
         { label: "Zoom circle and lines", picture: zoomKindPicture("circle"), run: () => this.app.run("toolCalloutOval") },
@@ -802,7 +792,6 @@ export const panels = {
       ["figure", "Figure", [
         group("Picture", this.cropButton()),
         group("Scale", t("addScaleBar", "scalebar"), t("measureScale", "measure")),
-        group("Zoom", this.zoomInsetButton()),
         group("Callout", this.calloutButton()),
         group("Significance", t("toolSigBracket", "sigBracket"), t("stackBrackets", "stackBrackets")),
         group("Symbols", t("makeSymbol", "symbol"), t("symbols", "symbols")),

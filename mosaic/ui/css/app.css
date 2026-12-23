@@ -80,7 +80,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   min-width: calc(2.65 * var(--fit)); min-height: 2.9rem; padding: 0.25rem calc(0.22 * var(--fit)); border: 1px solid transparent;
   border-radius: 0.4rem; background: transparent; cursor: pointer; }
 .tool:hover { background: var(--hover); }
-.tool-split { display: flex; align-items: stretch; }   /* a button with ▾ beside it for its choices (Zoom inset) */
+.tool-split { display: flex; align-items: stretch; }   /* a button with ▾ beside it for its choices (Callout, Crop) */
 .tool-split .tool:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .tool.tool-more { min-width: 0; padding: 0.25rem 0.12rem; color: var(--muted); font-size: 0.75rem;
   border-top-left-radius: 0; border-bottom-left-radius: 0; }

@@ -7,7 +7,8 @@
 // it goes round it; on a bracket or a line, straight to that; on an empty frame, it takes the frame's place; on the empty page, it gets a frame there.
 // The tool's other ways to start are the zooms (calloutzoom.js): the first drag marks an area of a picture, with
 // a box or a circle. Then an empty frame of the same shape goes where a click is, or where a drag draws it; a
-// click on a panel frames that instead. Enter puts the frame beside the picture. The leader goes from a place (a press
+// click on a panel frames that instead. Enter puts the frame beside the picture. Asked to show the area
+// enlarged (copy), the drag is all there is to do: the frame goes beside the picture with the area in it. The leader goes from a place (a press
 // on a picture or a line is that place on it, on anything else the whole of it) to an object, or to the empty page or
 // another place on what it points at, where it gets a label to type in.
 import { store } from "./store.js";
@@ -62,15 +63,17 @@ export function levels(items, path) {
 
 export const calloutTool = {
   // Start the tool. how: "point" (a press on a picture starts from there), "leader", or a zoom's area, which the first
-  // drag marks (AREAS: rect, round, ellipse or circle); from: what it starts from, chosen already
-  startCallout(how = "point", from = null) {
+  // drag marks (AREAS: rect, round, ellipse or circle); from: what it starts from, chosen already; copy: a zoom that
+  // shows its area enlarged
+  startCallout(how = "point", from = null, copy = false) {
     this.setTool("callout");
     this.calloutHow = how;
     this.calloutKind = kindOf(how);
     this.calloutFrom = from;
+    this.calloutCopy = copy;
     this.calloutAim = null;
     this.drawOverlay();
-    announce(how === "bracket" ? "Drag along what the bracket spans, or click an object for a side of it" : how === "leader" ? (from ? "Click where its label goes, or the label it goes to" : "Drag from what the leader points at to where its label goes")
+    announce(copy ? `Drag ${AREAS[how]} on a picture round the area to enlarge` : how === "bracket" ? "Drag along what the bracket spans, or click an object for a side of it" : how === "leader" ? (from ? "Click where its label goes, or the label it goes to" : "Drag from what the leader points at to where its label goes")
       : from ? (isZoom(this.calloutKind) ? "Click where its frame goes, or a panel to frame that; Enter puts it beside the picture" : "Click the panel the callout goes to, or the empty page for a frame there")
       : how === "point" ? "Drag from what the callout starts from to the panel it goes to"
         : `Drag ${AREAS[how]} round the area to show more of`);
@@ -147,6 +150,11 @@ export const calloutTool = {
       this.op = { type: "calloutspan", start: at, press: p, cur: at, targets, keys: e };
       return;
     }
+    if (this.calloutCopy) {   // (the picture there, whatever lies over it)
+      const pic = this.pictureAt(p);
+      if (pic) this.op = { type: "calloutarea", on: pic.id, start: p, cur: p }; else announce("Drag on a picture, round the area to enlarge");
+      return;
+    }
     if (AREAS[this.calloutHow]) {
       const on = this.calloutHit(p);   // (on the empty page, that place on it)
       this.op = { type: "calloutarea", on: on && !isThin(on) ? on.id : null, start: p, cur: p };
@@ -176,6 +184,7 @@ export const calloutTool = {
     if (op.type === "calloutspan") return this.finishSpan(op.moved ? op : { ...op, start: op.press });
     if (op.type === "calloutarea") {
       const from = this.areaDragged(op);
+      if (from && this.calloutCopy) return this.enlargeArea(from);
       return from ? this.startCallout(this.calloutHow, from) : undefined;
     }
     if (op.type === "calloutdraw" && !op.moved) {   // (a click: what it goes to is the next one)
@@ -188,11 +197,23 @@ export const calloutTool = {
     // From an area already marked, a drag on the empty page draws the frame itself
     this.makeCalloutTo(op.from, this.calloutDrawn(op) || this.calloutTarget(op.cur, op.keys, op.from));
   },
-  makeCalloutTo(from, to) {
+  // The area shown enlarged beside its picture: as much of it as shows on that, a circle cut short staying round
+  enlargeArea(from) {
+    const pic = store.item(from.on[0]), [l, t, r, b] = pic.crop || [0, 0, 0, 0], [u0, v0, u1, v1] = from.at.b, m = ownMatrix(pic);
+    const x = [Math.max(u0, l), Math.min(u1, 1 - r)], y = [Math.max(v0, t), Math.min(v1, 1 - b)], [mw, mh] = [Math.hypot(m[0], m[1]), Math.hypot(m[2], m[3])];
+    if ((x[1] - x[0]) * mw < 0.5 || (y[1] - y[0]) * mh < 0.5) return announce("Drag on a picture, round the area to enlarge");
+    if (from.at.k === "oval" && !from.at.ellipse) {
+      const d = Math.min((x[1] - x[0]) * mw, (y[1] - y[0]) * mh);
+      for (const [v, k, cut] of [[x, d / mw, u0 < l], [y, d / mh, v0 < t]]) if (cut) v[0] = v[1] - k; else v[1] = v[0] + k;
+    }
+    from.at.b = [x[0], y[0], x[1], y[1]];
+    this.makeCalloutTo(from, this.calloutBeside(from), true);
+  },
+  makeCalloutTo(from, to, copy = false) {
     const kind = this.calloutKind;
     this.calloutFrom = null;
     this.setTool("select");
-    this.onCallout?.({ from, to, kind });
+    this.onCallout?.({ from, to, kind, copy });
   },
   // The area dragged, on what it's on: a level box or circle on the page, or a turned picture's own way round
   areaDragged(op) {
@@ -302,9 +323,9 @@ export const calloutTool = {
       co("from", ok && !isArea(c.from) ? b.from : end.c);
     } else if (ok) {
       const [l, r] = b.lines, apartBy = Math.hypot(l.from.p[0] - r.from.p[0], l.from.p[1] - r.from.p[1]) * this.k;
-      b.lines.forEach((line, k) => { if (line.bend) co("bend", line.bend, { k }); });
-      if (!b.over) b.lines.forEach((line, k) => co("land", line.to.p, { k }));   // (over each other, their lines go along the outside)
-      if (!b.over && apartBy > 24 && (src.k === "oval" || b.sides.s !== null)) b.lines.forEach((line, k) => co("leave", line.from.p, { k }));
+      b.lines.forEach((line, k) => { if (line.bend && c.lines.show !== false) co("bend", line.bend, { k }); });
+      if (!b.over && c.lines.show !== false) b.lines.forEach((line, k) => co("land", line.to.p, { k }));   // (over each other, their lines go along the outside)
+      if (!b.over && c.lines.show !== false && apartBy > 24 && (src.k === "oval" || b.sides.s !== null)) b.lines.forEach((line, k) => co("leave", line.from.p, { k }));
       co("from", end.k === "point" || end.k === "oval" || isArea(c.from) ? end.c : [(l.from.p[0] + r.from.p[0]) / 2, (l.from.p[1] + r.from.p[1]) / 2]);
     } else co("from", end.c);
     if (isArea(c.from) && !isBracket(g)) {

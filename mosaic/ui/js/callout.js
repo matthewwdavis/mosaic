@@ -553,7 +553,7 @@ function draw(g, find, beside, words) {
     else { delete to.shape; to.r = round(((seen.r || 0) / (Math.min(seen.w, seen.h) || 1)) * Math.min(to.frame[2], to.frame[3])); }
   }
   if (copied) inProportion(to, seen.h / (seen.w || 1));
-  const braces = isBracket(g) ? bracesOf(g, find) : null, s = braces ? braces.s : marked(from, seen), t = braces ? braces.t : targetEnd(to), wantOpen = to.show !== false && !!to.open && !braces?.at.to;
+  const braces = isBracket(g) ? bracesOf(g, find) : null, s = braces ? braces.s : marked(from, seen), t = braces ? braces.t : targetEnd(to), bare = c.lines.show === false, wantOpen = to.show !== false && !!to.open && !bare && !braces?.at.to;
   const b = braces ? braces.b : geo.between(s, t, c.lines, { open: wantOpen, was: c.side, over: isZoom(c.kind) }), opened = wantOpen && b.ok;
   if (b.ok && b.sides.t !== null) c.side = b.sides.t;
   if (to.rot) g.rot = to.rot; else delete g.rot;
@@ -598,7 +598,7 @@ function draw(g, find, beside, words) {
   } else {
     const lines = b.ok && !braces?.at.to ? b.lines : [], shape = to.show === false ? null : tabs?.ways.length ? { ...free, rot: to.rot || 0, ...onOne(withTabs(to, rim, tabs.ways, { lines, look: edgeLook }), frameShape(to)) } : cutShape(frameShape(to), rim, lines, "to", { open: false, hide: to.hide }, edgeLook);
     if (shape) joined.push(part("frame", "shape", shape, onShape(line)));
-    for (const k of b.ok ? (b.one ? [0] : [0, 1]) : []) {
+    for (const k of b.ok && !bare ? (b.one ? [0] : [0, 1]) : []) {
       joined.push(part(`line${k + 1}`, "line", { points: ways[k].points.map((p) => p.map(round)), ...(ways[k].curve ? { curve: ways[k].curve } : {}) }, onLine(line)));
     }
   }
@@ -685,7 +685,7 @@ export function calloutState(g, find) {
   if (isLeader(g)) return leaderState(g, find);
   if (isBracket(g)) return bracketState(g, find);
   const { kind, from, to, lines, side } = g.callout, src = sourceEnd(from, find);
-  const s = marked(from, src.end), t = targetEnd(to), b = geo.between(s, t, lines, { open: to.show !== false && !!to.open, was: side, over: isZoom(kind) });
+  const s = marked(from, src.end), t = targetEnd(to), b = geo.between(s, t, lines, { open: to.show !== false && !!to.open && lines.show !== false, was: side, over: isZoom(kind) });
   return { ok: b.ok, missing: !!src.missing, s, t, b, end: src.end };
 }
 
@@ -703,7 +703,7 @@ export function lookOf(g) {
   const look = {
     from: { mark: from.mark || "none", ...(from.legs ? { legs: from.legs } : {}), ...(from.gap ? { gap: from.gap } : {}), ...(from.open ? { open: true } : {}) },
     to: { r: to.r || 0, margin: even ? to.margin[0] : MARGIN, ...(to.show === false ? { show: false } : {}), ...(to.open ? { open: true } : {}), ...(to.fill ? { fill: true } : {}), ...(to.shape ? { shape: to.shape } : {}), ...(to.like ? { like: true } : {}) },
-    lines: { shape: lines.shape || "straight", run: lines.run || "near", ...Object.fromEntries(["bend", "opening"].filter((k) => Number.isFinite(lines[k])).map((k) => [k, lines[k]])) },
+    lines: { shape: lines.shape || "straight", run: lines.run || "near", ...(lines.show === false ? { show: false } : {}), ...Object.fromEntries(["bend", "opening"].filter((k) => Number.isFinite(lines[k])).map((k) => [k, lines[k]])) },
     area: { ...(area.show === false ? { show: false } : {}), ...(area.turn ? { turn: area.turn } : {}) },
     parts, join: { fuse: join ? !!join.fuse : (kept.join?.fuse ?? true), ...(radius ? { fuse_round: radius } : {}) },
   };
@@ -773,6 +773,9 @@ const LEAD = { kind: "leader", from: { mark: "none" }, to: {}, lines: { shape: "
 // The first bracket: a plain line, nothing from its tip
 const SPAN = { kind: "bracket", bracket: { shape: "square", go: "none" }, from: { mark: "none" }, to: { r: RADIUS, margin: MARGIN }, lines: { shape: "straight", run: "near" }, area: {}, parts: {}, join: { fuse: true } };
 export const plainLook = (kind) => (isBracket(kind) ? clone(SPAN) : isLeader(kind) ? clone(LEAD) : isZoom(kind) ? { ...clone(PLAIN), from: { mark: "outline" }, to: { ...PLAIN.to, like: true } } : clone(PLAIN));
+// The first one that shows its area enlarged: in Okabe-Ito's orange, which shows on dark images and white pages alike,
+// and with nothing between the lines, as that's over the rest of the picture
+export const enlargedLook = (kind) => ({ ...plainLook(kind), area: { show: false }, parts: { line1: { stroke: { ...LINE, color: "#e69f00" } } } });
 // Whether a panel is round, so a frame round it is
 export const isRound = (it) => it?.type !== "group" && endOf(it).k === "oval";
 // The marks an end can have
@@ -798,6 +801,7 @@ export function newCallout({ from, to, kind = "flare" }, look = plainLook(kind))
   }
   const l = { ...plainLook(kind), ...clone(look), ...(to.bare ? { to: BARE } : {}) }, point = from.at ? from.at.k === "point" : from.on?.length ? false : from.seen?.k === "point";
   const marks = marksFor({ k: point ? "point" : "box" });
+  delete l.lines.show;   // (a new one has its lines, whatever the last one had)
   if (!to.on?.length) delete l.to.show;   // (an empty frame is all there is to see)
   else if (l.to.like) {   // (round panels, a frame of the zoom's own has their shape: with square corners if its area has)
     delete l.to.shape;

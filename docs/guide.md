@@ -46,7 +46,7 @@ Shortcuts are written for a Mac; on Windows use **Ctrl** for **⌘**, **Shift** 
      text and lines** switch for resizing groups), Group and Grid, Order (see
      [Align and distribute](#align-and-distribute)).
    - **Figure**: [cropping pictures](#cropping-a-picture) (Crop ▾), scale bars (Scale bar,
-     Measure), zoom insets, significance brackets (Bracket, Stack), [symbols](#symbols) (Make
+     Measure), [callouts](#callouts) (Callout ▾, with [an area shown enlarged](#zoom-callouts)), significance brackets (Bracket, Stack), [symbols](#symbols) (Make
      symbol, Symbols…), [equations](#equations) and the [figure report](#checking-and-exporting).
    - **Combine**: Pathfinder (Unite, Minus front, Intersect, Exclude) and clipping masks (Make mask,
      Release).
@@ -73,7 +73,7 @@ clicking the empty page goes back to **Home**:
 | A shape, an area fill, a line or an arrow | Home |
 | A picture (a plot or a photo) or an equation | Figure |
 | A scale bar, a significance bracket or a symbol | Figure |
-| A zoom inset's box or one of its lines | Figure |
+| A zoom inset's box or one of its lines (in [older figures](#zoom-insets-in-older-figures)) | Figure |
 | A group | Arrange |
 | A clipping mask | Combine |
 | Two or more objects | Arrange |
@@ -409,8 +409,8 @@ warning that its text and curves are distorted. Its buttons:
 - **Border** draws a line round the picture (round its crop shape, if it has one), with everything
   a line has: colour (swatches too), width, dashes or dots, ends, corners and transparency. Once it
   has a border, **Outline** puts a band of another colour round the border (Outside, Inside or
-  Both sides of it), e.g. a dark edge that keeps a white border visible on a white page. A zoom
-  inset's enlarged copy and an equation have the same Border.
+  Both sides of it), e.g. a dark edge that keeps a white border visible on a white page.
+  An equation has the same Border, and so has an older figure's zoom inset.
 
 ### Cropping a picture
 
@@ -498,7 +498,8 @@ scales and turns with its picture. A double-click that misses the text crops the
   [Kerning](#text-and-panel-labels)), so a lifted title can come out a fraction of a point longer
   than R drew it.
 - Letters a program saved as outlines can't be lifted, nor can text in a flipped picture or an
-  equation. A zoom inset of the picture shows the plot's own text.
+  equation. An [enlarged copy](#zoom-callouts) of the picture doesn't show the lifted text box: made
+  before the text was lifted, it shows the plot's own text.
 - Check notes every picture with text lifted out, so it's never a surprise in a figure you send.
 
 ## Scale bars
@@ -569,40 +570,6 @@ with its length; drag a new line and the length box starts from the old one. To 
 the length, change **Measured line's length** in the Picture tab: the scale is worked out again
 from the same line. **Remove scale** starts over, with no scale and no line kept; the picture's
 bars stay as they are until it has a scale again.
-
-## Zoom insets
-
-A zoom inset shows part of a picture enlarged beside it, joined to a box on the picture by two
-lines. Select the picture, click **Zoom inset** on the Figure tab, and drag a box on the picture
-around the area to enlarge.
-
-![A dose-response plot with its steep part boxed and enlarged beside it](images/zoominset.png)
-
-- **The inset** is a copy of the picture showing what's in the box, three times as big, to the
-  picture's right (or below it when the page has no room). It's the picture's own PDF or SVG,
-  so it stays sharp in every export. Drag it anywhere; resize it to enlarge more or less. Its
-  height always follows the box's shape, so the picture is never stretched.
-- **The box** can be dragged or resized to show another area, and the inset follows. When the
-  picture moves, is resized or is cropped, the box stays over the same part of it.
-- **The lines** run along the outside of the box and the inset, wherever you put them: from corner
-  to corner for rectangles, and touching rounded corners and ellipses.
-- All three start in Okabe-Ito orange, which shows on dark images and white pages alike; change
-  each one's colour and thickness as usual. A scale bar works on an inset too.
-- **Shapes:** **▾** beside **Zoom inset** offers a rounded rectangle, an ellipse and a circle as
-  well as the rectangle a plain click makes (command search has them too). A circle stays round
-  however you resize it. To change the shape later, use **Zoom shape** in the Zoom inset section of
-  the box's panel (Arrange tab) or the inset's (Picture tab). A rounded rectangle's **Corner
-  rounding** starts at 20%, the same share of each one's size, so the inset's corners are the box's
-  enlarged.
-- **Same shape:** the box and the inset share their shape. Untick **Same shape as the inset** (or
-  **…as the box**) to give one a shape of its own, such as a circle on the picture with a
-  rectangular inset. The inset keeps the box's proportions, so it's round only when the box is.
-  Tick it again and the other one takes its shape.
-- **Convert to callout**, in the same section and the right-click menu, makes the box, the lines and the inset one
-  [zoom callout](#zoom-callouts) that looks the same, with everything the Callout panel can change. The picture
-  can't be turned or mirrored for this. Undo gives you the zoom inset back.
-
-![A dose-response plot's steep part circled and shown enlarged in a round inset](images/zoomshapes.png)
 
 ## Significance brackets
 
@@ -1041,7 +1008,8 @@ what it joins. There are four kinds, all from **Callout** on the Figure tab and 
 | To… | Use |
 |---|---|
 | show more of one thing in a panel or several | [Flaring lines to a frame](#flaring-lines-to-a-frame) (C) |
-| show part of a picture larger | [Zoom box or circle and lines](#zoom-callouts) |
+| show part of a picture larger | [Zoom with enlarged copy](#zoom-callouts) |
+| join part of a picture to a frame for something else | [Zoom box or circle and lines](#zoom-callouts) |
 | name something | [Leader line to a label](#leader-lines) (⇧C) |
 | group several things, or mark a stretch of one | [Bracket or brace](#brackets-and-braces) |
 
@@ -1083,8 +1051,31 @@ closed frame and a grey fade.
 ### Zoom callouts
 
 A zoom marks an area of a picture with a box or a circle, and joins it to a larger frame with two lines
-along the outside of both. The frame starts empty, for a drawing or a closer picture you put in it, or it goes round
-a panel you already have.
+along the outside of both. The frame shows that area enlarged, or it's empty, for a drawing or a closer picture you put
+in it, or it goes round a panel you already have.
+
+**To show an area enlarged:** on the Figure tab, press **▾** beside **Callout**, point at **Zoom with enlarged copy** and choose
+**Box**, **Rounded box**, **Circle** or **Ellipse**. Drag round the area on the picture. That's all: the area is shown enlarged
+beside the picture, joined to it by the two lines.
+
+![A dose-response plot with its steep part boxed and shown enlarged beside it](images/zoominset.png)
+
+- **It's the picture's own PDF or SVG**, so it stays sharp in every export, and it's never stretched. When the picture is moved,
+  resized, cropped or replaced, or its file changes, the copy keeps showing the same part of it.
+- **To show another area,** drag the area's round handle or its outline. Drag its corners to resize it.
+- **To enlarge it more or less,** drag the frame's handles, or type **Enlarged** (3 is three times as large as on the picture)
+  or **Frame width** in the Callout panel, under Frame. Drag the callout itself to place it.
+- **Shapes:** **Area** changes the area's shape, and the frame's with it. Under **Shape** the frame can have one of its own, such as
+  a circle on the picture with a rectangular frame.
+- **Lines and colours** are set under Lines. The first one is Okabe-Ito orange, which shows on dark images and white pages
+  alike, and a new one looks like the last enlarged one. Untick **Show the lines** for the area and its enlarged copy with nothing
+  joining them.
+- **A scale bar** works on the enlarged copy: with the callout selected, click **Scale bar** and drag across the copy. The bar moves
+  and grows with it.
+
+![A dose-response plot's steep part circled and shown enlarged in a circle](images/zoomshapes.png)
+
+**For an empty frame, or a panel you have:**
 
 ![Three zooms: a circle joined to an empty circle; a box joined to a frame round a panel; and a rounded box whose frame lies over its corner](images/calloutzooms.png)
 
@@ -1101,13 +1092,22 @@ a panel you already have.
 - **Move the area** by its round handle or its outline, and resize it by its corners. It keeps its place on the
   picture as that moves, is resized or is cropped. Drag it onto another picture and it marks that one.
 - **An empty frame has the area's shape** until you choose it another under **Shape**, or type its corners.
-- **Show enlarged copy** (in the Callout panel, under Frame) fills the frame with the area itself, enlarged. It's
-  the picture's own PDF or SVG, so it stays sharp. It follows the area, and the frame keeps the
-  area's proportions. It's there for an area of one picture, while the frame isn't following panels.
+- **Show enlarged copy** (in the Callout panel, under Frame) fills an empty frame with the area, enlarged, or empties it
+  again. It's there for an area of one picture, while the frame isn't following panels.
 - **Area**, in the panel, changes the shape of the mark by itself, and **Line of its own** under it lets its line differ from the
   others.
 
 ![A growth curve with a circle on it joined to a larger circle that shows the area enlarged, selected, with the Callout panel in the properties](images/calloutzoom.png)
+
+#### Zoom insets in older figures
+
+Figures made before 23 December 2026 can have zoom insets: a box on a picture, the area enlarged beside it, and two lines, each an
+object of its own. They look and work as they did. Drag or resize the box and the inset follows. **Zoom shape**, **Corner
+rounding** and **Same shape** are in the Zoom inset section of the box's panel (Arrange tab) and the inset's (Picture tab).
+
+**Convert to callout**, in the same section and the right-click menu, makes the box, the lines and the inset one zoom callout that
+looks the same, with everything the Callout panel can change. The picture can't be turned or mirrored for this. Undo gives you
+the zoom inset back.
 
 ### Leader lines
 
@@ -1230,7 +1230,7 @@ inside**, which keeps the frame where it is and follows everything in it from no
   [drawn](#leaving-out-parts-of-the-outlines). Opened between the lines, the lines and the rest of the frame are one line, so
   dashes run evenly all the way round. **Fill** puts a colour behind the panels. **Line of its own** lets the frame's line differ
   from the others.
-- **Lines:** straight, with a bend, or curved; to the side that faces or to the outside edges; where
+- **Lines:** shown or not; straight, with a bend, or curved; to the side that faces or to the outside edges; where
   each one leaves and lands; colour, width and dashes; **Line ends** (round, flat or square) and **Line corners**. **Double
   line** adds an edge along both sides, black or white to stand out from the line, or the **Edge colour** you choose.
 - **Between the lines:** nothing, a fade or a plain colour. **Darkest** says at which end, and **Fades to** whether the other

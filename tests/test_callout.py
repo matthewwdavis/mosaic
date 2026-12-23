@@ -474,13 +474,19 @@ def test_make_callout_takes_over_brackets_drawn_by_hand(tmp_path):
         assert m["parts"] == ["brace1", "label"] and not m["to"].get("on"), (name, m)
 
 
-def test_a_zoom_inset_converted_looks_the_same(tmp_path):
-    """Convert to Callout, on each shape of Zoom inset: the same pixels, or a few along edges by a shade."""
+@pytest.mark.parametrize("kind", ["svg", "pdf", "png"])
+def test_a_zoom_inset_converted_looks_the_same(tmp_path, kind):
+    """Convert to Callout, on each shape of Zoom inset and each kind of picture: the same pixels, or a few along edges by a
+    shade. So a callout's enlarged copy is what an inset was; and every format takes it."""
+    import shutil
     from PIL import Image
     from mosaic.assets import AssetCache, new_asset
     from mosaic.export.run import export_document
     cache = AssetCache(str(tmp_path / "cache"))
-    key, asset, _ = new_asset(os.path.join(ROOT, "examples", "growth_curves.svg"), cache)
+    only = str(tmp_path / f"growth.{kind}")   # (on its own, so none of the other copies is used)
+    shutil.copy(os.path.join(ROOT, "examples", f"growth_curves.{kind}"), only)
+    key, asset, _ = new_asset(only, cache)
+    assert list(asset["variants"]) == [kind]
     cases = json.loads(_run("insets", *asset["size_pt"], key))
     turned = cases.pop()
     assert turned["why"] and turned["before"] == turned["after"]   # (a turned picture's inset is left alone, saying why)
@@ -495,6 +501,10 @@ def test_a_zoom_inset_converted_looks_the_same(tmp_path):
         assert c["only"] and not c["why"] and c["ids"] == ["inset", "box"] and len(c["after"]) == 2, c["name"]
         assert c["kind"] == ("zoomcircle" if c["before"][1]["geom"] == "ellipse" else "zoombox") and c["to"]["copy"]
         assert _differ(a, b, 24) == 0 and _differ(a, b, 0) < 400, (c["name"], _differ(a, b, 24), _differ(a, b, 0))
+    doc = _doc(*[c["after"] for c in cases])
+    doc["assets"][key] = asset
+    got = export_document(doc, str(tmp_path / "all"), formats=("pdf", "svg", "pptx"), cache=cache)
+    assert not got.get("errors") and len(got["files"]) >= 3, got
 
 
 def _plain(items):
