@@ -22,7 +22,7 @@ import { apply, clone, distToSegment, frameMatrix, invert, itemBBox, lineSamples
 import * as geo from "./calloutgeom.js";
 import { lead, wordsEnd } from "./calloutlead.js";
 import { alongOf, brace, crosses, endsOf, inOrder, longOf, outline, points, sideTo, stretchOf } from "./calloutbrace.js";
-import { LINE, NAMES, WORDS_GAP, PLAIN, boxFrame, drawCopy, dressLabel, endOf, hasWords, isBoxed, isLabel, joinOf, labelEnd, labelLook, lineLook, linePoints, listed, looks, newCallout, onLine, onlyWords, ownMatrix, partOf, roomIn, round, shiftBy, sourceEnd, targetEnd, together } from "./callout.js";
+import { dress, LINE, NAMES, WORDS_GAP, PLAIN, boxFrame, drawCopy, dressLabel, endOf, hasWords, isBoxed, isLabel, joinOf, labelEnd, labelLook, lineLook, linePoints, listed, looks, newCallout, onLine, onlyWords, ownMatrix, partOf, roomIn, round, shiftBy, sourceEnd, targetEnd, together } from "./callout.js";
 import { leaves, wholes } from "./calloutadopt.js";
 import { labelAt, labelIn, labelOut } from "./calloutleader.js";
 
@@ -172,7 +172,7 @@ export function drawBracket(g, find, words) {
 
   const first = parts.get("brace1") || parts.get("brace2") || parts.get("line1"), line = { stroke: clone(LINE), ...(first ? lineLook(first) : lineLook(kept.brace1 || kept.brace2 || kept.line1)) }, used = new Map();
   const part = (name, type, place, look) => {
-    const old = parts.get(name), it = old?.type === type ? old : { id: old?.id || `${g.id}-${name}`, type, part: name, ...clone(kept[name] || look) };
+    const old = parts.get(name), it = old?.type === type ? old : { id: old?.id || `${g.id}-${name}`, type, part: name, ...dress(kept[name], look, name) };
     const { name: called, ...rest } = place;
     it.name ||= called || NAMES[name];
     for (const k of ["rounding", "curve"]) if (place[k] === undefined) delete it[k];

@@ -565,9 +565,27 @@ def _settled(base: dict, mine: dict, theirs: dict) -> tuple[dict, dict]:
     def fade(item: dict) -> dict:
         return (item.get("fill") or {}).get("gradient") or {}
 
+    def carried(side: dict, w: dict, there) -> bool:
+        """In a group that's a bracket's label, and all of that moved as one: it goes with the bracket's tip."""
+        while w["parent"] in side:
+            w = side[w["parent"]]
+            if w["item"].get("part") != "label":
+                continue
+            if not (w["parent"] in side and (side[w["parent"]]["item"].get("callout") or {}).get("kind") == "bracket"):
+                return False
+            off = []
+            for k in w["item"].get("items") or []:
+                f, g = k.get("frame"), (there(k.get("id")) or {}).get("frame")
+                if not (f and g):
+                    return False
+                off.append((f[0] - g[0], f[1] - g[1], f[2] - g[2], f[3] - g[3]))
+            return all(abs(a - b) < 0.01 for o in off for a, b in zip(o, (off[0][0], off[0][1], 0, 0)))
+        return False
+
     for side, others in ((it, (im, ib)), (ib, (im,))):
         for iid, w in side.items():
-            item, at = w["item"], next((o[iid]["item"] for o in others if iid in o), None)
+            there = lambda k: next((o[k]["item"] for o in others if k in o), None)
+            item, at = w["item"], there(iid)
             if at is None:
                 continue
             # (a leader's label is where it was put; a bracket's is as far off its tip as its callout says)
@@ -576,6 +594,8 @@ def _settled(base: dict, mine: dict, theirs: dict) -> tuple[dict, dict]:
                 put(item, at, _PLACE)
                 if fade(item) and fade(at):
                     put(fade(item), fade(at), ("angle",))
+            elif not item.get("part") and carried(side, w, there):
+                put(item, at, ("frame",))
             c, a = item.get("callout"), at.get("callout")
             if not (isinstance(c, dict) and isinstance(a, dict)):
                 continue

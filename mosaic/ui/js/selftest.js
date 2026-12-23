@@ -24,6 +24,7 @@ import { compareViews } from "./compare.js";
 import { RECENT, SETTLE_MS, colourTools } from "./colourtools.js";
 import { spellingChecks } from "./selftest_spelling.js";
 import { calloutChecks } from "./selftest_callout.js";
+import { calloutDraftChecks } from "./selftest_calloutparts.js";
 import { newCallout } from "./callout.js";
 import { fuseChecks } from "./selftest_fuse.js";
 import { pivotChecks } from "./selftest_pivot.js";
@@ -9396,6 +9397,7 @@ export async function run(app, params) {
     if (params.get("only") === "history") { await historyChecks(app, out); throw ONLY; }
     if (params.get("only") === "transfer") { await historyTransferChecks(app, out); throw ONLY; }
     if (params.get("only") === "combine") { await combineChecks(app, out); throw ONLY; }
+    if (params.get("only") === "calloutdrafts") { await calloutDraftChecks(app, { check, until, wait, out }); throw ONLY; }
     if (params.get("only") === "compare") { await compareChecks(app, out); throw ONLY; }
     if (params.get("only") === "pagedrag") { await pageDragChecks(app); throw ONLY; }
     if (params.get("only") === "pageselect") { await pageSelectChecks(app); throw ONLY; }
@@ -10738,6 +10740,7 @@ export async function run(app, params) {
     if (out) await part("transfer", historyTransferChecks, app, out);
     if (out) await part("combine", combineChecks, app, out);
     if (out) await part("compare", compareChecks, app, out);
+    if (out) await part("calloutdrafts", calloutDraftChecks, app, { check, until, wait, out });
     await part("pagedrag", pageDragChecks, app);
     await part("pageselect", pageSelectChecks, app);
     await part("clickthrough", clickThroughChecks, app);

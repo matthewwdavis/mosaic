@@ -5,6 +5,7 @@ import { calloutState, followCallouts, isCallout, outlinesOf, partOf } from "./c
 import { rpc } from "./api.js";
 import { cutName } from "./calloutcut.js";
 import { canvas, findDeep } from "./canvas.js";
+import { compareViews } from "./compare.js";
 import { store } from "./store.js";
 import { clone } from "./util.js";
 
@@ -228,6 +229,56 @@ export async function calloutPartChecks(app, t) {
   }
 }
 
+// One callout of each kind in two drafts of a figure: Compare's window says what changed, and Combine's brings both in
+export async function calloutDraftChecks(app, { check, until, wait, out }) {
+  const path = `${out}/selftest-callouts-${Date.now().toString(36)}.mff`, J = (v) => JSON.stringify(v), tops = () => [...document.querySelectorAll("dialog[open]")], closeAll = () => tops().forEach((d) => d.close());
+  const rect = (id, x, y, w, h) => ({ id, type: "shape", geom: "rect", frame: [x, y, w, h], rot: 0, flip_h: false, flip_v: false, fill: { color: "#cfe3f5", opacity: 1 }, stroke: null });
+  const kinds = Object.keys(NAMES), get = (kind) => store.doc.pages[0].items.find((x) => isCallout(x) && x.callout.kind === kind), line = (g) => partOf(g, "line1") || partOf(g, "brace1") || partOf(g, "open"), looks = app.prefs.callout_looks;
+  try {
+    app.prefs.callout_looks = {};
+    await app.historyCall("set_settings", { changes: { enabled: true } });
+    for (let i = 0; i < 300 && (await app.historyCall("import")).running; i++) await wait(100);
+    store.setDoc(await rpc("new_document"));
+    store.update("Panels", (doc) => kinds.forEach((k, i) => doc.pages[0].items.push(rect(`s_${k}`, 40, 30 + 75 * i, 40, 40), rect(`p_${k}`, 200, 30 + 75 * i, 60, 45))));
+    for (const k of kinds) app.addCallout({ kind: k, from: { on: [`s_${k}`], ...(/zoom/.test(k) ? { at: { k: k === "zoombox" ? "box" : "oval", b: [0.2, 0.2, 0.8, 0.8] } } : {}) }, to: { on: [`p_${k}`] } });
+    await until(() => kinds.every(get));
+    store.markSaved((await app.saveTo(path)).path);
+    const ident = store.doc.meta.document_id, first = (await app.historyCall("list", { doc: ident, version: "v1" })).entries[0].id;
+    const other = await app.historyCall("new_version", { doc: ident, name: "Red", from: first, switch: true });
+    store.update("There", () => { for (const k of kinds) { const g = get(k); line(g).stroke.color = "#cc3311"; g.callout.set = 1; if (["flare", "zoombox", "zoomcircle"].includes(k)) g.callout.to.hide = [[3, 0, 1]]; } });
+    await app.save();
+    await app.historyLoad(await app.historyCall("switch_version", { doc: ident, version: "v1" }));
+    store.update("Here", (doc) => { for (const k of kinds) doc.pages[0].items.find((x) => x.id === `s_${k}`).frame[1] += 8; });
+    await app.save();
+    // Compare: each callout as a change of its look there, its panel's move here
+    await app.run("history");
+    const hist = tops().at(-1);
+    await until(() => hist.querySelector(".labapp-history-version"));
+    const pick = hist.querySelector(".labapp-history-version");
+    pick.value = other;
+    pick.dispatchEvent(new Event("change", { bubbles: true }));
+    await until(() => hist.querySelector("[data-act=combine]") && hist.querySelector("[data-act=compare]"), 8000);
+    hist.querySelector("[data-act=compare]").click();
+    await until(() => compareViews.last && tops().at(-1)?.classList.contains("compare-dialog"), 8000);
+    await compareViews.last?.ready;
+    const dlg = tops().at(-1), said = [...dlg.querySelectorAll(".compare-line")].map((l) => l.textContent);
+    check(said.filter((l) => l === "Callout — restyled").length === 3 && said.some((l) => /^Curved arrow — .*restyled/.test(l)) && said.some((l) => /^Right bracket — .*restyled/.test(l)) && said.filter((l) => l === "Rectangle — moved").length === 5, "Compare's window: the three with a side left out are restyled, the leader's line and the bracket by themselves, and the panels only moved", said.join(" | "));
+    dlg.close();
+    // Combine: nothing to choose, both sides' changes in every kind, drawn where its panel is now
+    hist.querySelector("[data-act=combine]").click();
+    await until(() => document.querySelector("dialog.combine-dialog[open]"), 8000);
+    const win = document.querySelector("dialog.combine-dialog[open]");
+    check(win && !win.querySelector(".combine-row"), "Combine's window: nothing to choose between", win?.textContent.slice(0, 300));
+    [...win.querySelectorAll(".dialog-actions button")].find((b) => b.textContent === "Combine")?.click();
+    await until(() => kinds.every((k) => line(get(k))?.stroke.color === "#cc3311") && !store.dirty, 60000);
+    const bad = kinds.filter((k) => { const g = get(k), y = g.callout.from.seen?.c?.[1]; return line(g).stroke.color !== "#cc3311" || store.item(`s_${k}`).frame[1] !== 38 + 75 * kinds.indexOf(k) || Math.abs(y - (58 + 75 * kinds.indexOf(k))) > 0.05 || (["flare", "zoombox", "zoomcircle"].includes(k) && !g.callout.to.hide?.length); });
+    check(!bad.length, "combined: every kind has the look from there and goes from where its panel is here", J(bad.map((k) => [k, get(k).callout.from.seen, get(k).callout.to.hide])));
+    const now = J(store.doc.pages);
+    followCallouts(store.doc.pages[0].items, (id) => canvas.els.get(id)?.words);
+    check(J(store.doc.pages) === now, "and drawn again, nothing changes");
+  } finally { closeAll(); app.prefs.callout_looks = looks || {}; store.setDoc(await rpc("new_document")); }
+}
+
 // Callouts at random: made, moved, changed, taken apart, saved and exported in no order anyone would. After each step
 // nothing has failed, every number's a number, no id is there twice and following again changes nothing; each step is
 // undone and redone to just what there was, and so is all of it at the end. seed: which run; steps: how many
@@ -235,6 +286,8 @@ const generator = (seed) => { let a = seed >>> 0; return () => { a = (a + 0x6d2b
 // Where in some objects there's null in place of a number: the first few
 const nulls = (items) => { const out = [], walk = (v, path) => { if (v === null || (typeof v === "number" && !Number.isFinite(v))) out.push(path); else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) walk(x, `${path}.${k}`); };
   for (const x of items) for (const k of ["frame", "points", "path", "rot", "callout"]) if (x[k] !== undefined) walk(x[k], `${x.part || x.type}.${k}`); return out.filter((p) => !/\.at$|\.lines\.(land|leave)|\.kept\./.test(p)).slice(0, 4).join(); };
+// Where two versions of some objects differ: the first few places, was and now
+const differs = (a, b, path = "", out = []) => { if (a && b && typeof a === "object" && typeof b === "object") for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) differs(a[k], b[k], `${path}.${k}`, out); else if (a !== b) out.push(`${path}: ${a} > ${b}`); return out.slice(0, 6).join("; "); };
 const NAMES = { flare: "Flare", zoombox: "Zoom box", zoomcircle: "Zoom circle", leader: "Leader", bracket: "Bracket" };
 
 export async function calloutRandomChecks(app, t, { out, random }) {
@@ -323,7 +376,7 @@ async function calloutRandomRun(app, t, { seed, steps, out, picture }) {
       if (nulls(all)) bad(`a number that isn’t one (${nulls(all)})`);
       const again = clone(store.items());
       followCallouts(again, (id) => canvas.els.get(id)?.words);
-      if (J(again) !== J(store.items())) bad("following again changes it");
+      if (J(again) !== J(store.items())) bad(`following again changes it (${differs(store.items(), again)})`);
       if (store.history.length === had + 1 && J(store.history.slice(0, had).map((h) => h.label)) === J(was)) {
         store.undo();
         await calm();

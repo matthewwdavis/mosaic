@@ -94,6 +94,8 @@ export function partOf(g, part, items = null) {
 export const joinOf = (g) => (g.items || []).find((it) => it.part === "join") || null;
 // What an object of it looks like, without where it is
 const LOOKS = ["stroke", "outline", "fill", "arrow_start", "arrow_end", "shadow", "object_style"];
+// A new object's look: the one kept for it, or that of the lines (a line is never without one)
+export const dress = (had, look, name) => clone(!had ? look : /^line/.test(name) && !had.stroke ? { ...look, ...had } : had);
 export const looks = (it) => Object.fromEntries(LOOKS.filter((k) => it[k] !== undefined && it[k] !== null).map((k) => [k, clone(it[k])]));
 // A line's look on a closed shape and the other way about: a shape's outline runs on both sides of its line
 export const onShape = (look) => (look?.outline && !look.outline.type ? { ...look, outline: { ...look.outline, type: "both_filled" } } : look);
@@ -453,7 +455,7 @@ function drawLeader(g, find, words) {
 
   const line = { stroke: clone(LINE), ...looks(parts.get("line1") || {}), ...(parts.has("line1") ? {} : kept.line1 || {}) }, used = new Map();
   const part = (name, type, place, look) => {
-    const old = parts.get(name), it = old?.type === type ? old : { id: old?.id || `${g.id}-${name}`, type, part: name, name: NAMES[name], ...clone(kept[name] || look) };
+    const old = parts.get(name), it = old?.type === type ? old : { id: old?.id || `${g.id}-${name}`, type, part: name, name: NAMES[name], ...dress(kept[name], look, name) };
     for (const k of ["adj", "rounding", "curve"]) if (place[k] === undefined) delete it[k];
     used.set(name, Object.assign(it, type === "shape" ? { stroke: it.stroke || null, fill: it.fill || null } : { arrow_start: it.arrow_start || null, arrow_end: it.arrow_end || null }, place));
     return it;
@@ -549,7 +551,7 @@ function draw(g, find, beside, words) {
   // One of its objects, in its place: the one there now, which keeps its id and look, or a new one
   const part = (name, type, place, look) => {
     let it = parts.get(name);
-    if (it?.type !== type) it = { id: it?.id || `${g.id}-${name}`, type, part: name, name: NAMES[name], ...clone(kept[name] || look) };
+    if (it?.type !== type) it = { id: it?.id || `${g.id}-${name}`, type, part: name, name: NAMES[name], ...dress(kept[name], look, name) };
     for (const k of ["adj", "rounding", "curve", "round_joins", "path"]) if (place[k] === undefined) delete it[k];
     used.set(name, Object.assign(it, type === "shape" ? { stroke: it.stroke || null, fill: it.fill || null } : { arrow_start: it.arrow_start || null, arrow_end: it.arrow_end || null }, place));
     // (an outline with parts left out is a line, with its second colour on both sides of that)
@@ -604,6 +606,22 @@ function draw(g, find, beside, words) {
   return { fill: used.get("fill") || null, under: framed.map((it) => it.id) };
 }
 
+// Callouts, as [callout, its list], each after those it starts from or goes round (a bracket, or one in a group it
+// frames), as where it goes depends on where they are now; two that hold on to each other stay in the order given
+function inTurn(callouts, all) {
+  const byId = new Map(all.map(([it]) => [it.id, it])), mine = new Map(callouts.map((x) => [x[0].id, x])), out = new Set(), on = new Set();
+  const visit = (x) => {
+    if (!x || out.has(x) || on.has(x)) return;
+    on.add(x);
+    const { from, to } = x[0].callout;
+    for (const id of [...(from?.on || []), ...(to?.on || [])]) if (byId.has(id)) for (const [it] of listed([byId.get(id)])) visit(mine.get(it.id));
+    on.delete(x);
+    out.add(x);
+  };
+  callouts.forEach(visit);
+  return [...out];
+}
+
 // An area fill that followed a callout's lines or frame follows the one line they are once it's opened, and back
 const INSTEAD = { line1: ["open"], line2: ["open"], frame: ["open"], open: ["line1", "line2", "frame"] };
 function swapped(all, was, now) {
@@ -615,7 +633,7 @@ function swapped(all, was, now) {
 export function followCallouts(items, words = null) {
   const all = [...listed(items)], beside = new Map(), gone = [];
   for (const [it, list] of all) if (it.callout_of) { if (beside.has(it.callout_of)) gone.push([it, list]); else beside.set(it.callout_of, [it, list]); }
-  const all1 = all.filter(([it]) => isCallout(it)), callouts = [...all1.filter(([it]) => isBracket(it)), ...all1.filter(([it]) => !isBracket(it))];   // (others may start from a bracket)
+  const all1 = all.filter(([it]) => isCallout(it)), callouts = inTurn([...all1.filter(([it]) => isBracket(it)), ...all1.filter(([it]) => !isBracket(it))], all);
   if (!callouts.length && !beside.size) return;
   const byId = new Map(all.map(([it]) => [it.id, it])), take = ([it, list]) => { const i = list.indexOf(it); if (i >= 0) list.splice(i, 1); };
   for (const [g, list] of callouts) {

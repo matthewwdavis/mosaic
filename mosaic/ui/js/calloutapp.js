@@ -130,6 +130,7 @@ export const calloutActions = {
   },
   bracketLabel(on) {
     const g = this.calloutNow();
+    if (on === !!partOf(g, "label")) return;
     if (!on) {   // (kept as an object if it has words)
       const words = !!wordsOf(partOf(g, "label"));
       this.editCallout("No label", (k, it, doc) => {

@@ -783,3 +783,55 @@ def test_combine_brings_in_both_sides_changes():
     callout(theirs)["callout"]["to"]["hand"] = True
     got = merge(base, mine, theirs)
     assert got["conflicts"] == [] and callout(got["doc"])["callout"]["to"]["frame"] == callout(theirs)["callout"]["to"]["frame"]
+
+
+def test_combine_keeps_an_empty_frame_and_whats_left_out():
+    """A flare's empty frame moved there and what it starts from moved here, with a side of the frame left out there and
+    the lines restyled here: all kept, and no conflict. Compared, a side left out is the callout restyled."""
+    from mosaic.app.figurecombine import merge
+    from mosaic.app.figurediff import compare
+    cases = {c["name"]: c["items"] for c in json.loads(_run("cuts"))}
+    base = _doc(cases["plain: from where a line lands"])
+
+    def callout(doc):
+        return next(g for g in doc["pages"][0]["items"] if g.get("callout"))
+
+    def part(doc, name):
+        return next(k for it in callout(doc)["items"] for k in [it, *it.get("items", [])] if k.get("part") == name)
+    assert not callout(base)["callout"]["to"]["on"]
+    mine, theirs = copy.deepcopy(base), copy.deepcopy(base)
+    callout(theirs)["callout"]["to"]["frame"][0] += 40
+    part(theirs, "frame")["frame"][0] += 40
+    callout(theirs)["callout"]["to"]["hide"] = [[1, 0, 1]]
+    next(it for it in mine["pages"][0]["items"] if it["id"] == "s")["frame"][1] += 15
+    callout(mine)["callout"]["from"]["seen"]["c"][1] += 15
+    part(mine, "line1")["stroke"]["color"] = "#ff0000"
+    got = {o["name"] or o["id"]: o["changes"] for o in compare(base, theirs)["objects"]}
+    assert got["Callout"] == ["restyled"], got
+    got = merge(base, mine, theirs)
+    assert got["conflicts"] == [], got["conflicts"]
+    c = callout(got["doc"])["callout"]
+    assert c["to"]["frame"] == callout(theirs)["callout"]["to"]["frame"] and c["to"]["hide"] == [[1, 0, 1]] and part(got["doc"], "line1")["stroke"]["color"] == "#ff0000"
+    # The side left out differently here: that's the one thing to choose
+    callout(mine)["callout"]["to"]["hide"] = [[5, 0, 1]]
+    got = merge(base, mine, theirs)
+    assert len(got["conflicts"]) == 1, got["conflicts"]
+
+
+def test_combine_a_bracket_whose_label_is_a_group():
+    """What it spans moved differently on each side: its label, a box with words in a group, goes with it, and none of
+    what's in that is a conflict."""
+    from mosaic.app.figurecombine import merge
+    base = _doc(next(c["after"] for c in json.loads(_run("hand")) if c["name"] == "a brace and words in a box"))
+
+    def callout(doc):
+        return next(g for g in doc["pages"][0]["items"] if g.get("callout"))
+
+    def shift(doc, dy):
+        for it in callout(doc)["items"]:
+            for k in it.get("items", [it]):
+                k["frame"][1] += dy
+    mine, theirs = copy.deepcopy(base), copy.deepcopy(base)
+    shift(mine, 12)
+    shift(theirs, 30)
+    assert merge(base, mine, theirs)["conflicts"] == []
