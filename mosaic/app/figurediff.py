@@ -79,9 +79,10 @@ def _callout(v):
     """A callout's key (ui/js/callout.js) without where it is, which follows from what it joins."""
     if not isinstance(v, dict):
         return v
-    out = {**v, **{k: {x: y for x, y in v[k].items() if x not in keys} for k, keys in (("from", ("seen",)), ("to", ("frame", "rot")), ("area", ("angle",)))
+    out = {**v, **{k: {x: y for x, y in v[k].items() if x not in keys} for k, keys in (("from", ("seen",)), ("to", ("frame", "rot", "words")), ("area", ("angle",)))
                    if isinstance(v.get(k), dict)}}
-    out.pop("side", None)
+    for k in ("side", "way", "framed"):   # (which side and way it goes now; the frame it had as another kind)
+        out.pop(k, None)
     if isinstance(out.get("from"), dict) and isinstance(out["from"].get("at"), dict):   # (where on it, not which shape)
         out["from"] = {**out["from"], "at": {k: w for k, w in out["from"]["at"].items() if k not in ("p", "b")}}
     return out

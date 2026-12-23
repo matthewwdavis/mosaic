@@ -386,6 +386,7 @@ export const calloutTool = {
         return;
       }
       const long = Math.hypot(b.to[0] - b.middle[0], b.to[1] - b.middle[1]) * this.k, { bow, lean, way } = bowAt(b.middle, b.to, p);
+      delete lines.pull;
       Object.assign(lines, { bow: bow * long < 2 && snaps ? 0 : Math.round(bow * 1e5) / 1e5, way });
       if (snaps && Math.abs(lean - 0.5) * long < CORNER) delete lines.lean; else lines.lean = Math.round(lean * 1e5) / 1e5;
       return;
@@ -458,7 +459,7 @@ export const calloutTool = {
     store.update("Line back in place", (doc) => {
       const c = store.container(doc).find((it) => it.id === g.id).callout;
       if (hd.part === "place") delete c.to.place;
-      else if (hd.part === "bow") { for (const k of ["lean", "way", "stub"]) delete c.lines[k]; if (c.lines.shape === "bent") c.lines.angle ??= ANGLES[1]; else c.lines.bow = 0.18; }
+      else if (hd.part === "bow") { for (const k of ["lean", "way", "stub", "pull"]) delete c.lines[k]; if (c.lines.shape === "bent") c.lines.angle ??= ANGLES[1]; else c.lines.bow = 0.18; }
       else if (hd.part === "bend") for (const k of ["bend", "opening", "shift"]) delete c.lines[k];
       else {
         const list = [...(c.lines[hd.part] || [null, null])];

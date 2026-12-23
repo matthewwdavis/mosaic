@@ -2,7 +2,7 @@
 // drawn by hand taken over as leaders (Make Callout).
 import { apply, clone, frameMatrix, lineSamples, uid } from "./util.js";
 import * as geo from "./calloutgeom.js";
-import { BOW, bowAt, curve, outlineAt, placeNear, wordsEnd } from "./calloutlead.js";
+import { BOW, bowAt, curve, pullOf, outlineAt, placeNear, wordsEnd } from "./calloutlead.js";
 import { drawCopy, dressLabel, endOf, hasWords, isCallout, newCallout, onlyWords, partOf, placeOnItem, roomIn } from "./callout.js";
 import { leaves } from "./calloutadopt.js";
 
@@ -64,18 +64,22 @@ const offTo = (e, p) => (geo.outBy(e, p) <= 0 ? 0 : dist(p, outlineAt(e, ...plac
 
 // Arrows drawn by hand ----------------------------------------------------------------------------------
 
-const REACH = 14;       // an arrow's tail this near an object comes from it (pt)
+const REACH = 8;        // an arrow's tail this near an object comes from it (pt)
 const POINTS_AT = 8;    // its head this near one points at it
 const FITS = 0.6;       // how far off a leader's curve may be from the one drawn (pt)
 
 // An arc shape's path: points along it, from its start
-function arcPoints(it, n = 64) {
+function arcTurn(it) {
   const [, , w, h] = it.frame, rad = (d) => (d * Math.PI) / 180, on = (d) => Math.atan2((w / 2) * Math.sin(rad(d)), (h / 2) * Math.cos(rad(d)));
-  const turn = 2 * Math.PI, a = on(it.adj?.adj1 ?? 270), sweep = (((on(it.adj?.adj2 ?? 0) - a) % turn) + turn) % turn, m = frameMatrix(it.frame, it.rot || 0, it.flip_h, it.flip_v);
+  const turn = 2 * Math.PI, a = on(it.adj?.adj1 ?? 270);
+  return { a, sweep: (((on(it.adj?.adj2 ?? 0) - a) % turn) + turn) % turn };
+}
+function arcPoints(it, n = 64) {
+  const [, , w, h] = it.frame, { a, sweep } = arcTurn(it), m = frameMatrix(it.frame, it.rot || 0, it.flip_h, it.flip_v);
   return Array.from({ length: n + 1 }, (_, i) => apply(m, w / 2 + (w / 2) * Math.cos(a + (sweep * i) / n), h / 2 + (h / 2) * Math.sin(a + (sweep * i) / n)));
 }
 // A line's or an open arc's points, or null for anything else
-function pathOf(it) {
+export function pathOf(it) {
   if (it.type === "shape" && it.geom === "arc" && it.stroke && !it.fill && !hasWords(it)) return arcPoints(it);
   return it.type === "line" && it.stroke && it.points.length >= 2 && !it.zoomline ? lineSamples(it) : null;
 }
@@ -92,15 +96,23 @@ function wayOf(pts, it, n) {
   if (dist(a, b) < 1) return null;
   // The curve whose middle is where the drawn one's is, then the nearest to it round about
   const off = (l) => farOff(pts, geo.samples([["M", ...a], curve(a, b, l)], 40));
-  let len = 0;
+  let len = 0, best, at;
   const steps = pts.slice(1).map((p, i) => (len += dist(p, pts[i])));
-  let best = bowAt(a, b, pts[steps.findIndex((v) => v >= len / 2) + 1]), at = off(best);
-  for (let step = 0.02; step > 1e-5; step /= 2) for (const [db, dl] of [[step, 0], [-step, 0], [0, step], [0, -step]]) {
-    const l = { ...best, bow: Math.min(Math.max(best.bow + db, 0), BOW), lean: Math.min(Math.max(best.lean + dl, 0.25), 0.75) }, e = off(l);
-    if (e < at) [best, at] = [l, e];
+  if (it.type === "shape") {   // (an ellipse's arc: exactly)
+    best = { ...bowAt(a, b, pts[(pts.length - 1) / 2]), pull: pullOf(arcTurn(it).sweep / 2) };
+    at = off(best);
+  } else {
+    best = bowAt(a, b, pts[steps.findIndex((v) => v >= len / 2) + 1]);
+    best.pull = pullOf(2 * Math.atan(2 * best.bow));
+    at = off(best);
+    for (let step = 0.02; step > 1e-5; step /= 2) for (const [db, dl, dp] of [[step, 0, 0], [-step, 0, 0], [0, step, 0], [0, -step, 0], [0, 0, step], [0, 0, -step]]) {
+      const l = { ...best, bow: Math.min(Math.max(best.bow + db, 0), BOW), lean: Math.min(Math.max(best.lean + dl, 0.25), 0.75), pull: Math.min(Math.max(best.pull + dp, 0.3), 0.9) }, e = off(l);
+      if (e < at) [best, at] = [l, e];
+    }
   }
-  if (at > FITS) return null;
-  return { shape: "curved", bow: round(best.bow, 1e6), way: best.way, ...(Math.abs(best.lean - 0.5) > 1e-3 ? { lean: round(best.lean, 1e6) } : {}) };
+  if (!(at <= FITS)) return null;
+  return { shape: "curved", bow: round(best.bow, 1e6), way: best.way, ...(Math.abs(best.lean - 0.5) > 1e-3 ? { lean: round(best.lean, 1e6) } : {}),
+    ...(Math.abs(best.pull - pullOf(2 * Math.atan(2 * best.bow))) > 1e-3 ? { pull: round(best.pull, 1e6) } : {}) };
 }
 
 // Every arrow or line among objects that a leader can be the same as: as adoptFlares gives a flare, with `leader`: what
@@ -114,39 +126,39 @@ export function adoptLeaders(items, ids, not = new Set(), words = null) {
     let pts = pathOf(it);
     if (!pts || (it.outline?.type && !/^both/.test(it.outline.type))) continue;
     const near = (p, reach, only = () => true) => things.filter((x) => only(x.it)).map((x) => ({ x: x.it, off: offTo(endFor(x.it, words), p) })).filter((v) => v.off <= reach).sort((a, b) => a.off - b.off)[0]?.x || null;
-    const heads = [!!it.arrow_start, !!it.arrow_end], text = [pts[0], pts.at(-1)].map((p) => !!near(p, REACH / 2, hasWords));
+    const heads = [!!it.arrow_start, !!it.arrow_end], text = [pts[0], pts.at(-1)].map((p) => !!near(p, REACH, hasWords));
     if (heads[0] === heads[1] && text[0] === text[1]) continue;   // (nothing says which way it goes)
     const back = heads[0] !== heads[1] ? heads[1] : text[0];
     if (back) pts = [...pts].reverse();
     const [head, tail] = [pts[0], pts.at(-1)], flat = things.filter((x) => geo.outBy(endOf(x.it), head) < 0), under = flat.filter(({ it: x }) => x.type === "picture" || x.type === "symbol").at(-1)?.it || flat.at(-1)?.it || null;
 
-    // Its label: the text its tail is at, else whatever is there; on something it's over, that place on it
-    const over = things.filter((x) => geo.outBy(endFor(x.it, words), tail) < -0.05 && !hasWords(x.it)).at(-1)?.it || null;
-    const label = near(tail, REACH, (x) => hasWords(x) && geo.outBy(endFor(x, words), tail) > -0.05) || (over ? null : near(tail, REACH)), to = {}, leader = {};
-    let n = null;
-    if (label) {
+    // Its label: the text its tail is at, else whatever is there; else, on something it's over, that place on it
+    const holding = things.filter((x) => geo.outBy(endFor(x.it, words), tail) < -0.05 && !hasWords(x.it)), over = holding.at(-1)?.it || null, level = (x) => things.findIndex((t) => t.it === x);
+    // (something put on what's under the tail, such as a photo on a drawing, is what it comes from)
+    const on1 = (x, on) => !on || (level(x) > level(on) && geo.outBy(endOf(on), endOf(x).c) < 0);
+    // Text beside the whole arrow says what happens along it, and isn't what it comes from
+    const alongside = (x) => hasWords(x) && offTo(endFor(x, words), head) < offTo(endFor(x, words), tail) + 2;
+    const label = near(tail, REACH, (x) => hasWords(x) && !alongside(x)) || near(tail, REACH, (x) => !alongside(x) && !holding.some((k) => k.it === x) && on1(x, over));
+    const target = (under && near(head, POINTS_AT / 2, (x) => x !== label && x !== under && !hasWords(x) && on1(x, under))) || under || near(head, POINTS_AT, (x) => x !== label && !hasWords(x));
+    const from = target ? { on: [target.id], at: placeOnItem(target, head) } : { on: [], seen: geo.point(...head) }, tries = [];
+    if (label) {   // (straight off its outline there: a place on that, and the gap to it)
       const e = endFor(label, words), place = placeNear(e, tail), q = outlineAt(e, ...place), gap = dist(q.p, tail);
-      if (dist([q.p[0] + q.n[0] * gap, q.p[1] + q.n[1] * gap], tail) < 0.05 && dot([head[0] - tail[0], head[1] - tail[1]], q.n) > 1e-3) {
-        n = q.n;
-        to.on = [label.id];
-        Object.assign(leader, { gap: round(gap), place: [place[0], round(place[1], 1e6)] });
-      }
+      if (geo.outBy(e, tail) > -0.05 && dist([q.p[0] + q.n[0] * gap, q.p[1] + q.n[1] * gap], tail) < 0.05) tries.push({ n: q.n, to: { on: [label.id] }, leader: { gap: round(gap), place: [place[0], round(place[1], 1e6)] } });
     }
-    if (!n) {
-      const on = over || label;
-      Object.assign(to, on ? { on: [on.id], spot: placeOnItem(on, tail) } : { at: tail });
-    }
-    const lines = wayOf(pts, it, n);
-    if (!lines) continue;
-    const target = under || near(head, POINTS_AT, (x) => x !== label), from = target ? { on: [target.id], at: placeOnItem(target, head) } : { on: [], seen: geo.point(...head) };
+    const on = label || over;
+    tries.push(on ? { to: { on: [on.id], spot: placeOnItem(on, tail) } } : { to: { at: tail } });
     const { type, ...outline } = it.outline || {}, ends = back ? [it.arrow_end, it.arrow_start] : [it.arrow_start, it.arrow_end];   // eslint-disable-line no-unused-vars
     const line = { stroke: clone(it.stroke), ...(it.outline ? { outline: clone(outline) } : {}), ...(ends[0] ? { arrow_start: clone(ends[0]) } : {}), ...(ends[1] ? { arrow_end: clone(ends[1]) } : {}), ...(it.shadow ? { shadow: clone(it.shadow) } : {}) };
-    const { way, lean, ...look } = lines;
-    const f = { spec: { kind: "leader", from, to }, uses: new Set([it.id]), list, before: it, set: { ...(way ? { way } : {}), ...(lean ? { lean } : {}) }, inside: [], area: null, leader,
-      look: { kind: "leader", from: { mark: "none" }, to: {}, lines: look, area: { show: false }, parts: { line1: line }, join: { fuse: true } } };
-    // (drawn, it has to be where the arrow is: something else about its ends may move it)
-    const now = drawCopy(leaderFrom(f), items, words).parts.find((x) => x.part === "line1");
-    if (now && farOff(pts, lineSamples(now)) <= FITS + 0.05) found.push(f);
+    for (const { n = null, to, leader = {} } of tries) {
+      const lines = wayOf(pts, it, n);
+      if (!lines) continue;
+      const { way, lean, pull, ...look } = lines;
+      const f = { spec: { kind: "leader", from, to }, uses: new Set([it.id]), list, before: it, set: { ...(way ? { way } : {}), ...(lean ? { lean } : {}), ...(pull ? { pull } : {}) }, inside: [], area: null, leader,
+        look: { kind: "leader", from: { mark: "none" }, to: {}, lines: look, area: { show: false }, parts: { line1: line }, join: { fuse: true } } };
+      // (drawn, it has to be where the arrow is: its ends as they are may put it elsewhere)
+      const now = drawCopy(leaderFrom(f), items, words).parts.find((x) => x.part === "line1");
+      if (now && farOff(pts, lineSamples(now)) <= FITS + 0.05) { found.push(f); break; }
+    }
   }
   return found;
 }

@@ -9,6 +9,8 @@
 //   node callout_checks.mjs <calloutgeom.js url> drawn                     callouts drawn by hand, each {name, before, after:
 //                                                                          a page's objects, made} once Make Callout took it over
 //   node callout_checks.mjs <calloutgeom.js url> looks                     pages of callouts in every look, for the exports
+//   node callout_checks.mjs <calloutgeom.js url> leaderlooks               the same for leaders
+//   node callout_checks.mjs <calloutgeom.js url> arrows                    arrows drawn by hand, as "drawn"
 //   node callout_checks.mjs <calloutgeom.js url> moved                     a page with a callout, its panel moved, its margin changed
 const [, , moduleUrl, mode, count, seed] = process.argv;   // (checks: calloutgeom.js is beside callout.js)
 const g = await import(moduleUrl);
@@ -322,6 +324,49 @@ if (mode === "looks") {
 }
 
 // A callout, then its panel moved, then its margin made wider
+// A text box, its letters' insets as the engine measures them
+const words = (id, x, y, t, more = {}) => ({ id, type: "shape", geom: "rect", textbox: true, frame: [x, y, 60, 16], rot: 0, stroke: null, fill: null,
+  text: { paragraphs: [{ align: "ctr", runs: [{ t, font: "Helvetica", size: 8, color: "#000000" }] }], insets: [4, 3, 4, 3], wrap: true, anchor: "ctr", autofit: "none" }, ...more });
+const inside = () => [10, 4, 10, 4];
+
+if (mode === "leaderlooks") {   // (every line shape and end mark, cased and not, solid and dashed, a label of its own or a text box beside it)
+  const co = await import(new URL("callout.js", moduleUrl).href), out = [];
+  const head = (type, size) => ({ type, w: size, len: size });
+  for (const shp of ["straight", "bent", "curved"]) for (const cased of [false, true]) for (const [ends, dash] of [[{ arrow_start: head("triangle", "xs") }, "solid"], [{ arrow_start: head("oval", "med"), arrow_end: head("stealth", "sm") }, "solid"], [{}, "sysDash"]]) {
+    const own = dash === "solid", items = [shape("s", "rect", [40, 90, 30, 40], { fill: plain("#56b4e9") }), words("t", 200, 40, "Graft union")], look = co.plainLook("leader");
+    look.lines = { shape: shp, ...(shp === "bent" ? { angle: 45 } : shp === "curved" ? { bow: 0.2 } : {}) };
+    look.parts.line1 = { stroke: stroke(0.75, { color: cased ? "#ffffff" : "#000000", dash }), ...(cased ? { outline: { color: "#000000", width: 0.75, opacity: 1 } } : {}), ...ends };
+    if (own) items.pop();
+    const g = co.newCallout({ kind: "leader", from: { on: ["s"] }, to: own ? { label: words("t", 200, 40, "Graft union") } : { on: ["t"] } }, look);
+    co.placeCallout(items, g);
+    co.followCallouts(items, inside);
+    out.push({ shape: shp, cased, dash, ends: Object.keys(ends), own, items });
+  }
+  process.stdout.write(JSON.stringify(out));
+}
+
+if (mode === "arrows") {
+  const { takeOver } = await import(new URL("calloutadopt.js", moduleUrl).href), { adoptCallouts } = await import(new URL("calloutzoom.js", moduleUrl).href), co = await import(new URL("callout.js", moduleUrl).href), out = [];
+  const cased = { stroke: stroke(0.75, { color: "#ffffff" }), outline: { color: "#000000", width: 0.75, opacity: 1 } }, xs = { type: "triangle", w: "xs", len: "xs" };
+  const arc = (id, frame, rot, a, b, more) => shape(id, "arc", frame, { rot, adj: { adj1: a, adj2: b }, fill: null, arrow_start: xs, ...cased, ...more });
+  const take = (name, items, ids) => {
+    const before = JSON.parse(JSON.stringify(items)), { made, gone } = takeOver(items, adoptCallouts(items, new Set(ids), inside));
+    co.followCallouts(items, inside);
+    const was = JSON.stringify(items);
+    co.followCallouts(items, inside);
+    out.push({ name, before, after: items, gone: [...gone], still: JSON.stringify(items) === was, made: made.map((g) => ({ kind: g.callout.kind, from: g.callout.from, to: g.callout.to, lines: g.callout.lines, parts: g.items.map((it) => it.part) })) });
+  };
+  const plant = (more = {}) => shape("plant", "rect", [20, 100, 60, 80], { fill: plain("#cfe3f5"), ...more });
+  take("a curve from words to a drawing", [plant(), words("t", 118, 58, "Graft union"), arc("x", [84, 70, 150, 100], 0, 185, 235)], ["x"]);
+  take("an ellipse's curve, turned and mirrored", [plant({ frame: [20, 100, 66, 80] }), words("t", 112, 126, "Scion"), arc("x", [84, 78, 90, 50], 25, 200, 280, { flip_v: true })], ["x"]);
+  take("a straight arrow from words", [plant(), words("t", 160, 60, "Node"), line("x", [[84, 120], [168, 74]], { arrow_start: { type: "triangle", w: "sm", len: "sm" } })], ["x"]);
+  take("an elbow with a dot", [plant(), words("t", 160, 60, "Bud"), line("x", [[80, 128], [120, 68], [168, 68]], { arrow_start: { type: "oval", w: "med", len: "med" } })], ["x"]);
+  take("an arrow with its head at its other end", [plant(), words("t", 160, 60, "Leaf"), line("x", [[168, 68], [80, 120]], { arrow_end: { type: "stealth", w: "med", len: "med" } })], ["x"]);
+  take("an arrow between nothing", [arc("x", [84, 70, 150, 100], 0, 200, 280)], ["x"]);
+  take("nearly a circle", [plant(), arc("x", [84, 70, 60, 60], 0, 20, 340)], ["x"]);
+  process.stdout.write(JSON.stringify(out));
+}
+
 if (mode === "moved") {
   const co = await import(new URL("callout.js", moduleUrl).href), items = [shape("s", "rect", [40, 90, 30, 40], { fill: plain("#56b4e9") }), shape("p", "rect", [180, 40, 100, 120], { fill: plain("#e69f00") })];
   const g = co.newCallout({ from: { on: ["s"] }, to: { on: ["p"] } });

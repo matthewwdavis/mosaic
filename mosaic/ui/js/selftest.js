@@ -2569,6 +2569,11 @@ async function fitTextChecks(app, picture = null) {   // (picture: a file, for a
   Object.assign(co.callout.lines, { shape: "bent", land: [0.2, null] });
   Object.assign(co.callout.to, { fill: true, own: true });
   store.update("Callout", (doc) => doc.pages[0].items.push(co));
+  // (and leaders: one curved, a mark round what it points at, its own label; one bent, to a place on the page)
+  const le = newCallout({ kind: "leader", from: { on: ["ftS"] }, to: { on: ["ftT"] } }), lb = newCallout({ kind: "leader", from: { on: ["ftS"] }, to: { at: [30, 160] } });
+  Object.assign(le.callout.from, { mark: "outline", own: true });
+  Object.assign(lb.callout.lines, { shape: "bent", angle: 60 });
+  store.update("Leaders", (doc) => doc.pages[0].items.push(le, lb));
   const zoomed = [];
   if (picture) {   // (a zoom of a rounded area shown enlarged, its mark and its frame with lines of their own; and a zoom inset)
     await app.placeFiles([picture], [200, 300], false);
@@ -2581,7 +2586,7 @@ async function fitTextChecks(app, picture = null) {   // (picture: a file, for a
     await settle();
     zoomed.push(["zoom callout", [zo.id]], ["zoom inset", [store.items().find((it) => it.inset).id]], ["zoom inset's box", [store.items().find((it) => it.zoom).id]]);
   }
-  const kinds = [["callout", [co.id]], ...zoomed, ["page", []], ["shape", ["ftS"]], ["line", ["ftL"]], ["text", ["ftT"]], ["several", ["ftS", "ftL", "ftT"]], ["fused", fused]];   // (fused: with its Round joins and their radius in a row)
+  const kinds = [["callout", [co.id]], ["leader", [le.id]], ["leader to a place", [lb.id]], ...zoomed, ["page", []], ["shape", ["ftS"]], ["line", ["ftL"]], ["text", ["ftT"]], ["several", ["ftS", "ftL", "ftT"]], ["fused", fused]];   // (fused: with its Round joins and their radius in a row)
   const cutFused = new Set();   // (the fused group's own labels that end in "…")
   // Every label there is, by kind, tab and place in it: its size at a width
   const measure = async () => {

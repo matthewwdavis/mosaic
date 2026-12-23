@@ -77,8 +77,8 @@ Every item has an `id` and a `type`:
             starts, what its frame goes round and how its lines run, which the editor draws its items
             from again when what it joins moves (ui/js/callout.js has the keys); its items are
             as they were last drawn, so nothing else needs it
-part    what an object of a callout is (area, copy, line1, line2, frame, open, mark, fill, join; copy: a
-        zoom's area enlarged, the picture again with its crop kept in step);
+part    what an object of a callout is (area, copy, line1, line2, frame, open, mark, fill, join, label; copy: a
+        zoom's area enlarged, the picture again with its crop kept in step; label: a leader's own text);
         callout_of: the callout whose frame's fill a shape beside it is, under the panels
 
 adj     {name: value}: a preset's adjust values as fractions, or degrees for angles (presets.py)

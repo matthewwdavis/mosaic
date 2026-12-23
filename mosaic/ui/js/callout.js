@@ -37,8 +37,8 @@
 //           letters; gap: points left before it (unset: a little for letters, none for anything else); place:
 //           [side, share], where the line leaves it, set by hand; near: from the side's nearest place, not its middle;
 //           spot: the place on the object the line ends at, instead (as from's at)
-//   lines   shape; angle, or stub (a bent one's: how far straight out of the label it goes first, pt); bow, lean,
-//           way (a curved one's; way only when the user chose the side)
+//   lines   shape; angle, or stub (a bent one's: how far straight out of the label it goes first, pt); bow, lean, pull,
+//           way (a curved one's; way only when the user chose the side, pull for one drawn by hand along an ellipse)
 //   framed  the frame it had as another kind, for going back to that
 //   side, way  the label's side it leaves and the way it curves now, kept while they do
 // Moved, a leader takes its own label along and still points where it did.
@@ -601,7 +601,7 @@ export function wearLook(g, look) {
     c.from = { on, at, ...(seen ? { seen } : {}), ...l.from };
     if (at?.k === "point" || (!on.length && seen?.k === "point")) c.from.mark = "none";
     for (const k of ["gap", "near"]) if (l.to[k] === undefined) delete c.to[k]; else c.to[k] = l.to[k];
-    c.lines = { ...l.lines, ...Object.fromEntries(["lean", "way"].filter((k) => c.lines[k] !== undefined).map((k) => [k, c.lines[k]])) };
+    c.lines = { ...l.lines, ...Object.fromEntries(["lean", "way", ...(l.lines.bow === c.lines.bow ? ["pull"] : [])].filter((k) => c.lines[k] !== undefined).map((k) => [k, c.lines[k]])) };
     if (label && l.parts.label) dressLabel(label, l.parts.label);
     c.kept = { ...l.parts, join: l.join };
     g.items = g.items.flatMap((it) => (it.part === "join" ? it.items : [it])).filter((it) => !it.part || it.part === "label");
@@ -645,7 +645,7 @@ export function newCallout({ from, to, kind = "flare" }, look = plainLook(kind))
     return { id: uid("it"), type: "group", name: "Callout", items: label ? [Object.assign(label, { part: "label", name: label.name || NAMES.label })] : [], callout: {
       kind,
       from: { on: from.on || [], at: from.at || null, ...l.from, mark: spot ? "none" : l.from.mark || "none", ...(from.seen ? { seen: from.seen } : {}) },
-      to: { on: label ? [] : to.on || [], ...(label ? { label: true } : {}), ...(to.spot ? { spot: to.spot } : {}), ...l.to, show: false, margin: [0, 0, 0, 0], frame: label ? [...label.frame] : at ? [...at, 0, 0] : [0, 0, 1, 1], rot: label?.rot || 0 },
+      to: { on: label ? [] : to.on || [], ...(label ? { label: true } : {}), ...(to.spot ? { spot: to.spot } : {}), ...l.to, show: false, margin: [0, 0, 0, 0], frame: label ? [...label.frame] : at ? [...at.map((v) => round(v)), 0, 0] : [0, 0, 1, 1], rot: label?.rot || 0 },
       lines: l.lines, area: { show: false }, kept: { ...l.parts, join: l.join } } };
   }
   const l = { ...plainLook(kind), ...clone(look), ...(to.bare ? { to: BARE } : {}) }, point = from.at ? from.at.k === "point" : from.on?.length ? false : from.seen?.k === "point";

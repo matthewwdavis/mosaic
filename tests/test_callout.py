@@ -313,6 +313,24 @@ def test_make_callout_takes_over_callouts_drawn_by_hand(tmp_path):
     assert m["from"]["on"] == ["photo"] and m["to"]["on"] == ["br"] and m["to"]["show"] is False and m["parts"] == ["join", "line1", "line2"]
 
 
+def test_make_callout_takes_over_arrows_drawn_by_hand(tmp_path):
+    """Arcs, arrows and elbows from words to a place: one leader each, that looks the same."""
+    from PIL import Image
+    cases = json.loads(_run("arrows"))
+    by = {c["name"]: c for c in cases}
+    assert by["nearly a circle"]["made"] == [] and by["nearly a circle"]["before"] == by["nearly a circle"]["after"]
+    before, after = (_pngs(tmp_path, k, *[c[k] for c in cases]) for k in ("before", "after"))
+    for c, a, b in zip(cases, before, after):
+        assert c["still"] and all(m["kind"] == "leader" for m in c["made"]), c["name"]
+        assert _differ(a, b) < 0.012 * _differ(a, Image.new("RGB", a.size, "#ffffff"), 40), (c["name"], _differ(a, b))
+    for name, shape in (("a curve from words to a drawing", "curved"), ("an ellipse's curve, turned and mirrored", "curved"), ("a straight arrow from words", "straight"),
+                        ("an elbow with a dot", "bent"), ("an arrow with its head at its other end", "straight")):
+        [m] = by[name]["made"]
+        assert m["from"]["on"] == ["plant"] and m["to"]["on"] == ["t"] and m["lines"]["shape"] == shape and m["parts"] == ["line1"] and by[name]["gone"] == ["x"], (name, m)
+    [m] = by["an arrow between nothing"]["made"]
+    assert m["from"]["on"] == [] and not m["to"].get("on")
+
+
 def test_a_zoom_inset_converted_looks_the_same(tmp_path):
     """Convert to Callout, on each shape of Zoom inset: the same pixels, or a few along edges by a shade."""
     from PIL import Image
@@ -349,9 +367,9 @@ def _plain(items):
 
 
 def test_an_older_mosaic_draws_the_same(tmp_path):
-    looks = json.loads(_run("looks"))
+    looks = json.loads(_run("looks")) + json.loads(_run("leaderlooks"))
     a, b = (_pngs(tmp_path, n, *pages, dpi=150) for n, pages in (("with", [c["items"] for c in looks]), ("without", [_plain(c["items"]) for c in looks])))
-    assert len(a) == 20 and all(x.tobytes() == y.tobytes() for x, y in zip(a, b))
+    assert len(a) == 38 and all(x.tobytes() == y.tobytes() for x, y in zip(a, b))
 
 
 def test_the_key_is_kept_in_the_file(tmp_path):
@@ -396,6 +414,74 @@ def test_copied_to_powerpoint_as_shapes(tmp_path):
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             xml = "".join(z.read(n).decode() for n in z.namelist() if "/drawing" in n and n.endswith(".xml"))
         assert "Lines and frame" in xml and "<a:pic" not in xml and not [n for n in notes if "picture" in n], (c, notes)
+
+
+def test_leaders_go_to_powerpoint_as_shapes(tmp_path):
+    """In every look, its line with its arrowheads too, a second line round it or not; its label as text."""
+    import io
+    from mosaic import fuse
+    from mosaic.assets import AssetCache
+    from mosaic.export.gvmlwriter import write_gvml
+    from mosaic.export.run import export_document
+    looks = json.loads(_run("leaderlooks"))
+    got = export_document(_doc(*[c["items"] for c in looks]), str(tmp_path / "deck"), formats=("pptx",))
+    assert not got.get("errors") and not [w for w in got.get("warnings", []) if "exact picture" in w], got.get("warnings")
+    with zipfile.ZipFile(got["files"][0]) as z:
+        for i, c in enumerate(looks):
+            xml = z.read(f"ppt/slides/slide{i + 1}.xml").decode()
+            assert "<p:pic" not in xml and "Graft union" in xml, c
+    lines = [next(it for g in c["items"] for it in g.get("items", []) if it.get("part") == "line1") for c in looks]
+    drawn = []
+    for it in lines:
+        one = {**fuse.fused([it]), "id": "o"}
+        for i, k in enumerate(one.get("items", [])):
+            k["id"] = f"o{i}"
+        drawn.append([one])
+    for c, x, y in zip(looks, _pngs(tmp_path, "line", *[[it] for it in lines]), _pngs(tmp_path, "shapes", *drawn)):
+        assert _differ(x, y, 64) < 3, (c["shape"], c["cased"], c["dash"], _differ(x, y, 64))   # (a pixel's edge)
+    for c in looks:
+        doc = _doc(c["items"])
+        data, notes = write_gvml(doc, doc["pages"][0], doc["pages"][0]["items"], AssetCache(str(tmp_path / "cache")))
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            xml = "".join(z.read(n).decode() for n in z.namelist() if "/drawing" in n and n.endswith(".xml"))
+        assert "<a:pic" not in xml and "Graft union" in xml and not [n for n in notes if "picture" in n], (c, notes)
+
+
+def test_compare_and_combine_know_a_leaders_label_and_its_bare_end():
+    """Its label moved is a move of the label; its line following isn't the callout restyled. Combined, a label
+    or a bare end moved on one side stays moved, and an empty frame too."""
+    from mosaic.app.figurecombine import merge
+    from mosaic.app.figurediff import compare
+    looks = json.loads(_run("leaderlooks"))
+    base = _doc(next(c["items"] for c in looks if c["own"]))
+
+    def callout(doc):
+        return next(g for g in doc["pages"][0]["items"] if g.get("callout"))
+
+    def part(doc, name):
+        return next(it for it in callout(doc)["items"] if it.get("part") == name)
+    mine, theirs = copy.deepcopy(base), copy.deepcopy(base)
+    part(theirs, "label")["frame"][0] += 30
+    callout(theirs)["callout"]["to"]["frame"][0] += 30
+    callout(theirs)["callout"]["way"] = -(callout(theirs)["callout"].get("way") or 1)
+    callout(theirs)["callout"]["to"]["words"] = [1, 1, 1, 1]
+    got = {o["name"] or o["id"]: o["changes"] for o in compare(base, theirs)["objects"]}
+    assert list(got.values()) == [["moved"]], got
+    part(mine, "line1")["stroke"]["color"] = "#ff0000"
+    got = merge(base, mine, theirs)
+    assert got["conflicts"] == [] and part(got["doc"], "label")["frame"] == part(theirs, "label")["frame"] and part(got["doc"], "line1")["stroke"]["color"] == "#ff0000"
+    # An end on nothing, at either end
+    for end, key in (("to", "frame"), ("from", "seen")):
+        base2 = copy.deepcopy(base)
+        c = callout(base2)["callout"]
+        callout(base2)["items"] = [it for it in callout(base2)["items"] if it.get("part") != "label"]
+        c["to"] = {"on": [], "frame": [200, 50, 0, 0], "rot": 0, "show": False}
+        c["from"] = {**c["from"], "on": [], "seen": {"k": "point", "c": [50, 100]}}
+        mine, theirs = copy.deepcopy(base2), copy.deepcopy(base2)
+        callout(theirs)["callout"][end][key] = [230, 60, 0, 0] if end == "to" else {"k": "point", "c": [70, 110]}
+        callout(mine)["callout"]["lines"]["shape"] = "straight"
+        got = merge(base2, mine, theirs)
+        assert got["conflicts"] == [] and callout(got["doc"])["callout"][end][key] == callout(theirs)["callout"][end][key], end
 
 
 def test_check_measures_its_lines():

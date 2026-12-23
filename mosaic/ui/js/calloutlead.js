@@ -61,12 +61,14 @@ function roughly(t, p) {
   return best.at;
 }
 
-// A curve from a to b as one cubic: an arc of a circle where lean is 0.5
-export function curve(a, b, { bow = 0.18, lean = 0.5, way = 1 } = {}) {
+// A curve from a to b as one cubic: an arc of a circle where lean is 0.5. pull: how far towards where the lines it
+// leaves its ends along meet its two handles go, for an ellipse's arc
+export const pullOf = (half) => { const w = Math.cos(half); return (4 * w) / (3 * (1 + w)); };   // (an arc's, of twice this turn)
+export function curve(a, b, { bow = 0.18, lean = 0.5, way = 1, pull = null } = {}) {
   const d = sub(b, a), h = clamp(bow, 0, BOW);
   if (h < 1e-4 || len(d) < EPS) return ["L", ...b];
-  const half = 2 * Math.atan(2 * h), w = Math.cos(half), k = (4 * w) / (3 * (1 + w)), out = left(d);
-  const top = add(add(a, d, 0.5 + ((clamp(lean, 0.25, 0.75) - 0.5) * 4) / (3 * k)), out, (way * Math.tan(half)) / 2);   // (where the lines it leaves its ends along meet)
+  const k = pull ? clamp(pull, 0.3, 0.9) : pullOf(2 * Math.atan(2 * h));
+  const top = add(add(a, d, 0.5 + ((clamp(lean, 0.25, 0.75) - 0.5) * 4) / (3 * k)), left(d), (way * h * 4) / (3 * k));
   return ["C", ...add(a, sub(top, a), k), ...add(b, sub(top, b), k), ...b];
 }
 // The bow, lean and way of a curve from a to b whose middle is at p
@@ -142,7 +144,7 @@ export function lead(s, t0, lines = {}, { gap = 0, place = null, near = false, w
     const up = (q) => (left(sub(q.l, c))[1] > EPS ? -1 : 1);   // (a new one is curved upwards)
     // How well a curve leaves the label: under 0 it comes back over it
     const eased = (q, turn, h) => {
-      const w = curve(c, q.l, { bow: h, lean: lines.lean, way: turn });
+      const w = curve(c, q.l, { bow: h, lean: lines.lean, pull: lines.pull, way: turn });
       if (bare || w[0] === "L") return 1;
       const out = dot(unit(sub([w[3], w[4]], q.l)), q.n);
       return out < CLEAR ? -1 : samples([["M", ...c], w], 24).every((p, i) => i > 23 || off(p) >= room - 1e-6) ? out : -1;
@@ -156,7 +158,7 @@ export function lead(s, t0, lines = {}, { gap = 0, place = null, near = false, w
       for (let k = 0; k < 12 && h > 0.01 && eased(best.q, best.turn, h) < 0; k++) h *= 0.75;
       if (eased(best.q, best.turn, h) < 0) h = 0;
     }
-    const w = curve(c, best.q.l, { bow: h, lean: lines.lean, way: best.turn });
+    const w = curve(c, best.q.l, { bow: h, lean: lines.lean, pull: lines.pull, way: best.turn });
     got = { ...best.q, turn: best.turn, way: [w], fits: h === bow, handle: w[0] === "C" ? cubicAt([c, [w[1], w[2]], [w[3], w[4]], [w[5], w[6]]], 0.5) : add(c, sub(best.q.l, c), 0.5) };
   } else got = { ...spots[0], way: [["L", ...spots[0].l]], handle: null, fits: true };
 

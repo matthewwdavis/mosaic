@@ -136,13 +136,13 @@ function leader(app, g, { ok, b }, edit) {
     if (ok && !b.fits) kids.push(h("p", { class: "hint" }, "There’s no room for this angle here, so the line goes straight."));
   }
   if (shape === "curved") {
-    kids.push(tip(numField("Curve", ((l.bow ?? 0.18) / BOW) * 100, "%", (v) => edit("Leader’s curve", (k) => { k.lines.bow = Math.round(((hold(v, 0, 100) * BOW) / 100) * 1e5) / 1e5; }), { min: 0, max: 100, step: 5 }),
+    kids.push(tip(numField("Curve", ((l.bow ?? 0.18) / BOW) * 100, "%", (v) => edit("Leader’s curve", (k) => { delete k.lines.pull; k.lines.bow = Math.round(((hold(v, 0, 100) * BOW) / 100) * 1e5) / 1e5; }), { min: 0, max: 100, step: 5 }),
       "Curve", "How strongly the line curves: 0% is straight. Drag the diamond on the line to change it on the page, across the line to curve it the other way"));
     if (ok && !b.fits) kids.push(h("p", { class: "hint" }, "Curved this much it would run over its label, so it curves less."));
     kids.push(h("div", { class: "button-row" }, tip(button("Curve the other way", () => edit("Curve the other way", (k) => { k.lines.way = -(k.lines.way || k.way || 1); }), "Curve the other way"), "Curve the other way", "Turns the curve over to the other side of the line’s ends")));
   }
   if (["lean", "way"].some((k) => l[k] !== undefined)) {
-    kids.push(h("div", { class: "button-row" }, tip(button("Put the line back", () => edit("Line back in place", (k) => { for (const x of ["lean", "way"]) delete k.lines[x]; }), "Put the line back"),
+    kids.push(h("div", { class: "button-row" }, tip(button("Put the line back", () => edit("Line back in place", (k) => { for (const x of ["lean", "way", "pull"]) delete k.lines[x]; }), "Put the line back"),
       "Put the line back", "An even curve again, to whichever side keeps it off its label")));
   }
   if (!it) return part("Line", ...kids);
