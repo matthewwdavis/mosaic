@@ -125,8 +125,8 @@ export function tabOn(e, t) {
     ["L", ...s.at(a0 + r, lo)], ...arc(s, [a0 + r, lo + r], r, -H, -2 * H), ["L", ...s.at(a0, hi - r)], ...arc(s, [a0 + r, hi - r], r, 2 * H, H), ["Z"]];
   const own = { on: false, box: box.filter((c, i) => i === 0 || c[0] !== "L" || far(c.slice(-2), box[i - 1].slice(-2)) > 1e-5) };
   if (t.gap > EPS || a0 < -1e-4 || a1 > s.long + 1e-4 || !(w > EPS)) return own;
-  const fa = footAt(e, s, a0), fb = footAt(e, s, a1), ya = s.to(fa.p)[1], yb = s.to(fb.p)[1], up = t.sit !== "in" && hi > EPS, low = Math.min(ya, yb), under = lo < low - EPS;
-  if ((!up && !under) || (!under && t.sit === "across" && lo < -EPS)) return own;   // (across a round corner deeper than it reaches: it can't stand there)
+  const fa = footAt(e, s, a0), fb = footAt(e, s, a1), ya = s.to(fa.p)[1], yb = s.to(fb.p)[1], up = t.sit !== "in" && hi > EPS, under = lo < Math.max(ya, yb) - EPS;
+  if (!up && !under) return own;
   let [a, b, left, right, way] = [fa, fb, null, null, null];
   if (up) {
     const top = Math.min(r, hi), most = Math.min(t.round || 0, hi - top);
@@ -138,15 +138,19 @@ export function tabOn(e, t) {
   }
   let below = null;
   if (under) {
-    const bend = Math.min(r, low - lo), from = up && right ? s.at(a1, right.y) : fb.p, to = up && left ? s.at(a0, left.y) : fa.p;
-    const under = [["L", ...s.at(a1, lo + bend)], ...arc(s, [a1 - bend, lo + bend], bend, 0, -H), ["L", ...s.at(a0 + bend, lo)], ...arc(s, [a0 + bend, lo + bend], bend, -H, -2 * H)];
-    below = { from, way: lines([...under, ["L", ...to]], from), feet: lines([...under, ["L", ...fa.p]], fb.p) };
+    // (a side that meets the frame further in than the tab goes, at a round corner: its inner edge ends on that side, and
+    // the area under it goes from where that edge crosses the frame's)
+    const [deepA, deepB] = [ya < lo - EPS, yb < lo - EPS], [bendA, bendB] = [ya, yb].map((y) => clamp(y - lo, 0, r));
+    const from = deepB || (up && right) ? s.at(a1, Math.max(lo, up && right ? right.y : lo)) : fb.p, to = deepA || (up && left) ? s.at(a0, Math.max(lo, up && left ? left.y : lo)) : fa.p;
+    const [at1, at0] = [[["L", ...s.at(a1, lo + bendB)], ...arc(s, [a1 - bendB, lo + bendB], bendB, 0, -H)], [["L", ...s.at(a0 + bendA, lo)], ...arc(s, [a0 + bendA, lo + bendA], bendA, -H, -2 * H)]];
+    const cross = (p, q) => { for (let i = 0; i < 50; i++) { const m = (p + q) / 2; if (s.to(footAt(e, s, m).p)[1] < lo) p = m; else q = m; } return footAt(e, s, q); }, xa = deepA ? cross(a0, a1) : fa, xb = deepB ? cross(a1, a0) : fb;
+    below = { from, way: lines([...at1, ...at0, ["L", ...to]], from), feet: [...step(e, up ? b : fb, xb, false), ...lines([...(deepB ? [] : at1), ...(deepA ? [] : at0), ["L", ...xa.p]], xb.p), ...step(e, xa, up ? a : fa, false)] };
   }
   const across = below ? [["M", ...below.from], ...below.way] : [["M", ...a.p], ...step(e, a, b, true)];
   // All of it: round the outside, and back along what's under it (with rounded corners at its feet, those too)
   const region = [["M", ...a.p], ...(up ? way : step(e, a, b, true))];
   if (!below) region.push(...step(e, b, a, false));
-  else region.push(...(up && right ? step(e, b, fb, false) : []), ...below.feet, ...(up && left ? step(e, fa, a, false) : []));
+  else region.push(...below.feet);
   return { on: true, up, a, b, way, across, region: [...region, ["Z"]], box: own.box };
 }
 // Along the outline between two places on it, a hair apart being the same one

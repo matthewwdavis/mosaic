@@ -204,7 +204,12 @@ if (mode === "checks") {
     T.followTabs(items);
     items[1].frame[1] += 10;
     T.followTabs(items);
-    check("until it's put somewhere by hand", all(base.frame, [0, 0, 150, 90]) && g.tabs.hand, base.frame);
+    check("made larger by hand, it follows with more room inside", all(base.frame, [0, 0, 150, 100]) && !g.tabs.hand, base.frame);
+    base.frame = [200, 0, 150, 90];
+    T.followTabs(items);
+    items[1].frame[1] += 10;
+    T.followTabs(items);
+    check("put somewhere else by hand, it stays there", all(base.frame, [200, 0, 150, 90]) && g.tabs.hand, base.frame);
   }
   {   // finding a place, and putting one where it's dragged
     const { g, base, tabs: [first] } = page(shape([0, 0, 120, 60]), [{}]), e = co.endOf(base), second = T.newTab(T.firstLook());
