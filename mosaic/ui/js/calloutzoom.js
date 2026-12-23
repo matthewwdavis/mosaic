@@ -4,7 +4,7 @@
 import { clone, distToSegment, itemBBox, uid } from "./util.js";
 import * as geo from "./calloutgeom.js";
 import { FADE, MARGIN, LINE, areaAt, endOf, followCallouts, calloutState, newCallout, plainLook } from "./callout.js";
-import { adoptFlares, areasBetween, framed, leaves, lookOver, seat, seen, straight, twin, white } from "./calloutadopt.js";
+import { adoptFlares, areasBetween, coversOf, framed, leaves, lookOver, seat, seen, straight, twin, white } from "./calloutadopt.js";
 import { adoptBrackets } from "./calloutbracket.js";
 import { adoptLeaders } from "./calloutleader.js";
 import { ZOOM_ROUNDING, zoomShape } from "./zoom.js";
@@ -111,17 +111,21 @@ function zoomFrom({ s, under, run, a, b, g }, t, chosen, all, items) {
   const top = lookOver([t, ...again].sort((x, y) => all.indexOf(y) - all.indexOf(x)).map(({ it }) => it)), filled = [t, ...again].map(({ it }) => it).findLast(seen);
   const areas = areasBetween(chosen, uses, new Set([...uses, s.it.id]), [a.from, b.from], [a.to, b.to]);
   areas.forEach((it) => uses.add(it.id));
+  // White shapes that hide part of its outline or of the frame's, and nothing else: that's left out
+  const left = coversOf(s.it, endOf(s.it), chosen, all, new Set([...uses, s.it.id])), cut = coversOf(t.it, end, chosen, all, uses);
+  for (const c of [left, cut]) c?.covers.forEach((id) => uses.add(id));
   // Its mark's the callout's own, unless something white, or the picture, is over part of it: then it stays an object
   const [x0, y0, x1, y1] = itemBBox(s.it), at = all.indexOf(s);
   const hidden = all.some(({ it }, i) => { const o = itemBBox(it); return i > at && !uses.has(it.id) && it.type === "shape" && it.geom !== "region" && white(it) && o[0] < x1 && o[2] > x0 && o[1] < y1 && o[3] > y0; });
-  const area = hidden || (under && all.findIndex(({ it }) => it === under) > at) ? null : under ? asArea(under, s.it) : { on: [], seen: endOf(s.it) };
-  if (area) uses.add(s.it.id);
+  // (over an outline with part of it left out, the picture stays: the callout goes no higher than the outline was)
+  const area = hidden || (!left && under && all.findIndex(({ it }) => it === under) > at) ? null : under ? asArea(under, s.it) : { on: [], seen: endOf(s.it) };
+  if (area) { uses.add(s.it.id); if (left) area.hide = left.hide; } else left?.covers.forEach((id) => uses.delete(id));
   const from = area || { on: [s.it.id] };
   const { list, before, inside } = seat(uses, chosen, items, new Set([...from.on, ...(under ? [under.id] : [])]), box, rot);
   const edge = (it) => ({ stroke: clone(it.stroke), ...(it.outline ? { outline: clone(it.outline) } : {}) }), fused = [...t.groups].reverse().find((x) => x.fuse);
   const fill = areas.filter(seen).sort((p, q) => size(q) - size(p))[0] || null;
   return {
-    spec: { kind: s.it.geom === "ellipse" ? "zoomcircle" : "zoombox", from, to: { on: inside.map((it) => it.id), frame: box, rot } }, uses, list, before, set: {}, inside, area: fill,
+    spec: { kind: s.it.geom === "ellipse" ? "zoomcircle" : "zoombox", from, to: { on: inside.map((it) => it.id), frame: box, rot, ...(cut ? { hide: cut.hide } : {}) } }, uses, list, before, set: {}, inside, area: fill,
     look: { from: { mark: area ? "outline" : "none" }, to: { r: end.r || 0, margin: MARGIN, ...(filled ? { fill: true } : {}), ...(end.k === "oval" ? { shape: "oval" } : {}) },
       lines: { shape: "straight", run: g.over ? "near" : run }, area: fill ? {} : { show: false },
       parts: { ...(area ? { mark: { ...edge(s.it), ...(s.it.fill ? { fill: clone(s.it.fill) } : {}) } } : {}), line1: edge(a.l.it), line2: edge(b.l.it), frame: { stroke: top.stroke, ...(top.outline ? { outline: top.outline } : {}) },

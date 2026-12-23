@@ -8,9 +8,10 @@
 // the list and place it goes in (`list`, `before`: an object of it).
 import { apply, clone, invert, itemBBox, frameMatrix, luminance, parseHex } from "./util.js";
 import * as geo from "./calloutgeom.js";
+import { hiddenBy, toOwn } from "./calloutcut.js";
 import { leaderFrom } from "./calloutleader.js";
 import { bracketFrom } from "./calloutbracket.js";
-import { FADE, MARGIN, drawCopy, endOf, fitMargins, isBoxed, isCallout, newCallout, placeOnItem, radiusOf } from "./callout.js";
+import { FADE, MARGIN, drawCopy, endOf, fitMargins, isBoxed, isCallout, markCut, newCallout, placeOnItem, radiusOf, sourceEnd } from "./callout.js";
 
 const JOINED = 1.3;      // line ends this near each other are one corner (pt)
 const LANDS = 2.6;       // a line's end this near a frame's side lands on it
@@ -244,6 +245,9 @@ function flareTo(f, lines, chosen, all, items, others) {
   const open = trimmed || !!opens || hidden;
   if (open) covers.forEach(({ it }) => uses.add(it.id));
   areas.forEach(({ it }) => uses.add(it.id));
+  // (or part of another side)
+  const parts = open ? null : coversOf(frame, end, chosen, all, uses);
+  parts?.covers.forEach((id) => uses.add(id));
 
   // What it starts from, and how the lines go
   const from = sourceOf(...starts, ticks, end, all, uses), s = from.seen || startOf(from, all);
@@ -268,7 +272,7 @@ function flareTo(f, lines, chosen, all, items, others) {
   }
 
   const { list, before: lowest, inside } = seat(uses, chosen, items, new Set(from.on), box, rot, [x0, y0, x1, y1]);
-  const to = { on: inside.map((it) => it.id), frame: box, rot };
+  const to = { on: inside.map((it) => it.id), frame: box, rot, ...(parts ? { hide: parts.hide } : {}) };
   const line = { stroke: clone(style.stroke), ...(style.outline ? { outline: clone(style.outline) } : {}) };
   const edge = { stroke: clone(top.stroke), ...(top.outline ? { outline: clone(top.outline) } : {}) };
   const area = areas.map(({ it }) => it).filter(seen).sort((p, q) => size(q) - size(p))[0] || null;
@@ -319,6 +323,26 @@ function liesBetween(it, starts, lands) {
   if (ix < 0 || iy < -1) return false;
   const c = [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
   return c[0] >= box[0] - 3 && c[0] <= box[2] + 3 && c[1] >= box[1] - 8 && c[1] <= box[3] + 8 && Math.max(ix / (box[2] - box[0] || 1), iy / (box[3] - box[1] || 1)) > 0.6;
+}
+// White shapes drawn to hide part of an outline (`it`, end e) and nothing else, and what they hide of it: {covers: ids,
+// hide: calloutcut's parts}. mine: ids of the outline and what's drawn with it. Null if there are none: one over
+// something else, or partly off white paper, stays
+const LEVEL = (it) => !((it.rot || 0) % 90) && (it.geom === "rect" || !it.geom) && !it.rounding;
+export function coversOf(it, e, chosen, all, mine) {
+  const at = all.findIndex((x) => x.it === it), boxes = [], covers = [], w = it.stroke?.width || 0, slack = (it.stroke?.cap || "flat") === "flat" ? 0 : w / 2;
+  const touches = (a, b) => a[0] < b[2] - 0.01 && a[2] > b[0] + 0.01 && a[1] < b[3] - 0.01 && a[3] > b[1] + 0.01;
+  for (const { it: c } of chosen) {
+    const i = all.findIndex((x) => x.it === c);
+    if (i <= at || mine.has(c.id) || c.type !== "shape" || c.stroke || c.outline || c.textbox || words(c) || !white(c) || !LEVEL(c)) continue;
+    const b = itemBBox(c);
+    if (!hiddenBy(e, [b], slack).length) continue;
+    // (under it, but for the outline: nothing but white)
+    if (all.some(({ it: o }, j) => j < i && !mine.has(o.id) && !covers.includes(o.id) && !(o.type === "shape" && !o.stroke && (!o.fill || white(o)) && !words(o)) && touches(itemBBox(o), b))) continue;
+    boxes.push(b);
+    covers.push(c.id);
+  }
+  const hide = covers.length ? hiddenBy(e, boxes, slack) : [];
+  return hide.length ? { covers, hide } : null;
 }
 // Whether white shapes hide most of a frame's side
 function hides(boxes, end, side) {
@@ -375,6 +399,8 @@ function takeIn(f, items) {
   if (f.bracket) return bracketFrom(f, items);
   const g = newCallout(f.spec, f.look), c = g.callout;
   Object.assign(c.lines, f.set);
+  if (f.spec.to.hide) c.to.hide = f.spec.to.hide;
+  if (f.spec.from.hide) { const find = (id) => leaves(items).find(({ it }) => it.id === id)?.it || null; c.from.hide = toOwn(f.spec.from.hide, markCut(c.from, find, sourceEnd(c.from, find).end).sides); }
   if (f.bare) { c.to.show = false; return g; }
   if (f.inside.length) fitMargins(g, f.inside);
   const fade = f.area?.fill?.gradient;

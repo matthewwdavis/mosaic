@@ -19,6 +19,9 @@ const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 const pathTo = (items, it) => (items.includes(it) ? [] : items.map((g) => { const p = g.type === "group" ? pathTo(g.items, it) : null; return p && [g.id, ...p]; }).find(Boolean) || null);
 const listOf = (items, it) => (items.includes(it) ? items : items.map((g) => (g.type === "group" ? listOf(g.items, it) : null)).find(Boolean) || null);
 
+// Each kind as Match the page's… says it: several, one, and one where there's no other
+export const MATCH = { flare: ["flares", "flare"], zoombox: ["zoom boxes", "zoom box"], zoomcircle: ["zoom circles", "zoom circle"], leader: ["leaders", "leader line"], bracket: ["brackets", "bracket", "bracket or brace made with Callout"] };
+
 export const calloutActions = {
   // The look a new callout starts with: the last one's of its kind, or the plain first (callout.plainLook)
   calloutLook(kind = "flare") { return this.prefs.callout_looks?.[kind] || plainLook(kind); },
@@ -139,16 +142,12 @@ export const calloutActions = {
     this.editCallout("Add label", (k, it) => { it.items.push(Object.assign(label, { part: "label" })); k.label = {}; });
     setTimeout(() => { if (store.item(label.id)) canvas.startEdit(label.id, true); }, 30);
   },
-  // Every leader, or bracket, on the page made to look as this one does (what they point at, and their words, as they are)
-  matchLeaders() {
-    const g = this.calloutNow(), look = lookOf(g), span = isBracket(g), others = calloutsIn(store.items()).filter((x) => x !== g && x.callout.kind === g.callout.kind).map((x) => x.id);
-    if (!others.length) return announce(`There’s no other ${span ? "bracket or brace made with Callout" : "leader line"} on this page`);
-    if (span) {
-      store.update("Match brackets", (doc) => { for (const x of calloutsIn(doc.pages[store.pageIndex].items)) if (others.includes(x.id)) wearLook(x, look); });
-      return announce(`${plural(others.length, "other bracket")} on this page ${others.length === 1 ? "looks" : "look"} like this one now`);
-    }
-    store.update("Match leaders", (doc) => { for (const x of calloutsIn(doc.pages[store.pageIndex].items)) if (others.includes(x.id)) wearLook(x, look); });
-    announce(`${plural(others.length, "other leader line")} on this page ${others.length === 1 ? "looks" : "look"} like this one now`);
+  // Every callout of its kind on the page made to look as this one does (what they join, and their words, as they are)
+  matchCallouts() {
+    const g = this.calloutNow(), look = lookOf(g), [name, one, none = one] = MATCH[g.callout.kind], others = calloutsIn(store.items()).filter((x) => x !== g && x.callout.kind === g.callout.kind).map((x) => x.id);
+    if (!others.length) return announce(`There’s no other ${none} on this page`);
+    store.update(`Match ${name}`, (doc) => { for (const x of calloutsIn(doc.pages[store.pageIndex].items)) if (others.includes(x.id)) wearLook(x, look); });
+    announce(`${plural(others.length, `other ${one}`)} on this page ${others.length === 1 ? "looks" : "look"} like this one now`);
   },
   // Its label its own (it moves with the line, and is copied and deleted with it), or an object of the page's
   leaderLabel(own) {
@@ -381,19 +380,18 @@ export const calloutActions = {
   },
   // A whole side of one, however many stretches it's in
   calloutCutSide(end, i, off) {
-    const g = this.calloutNow(), { sides, hide, e, lines, choices } = outlinesOf(g, (id) => store.item(id))[end], k = 2 * i + 1;
-    let list = hide.filter((c) => c[0] !== k);
-    if (off) list = toggled(list, { cut: [k, 0, 1], off: false }, e, lines, end); else list = toggled(hide, { cut: [k, 0, 1], off: true }, e, lines, end);
+    const g = this.calloutNow(), { sides, hide, e, lines } = outlinesOf(g, (id) => store.item(id))[end], k = 2 * i + 1;
+    const list = toggled(off ? hide.filter((c) => c[0] !== k) : hide, { cut: [k, 0, 1], off: !off }, e, lines, end);
     this.editCallout(off ? "Leave out a side" : "Put a side back", (c) => {
       c[end].hide = end === "from" ? toOwn(list, sides) : list;
       if (!c[end].hide.length) delete c[end].hide;
     });
-    return choices;
   },
   calloutAllLines(end = null) {
     this.editCallout("Show all lines", (k) => { for (const x of end ? [k[end]] : [k.from, k.to]) { delete x.hide; delete x.open; } });
     announce("All of its lines are drawn");
   },
+  calloutHasOutline() { const o = outlinesOf(this.calloutNow(), (id) => store.item(id)); return !!(o.from || o.to); },
   // Clicking them on the page (calloutcuttool.js)
   calloutCut() {
     const g = this.calloutNow();

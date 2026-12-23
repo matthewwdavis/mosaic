@@ -8,6 +8,7 @@ import { contextMenu } from "./contextmenu.js";
 import { fusedId } from "./fuse.js";
 import { inspector } from "./inspector.js";
 import { store } from "./store.js";
+import { calloutPartChecks } from "./selftest_calloutparts.js";
 import { tipOf } from "../../labapp/tips.js";
 import { clone } from "./util.js";
 
@@ -568,7 +569,7 @@ export async function calloutChecks(app, h) {
     check(now().callout.kind === "flare" && J(now().callout.from.at) === seen && J(now().callout.to.frame) === to && !copy() && !part("mark"), "as flaring lines it goes from and to the same places", J(now().callout));
     await set("Kind", "zoombox");
     check(now().callout.kind === "zoombox" && now().callout.from.at.k === "box" && part("mark")?.geom === "rect", "and as a zoom box its area's a box as large, outlined", J(now().callout.from));
-    await set("Mark has its own line", true);
+    await set("Line of its own", true);
     await set("Mark width", 2);
     check(part("mark").stroke.width === 2 && part("line1").stroke.width === 0.75 && now().items.some((x) => x.part === "mark"), "the mark can have a line of its own", J(part("mark").stroke));
     check(app.calloutLook("zoombox").parts.mark.stroke.width === 2 && app.prefs.callout_looks.flare?.parts?.mark?.stroke?.width !== 2, "each kind keeps its own look for the next");
@@ -931,6 +932,7 @@ export async function calloutChecks(app, h) {
       const plot = clone(it(pic.id));
       await zooms(it(pic.id));
       await brackets(plot);
+      await calloutPartChecks(app, { check, settle, until, click, drag, pull, pointer, key, screenOf, set, box, field, drawn, press2, now, callouts, it, J, near, all, start, plainPage, rect, line, stroke, picture });
     }
   } finally {
     contextMenu.close?.();

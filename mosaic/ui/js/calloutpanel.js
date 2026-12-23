@@ -1,11 +1,12 @@
 // The Callout panel (Properties, under the tabs): everything a selected callout has, or the one being
 // edited inside. Its changes go through app.editCallout, which marks the key as the one to draw from.
-import { FADE, KINDS, LEGS, LINE, calloutState, copyable, isBracket, isLeader, isZoom, marksFor, mayCopy, outlinesOf, partOf } from "./callout.js";
+import { FADE, KINDS, LEGS, LINE, calloutState, copyable, isBracket, isLeader, isZoom, joinOf, marksFor, mayCopy, outlinesOf, partOf } from "./callout.js";
 import * as geo from "./calloutgeom.js";
 import { DEPTH, GAP, SHAPES } from "./calloutbrace.js";
 import { isWide, tipShare } from "./calloutbracket.js";
 import { SIDE_NAMES, cutName } from "./calloutcut.js";
 import { ANGLES, BOW } from "./calloutlead.js";
+import { MATCH } from "./calloutapp.js";
 import { mayTakeIn } from "./calloutleader.js";
 import { isArea } from "./callouttool.js";
 import { areaName } from "./calloutzoom.js";
@@ -18,6 +19,10 @@ import { linked } from "./swatches.js";
 import { clone, fmt, h, itemLabel, luminance, parseHex } from "./util.js";
 
 const MARKS = { none: "None", dot: "Dot", ring: "Ring", outline: "Outline", bracket: "Bracket", ticks: "Ticks" };
+const MATCHES = { flare: "Gives every other flare on this page this one’s lines, frame and fade. Each keeps what it starts from and frames, and the parts of its outlines left out",
+  zoom: "Gives every other one of this kind on this page this one’s lines, frame and fade. Each keeps its area and what it frames, and the parts of its outlines left out",
+  leader: "Gives every other leader line on this page this one’s line, ends, bend and label look. Each keeps its words and what it points at",
+  bracket: "Gives every other bracket and brace made with Callout on this page this one’s shape, line and label look. Each keeps its words, what it spans and what it goes to" };
 const hold = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 // Settings that belong together, under a small heading
 const part = (title, ...kids) => h("fieldset", { class: "callout-part" }, h("legend", {}, title), ...kids);
@@ -59,8 +64,8 @@ export function calloutSection(app) {
   if (partOf(g, "open")) kids.push(joins(g, edit));
   kids.push(h("div", { class: "button-row" },
     tip(button("Ungroup", () => app.run("ungroup"), "Ungroup"), "Ungroup", "Takes the callout apart into ordinary objects that look the same. They no longer follow anything"),
-    isBracket(g) ? tip(button("Match the page’s brackets", () => app.matchLeaders(), "Match brackets"), "Match brackets", "Gives every other bracket and brace made with Callout on this page this one’s shape, line and label look. Each keeps its words, what it spans and what it goes to")
-      : isLeader(c.kind) ? tip(button("Match the page’s leaders", () => app.matchLeaders(), "Match leaders"), "Match leaders", "Gives every other leader line on this page this one’s line, ends, bend and label look. Each keeps its words and what it points at") : tip(button("Make permanent", () => app.run("fusePermanent"), "Make permanent"), "Make permanent", "Takes the callout apart, with the lines and the frame merged into one ordinary shape")));
+    tip(button(`Match the page’s ${MATCH[c.kind][0]}`, () => app.matchCallouts(), `Match ${MATCH[c.kind][0]}`), `Match ${MATCH[c.kind][0]}`, MATCHES[isZoom(c.kind) ? "zoom" : c.kind]),
+    joinOf(g) ? tip(button("Make permanent", () => app.run("fusePermanent"), "Make permanent"), "Make permanent", "Takes the callout apart, with the lines and the frame merged into one ordinary shape") : null));
   const panel = section("Callout", kids);
   panel.classList.add("callout-section");
   return panel;
@@ -100,13 +105,13 @@ function from(app, g, { end, missing }, edit) {
   const mark = f.mark === "outline" ? partOf(g, "mark") : null, line = partOf(g, "line1") || partOf(g, "open");
   if (mark && line) {
     const own = ownMark(g);
-    kids.push(tip(checkField("Mark has its own line", own, (v) => edit(v ? "Mark’s own line" : "Mark’s line as the lines’", (k, it) => {
+    kids.push(tip(checkField("Line of its own", own, (v) => edit(v ? "Mark’s own line" : "Mark’s line as the lines’", (k, it) => {
       if (v) { k.from.own = true; return; }
       delete k.from.own;
       const l = partOf(it, "line1") || partOf(it, "open"), m = partOf(it, "mark");
       m.stroke = clone(l.stroke);
       m.outline = l.outline ? { ...clone(l.outline), type: "both_filled" } : null;
-    })), "Mark has its own line", "Off: the outline round where it starts has the same line as the lines"));
+    })), "Line of its own", "Off: the outline round where it starts has the same line as the lines"));
     if (own) kids.push(...lineFields(g, [mark], "Mark", edit));
   }
   if (f.mark === "outline" && !one1) {
@@ -253,7 +258,7 @@ function sidesField(app, g, end) {
   });
   const picking = canvas.cutting?.id === g.id, some = hide.length > 0 || o.open;
   return [h("div", { class: "field callout-sides", role: "group", "aria-label": end === "to" ? "Frame’s sides drawn" : "Mark’s sides drawn" }, h("span", { class: "label" }, "Sides drawn"), h("div", { class: "button-row" }, ...buttons)),
-    h("div", { class: "button-row" }, tip(button(picking ? "Done choosing" : "Choose on the page", () => app.calloutCut(), "Choose on the page"), "Choose on the page", "Click any part of the frame, or of the outline round what it starts from, to leave it out or draw it again: a side, a corner, or as far as where a line lands. Round handles at the ends of a part move them. Escape ends it"),
+    h("div", { class: "button-row" }, tip(button(picking ? "Done choosing" : "Choose on the page", () => app.calloutCut()), "Choose on the page", "Click any part of the frame, or of the outline round what it starts from, to leave it out or draw it again: a side, a corner, or as far as where a line lands. Round handles at the ends of a part move them. Escape ends it"),
       some ? tip(button("Show all lines", () => app.calloutAllLines(end), "Show all lines"), "Show all lines", "Draws the whole outline again") : null)];
 }
 
@@ -273,9 +278,9 @@ function frame(app, g, edit) {
   }
   kids.push(h("div", { class: "button-row" }, tip(button("Frame what’s inside", () => app.calloutTakeIn(), "Frame what’s inside"), "Frame what’s inside",
     "The frame stays where it is, and follows everything that’s in it now")));
-  kids.push(row(tip(numField("Margin", to.margin[0], u, (v) => edit("Callout’s margin", (k) => { k.to.margin = [v, v, v, v]; if (k.to.on.length) delete k.to.hand; }),
-    { mixed: to.margin.some((v) => Math.abs(v - to.margin[0]) > 0.05) }), "Margin", "How far outside its panels the frame is, on every side"),
-  tip(numField("Corners", to.r || 0, "pt", (v) => edit("Callout’s corners", (k) => { k.to.r = Math.max(v, 0); if (!k.to.on.length) delete k.to.like; }), { min: 0, step: 0.5 }), "Corners", "The radius of the frame’s corners; 0 is square")));
+  const margin = n ? tip(numField("Margin", to.margin[0], u, (v) => edit("Callout’s margin", (k) => { k.to.margin = [v, v, v, v]; if (k.to.on.length) delete k.to.hand; }),
+    { mixed: to.margin.some((v) => Math.abs(v - to.margin[0]) > 0.05) }), "Margin", "How far outside its panels the frame is, on every side") : null, corners = to.shape === "oval" ? null : tip(numField("Corners", to.r || 0, "pt", (v) => edit("Callout’s corners", (k) => { k.to.r = Math.max(v, 0); if (!k.to.on.length) delete k.to.like; }), { min: 0, step: 0.5 }), "Corners", "The radius of the frame’s corners; 0 is square");   // (nothing in it, or an ellipse: they'd do nothing)
+  if (margin || corners) kids.push(row(...[margin, corners].filter(Boolean)));
   const like = zoom && !n;
   kids.push(tip(pictureField("Shape", like && to.like ? "like" : to.shape || "box", [...(like ? [["like", "As the area"]] : []), ["box", "Rectangle"], ["oval", "Ellipse"]].map(([value, name]) => ({ value, label: name, picture: () => (value === "like" ? zoomKindPicture(to.shape === "oval" ? "circle" : "rect") : framePicture(value)) })),
     (v) => edit("Callout’s frame", (k) => {

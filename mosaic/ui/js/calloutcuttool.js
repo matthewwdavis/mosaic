@@ -75,7 +75,9 @@ export const cutTool = {
   drawCut(o) {
     for (const x of this.cutStretches()) {
       const on = `${x.end} ${cutName(x.e, x.choice.cut)} ${x.choice.a.t}` === this.cutting.over, el = s("path", { class: `callout-cut${x.choice.off ? " off" : ""}${on ? " over" : ""}`, d: `M${x.pts.map((p) => p.map((v) => v.toFixed(2)).join(" ")).join("L")}` });
-      el.append(s("title", {}, `${x.choice.off ? "Draw" : "Leave out"}: ${cutName(x.e, x.choice.cut)}`));
+      const says = s("title");
+      says.textContent = `${x.choice.off ? "Draw" : "Leave out"}: ${cutName(x.e, x.choice.cut)}`;
+      el.append(says);
       o.append(el);
     }
     for (const { pt } of this.cutEnds()) o.append(s("circle", { class: "handle end", cx: pt[0], cy: pt[1], r: 4 }));

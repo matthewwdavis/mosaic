@@ -2848,7 +2848,7 @@ export const canvas = {
     if (this.editing) this.commitEdit();
     if (tool === "shape" && geom) this.shapeGeom = geom;
     if (tool !== "callout" && this.tool === "callout") { this.calloutFrom = this.calloutAim = null; requestAnimationFrame(() => this.drawOverlay()); }
-    if (this.cutting && tool !== "calloutcut") { this.cutting = null; requestAnimationFrame(() => this.drawOverlay()); }
+    if (this.cutting && tool !== "calloutcut") { this.cutting = null; this.drawOverlay(); }
     this.tool = tool;
     this.stage.style.cursor = tool === "select" ? "default" : tool === "painter" ? "copy" : "crosshair";
     if (this.onToolChange) this.onToolChange(tool);
