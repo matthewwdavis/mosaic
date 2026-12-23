@@ -43,9 +43,10 @@ export const calloutActions = {
     this.keepCalloutLook(g);
   },
   // (one to a bracket has no frame because of what it goes to: the next one's frame looks like the last there was)
-  keepCalloutLook(g) {
+  keepCalloutLook(g, taken = false) {
     const look = lookOf(g), { kind, to } = g.callout, on = to.on.map((id) => findDeep(store.items(), id)).filter(Boolean);
     if (kind !== "leader" && kind !== "bracket" && to.show === false && on.length && on.every(isThin)) look.to = this.calloutLook(kind).to;
+    if (taken && look.bracket && g.callout.from.at) delete look.bracket.gap;   // (one drawn by hand is measured from its own ends)
     this.rememberUi({ callout_looks: { ...(this.prefs.callout_looks || {}), [kind]: look } });
   },
 
@@ -199,7 +200,7 @@ export const calloutActions = {
     const { made } = got, gone = new Set(found.flatMap((f) => [...f.uses])), here = new Set(store.scopeItems().map((it) => it.id));
     if (made.every((g) => here.has(g.id))) store.select(made.map((g) => g.id));
     else { store.setScope(scope); store.select(store.scopeItems().filter((it) => made.some((g) => idsWithin([it]).has(g.id))).map((it) => it.id)); }
-    this.keepCalloutLook(made[0]);
+    this.keepCalloutLook(made[0], true);
     const n = made.filter(isBracket).length;
     announce(n === made.length ? `${n === 1 ? "The bracket drawn by hand is a callout" : `${n} brackets drawn by hand are callouts`} now: ${n === 1 ? "it stays" : "they stay"} on what ${n === 1 ? "it spans" : "they span"}`
       : made.length === 1 ? `${plural(gone.size, "object")} drawn by hand ${gone.size === 1 ? "is" : "are"} one callout now, which follows what it joins`

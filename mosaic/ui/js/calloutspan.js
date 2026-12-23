@@ -48,7 +48,7 @@ export const spanTool = {
   // What its second click is on: {on} it opens towards, or {at: the place}, which says the side
   spanTarget(p, e, from) {
     const hit = e?.metaKey || e?.ctrlKey ? null : this.calloutHit(p, true);
-    if (!hit || from.on.includes(hit.id) || (holds(hit) && geo.outBy(this.calloutEnd(from), p) * this.k < 40 && geo.outBy(endOf(hit), this.calloutEnd(from).c) <= 0)) return { at: p };
+    if (!hit || from.on.includes(hit.id) || geo.outBy(endOf(hit), this.calloutEnd(from).c) <= 0) return { at: p };   // (over what it spans a part of, or lies on: a side)
     const sel = store.selected().filter((it) => !it.locked && !it.callout && !from.on.includes(it.id));
     return { on: sel.length > 1 && sel.includes(hit) ? sel.map((it) => it.id) : [hit.id] };
   },

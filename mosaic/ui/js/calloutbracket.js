@@ -32,6 +32,7 @@ const dot = (a, b) => a[0] * b[0] + a[1] * b[1], sub = (a, b) => [a[0] - b[0], a
 const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k];
 const fine = (v) => Math.round(v * 1e8) / 1e8 || 0;
 const KEYS = ["shape", "depth", "gap", "curve", "wide"];   // (its look)
+const LOOSE = 8;                     // a gap up to this is part of that; one moved further off was for its place (pt)
 
 // Where it is ------------------------------------------------------------------------------------------
 
@@ -321,7 +322,7 @@ export function bracketLook(g, look) {
   } else delete look.to.show;
   const leads = k.go === "flare" ? {} : { ...(to.gap !== undefined ? { gap: to.gap } : {}), ...(to.near ? { near: true } : {}) };
   return { ...look, kind: "bracket", from: { mark: "none" }, leads, label: !!label,
-    bracket: { go: k.go || "none", ...Object.fromEntries(KEYS.filter((x) => k[x] !== undefined && !(x === "gap" && k[x] <= 0)).map((x) => [x, k[x]])) },
+    bracket: { go: k.go || "none", ...Object.fromEntries(KEYS.filter((x) => k[x] !== undefined && !(x === "gap" && !(k[x] >= 0 && k[x] <= LOOSE))).map((x) => [x, k[x]])) },
     lines: { ...look.lines, ...Object.fromEntries(LEADS.filter((x) => Number.isFinite(lines[x])).map((x) => [x, lines[x]])) }, join: { ...look.join, fuse: joinOf(g) ? !!joinOf(g).fuse : kept.join?.fuse ?? true } };
 }
 // Another bracket's look on it: its shape, its lines and its letters. Where it is, and what goes on from its tip, stay
