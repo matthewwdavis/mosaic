@@ -208,6 +208,7 @@ STEPS = [
     ("cmd+]", {"ran": ["bringForward"]}),
     ("cmd+[", {"ran": ["sendBackward"]}),
     ("cmd+shift+[", {"ran": ["sendToBack"]}),
+    ("cmd+shift+f", {"ran": ["bringToFront"]}), ("cmd+shift+b", {"ran": ["sendToBack"]}),   # (their second shortcuts)
     ("escape", {"check": lambda b, s: s["selected"] == 0, "what": "Escape deselects"}),
     ("cmd+=", {"ran": ["zoomIn"], "check": lambda b, s: s["zoom"] > b["zoom"]}),
     ("cmd+-", {"ran": ["zoomOut"], "check": lambda b, s: s["zoom"] < b["zoom"]}),
@@ -268,6 +269,7 @@ STEPS = [
 # In a text field, ⌘A, ⌘C, ⌘V, ⌘Z and plain keys are the field's (macOS edits the text) and
 # run nothing in the editor; ⌘S still saves, taking the typing out of the field first
 FIELD_STEPS = [("cmd+a", False), ("cmd+c", False), ("cmd+v", False), ("cmd+z", False), ("v", False),
+               ("cmd+shift+f", False), ("cmd+shift+b", False),
                ("cmd+s", True)]
 
 
