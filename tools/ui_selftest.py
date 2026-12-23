@@ -49,7 +49,7 @@ def stand_in_agents(folder: str) -> str | None:
 
 
 def run_selftest(files: list[str], chrome: str, shot: str, out: str, budget: int = 1200000, only: str | None = None,
-                 perffiles: list[str] | None = None, timeout: float = 2700) -> dict:
+                 perffiles: list[str] | None = None, timeout: float = 2700, random: str | None = None) -> dict:
     """Returns {"lines": SELFTEST lines, "errors": other console errors, "done": bool, "failed": bool}.
 
     Runs with its own settings folder, so it never touches ~/.mosaic (autosaves, recent
@@ -81,6 +81,7 @@ def run_selftest(files: list[str], chrome: str, shot: str, out: str, budget: int
                                     # (the made-up plot whose PDF and SVG copies differ: previews matching exports)
                                     "previewfix": os.path.join(ROOT, "tests", "data", "preview_export"),
                                     **({"perffiles": ",".join(os.path.abspath(f) for f in perffiles)} if perffiles else {}),
+                                    **({"random": random} if random else {}),
                                     **({"agentbin": agents} if agents else {})})
     url = srv.url + "ui/index.html?" + query
     with tempfile.TemporaryDirectory() as profile:
@@ -135,6 +136,7 @@ def main() -> int:
                     "several objects and Select Same; windows: New and Open in windows of their own, a mosaic document "
                     "dropped on the page; rename: renaming the file, and .mff and older documents' extensions; sizes: page sizes, the Size menu and new documents' size; vision: colour "
                     "vision side by side and in command search; export: the window closing after an export, and its note; guides: clicking the rulers for guides, and a guide's right-click menu; pictures: the Style tab's picture menus)")
+    ap.add_argument("--random", help="with --only callout: only callouts at random, as first run,runs,steps (1,20,60)")
     ap.add_argument("--perffiles", help="with --only previewperf: plots (SVG, each with a PDF copy) to time, comma-separated")
     args = ap.parse_args()
     if not args.chrome:
@@ -143,7 +145,7 @@ def main() -> int:
     from mosaic._labapp import selftestqueue
     with selftestqueue.wait_turn("mosaic", only=args.only or ""):   # (its turn among this computer's self-tests)
         res = run_selftest(args.files, args.chrome, args.shot, args.out, args.budget, args.only,
-                           args.perffiles.split(",") if args.perffiles else None)
+                           args.perffiles.split(",") if args.perffiles else None, random=args.random)
     for line in res["lines"]:
         print(line)
     for e in res["errors"]:

@@ -380,7 +380,9 @@ export const calloutActions = {
   },
   // A whole side of one, however many stretches it's in
   calloutCutSide(end, i, off) {
-    const g = this.calloutNow(), { sides, hide, e, lines } = outlinesOf(g, (id) => store.item(id))[end], k = 2 * i + 1;
+    const o = outlinesOf(this.calloutNow(), (id) => store.item(id))[end], k = 2 * i + 1;
+    if (!o) return;
+    const { sides, hide, e, lines } = o;
     const list = toggled(off ? hide.filter((c) => c[0] !== k) : hide, { cut: [k, 0, 1], off: !off }, e, lines, end);
     this.editCallout(off ? "Leave out a side" : "Put a side back", (c) => {
       c[end].hide = end === "from" ? toOwn(list, sides) : list;

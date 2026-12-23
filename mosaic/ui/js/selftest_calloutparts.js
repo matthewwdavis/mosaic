@@ -1,10 +1,12 @@
 // The self-test's Callout part, continued (selftest_callout.js calls it with its own helpers, t): parts of the outlines left
 // out, line ends and edges, the fade's end, in front and behind, area fills that follow a callout's lines, brackets along
 // a plot's ticks, every kind changed to every other, and callouts at random.
-import { calloutState, isCallout, outlinesOf, partOf } from "./callout.js";
+import { calloutState, followCallouts, isCallout, outlinesOf, partOf } from "./callout.js";
+import { rpc } from "./api.js";
 import { cutName } from "./calloutcut.js";
 import { canvas, findDeep } from "./canvas.js";
 import { store } from "./store.js";
+import { clone } from "./util.js";
 
 const find = (id) => store.item(id);
 
@@ -224,4 +226,132 @@ export async function calloutPartChecks(app, t) {
     const f = calloutState(callouts().at(-1), find).braces.from.ends.map((p) => p[0]).sort((a, b) => a - b);
     check(!near(f[0], xs[0], 0.02) && !near(f[1], xs[3], 0.02), "with ⌘ held it goes where the pointer does", J([f, xs[0], xs[3]]));
   }
+}
+
+// Callouts at random: made, moved, changed, taken apart, saved and exported in no order anyone would. After each step
+// nothing has failed, every number's a number, no id is there twice and following again changes nothing; each step is
+// undone and redone to just what there was, and so is all of it at the end. seed: which run; steps: how many
+const generator = (seed) => { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let v = Math.imul(a ^ (a >>> 15), 1 | a); v = (v + Math.imul(v ^ (v >>> 7), 61 | v)) ^ v; return ((v ^ (v >>> 14)) >>> 0) / 4294967296; }; };
+// Where in some objects there's null in place of a number: the first few
+const nulls = (items) => { const out = [], walk = (v, path) => { if (v === null || (typeof v === "number" && !Number.isFinite(v))) out.push(path); else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) walk(x, `${path}.${k}`); };
+  for (const x of items) for (const k of ["frame", "points", "path", "rot", "callout"]) if (x[k] !== undefined) walk(x[k], `${x.part || x.type}.${k}`); return out.filter((p) => !/\.at$|\.lines\.(land|leave)|\.kept\./.test(p)).slice(0, 4).join(); };
+const NAMES = { flare: "Flare", zoombox: "Zoom box", zoomcircle: "Zoom circle", leader: "Leader", bracket: "Bracket" };
+
+export async function calloutRandomChecks(app, t, { out, random }) {
+  const [first, runs, steps] = (random || "1,3,40").split(",").map(Number);
+  for (let seed = first; seed < first + runs; seed++) {
+    const { ok, detail } = await calloutRandomRun(app, t, { seed, steps, out, picture: seed % 2 ? t.picture : null });
+    t.check(ok, `callouts at random, run ${seed}: ${steps} steps, each undone and redone`, detail);
+  }
+}
+async function calloutRandomRun(app, t, { seed, steps, out, picture }) {
+  const { settle, start, rect, line, stroke, J, it } = t, now = () => app.calloutNow();
+  const next = generator(seed), any = (list) => list[Math.floor(next() * list.length)], between = (a, b) => a + (b - a) * next(), yes = (p = 0.5) => next() < p;
+  const errors = [], wrong = [], log = [], logged = console.error, onError = (e) => errors.push(String(e.message || e.reason?.stack || e.reason || e));
+  console.error = (...a) => { errors.push(a.map((x) => String(x?.stack || x)).join(" ")); logged(...a); };
+  window.addEventListener("error", onError);
+  window.addEventListener("unhandledrejection", onError);
+  const pages = () => J(store.doc.pages), flat = (items, out2 = []) => { for (const x of items) { out2.push(x); if (x.items) flat(x.items, out2); } return out2; };
+  const calm = async () => { if (canvas.editing) canvas.commitEdit(); if (canvas.tool !== "select") canvas.setTool("select"); await settle(); await settle(); };
+  const tops = () => store.items().filter((x) => !x.callout_of && !isCallout(x)), one = () => any(store.items().filter(isCallout)), pick = () => { const g = one(); if (g) store.select([g.id]); return !!g; };
+  const ids = (n) => { const list = [...tops()].sort(() => next() - 0.5).slice(0, n).map((x) => x.id); return list; };
+  const area = (k) => { const a = between(0, 0.6), b = between(0, 0.6); return { k, b: [a, b, a + between(0.1, 0.4), b + between(0.1, 0.4)] }; };
+  const edit = (label, fn) => { if (pick()) app.editCallout(label, fn); };
+  const cutEnd = () => { if (!pick()) return null; const o = outlinesOf(now(), find), end = any(Object.keys(o)); return end ? [end, o[end]] : null; };
+  const OPS = {
+    make: () => {
+      const kind = any(Object.keys(NAMES)), from = ids(kind === "bracket" ? 1 + Math.floor(next() * 2) : 1), rest = tops().map((x) => x.id).filter((id) => !from.includes(id));
+      if (!from.length) return;
+      const at = kind === "zoombox" ? area("box") : kind === "zoomcircle" ? area("oval") : yes() && from.length === 1 ? { k: "point", p: [next(), next()] } : null, free = [between(20, 400), between(20, 300)];
+      const to = kind === "leader" ? (yes() || !rest.length ? { at: free } : { on: [any(rest)] }) : kind === "bracket" ? (yes() || !rest.length ? { at: free } : { on: [any(rest)] }) : yes(0.6) && rest.length ? { on: rest.slice(0, 1 + Math.floor(next() * 2)) } : { frame: [...free, between(10, 120), between(10, 120)] };
+      app.addCallout({ kind, from: { on: from, ...(at && kind !== "bracket" ? { at } : {}) }, to });
+    },
+    move: () => { const id = any(tops())?.id; if (id) store.update("Move", () => { const x = it(id); if (x.frame) { x.frame[0] += between(-120, 120); x.frame[1] += between(-120, 120); } }); },
+    size: () => { const id = any(tops())?.id; if (id) store.update("Size", () => { const x = it(id); if (x.frame) { x.frame[2] = Math.max(x.frame[2] * between(0.3, 2), 1); x.frame[3] = Math.max(x.frame[3] * between(0.3, 2), 1); } }); },
+    turn: () => { const id = any(tops())?.id; if (id) store.update("Turn", () => { it(id).rot = any([0, 90, 180, 270, between(0, 360)]); }); },
+    flip: () => { store.select(ids(1)); app.run(any(["flipHorizontal", "flipVertical"])); },
+    shiftCallout: () => { if (pick()) app.run(any(["bringToFront", "sendToBack", "bringForward", "sendBackward", "rotateRight90", "flipHorizontal"])); },
+    kind: () => { if (pick()) app.calloutKind(any(Object.keys(NAMES))); },
+    mark: () => edit("Mark", (k) => { k.from.mark = any(["none", "outline", "bracket", "ticks", "dot"]); }),
+    gap: () => edit("Gap", (k) => { k.from.gap = between(0, 8); }),
+    lines: () => edit("Lines", (k) => { k.lines.shape = any(["straight", "bent", "curved"]); }),
+    run: () => edit("Run", (k) => { k.lines.run = any(["near", "outside"]); }),
+    land: () => edit("Land", (k) => { k.lines[any(["land", "leave"])] = [between(0, 0.5), between(0.5, 1)]; }),
+    openTo: () => edit("Open", (k) => { if (k.to.open) delete k.to.open; else k.to.open = true; }),
+    openFrom: () => edit("Open", (k) => { if (k.from.open) delete k.from.open; else k.from.open = true; }),
+    side: () => { const c = cutEnd(); if (c) app.calloutCutSide(c[0], Math.floor(next() * 4), yes()); },
+    stretch: () => { const c = cutEnd(), choice = c && any(c[1].choices); if (choice) app.calloutCutAt(c[0], choice); },
+    part: () => { const c = cutEnd(); if (c) { const a = between(0, 0.6), k = 2 * Math.floor(next() * 4) + 1; app.editCallout("Part", (x) => { (x[c[0]].hide ||= []).push([k, a, a + between(0.1, 0.4)]); }); } },
+    all: () => { if (pick()) app.calloutAllLines(); },
+    frame: () => edit("Frame", (k) => { if (k.to.show === false) delete k.to.show; else k.to.show = false; }),
+    shape: () => edit("Shape", (k) => { if (k.to.shape === "oval") delete k.to.shape; else k.to.shape = "oval"; }),
+    corner: () => edit("Corners", (k) => { k.to.r = between(0, 30); }),
+    fill: () => edit("Fill", (k) => { if (k.to.fill) delete k.to.fill; else k.to.fill = true; }),
+    area: () => edit("Area", (k) => { if (k.area.show === false) delete k.area.show; else k.area.show = false; }),
+    from: () => { if (pick() && !["leader", "bracket"].includes(now().callout.kind)) app.calloutFrom(any(["all", "point", "box", "oval"])); },
+    copyIn: () => { if (pick()) app.calloutCopy(yes()); },
+    swap: () => { if (pick() && !["leader", "bracket"].includes(now().callout.kind)) app.swapCallout(); },
+    stack: () => { if (pick() && app.calloutOver(now()) !== null) app.calloutStack(yes()); },
+    takeIn: () => { if (pick()) app.calloutTakeIn(); },
+    bracket: () => { if (!pick() || now().callout.kind !== "bracket") return; any([() => app.bracketGo(any(["none", "line", "flare"])), () => app.bracketWhere(any(["from", "to", "both"])), () => app.bracketTip("from", next()), () => app.bracketSpan(yes()), () => app.bracketLabel(yes()), () => app.bracketFree()])(); },
+    label: () => { if (pick() && now().callout.kind === "leader") app.leaderLabel(yes()); },
+    match: () => { if (pick()) app.matchCallouts(); },
+    copy: async () => { store.select(yes() && one() ? [one().id] : ids(2)); if (!store.selection.length) return; app.run("copy"); await settle(); await app.paste("auto", null); },
+    duplicate: () => { if (pick()) app.run("duplicate"); },
+    remove: () => { if (yes(0.3)) { if (pick()) app.run("delete"); } else if (tops().length > 3) { store.select(ids(1)); app.run("delete"); } },
+    group: () => { store.select([...ids(1), ...(one() && yes() ? [one().id] : ids(1))]); if (store.selection.length > 1) app.run("group"); },
+    ungroup: () => { const g = any(store.items().filter((x) => x.type === "group" && (!isCallout(x) || yes(0.3)))); if (g) { store.select([g.id]); app.run("ungroup"); } },
+    permanent: () => { if (yes(0.3) && pick() && partOf(now(), "join")) app.run("fusePermanent"); },
+    makeCallout: async () => { store.select(ids(1 + Math.floor(next() * 5))); if (store.selection.length > 1) await app.makeCallout(); },
+    undo: () => { for (let i = 0; i < 3 && store.history.length > base; i++) store.undo(); },
+    redo: () => { store.redo(); store.redo(); },
+    add: () => store.update("Another", (doc) => doc.pages[0].items.push(rect(`r${log.length}`, between(20, 400), between(20, 300), between(5, 90), between(5, 90)))),
+  };
+  await start(rect("a", 40, 60, 60, 60), rect("b", 220, 40, 90, 80), rect("c", 330, 60, 60, 90, { geom: "ellipse" }), line("l", [[60, 200], [160, 240]], { stroke: stroke(0.75) }), rect("d", 220, 200, 70, 50, { rot: 30 }));
+  if (picture) { await app.placeFiles([picture], [60, 260], false); await calm(); }
+  const base = store.history.length, first = pages();
+  let end = first;
+  try {
+    for (let i = 0; i < steps && !wrong.length && !errors.length; i++) {
+      const name = i < 2 ? "make" : any([...Object.keys(OPS), "make", "side", "stretch", "part", "kind"]), before = pages(), had = store.history.length, was = clone(store.history.map((h) => h.label));
+      log.push(name);
+      await OPS[name]();
+      await calm();
+      const after = pages(), bad = (what) => wrong.push(`${what} after ${log.slice(-6).join(" > ")} (step ${i})`);
+      const all = flat(store.items()), seen = new Set(all.map((x) => x.id));
+      if (seen.size !== all.length) bad("an id there twice");
+      if (nulls(all)) bad(`a number that isn’t one (${nulls(all)})`);
+      const again = clone(store.items());
+      followCallouts(again, (id) => canvas.els.get(id)?.words);
+      if (J(again) !== J(store.items())) bad("following again changes it");
+      if (store.history.length === had + 1 && J(store.history.slice(0, had).map((h) => h.label)) === J(was)) {
+        store.undo();
+        await calm();
+        if (pages() !== before) bad("undo isn’t what there was");
+        store.redo();
+        await calm();
+        if (pages() !== after) bad("redo isn’t what there was");
+      }
+      if (out && i % 20 === 19) {
+        const path = `${out}/random-${seed}.mff`, saved = await rpc("save_document", store.doc, path, false, null), back = (await rpc("open_document", saved.path || path)).doc;
+        if (J(back.pages) !== after) bad("saved and opened, it isn’t the same");
+        const res = await rpc("export", store.doc, { base: `${out}/random-${seed}`, formats: ["pdf", "svg", "png", "pptx"], dpi: 72, transparent: false, pages: [0], doc_path: null });
+        if (res.errors?.length || (res.files || []).length < 4) bad(`export: ${J(res.errors || res.files)}`);
+      }
+    }
+    end = pages();
+    let n = 0;
+    while (store.history.length > base && store.undo()) n++;
+    await calm();
+    if (pages() !== first) wrong.push("all undone, it isn’t what it started as");
+    while (n-- > 0) store.redo();
+    await calm();
+    if (pages() !== end) wrong.push("all redone, it isn’t what it was");
+  } catch (err) { errors.push(`${log.at(-1)}: ${err.stack || err}`); }
+  finally {
+    console.error = logged;
+    window.removeEventListener("error", onError);
+    window.removeEventListener("unhandledrejection", onError);
+  }
+  return { ok: !errors.length && !wrong.length, detail: J({ seed, steps: log.length, errors: errors.slice(0, 2), wrong: wrong.slice(0, 3) }) };
 }

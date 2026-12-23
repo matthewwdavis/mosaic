@@ -8,7 +8,7 @@ import { contextMenu } from "./contextmenu.js";
 import { fusedId } from "./fuse.js";
 import { inspector } from "./inspector.js";
 import { store } from "./store.js";
-import { calloutPartChecks } from "./selftest_calloutparts.js";
+import { calloutPartChecks, calloutRandomChecks } from "./selftest_calloutparts.js";
 import { tipOf } from "../../labapp/tips.js";
 import { clone } from "./util.js";
 
@@ -52,6 +52,11 @@ export async function calloutChecks(app, h) {
     await settle();
   };
   const plainPage = () => start(rect("coS", 40, 145, 34, 40), rect("coA", 220, 80, 90, 80, { fill: { color: "#f5ddcf", opacity: 1 } }), rect("coB", 330, 80, 60, 80));
+
+  if (h.random) {   // (only callouts at random: --only callout --random first,runs,steps)
+    try { await calloutRandomChecks(app, { check, settle, now, it, J, start, rect, line, stroke, picture }, h); } finally { app.prefs.callout_looks = looks || {}; }
+    return;
+  }
 
   // 12. Leaders: one line from a place to a label, typed right away; its handles, its panel, other kinds, arrows
   // drawn by hand taken over
@@ -932,7 +937,9 @@ export async function calloutChecks(app, h) {
       const plot = clone(it(pic.id));
       await zooms(it(pic.id));
       await brackets(plot);
-      await calloutPartChecks(app, { check, settle, until, click, drag, pull, pointer, key, screenOf, set, box, field, drawn, press2, now, callouts, it, J, near, all, start, plainPage, rect, line, stroke, picture });
+      const helpers = { check, settle, until, click, drag, pull, pointer, key, screenOf, set, box, field, drawn, press2, now, callouts, it, J, near, all, start, plainPage, rect, line, stroke, picture };
+      await calloutPartChecks(app, helpers);
+      await calloutRandomChecks(app, helpers, h);
     }
   } finally {
     contextMenu.close?.();
