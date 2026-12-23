@@ -409,8 +409,8 @@ warning that its text and curves are distorted. Its buttons:
 - **Border** draws a line round the picture (round its crop shape, if it has one), with everything
   a line has: colour (swatches too), width, dashes or dots, ends, corners and transparency. Once it
   has a border, **Outline** puts a band of another colour round the border (Outside, Inside or
-  Both sides of it), e.g. a dark edge that keeps a white border visible on a white page. A zoom
-  inset's enlarged copy and an equation have the same Border.
+  Both sides of it), e.g. a dark edge that keeps a white border visible on a white page.
+  An equation has the same Border, and so has an older figure's zoom inset.
 
 ### Cropping a picture
 
@@ -498,7 +498,8 @@ scales and turns with its picture. A double-click that misses the text crops the
   [Kerning](#text-and-panel-labels)), so a lifted title can come out a fraction of a point longer
   than R drew it.
 - Letters a program saved as outlines can't be lifted, nor can text in a flipped picture or an
-  equation. A zoom inset of the picture shows the plot's own text.
+  equation. An [enlarged copy](#zoom-callouts) of the picture doesn't show the lifted text box: made
+  before the text was lifted, it shows the plot's own text.
 - Check notes every picture with text lifted out, so it's never a surprise in a figure you send.
 
 ## Scale bars
