@@ -98,7 +98,7 @@ export async function calloutChecks(app, h) {
     // Text growing where it's right of its line: the end at the line stays
     await start(rect("coB", 330, 80, 60, 80));
     key("c", { shiftKey: true });
-    await drag([260, 100], [180, 104]);
+    await drag([260, 100], [180, 124]);
     await type("Rootstock of the tree");
     w = letters(labelOf().id);
     check(near(w[2], 178.5, 1.6) && w[0] < 150 && near(tail()[0], w[2] + 1.5, 0.05), "a label left of its point grows to the left as it's typed", J([w, tail()]));
@@ -207,6 +207,36 @@ export async function calloutChecks(app, h) {
     app.run("ungroup");
     await settle();
     check(store.selected().length === 2 && store.selected().map((x) => x.type).join() === "line,shape" && store.selected().every((x) => !x.part), "Ungroup: an arrow and its label, ordinary objects", J(store.selected().map((x) => [x.type, x.part])));
+
+    // Flipped, turned and copied with what it points at, it's the same leader; Paste style; opened again
+    await free();
+    key("c", { shiftKey: true });
+    await drag([90, 100], [200, 60]);
+    await type("Vein");
+    store.select([now().id]);
+    await pull(handle("bow"), 6, 24, { metaKey: true });
+    store.select([now().id, "coA"]);
+    let c0 = clone(callouts()[0].callout), len0 = Math.hypot(...[0, 1].map((i) => lineOf(callouts()[0]).points[0][i] - lineOf(callouts()[0]).points.at(-1)[i]));
+    app.flipItems("Flip", [now()?.id || callouts()[0].id, "coA"], 0);
+    await settle();
+    let c1 = callouts()[0];
+    check(c1.callout.lines.way === -c0.lines.way && near(Math.hypot(...[0, 1].map((i) => lineOf(c1).points[0][i] - lineOf(c1).points.at(-1)[i])), len0, 1), "flipped with its object, it curves the other way, as long as it was", J([c0.lines, c1.callout.lines, len0]));
+    app.run("duplicate");
+    await settle();
+    const [, copy] = callouts();
+    check(copy && copy.callout.from.on[0] !== "coA" && it(copy.callout.from.on[0]), "copied with what it points at, the copy points at the copy", J(copy?.callout.from));
+    store.update("Red", () => { lineOf(c1).stroke.color = "#ff0000"; });
+    store.select([c1.id]);
+    app.copyStyle();
+    store.select([copy.id]);
+    app.pasteStyle();
+    await settle();
+    check(lineOf(it(copy.id)).stroke.color === "#ff0000" && labelOf(it(copy.id)).text.paragraphs[0].runs[0].t === "Vein", "Paste style gives a leader another's line, its words as they are", J(lineOf(it(copy.id)).stroke));
+    const saved = J(store.items()), again = JSON.parse(J(store.doc));
+    store.setDoc(again);
+    await settle();
+    await settle();
+    check(J(store.items()) === saved, "opened again, nothing about it changes", "");
 
     // Make callout: text and an object; an arrow drawn by hand, in the same place
     await start(rect("coA", 60, 60, 60, 80), text("coT", 200, 60, "Break"));

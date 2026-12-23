@@ -115,7 +115,18 @@ export function lead(s, t0, lines = {}, { gap = 0, place = null, near = false, w
   if (bare ? len(sub(c, t.c)) < 0.01 : off(c) <= room + 0.01) return { ok: false };
   const shape = lines.shape || "straight", front = [0, 1, 2, 3].map((i) => dot(sub(c, t.c), faceOf(t, i)) - deepOf(t, i) / 2 - room);
   const spot = (side, share) => { const { p, n } = outlineAt(t, side, share); return { side, l: add(p, n, room), n }; };
-  const byHand = place && spot(place[0], clamp(place[1], 0, 1)), hand = !!byHand && dot(sub(c, byHand.l), byHand.n) > EPS;
+  const set = lines.way === 1 || lines.way === -1 ? lines.way : null, bow = clamp(lines.bow ?? 0.18, 0, BOW);
+  const up = (q) => (left(sub(q.l, c))[1] > EPS ? -1 : 1);   // (a new one is curved upwards)
+  // How well a curve leaves the label: under 0 it comes back over it
+  const eased = (q, turn, h) => {
+    const w = curve(c, q.l, { bow: h, lean: lines.lean, pull: lines.pull, way: turn });
+    if (bare || w[0] === "L") return 1;
+    const out = dot(unit(sub([w[3], w[4]], q.l)), q.n);
+    return out < CLEAR ? -1 : samples([["M", ...c], w], 24).every((p, i) => i > 23 || off(p) >= room - 1e-6) ? out : -1;
+  };
+  // (by hand on a side the point isn't in front of, where a curve can still go round to it)
+  const byHand = place && spot(place[0], clamp(place[1], 0, 1));
+  const hand = !!byHand && (dot(sub(c, byHand.l), byHand.n) > EPS || (shape === "curved" && !bare && (set === null ? [1, -1] : [set]).some((turn) => eased(byHand, turn, bow) > 0)));
   const middle = (i) => {
     if (!near || t.k === "oval") return spot(i, 0.5);
     const long = longOf(t, i), edge = Math.min(0.5, Math.max(t.r || 0, 2) / (long || 1));
@@ -140,15 +151,6 @@ export function lead(s, t0, lines = {}, { gap = 0, place = null, near = false, w
     const straight = best.flat || best.d < 0.01 || len(sub(knee, c)) < 0.01;
     got = { ...best, way: straight ? [["L", ...best.l]] : [["L", ...knee], ["L", ...best.l]], handle: knee };
   } else if (shape === "curved") {
-    const set = lines.way === 1 || lines.way === -1 ? lines.way : null, bow = clamp(lines.bow ?? 0.18, 0, BOW);
-    const up = (q) => (left(sub(q.l, c))[1] > EPS ? -1 : 1);   // (a new one is curved upwards)
-    // How well a curve leaves the label: under 0 it comes back over it
-    const eased = (q, turn, h) => {
-      const w = curve(c, q.l, { bow: h, lean: lines.lean, pull: lines.pull, way: turn });
-      if (bare || w[0] === "L") return 1;
-      const out = dot(unit(sub([w[3], w[4]], q.l)), q.n);
-      return out < CLEAR ? -1 : samples([["M", ...c], w], 24).every((p, i) => i > 23 || off(p) >= room - 1e-6) ? out : -1;
-    };
     const tries = spots.flatMap((q) => { const first = set ?? was.way ?? up(q); return (set === null ? [first, -first] : [first]).map((turn) => ({ q, turn, easy: eased(q, turn, bow) })); });
     const good = tries.filter((x) => x.easy > 0), now = good.find((x) => x.q.side === was.side && x.turn === was.way);
     let best = good[0], h = bow;

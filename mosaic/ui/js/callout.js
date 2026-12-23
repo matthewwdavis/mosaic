@@ -367,6 +367,7 @@ function drawLeader(g, find, words) {
     to.frame = (to.spot ? [...labelEnd(to, label).end.c, 0, 0] : label.frame && label.type !== "group" ? [...label.frame] : geo.frameOf(end)).map(round);
     to.rot = to.spot ? 0 : round(end.rot || 0);
   }
+  if (!from.on.length && from.seen) from.seen.c = from.seen.c.map(round);   // (drawn from where it's kept, so drawing it again changes nothing)
   const { ok, b, end } = leaderState(g, find);
   from.seen = { ...end, c: end.c.map(round), ...(end.k === "point" ? {} : { w: round(end.w), h: round(end.h), rot: round(end.rot || 0) }) };
   if (ok) { c.side = b.side; if (b.turn) c.way = b.turn; }
