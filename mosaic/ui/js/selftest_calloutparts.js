@@ -3,6 +3,7 @@
 // a plot's ticks, every kind changed to every other, and callouts at random.
 import { calloutState, followCallouts, isCallout, outlinesOf, partOf } from "./callout.js";
 import { rpc } from "./api.js";
+import { outBy } from "./calloutgeom.js";
 import { cutName } from "./calloutcut.js";
 import { canvas, findDeep } from "./canvas.js";
 import { compareViews } from "./compare.js";
@@ -40,6 +41,8 @@ export async function calloutPartChecks(app, t) {
   await set("Open between the lines", false);
   await press2("Choose on the page");
   check(canvas.tool === "calloutcut" && canvas.overlay.querySelectorAll(".callout-cut").length >= 10 && button("Done choosing").length, "Choose on the page: every stretch of both outlines shows", canvas.overlay.querySelectorAll(".callout-cut").length);
+  const off = canvas.cutStretches().flatMap((x) => { const e = outline(x.end).e; return x.pts.map((q) => Math.abs(outBy(e, canvas.toPage(...q)))); });
+  check(off.length > 20 && Math.max(...off) < 0.05, "each along its own outline", Math.max(...off));
   let far = sideOf("from", "Left"), pt = middle("from", far);
   pointer("pointermove", at(pt), { buttons: 0 });
   await settle();

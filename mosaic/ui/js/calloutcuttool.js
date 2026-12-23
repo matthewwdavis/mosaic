@@ -23,7 +23,7 @@ export const cutTool = {
     const g = store.item(this.cutting?.id);
     if (!isCallout(g)) return [];
     return Object.entries(outlinesOf(g, (id) => store.item(id))).flatMap(([end, o]) => o.choices.map((choice) => ({ end, choice, e: o.e,
-      pts: [choice.a.q.p, ...geo.samples(geo.walk(o.e, choice.a.q, choice.b.q, true), 10)].map((p) => this.toScreen(...p)) })));
+      pts: geo.samples([["M", ...choice.a.q.p], ...geo.walk(o.e, choice.a.q, choice.b.q, true)], 10).map((p) => this.toScreen(...p)) })));
   },
   // The ends of what's left out of a side: [{end, i (which part), at: 1 or 2 (its start or its end), pt}]
   cutEnds() {

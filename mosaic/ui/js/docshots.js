@@ -133,6 +133,45 @@ export async function run(app, params) {
     return finish();
   }
 
+  if (scene === "calloutparts") {
+    // Callouts with parts of their outlines left out: open into the lines at both ends, a far side left out at either
+    // end, and a circle open into its zoom
+    const box = (id, frame, color) => ({ id, type: "shape", geom: "rect", frame, rot: 0, flip_h: false, flip_v: false, fill: { color, opacity: 1 }, stroke: null });
+    store.update("Panels", (doc) => doc.pages[0].items.push(box("a", [24, 50, 40, 40], "#cfe3f5"), box("a1", [104, 30, 66, 80], "#56b4e9"), box("b", [204, 50, 40, 40], "#d3ecdf"), box("b1", [284, 30, 66, 80], "#009e73"),
+      box("c", [24, 170, 40, 40], "#f7e3bd"), box("c1", [104, 150, 66, 80], "#e69f00"), box("d", [200, 160, 60, 60], "#f0dbe6"), { ...box("d1", [304, 170, 40, 40], "#cc79a7"), geom: "ellipse" }), { select: [] });
+    const add = (kind, from, to, change) => { app.prefs.callout_looks = {}; app.addCallout({ kind, from, to }); app.editCallout("Look", (k) => { k.from.mark = "outline"; change(k); }); };
+    const right = [3, 0, 1], left = [7, 0, 1];
+    add("flare", { on: ["a"] }, { on: ["a1"] }, (k) => { k.from.gap = 4; k.from.open = k.to.open = true; });
+    add("flare", { on: ["b"] }, { on: ["b1"] }, (k) => { k.from.gap = 4; k.from.hide = [left]; });
+    add("flare", { on: ["c"] }, { on: ["c1"] }, (k) => { k.from.gap = 4; k.to.open = true; k.to.hide = [[2, 0, 1], right, [4, 0, 1]]; });
+    add("zoomcircle", { on: ["d"], at: { k: "oval", b: [0.35, 0.35, 0.65, 0.65] } }, { on: ["d1"] }, (k) => { k.from.open = k.to.open = true; k.to.shape = "oval"; });
+    app.prefs.callout_looks = {};
+    store.select([]);
+    centreOn(185, 130, 1.7);
+    return finish();
+  }
+
+  if (scene === "calloutcut") {
+    // Choosing the parts of a callout's outlines on the page, one under the pointer
+    await app.placeFiles(["growth_curves", "dose_response", "expression_bars"].map((n) => `${dir}/${n}.svg`), [20, 20], false);
+    await settle();
+    const [from, a, b] = store.items(), size = (it, x, y, w) => { it.frame = [x, y, w, (w * it.frame[3]) / it.frame[2]]; };
+    store.update("Arrange", () => { size(from, 12, 42, 88); size(a, 142, 24, 88); size(b, 142, 54, 88); });
+    app.prefs.callout_looks = {};
+    app.addCallout({ from: { on: [from.id] }, to: { on: [a.id, b.id] } });
+    app.editCallout("Open", (k) => { k.from.mark = "outline"; k.from.gap = 3; k.to.open = true; k.from.hide = [[7, 0, 1]]; });
+    app.prefs.callout_looks = {};
+    await settle();
+    centreOn(104, 92, 2.2);
+    app.calloutCut();
+    const far = canvas.cutStretches().find((x) => x.end === "to" && x.choice.cut?.[0] === 3), mid = far.pts[Math.floor(far.pts.length / 2)];
+    canvas.cutHover(far.pts.length > 2 ? mid : [(far.pts[0][0] + far.pts[1][0]) / 2, (far.pts[0][1] + far.pts[1][1]) / 2]);
+    inspector.render();
+    document.getElementById("itab-arrange")?.click();
+    inspector.showCallout();
+    return finish();
+  }
+
   if (scene === "leader") {
     // A white curved arrow from its label to a point on a curve, with the Callout panel
     await app.placeFiles([`${dir}/growth_curves.svg`], [20, 20], false);
