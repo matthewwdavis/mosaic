@@ -5,6 +5,8 @@
 //   node callout_checks.mjs <calloutgeom.js url> leaders <how many> <seed> random leaders, moved a little and back
 //   node callout_checks.mjs <calloutgeom.js url> zooms <how many> <seed>   random zooms: circles, ellipses and boxes, turned
 //                                                                          and overlapping, as drawn on the page
+//   node callout_checks.mjs <calloutgeom.js url> brackets <how many> <seed> random brackets and braces, on one or several things
+//                                                                          or a stretch of them, with what goes on from their tips
 //   node callout_checks.mjs <calloutgeom.js url> checks                    {check name: true or what's wrong}
 //   node callout_checks.mjs <calloutgeom.js url> drawn                     callouts drawn by hand, each {name, before, after:
 //                                                                          a page's objects, made} once Make Callout took it over
@@ -13,7 +15,7 @@
 //   node callout_checks.mjs <calloutgeom.js url> arrows                    arrows drawn by hand, as "drawn"
 //   node callout_checks.mjs <calloutgeom.js url> moved                     a page with a callout, its panel moved, its margin changed
 const [, , moduleUrl, mode, count, seed] = process.argv;   // (checks: calloutgeom.js is beside callout.js)
-const g = await import(moduleUrl);
+const g = await import(moduleUrl), { smoothSegments } = await import(new URL("util.js", moduleUrl).href);
 
 // The same numbers every run (mulberry32)
 let state = Number(seed || 1) >>> 0;
@@ -92,6 +94,38 @@ if (mode === "zooms") {
   }
   process.stdout.write(out.join("\n") + "\n");
 }
+
+if (mode === "brackets") {
+  const co = await import(new URL("callout.js", moduleUrl).href), cb = await import(new URL("calloutbracket.js", moduleUrl).href);
+  const thing = (id, x, y, rot) => { const w = R(20, 140), h = R(20, 140); return { id, type: "picture", asset: "a", frame: [x - w / 2, y - h / 2, w, h], rot, flip_h: rnd() < 0.2, flip_v: rnd() < 0.2 }; };
+  for (let i = 0; i < Number(count); i++) {
+    const rot = i % 3 === 2 ? R(-180, 180) : pick([0, 0, 90, 180, 270]), several = i % 5 === 4, items = several ? [thing("s1", 0, 0, 0), thing("s2", R(-60, 60), R(80, 160), 0)] : [thing("s1", 0, 0, rot)];
+    const a = R(0, 2 * Math.PI), far = R(120, 340), goes = pick(["panel", "panel", "panel", "place", "label", "label", "nothing"]), find = (id) => items.find((it) => it.id === id) || null;
+    if (goes === "panel") items.push(thing("t", far * Math.cos(a), far * Math.sin(a), i % 4 === 3 ? R(-180, 180) : 0));
+    const look = co.plainLook("bracket"), shape = pick(["square", "round", "brace"]), go = pick(["none", "line", "flare"]);
+    look.bracket = { shape, go, depth: R(1, 14), ...(rnd() < 0.6 ? { curve: R(0, 14) } : {}), ...(rnd() < 0.2 ? { wide: rnd() < 0.5 } : {}) };
+    look.lines = { shape: pick(["straight", "bent", "curved"]), run: "near", bend: R(0.1, 0.9) };
+    // What it spans: all of a side, a stretch of what it's on, or of the page
+    const how = pick(["side", "side", "stretch", "page"]), p = [R(-60, 60), R(-60, 60)], b = R(0, 2 * Math.PI), long = R(8, 120), q = [p[0] + long * Math.cos(b), p[1] + long * Math.sin(b)], from = { on: how === "page" ? [] : items.filter((it) => it.id !== "t").map((it) => it.id), at: null };
+    const c = { from: { ...from } };
+    if (how !== "side") cb.setStretch(c, p, q, find);
+    const label = goes === "label" ? { id: "words", type: "shape", geom: "rect", textbox: true, frame: [0, 0, R(20, 60), R(8, 20)], rot: 0, stroke: null, fill: null, text: { paragraphs: [{ runs: [{ t: "Scion" }] }], insets: [2, 2, 2, 2] } } : null;
+    const side = rnd() < 0.4 ? (how === "side" ? Math.floor(R(0, 4)) : pick([0, 2])) : undefined;
+    const g = co.newCallout({ kind: "bracket", from: c.from, to: { ...(goes === "panel" ? { on: ["t"] } : goes === "place" ? { at: [far * Math.cos(a), far * Math.sin(a)] } : {}), side, label } }, look), k = g.callout.bracket;
+    k.gap = R(-2, 6);
+    if (rnd() < 0.6) k.tip = R(0, 1);
+    if (goes === "panel" && rnd() < 0.5) { cb.setWhere(g, pick(["to", "both"]), find); if (rnd() < 0.7) k.to = { span: [R(0, 0.4), R(0.6, 1)], tip: R(0, 1) }; }
+    const words = () => [2, 2, 2, 2], all = [...items, g];
+    co.followCallouts(all, words);
+    const was = JSON.stringify(all);
+    co.followCallouts(all, words);
+    const st = co.calloutState(g, find), at = (e) => (e ? { ends: e.ends, tip: e.tip, n: e.n, spine: e.spine, share: e.share } : null), part = (name) => co.partOf(g, name);
+    process.stdout.write(`${JSON.stringify({ i, how, goes, go, stretch: how === "side" ? null : [p, q], side: side ?? null, bracket: k, still: JSON.stringify(all) === was, ok: st.ok, behind: st.behind, wide: cb.isWide(k), kind: look.lines.shape,
+      flipped: st.braces.turned, span: st.end, target: st.t, from: at(st.braces.from), to: at(st.braces.to), brace1: part("brace1"), brace2: part("brace2"),
+      label: part("label")?.frame || null, lines: ["line1", "line2"].map(part).filter(Boolean).map((l) => (l.curve ? g_smooth(l.points) : l.points)) })}\n`);
+  }
+}
+function g_smooth(points) { return g.samples([["M", ...points[0]], ...smoothSegments(points).map(([, b, c, d]) => ["C", ...b, ...c, ...d])], 12); }
 
 if (mode === "checks") {
   const co = await import(new URL("callout.js", moduleUrl).href), out = {};

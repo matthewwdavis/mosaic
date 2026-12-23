@@ -517,6 +517,7 @@ function draw(g, find, beside, words) {
     const path = geo.areaPath(drawn, s, t, ticks);
     if (path.length) fadeAlong(c.area, part("area", "shape", { ...flat, ...asPath(path, { fill: true, stroke: false }) }, { fill: FADE }), b.m);
   }
+  if (c.area.show !== false && !used.has("area")) kept.area ||= parts.has("area") ? looks(parts.get("area")) : { fill: clone(FADE) };   // (for when there's room for it)
   if (copied) used.set("copy", Object.assign(enlarged(copied, parts.get("copy"), from, to, seen), { id: parts.get("copy")?.id || `${g.id}-copy` }));
   else if (to.copy && mayCopy(c) && parts.has("copy")) used.set("copy", Object.assign(parts.get("copy"), { frame: [...to.frame] }));   // (its picture has gone: as it was)
   if (to.show !== false && to.fill) part("fill", "shape", { ...frameShape(to), stroke: null }, { fill: { color: "#ffffff", opacity: 1 } });

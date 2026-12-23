@@ -81,7 +81,8 @@ function linesOf(g, p, words = null) {
   const s = p.from ? at(p.from) : geo.grown(p.end, c.from.gap || 0), t = p.to ? at(p.to) : p.target || (p.label ? lettersOf(p.label, words || c.label?.words) : null);
   if (!t) return { b: none, s, t };
   const gap = p.to ? 0 : p.target ? p.gap : to.gap ?? (onlyWords(p.label) ? WORDS_GAP : 0);
-  const over = (ways, froms, tos) => [[p.from, froms], [p.to, tos]].some(([b, ends]) => b && ways.some((way) => crosses(way, points(b, 24), ends)));
+  // (over a bracket, or back from its tip through what it's on)
+  const over = (ways, froms, tos) => ways.some((way) => [[p.from, way[0], way[1]], [p.to, way.at(-1), way.at(-2)]].some(([b, at, next]) => b && dot(sub(next, at), b.n) < 0.03 * dist(at, next) && (dist(at, b.tip) < 0.3 || (dot(sub(next, at), b.n) < 0 && dot(sub(next, at), sub(at, b.spine.c)) <= 0)))) || [[p.from, froms], [p.to, tos]].some(([b, ends]) => b && ways.some((way) => crosses(way, points(b, 24), ends)));
   if (flare) {
     const one = [s, t].every((e) => e.k === "point" || Math.max(e.w, e.h) < 0.01), b = geo.between(s, t, lines, { open: to.show !== false && !!to.open && !p.to, was: c.side });
     if (!b.ok) return { b, s, t };
@@ -92,9 +93,9 @@ function linesOf(g, p, words = null) {
   const clear = (b) => b.ok && !over([geo.samples([["M", ...b.from], ...b.way], 24)], [b.from], [b.to]);
   const b = go(lines);
   if (!b.ok || clear(b)) return { b, s, t };
-  if (lines.shape === "curved") {   // (as much of a curve as goes, to the other side if that does)
-    const bow = lines.bow ?? 0.18, tries = [...(lines.way ? [] : [{ ...lines, way: -(b.turn || 1) }]), { ...lines, bow: bow / 2 }, { ...lines, bow: bow / 4 }, { ...lines, bow: 0 }];
-    for (const l of tries) { const now = go(l); if (clear(now)) return { b: { ...now, fits: l.way !== lines.way }, s, t }; }
+  if (lines.shape !== "straight") {   // (as much of a curve as goes, to the other side if that does; or no elbow)
+    const bow = lines.bow ?? 0.18, tries = lines.shape === "curved" ? [...(lines.way ? [] : [{ ...lines, way: -(b.turn || 1) }]), { ...lines, bow: bow / 2 }, { ...lines, bow: bow / 4 }] : [];
+    for (const l of [...tries, { ...lines, shape: "straight" }]) { const now = go(l); if (clear(now)) return { b: { ...now, fits: l.way !== lines.way }, s, t }; }
   }
   return { b: none, s, t, behind: true };
 }
@@ -115,7 +116,7 @@ function putLabel(g, p, words) {
   const l = (c.label ||= {}), measured = onlyWords(it) ? words?.(it.id) : null, host = hostOf(p);
   if (measured) l.words = measured.map(round); else if (!onlyWords(it)) delete l.words;
   const letters = lettersOf(it, l.words), d = sub(labelSpot(host, letters, l.off || autoOff(g, p, host, letters)), letters.c);
-  it.frame = [it.frame[0] + d[0], it.frame[1] + d[1], it.frame[2], it.frame[3]].map(round);
+  if (Math.hypot(...d) > 2e-4) it.frame = [it.frame[0] + d[0], it.frame[1] + d[1], it.frame[2], it.frame[3]].map(round);   // (as near as it's kept)
   l.frame = [...it.frame];
   return it;
 }
@@ -139,6 +140,7 @@ export function settleBracket(g, find, words = null) {
     if (l.hold || (l.frame && !moved && Math.abs(w - l.frame[2]) < 2e-3 && Math.abs(h - l.frame[3]) < 2e-3 && Math.hypot(x - l.frame[0], y - l.frame[1]) > 2e-3)) l.off = offNow(g, find, words);
     delete l.hold;
   }
+  if (!from.on.length && from.seen) from.seen = tidy(from.seen);   // (drawn from where it's kept, so drawing it again changes nothing)
 }
 // The brackets and lines of one that flares, for callout.draw; its frame is where it is now
 export function bracesOf(g, find) {
@@ -146,6 +148,7 @@ export function bracesOf(g, find) {
   c.sides = p.sides;
   return { ...l, at: { from: !!p.from, to: !!p.to }, t: l.t || p.target, draw: (part, line) => drawn(p, part, line), label: (words) => putLabel(g, p, words) };
 }
+const tidy = (e) => ({ ...e, c: e.c.map(round), ...(e.k === "point" ? {} : { w: round(e.w), h: round(e.h), rot: round(e.rot || 0) }) });
 // One with no flare: its brackets, its line and its label
 export function drawBracket(g, find, words) {
   settleBracket(g, find, words);
@@ -160,7 +163,7 @@ export function drawBracket(g, find, words) {
   const p = places(g, find);
   if (on.length) Object.assign(to, { frame: (to.spot ? [...p.target.c, 0, 0] : geo.frameOf(p.target)).map(round), rot: to.spot ? 0 : round(p.target.rot || 0) });
   c.sides = p.sides;
-  from.seen = { ...p.end, c: p.end.c.map(round), ...(p.end.k === "point" ? {} : { w: round(p.end.w), h: round(p.end.h), rot: round(p.end.rot || 0) }) };
+  from.seen = tidy(p.end);
   const label = putLabel(g, p, words), { b } = linesOf(g, p);
   if (b.ok) { c.side = b.side; if (b.turn) c.way = b.turn; }
 
@@ -229,8 +232,10 @@ function shiftBracket(g, d, find) {
 // from: {on, at} or {on: [], seen}; to: {on}, {frame, rot}, {at: a page point} or {} for nowhere, with side: the one it's
 // on, by hand, and label: a text box for its label. look: lookOf another
 export function newBracket(from, to, look) {
-  const { bracket: k, kind, label: labelled, ...rest } = look, go = k.go || "none", { side, label, at, ...where } = to;   // eslint-disable-line no-unused-vars
-  const g = newCallout({ from, to: where.on || where.frame ? where : { frame: at ? [...at, 0, 0] : [0, 0, 0, 0] }, kind: "flare" }, rest), c = g.callout;
+  const { bracket: k, kind, label: labelled, ...rest } = look, { side, label, at, ...where } = to, there = !!(where.on || where.frame);   // eslint-disable-line no-unused-vars
+  // (with nowhere to go, nothing goes on from its tip; a flare to a place goes to an empty frame round that)
+  const go = there || at || (label && k.go === "line") ? k.go || "none" : "none", [w, h] = go === "flare" ? NEW_FRAME : [0, 0];
+  const g = newCallout({ from, to: there ? where : { frame: at ? [at[0] - w / 2, at[1] - h / 2, w, h] : [0, 0, 0, 0] }, kind: "flare" }, rest), c = g.callout;
   Object.assign(c, { kind: "bracket", bracket: { shape: "square", ...clone(k), go, ...(Number.isInteger(side) ? { side } : {}) } });
   c.from.mark = "none";
   delete c.from.legs;

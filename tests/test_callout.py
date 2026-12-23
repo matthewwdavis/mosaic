@@ -247,6 +247,122 @@ def test_zoom_lines_are_exact():
     assert not bad, {k: (len(v), {x: v[0][x] for x in ("i", "run", "s", "t", "over", "sides", "gap", "lines") if x in v[0]}) for k, v in bad.items()}
 
 
+def _outline(it):
+    """A preset shape's outline on the page as the engine draws it: its points, 48 a curve."""
+    from mosaic import presets
+    from mosaic.geometry import frame_matrix
+    x, y, w, h = it["frame"]
+    m, pts, at = frame_matrix(it["frame"], it["rot"], it["flip_h"], it["flip_v"]), [], None
+    [path] = [p for p in presets.shape_paths(it["geom"], w, h, it["adj"]) if p.stroke]
+    for op, *v in path.path.segs:
+        if op == "C":
+            (a, b), c, d, e = at, v[0:2], v[2:4], v[4:6]
+            pts += [[(1 - t) ** 3 * p + 3 * t * (1 - t) ** 2 * q + 3 * t * t * (1 - t) * r + t ** 3 * s for p, q, r, s in zip((a, b), c, d, e)] for t in (i / 48 for i in range(1, 49))]
+        else:
+            pts.append(v[-2:])
+        at = v[-2:]
+    return [m.apply(*p) for p in pts]
+
+
+def _side(e, side):
+    """The two ends of a side of a box, and the way out from it, by its own formula (not the app's)."""
+    a = math.radians(e.get("rot") or 0)
+    c, s, w, h = math.cos(a), math.sin(a), e["w"] / 2, e["h"] / 2
+    p, q = [((-w, -h), (w, -h)), ((w, -h), (w, h)), ((-w, h), (w, h)), ((-w, -h), (-w, h))][side]
+    n = [(0, -1), (1, 0), (0, 1), (-1, 0)][side]
+    return [(e["c"][0] + x * c - y * s, e["c"][1] + x * s + y * c) for x, y in (p, q)], (n[0] * c - n[1] * s, n[0] * s + n[1] * c)
+
+
+def _wrong_bracket(c):
+    """What's wrong with one random bracket, by name."""
+    bad, k, far = set(), c["bracket"], lambda p, q: math.dist(p, q)
+    if not c["still"]:
+        bad.add("drawn again, it changes")
+    if c["stretch"] and k.get("where") != "to":   # (one that goes from p to q, whatever it's on)
+        a, b = c["stretch"]
+        got = _side({**c["span"]}, 0)[0]
+        if min(far(got[0], a) + far(got[1], b), far(got[0], b) + far(got[1], a)) > .01:
+            bad.add("it spans something else")
+    for name, end, at, tip, span in (("brace1", c["span"], c["from"], k.get("tip"), [0, 1]), ("brace2", None, c["to"], (k.get("to") or {}).get("tip"), (k.get("to") or {}).get("span", [0, 1]))):
+        it = c[name]
+        if bool(it) != bool(at):
+            bad.add("it's on another end than it should be")
+        if not it:
+            continue
+        line, n, share = _outline(it), at["n"], .5 if tip is None else tip
+        if name == "brace1":
+            sides = [_side(end, i) for i in ((0, 2) if end["h"] < 1e-6 else range(4))]
+            ends, out = min(sides, key=lambda s: far(s[1], n))
+            if far(out, n) > 1e-6:
+                bad.add("it isn't square to a side")
+            if c["side"] is not None and far(_side(end, c["side"])[1], n) > 1e-6:
+                bad.add("it isn't on the side it was put on")
+            want = [(p[0] + n[0] * k["gap"], p[1] + n[1] * k["gap"]) for p in ends]
+            if min(far(line[0], want[0]) + far(line[-1], want[1]), far(line[0], want[1]) + far(line[-1], want[0])) > .01:
+                bad.add("its ends are off what it spans")
+        # Its tip: the furthest out, as deep as it should be, where along it should be
+        deep = [(p[0] - line[0][0]) * n[0] + (p[1] - line[0][1]) * n[1] for p in line]
+        if abs(max(deep) - k["depth"]) > .01 or min(deep) < -.01:
+            bad.add("it isn't as deep as it should be")
+        long = far(line[0], line[-1])
+        # (from the left, or the top, of what it's on; along a stretch from its first end, or its other one on something mirrored)
+        p, q = min((_side({**at["spine"], "w": 1, "h": 1}, i) for i in range(4)), key=lambda s: far(s[1], n))[0]
+        a, b = sorted((line[0], line[-1]), key=lambda v: v[0] * (q[0] - p[0]) + v[1] * (q[1] - p[1]))
+        if name == "brace1" and c["stretch"]:
+            p, q = c["stretch"][::-1] if c["flipped"] else c["stretch"]
+            a, b = sorted((line[0], line[-1]), key=lambda v: (v[0] - p[0]) * (q[0] - p[0]) + (v[1] - p[1]) * (q[1] - p[1]))
+        curly, t = k["shape"] == "brace", at["tip"]
+        flat = 0 if curly else min(k.get("curve", 0 if k["shape"] == "square" else 1e9), long / 2) / long   # (a bracket's is on its straight part)
+        share = min(max(share, .02), .98) if curly else min(max(share, flat), 1 - flat)
+        if abs(((t[0] - a[0]) * (b[0] - a[0]) + (t[1] - a[1]) * (b[1] - a[1])) / long - share * long) > .01:
+            bad.add("its tip isn't where it was put")
+        if LineString(line).distance(Point(at["tip"])) > .01:
+            bad.add("its tip is off it")
+        if curly and far(max(zip(deep, line), key=lambda v: v[0])[1], at["tip"]) > .01:
+            bad.add("its point isn't its tip")
+    # Lines: from its tip, or the ends of its straight part, and never over a bracket
+    if c["go"] == "none" and c["lines"]:
+        bad.add("it has lines")
+    if bool(c["lines"]) != c["ok"]:
+        bad.add("its lines aren't what it says")
+    for line in c["lines"]:
+        path = LineString(line)
+        for name, at, touch in (("brace1", c["from"], line[0]), ("brace2", c["to"], line[-1])):
+            if not c[name]:
+                continue
+            outline, wide = LineString(_outline(c[name])), c["go"] == "flare" and c["wide"] and k["shape"] != "brace"
+            if (outline.distance(Point(touch)) if wide else far(touch, at["tip"])) > .02:
+                bad.add("a line starts off its tip")
+            cut = path.intersection(outline.buffer(.002)).difference(Point(touch).buffer(1))
+            if cut.length > .01 and path.crosses(outline):
+                bad.add("a line goes over a bracket")
+    return bad
+
+
+def test_brackets_span_what_they_should_and_no_line_goes_over_one():
+    """Random square and round brackets and braces, on a side of something turned or mirrored, on several things, on a
+    stretch of them or the page, on what they go to, or both: their ends on the span and their tip where it was put
+    within 0.01 pt, as the engine draws them; the lines from the tip on it, and never over a bracket."""
+    lines, both, behind, clear, bad = 0, 0, 0, 0, {}
+    for c in _rows("brackets", int(os.environ.get("CALLOUT_CASES", 4000)), 11):
+        lines += len(c["lines"]) > 0
+        both += bool(c["brace1"] and c["brace2"])
+        behind += c["behind"]
+        for name in _wrong_bracket(c):
+            bad.setdefault(name, []).append(c)
+        # (straight out from a bracket there's always room for a straight line)
+        if c["go"] == "line" and c["from"] and not c["to"] and c["goes"] == "panel":
+            t, n, tip = c["target"], c["from"]["n"], c["from"]["tip"]
+            near = -_reach(t, -n[0], -n[1]) - (tip[0] * n[0] + tip[1] * n[1])
+            if near > 1:
+                clear += 1
+                if not c["ok"]:
+                    bad.setdefault("no line where there's room for one", []).append(c)
+    assert lines > 1000 and both > 200 and clear > 100, (lines, both, clear)
+    assert behind < 700, behind   # (what it goes to isn't out from the side it was put on)
+    assert not bad, {k: (len(v), v[0]) for k, v in bad.items()}
+
+
 def test_a_callout_follows_what_it_joins():
     """The group it makes: following, moved by hand, opened, its frame's fill, the look of the last, ungrouped."""
     got = json.loads(_run("checks"))

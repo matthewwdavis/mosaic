@@ -64,13 +64,13 @@ export function brace(e0, side, look = {}, span = [0, 1]) {
   const [a, b] = [Math.min(...span), Math.max(...span)], whole = longOf(e, side), long = Math.max((b - a) * whole, 0.01), depth = Math.max(look.depth ?? DEPTH[shape], 0.05);
   const start = add(add(add(e.c, n, deepOf(e, side) / 2 + (look.gap ?? GAP)), dir, ((a + b) / 2 - 0.5) * whole), dir, -long / 2);
   const at = (d, out) => add(add(start, dir, d), n, out);
-  const share = clamp(look.tip ?? 0.5, curly ? 0.02 : 0, curly ? 0.98 : 1);
-  const most = curly ? (Math.min(share, 1 - share) * long) / 2 : long / 2, curve = clamp(look.curve ?? { square: 0, round: Infinity, brace: depth / 2 }[shape], 0, most);
-  // (out where a round one's curve is there, so a line from its tip touches it)
-  const d = share * long, past = curly ? 0 : Math.max(curve - Math.min(d, long - d), 0), out = curve > 0 ? depth * Math.sqrt(Math.max(1 - (past / curve) ** 2, 0)) : depth;
+  const want = clamp(look.tip ?? 0.5, curly ? 0.02 : 0, curly ? 0.98 : 1);
+  const most = curly ? (Math.min(want, 1 - want) * long) / 2 : long / 2, curve = clamp(look.curve ?? { square: 0, round: Infinity, brace: depth / 2 }[shape], 0, most);
+  // (a bracket's tip is on its straight part, so of a wholly round one in its middle)
+  const share = curly ? want : clamp(want, curve / long, 1 - curve / long), d = share * long;
   const flat = Math.max(long - 2 * curve, 0), c = at(long / 2, depth / 2), ss = Math.min(depth, long), clockwise = side < 2;   // (the shape's drawn clockwise)
   const rot = (((Math.round(((Math.atan2(n[1], n[0]) * 180) / Math.PI) * 1e6) / 1e6) % 360) + 360) % 360;
-  return { ends: [at(0, 0), at(long, 0)], tip: at(d, curly ? depth : out), n, dir, long, depth, curve, share, side,
+  return { ends: [at(0, 0), at(long, 0)], tip: at(d, depth), n, dir, long, depth, curve, share, side,
     spine: { k: "box", c: at(long / 2, depth), r: 0, rot: e.rot || 0, ...(side % 2 ? { w: 0, h: flat } : { w: flat, h: 0 }) },
     geom: curly ? "rightBrace" : "rightBracket", frame: [c[0] - depth / 2, c[1] - long / 2, depth, long], rot,
     adj: curly ? { adj1: curve / ss, adj2: clockwise ? share : 1 - share } : { adj: curve / ss } };
@@ -102,7 +102,7 @@ export function outline({ geom, frame: [x, y, w, h], rot = 0, adj = {}, flip_h =
 }
 export const points = (shape, per = 16) => samples(outline(shape), per);
 
-// Whether a path (points) goes across a bracket (points), but where it starts from it or ends at it (`at`)
+// Whether a path (points) goes across a bracket (points), but right where it starts from it or ends at it (`at`)
 export function crosses(path, bracket, at) {
   const cut = (p, q, a, b) => {
     const r = sub(q, p), s = sub(b, a), d = r[0] * s[1] - r[1] * s[0], v = sub(a, p);
@@ -112,7 +112,7 @@ export function crosses(path, bracket, at) {
   };
   for (let i = 1; i < path.length; i++) for (let j = 1; j < bracket.length; j++) {
     const x = cut(path[i - 1], path[i], bracket[j - 1], bracket[j]);
-    if (x && at.every((p) => len(sub(x, p)) > 0.02)) return true;
+    if (x && at.every((p) => len(sub(x, p)) > 1)) return true;
   }
   return false;
 }
