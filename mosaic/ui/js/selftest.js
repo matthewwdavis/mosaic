@@ -2448,7 +2448,7 @@ async function ribbonFitChecks(app) {
 // line (measured from its own words), smaller together and never below 9 px or 75% of its usual size, back
 // to its usual size when the panel is wide again; a label cut off even so marked, with the whole of it in
 // its callout. What's typed in the fields keeps its size, and the hints still wrap
-async function fitTextChecks(app) {
+async function fitTextChecks(app, picture = null) {   // (picture: a file, for a zoom callout and a zoom inset on it)
   const { FIT, splitters } = await import("./splitters.js");
   const { LEAST_PX } = await import("../../labapp/fittext.js");
   const was = { widths: { ...splitters.widths }, tabs: app.prefs.inspector_tabs, closed: app.prefs.inspector_closed };
@@ -2489,7 +2489,19 @@ async function fitTextChecks(app) {
   Object.assign(co.callout.lines, { shape: "bent", land: [0.2, null] });
   Object.assign(co.callout.to, { fill: true, own: true });
   store.update("Callout", (doc) => doc.pages[0].items.push(co));
-  const kinds = [["callout", [co.id]], ["page", []], ["shape", ["ftS"]], ["line", ["ftL"]], ["text", ["ftT"]], ["several", ["ftS", "ftL", "ftT"]], ["fused", fused]];   // (fused: with its Round joins and their radius in a row)
+  const zoomed = [];
+  if (picture) {   // (a zoom of a rounded area shown enlarged, its mark and its frame with lines of their own; and a zoom inset)
+    await app.placeFiles([picture], [200, 300], false);
+    const pic = store.items().findLast((it) => it.type === "picture");
+    const zo = newCallout({ kind: "zoombox", from: { on: [pic.id], at: { k: "box", corner: 0.2, b: [0.1, 0.1, 0.3, 0.3] } }, to: { frame: [400, 60, 90, 60] } });
+    Object.assign(zo.callout.from, { own: true });
+    Object.assign(zo.callout.to, { copy: true, own: true, fill: true });
+    store.update("Zoom callout", (doc) => doc.pages[0].items.push(zo));
+    app.addZoomInset(pic.id, [pic.frame[0] + 10, pic.frame[1] + 10, 40, 30], "round");
+    await settle();
+    zoomed.push(["zoom callout", [zo.id]], ["zoom inset", [store.items().find((it) => it.inset).id]], ["zoom inset's box", [store.items().find((it) => it.zoom).id]]);
+  }
+  const kinds = [["callout", [co.id]], ...zoomed, ["page", []], ["shape", ["ftS"]], ["line", ["ftL"]], ["text", ["ftT"]], ["several", ["ftS", "ftL", "ftT"]], ["fused", fused]];   // (fused: with its Round joins and their radius in a row)
   const cutFused = new Set();   // (the fused group's own labels that end in "…")
   // Every label there is, by kind, tab and place in it: its size at a width
   const measure = async () => {
@@ -9322,7 +9334,7 @@ export async function run(app, params) {
     if (params.get("only") === "groupnudge") { await groupNudgeChecks(app); throw ONLY; }
     if (params.get("only") === "copyname") { await copyNameChecks(app); throw ONLY; }
     if (params.get("only") === "ribbonfit") { await ribbonFitChecks(app); throw ONLY; }
-    if (params.get("only") === "fittext") { await fitTextChecks(app); throw ONLY; }
+    if (params.get("only") === "fittext") { await fitTextChecks(app, files.find((f) => f.endsWith(".svg")) || files[0]); throw ONLY; }
     if (params.get("only") === "previewperf") { await previewPerfChecks(app, params); throw ONLY; }
     if (params.get("only") === "previewexport") { await previewExportChecks(app, params, out); throw ONLY; }
     // In a 1440 px window (the app's own size) each ribbon tab is one row, the drawing tools fit
@@ -9343,7 +9355,7 @@ export async function run(app, params) {
       && document.body.scrollWidth <= window.innerWidth + 1, "each ribbon tab fits on one row and the tools fit down the side",
     `rows ${tabRows}; tools ${toolbox.scrollHeight}/${toolbox.clientHeight}; width ${document.body.scrollWidth}`);
     await part("ribbonfit", ribbonFitChecks, app);   // (and in a narrower window: a laptop's)
-    await part("fittext", fitTextChecks, app);   // (and the side panels made narrower)
+    await part("fittext", fitTextChecks, app, files.find((f) => f.endsWith(".svg")) || files[0]);   // (and the side panels made narrower)
     check(near(store.page().width, 210 * MMPT) && near(store.page().height, 297 * MMPT), "new pages are A4", pageSize());
     canvas.setZoom(1);
     check(document.querySelector("#status .zoom-box input")?.value === "100%", "zoom readout shows 100% at true size",

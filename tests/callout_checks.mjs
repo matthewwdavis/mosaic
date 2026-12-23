@@ -203,6 +203,8 @@ const stroke = (width = 0.75, more = {}) => ({ color: "#000000", width, dash: "s
 const line = (id, points, more = {}) => ({ id, type: "line", points, arrow_start: null, arrow_end: null, stroke: stroke(), ...more });
 const plain = (color) => ({ color, opacity: 1 });
 const fade = (angle, ...stops) => ({ color: stops[0][1], opacity: 1, gradient: { type: "linear", angle, scaled: false, stops: stops.map(([pos, color, opacity = 1]) => ({ pos, color, opacity })) } });
+// (without its file: a picture for what's joined to it, not to see)
+const picture = (id, x, y, w, h, more = {}) => ({ id, type: "picture", name: "", asset: "none", frame: [x, y, w, h], rot: 0, flip_h: false, flip_v: false, crop: [0, 0, 0, 0], ...more });
 const group = (id, items, more = {}) => ({ id, type: "group", name: "", items, ...more });
 
 // Callouts as people draw them from lines and shapes: what Make Callout takes over
@@ -241,8 +243,33 @@ if (mode === "drawn") {
   ["b1", "b2", "f1", "f2", "a1", "a2", "c1", "c2"]);
   // Two short lines from a photo's corners to a bracket: no frame at all
   take("lines from a photo to a bracket", [panel("photo", 20, 40, 80, 100), shape("br", "leftBracket", [115, 50, 3, 80], { stroke: stroke() }), line("a", [[100, 40], [115, 50]]), line("b", [[100, 140], [115, 130]])], ["photo", "br", "a", "b"]);
+  // Zooms: a circle on a photo to a dashed inner drawing's circle, its lines a little off; and a box, half hidden by white
+  const oval = (id, x, y, r, more = {}) => shape(id, "ellipse", [x - r, y - r, 2 * r, 2 * r], { stroke: stroke(), ...more });
+  take("a zoom from a circle on a picture", [picture("photo", 10, 20, 150, 120), oval("src", 60, 60, 8, { stroke: stroke(0.75, { dash: "sysDash" }) }), oval("big", 230, 90, 45), panel("p", 210, 70, 40, 40),
+    line("a", [[60, 52.3], [228.5, 44.8]]), line("b", [[57.3, 67.2], [212.5, 131.9]])], ["src", "big", "a", "b"]);
+  take("a zoom from a box to a box", [picture("photo", 10, 20, 150, 120), shape("src", "roundRect", [40, 50, 16, 14], { adj: { adj: 0.2 }, stroke: stroke() }), shape("big", "roundRect", [190, 20, 120, 100], { adj: { adj: 0.05 }, stroke: stroke() }),
+    line("a", [[53.4, 50.2], [193.5, 20.4]]), line("b", [[53.4, 63.8], [193, 119.4]])], ["src", "big", "a", "b"]);
+  take("a zoom from a box with an end hidden", [picture("photo", 10, 20, 150, 120), shape("src", "rect", [40, 50, 30, 30], { stroke: stroke() }), shape("cover", "rect", [36, 54, 8, 22], { fill: plain("#ffffff") }), shape("big", "rect", [190, 20, 100, 100], { stroke: stroke() }),
+    line("a", [[70, 50], [190, 20]]), line("b", [[70, 80], [190, 120]])], ["src", "cover", "big", "a", "b"]);
   const loose = [panel("p", 10, 10, 60, 60), shape("f", "rect", [100, 10, 60, 60], { stroke: stroke() }), line("a", [[70, 40], [100, 40]]), line("x", [[10, 90], [90, 90]])];
   out.push({ name: "nothing", found: adoptCallouts(loose, new Set(loose.map((it) => it.id))).length });
+  process.stdout.write(JSON.stringify(out));
+}
+
+// Zoom insets as the editor makes them on a picture (asset "a", so many points wide and high), and as callouts: each shape, one
+// with a shape of its own, one with no lines; each the page's objects before and after
+if (mode === "insets") {
+  const co = await import(new URL("callout.js", moduleUrl).href), zc = await import(new URL("calloutzoom.js", moduleUrl).href), { followZooms } = await import(new URL("zoom.js", moduleUrl).href), out = [];
+  const assets = { [process.argv[6]]: { size_pt: [Number(count), Number(seed)] } }, orange = (width) => ({ color: "#e69f00", width, dash: "solid", cap: "round", join: "miter", opacity: 1 });
+  for (const [name, geom, more = {}] of [["rect", "rect"], ["round", "rect", { rounding: 0.2 }], ["ellipse", "ellipse"], ["circle", "ellipse", { circle: true }], ["own shapes", "ellipse", { own: true }], ["no lines", "rect", { lines: 0 }], ["thick and dashed", "rect", { thick: true }], ["turned", "rect", { rot: 90 }]]) {
+    const pic = { ...picture("pic", 20, 30, 120, 120 * (Number(seed) / Number(count))), asset: process.argv[6], rot: more.rot || 0, crop: [0.1, 0, 0.05, 0] };
+    const b = shape("box", geom, [50, 40, 30, more.circle ? 30 : 22], { stroke: orange(1), ...(more.rounding ? { rounding: more.rounding } : {}), zoom: { picture: "pic", ...(more.circle ? { circle: true } : {}), ...(more.own ? { own_shapes: true } : {}) } });
+    const inset = { ...picture("inset", 170, 34, 110, 90), asset: process.argv[6], inset: { box: "box" }, border: { color: "#e69f00", width: more.thick ? 2.5 : 1, ...(more.thick ? { dash: "dash" } : {}) }, ...(more.own ? { mask: { geom: "rect", rounding: 0.3 } } : {}) };
+    const items = [pic, b, ...(more.lines === 0 ? [] : [0, 1].map((which) => line(`l${which}`, [[0, 0], [1, 1]], { stroke: orange(more.thick ? 1.5 : 0.75), zoomline: { box: "box", inset: "inset", which } }))), inset];
+    followZooms(items, assets);
+    const before = JSON.parse(JSON.stringify(items)), [z, ...rest] = zc.insetsAmong(items, new Set(["box"])), why = zc.whyNot(z), g = why ? null : zc.calloutFromInset(z, items);
+    out.push({ name, before, after: items, why, only: !rest.length, kind: g?.callout.kind, to: g?.callout.to, ids: g ? [co.partOf(g, "copy").id, co.partOf(g, "mark").id] : [] });
+  }
   process.stdout.write(JSON.stringify(out));
 }
 
@@ -258,6 +285,15 @@ if (mode === "looks") {
     co.placeCallout(items, g);
     co.followCallouts(items);
     out.push({ open, dash, cased, fill, items });
+  }
+  // Zooms: from a circle and from a box, to an empty frame and round a panel, the mark with its own line in some
+  for (const kind of ["zoomcircle", "zoombox"]) for (const own of [false, true]) {
+    const items = [shape("s", "rect", [30, 60, 90, 90], { fill: plain("#56b4e9") }), shape("p", "rect", [180, 40, 100, 120], { fill: plain("#e69f00") })], look = co.plainLook(kind);
+    if (own) look.parts.mark = { stroke: stroke(1.5, { color: "#cc3311", dash: "sysDash" }) };
+    const g = co.newCallout({ kind, from: { on: ["s"], at: { k: kind === "zoombox" ? "box" : "oval", b: [0.3, 0.3, 0.6, 0.6] } }, to: own ? { on: ["p"] } : { frame: [180, 60, 90, 90] } }, look);
+    co.placeCallout(items, g);
+    co.followCallouts(items);
+    out.push({ open: false, dash: "solid", cased: false, fill: false, zoom: kind, own, items });
   }
   process.stdout.write(JSON.stringify(out));
 }

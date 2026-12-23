@@ -22,6 +22,7 @@ from .. import fuse, presets
 from ..assets import PDFIUM_LOCK, SourceResolver
 from ..fillreach import line_box
 from ..geometry import Matrix, Path, dash_pattern, smooth_path
+from ..regions import custom_path
 from ..resolve import DrawGroup, DrawPath, Resolved, Resolver, flat_prims, shape_to_custom, union_bbox
 from ..textlayout import clean_text
 from .run import _on_page
@@ -274,9 +275,33 @@ class PptxWriter:
                 for i, piece in enumerate(one.get("items", [])):
                     piece["id"] = f"{it.get('id')}-{i + 1}"
                 return self.item(one)
+        # Its frame, or the mark round what it starts from, by itself: its dashes as one freeform's lines
+        if why == "even dashes" and it.get("part") in ("frame", "mark") and it.get("type") == "shape" and not it.get("fill"):
+            one = self._dashes(it)
+            if one:
+                return self.item(one)
         self.pictured[why] = self.pictured.get(why, 0) + 1
         pic = self.exact_picture(it)
         return [pic] if pic else []
+
+    def _dashes(self, it: dict) -> dict | None:
+        """A dashed outline as a freeform of its dashes, each a line of its own in a plain stroke (None: it's
+        drawn some other way, or has dots, which have no length to be a line)."""
+        prims = list(self.resolver.resolve(it).prims)
+        if len(prims) != 1 or not isinstance(prims[0], DrawPath) or prims[0].fill is not None or not prims[0].stroke or prims[0].stroke.dash:
+            return None
+        path, s = prims[0].path, prims[0].stroke
+        last = None
+        for seg in path.segs:
+            if last and last[0] == "M" and (seg[0] == "M" or math.dist(last[-2:], seg[-2:]) < 0.01):
+                return None
+            last = seg
+        x0, y0, x1, y1 = path.bbox()
+        frame = [x0, y0, max(x1 - x0, 1e-3), max(y1 - y0, 1e-3)]
+        drawn = custom_path(path, frame, stroke=True)
+        drawn["subpaths"][0]["fill"] = False
+        return {"id": it.get("id"), "type": "shape", "name": it.get("name"), "geom": "custom", "frame": frame, "rot": 0, "fill": None, "path": drawn,
+                "stroke": {**it["stroke"], "dash": "solid", "cap": s.cap}}
 
     def _name(self, it: dict, fallback: str) -> str:
         return quoteattr(it.get("name") or fallback)

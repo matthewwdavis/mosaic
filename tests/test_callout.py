@@ -199,10 +199,13 @@ def test_make_callout_takes_over_callouts_drawn_by_hand(tmp_path):
     *cases, nothing = json.loads(_run("drawn"))
     assert nothing["found"] == 0
     by = {c["name"]: c for c in cases}
-    before, after = (_pngs(tmp_path, k, *[c[k] for c in cases]) for k in ("before", "after"))
+    before, after = (_pngs(tmp_path, k, *[[it for it in c[k] if it.get("asset") != "none"] for c in cases]) for k in ("before", "after"))
     for c, a, b in zip(cases, before, after):
         assert c["still"], c["name"]   # (following again changes nothing)
         ink = _differ(a, Image.new("RGB", a.size, "#ffffff"), 40)
+        if "zoom" in c["name"]:   # (its lines weren't quite tangents: now they are, up to half a point away)
+            assert _differ(a, b) < 0.25 * ink, (c["name"], _differ(a, b), ink)
+            continue
         dashed = "dashed" in c["name"]   # (its dashes are spaced along the whole opened frame, so not where they were)
         assert _differ(a, b) < (0.35 if dashed else 0.012) * ink, (c["name"], _differ(a, b), ink)
     c = by["a bent flare into a frame opened with a white shape"]
@@ -214,8 +217,37 @@ def test_make_callout_takes_over_callouts_drawn_by_hand(tmp_path):
     [m] = by["a flare from a bracket into a dashed frame with its end hidden"]["made"]
     assert m["from"]["on"] == ["br"] and m["to"]["open"] and m["to"]["frame"] == [130, 20, 180, 150] and m["lines"]["land"] == [0, 1]
     assert [(m["from"]["on"], m["to"]["on"]) for m in by["two flares to frames side by side"]["made"]] in ([(["b1"], ["p1"]), (["b2"], ["p2"])], [(["b2"], ["p2"]), (["b1"], ["p1"])])
+    [m] = by["a zoom from a circle on a picture"]["made"]
+    assert m["from"]["on"] == ["photo"] and m["from"]["at"]["k"] == "oval" and m["from"]["mark"] == "outline" and m["to"]["shape"] == "oval" and m["to"]["on"] == ["p"] and m["parts"] == ["mark", "join", "frame", "line1", "line2"]
+    [m] = by["a zoom from a box to a box"]["made"]
+    assert m["from"]["on"] == ["photo"] and m["from"]["at"]["corner"] == 0.4 and m["to"]["on"] == [] and m["to"]["frame"] == [190, 20, 120, 100]
+    [m] = by["a zoom from a box with an end hidden"]["made"]   # (what's half hidden stays an object, which it starts from)
+    assert m["from"]["on"] == ["src"] and m["from"]["mark"] == "none" and {"big", "a", "b"} == set(by["a zoom from a box with an end hidden"]["gone"])
     [m] = by["lines from a photo to a bracket"]["made"]
     assert m["from"]["on"] == ["photo"] and m["to"]["on"] == ["br"] and m["to"]["show"] is False and m["parts"] == ["join", "line1", "line2"]
+
+
+def test_a_zoom_inset_converted_looks_the_same(tmp_path):
+    """Convert to Callout, on each shape of Zoom inset: the same pixels, or a few along edges by a shade."""
+    from PIL import Image
+    from mosaic.assets import AssetCache, new_asset
+    from mosaic.export.run import export_document
+    cache = AssetCache(str(tmp_path / "cache"))
+    key, asset, _ = new_asset(os.path.join(ROOT, "examples", "growth_curves.svg"), cache)
+    cases = json.loads(_run("insets", *asset["size_pt"], key))
+    turned = cases.pop()
+    assert turned["why"] and turned["before"] == turned["after"]   # (a turned picture's inset is left alone, saying why)
+
+    def draw(name, k):
+        doc = _doc(*[c[k] for c in cases])
+        doc["assets"][key] = asset
+        got = export_document(doc, str(tmp_path / name), formats=("png",), dpi=300, transparent=False, cache=cache)
+        assert not got.get("errors"), got
+        return [Image.open(f).convert("RGB") for f in got["files"]]
+    for c, a, b in zip(cases, draw("before", "before"), draw("after", "after")):
+        assert c["only"] and not c["why"] and c["ids"] == ["inset", "box"] and len(c["after"]) == 2, c["name"]
+        assert c["kind"] == ("zoomcircle" if c["before"][1]["geom"] == "ellipse" else "zoombox") and c["to"]["copy"]
+        assert _differ(a, b, 24) == 0 and _differ(a, b, 0) < 400, (c["name"], _differ(a, b, 24), _differ(a, b, 0))
 
 
 def _plain(items):
@@ -233,7 +265,7 @@ def _plain(items):
 def test_an_older_mosaic_draws_the_same(tmp_path):
     looks = json.loads(_run("looks"))
     a, b = (_pngs(tmp_path, n, *pages, dpi=150) for n, pages in (("with", [c["items"] for c in looks]), ("without", [_plain(c["items"]) for c in looks])))
-    assert len(a) == 16 and all(x.tobytes() == y.tobytes() for x, y in zip(a, b))
+    assert len(a) == 20 and all(x.tobytes() == y.tobytes() for x, y in zip(a, b))
 
 
 def test_the_key_is_kept_in_the_file(tmp_path):

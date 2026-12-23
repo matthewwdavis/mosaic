@@ -598,6 +598,9 @@ around the area to enlarge.
   **…as the box**) to give one a shape of its own, such as a circle on the picture with a
   rectangular inset. The inset keeps the box's proportions, so it's round only when the box is.
   Tick it again and the other one takes its shape.
+- **Convert to callout**, in the same section and the right-click menu, makes the box, the lines and the inset one
+  [zoom callout](#zoom-callouts) that looks the same, with everything the Callout panel can change. The picture
+  can't be turned or mirrored for this. Undo gives you the zoom inset back.
 
 ![A dose-response plot's steep part circled and shown enlarged in a round inset](images/zoomshapes.png)
 
@@ -1050,8 +1053,8 @@ on the panel it goes to. (Or click one, then the other.) An outline shows what y
   several panels first and it goes round them all. Let go on an empty frame and that becomes the
   callout's, as it looks. Let go on the empty page and you get an empty frame there. A bracket or a
   line gets no frame: the lines run right up to it.
-- **From an area of a picture:** **▾** beside **Callout** on the Figure tab starts with a box or a circle that
-  you drag on the picture.
+- **From an area of a picture:** **▾** beside **Callout** on the Figure tab has the [zooms](#zoom-callouts), which
+  start with a box or a circle that you drag on the picture.
 - **From what's selected:** select what it starts from and its panels, and choose **Make callout**
   (Figure tab, the right-click menu, or command search). It goes from the smallest to the rest.
 
@@ -1059,6 +1062,38 @@ A new callout looks like the last one you made or changed. The first is plain: t
 closed frame and a grey fade.
 
 ![Four callouts: plain, from a square to a frame round two panels; with a bend, a double line and an open frame; dashed, from two ticks; and to a bracket, with no frame](images/calloutlooks.png)
+
+### Zoom callouts
+
+A zoom marks an area of a picture with a box or a circle, and joins it to a larger frame with two lines
+along the outside of both. The frame starts empty, for a drawing or a closer picture you put in it, or it goes round
+a panel you already have.
+
+![Three zooms: a circle joined to an empty circle; a box joined to a frame round a panel; and a rounded box whose frame lies over its corner](images/calloutzooms.png)
+
+1. On the Figure tab, press **▾** beside **Callout** and choose **Zoom box and lines**, **Zoom circle and
+   lines**, or the rounded box or the ellipse.
+2. Drag round the area on the picture. A circle stays round. On the empty page, it marks that place on the page.
+3. Click where the frame goes. On the empty page, or on the same picture, you get an empty frame of the area's
+   shape. Click a panel and the frame goes round that instead, and follows it. You can also drag to draw the
+   frame, or press **Enter** to put it beside the picture.
+
+- **The lines are exact.** They touch circles, ellipses and rounded corners without crossing into them, and
+  go from corner to corner between boxes, whichever way the frame lies and however either is turned. Where
+  the frame overlaps the area, they run along the outside of both.
+- **Move the area** by its round handle or its outline, and resize it by its corners. It keeps its place on the
+  picture as that moves, is resized or is cropped. Drag it onto another picture and it marks that one.
+- **An empty frame has the area's shape** until you choose it another under **Shape**, or type its corners.
+- **Show enlarged copy** (in the Callout panel, under Frame) fills the frame with the area itself, enlarged. It's
+  the picture's own PDF or SVG, so it stays sharp. It follows the area, and the frame keeps the
+  area's proportions. It's there for an area of one picture, while the frame isn't following panels.
+- **Change the kind** at the top of the panel: flaring lines, a zoom box or a zoom circle. The callout goes from
+  and to the same places and keeps its looks. **Area** changes the shape of the mark by itself, and **Mark has its
+  own line** lets its line differ from the others.
+
+![A growth curve with a circle on it joined to a larger circle that shows the area enlarged, selected, with the Callout panel in the properties](images/calloutzoom.png)
+
+### Changing a callout
 
 **It follows.** Move, turn or resize what it starts from and the lines go with it. A point on a picture
 stays on that point when the picture is resized or cropped. The frame stays round its panels as they
@@ -1071,7 +1106,8 @@ inside**, which keeps the frame where it is and follows everything in it from no
 - The round one is where it starts. Drag it to another point, or onto another object.
 - The diamonds are where the lines leave, bend and land. Pale ones are where mosaic put them. Drag one
   to choose the place yourself, and double-click it to give it back.
-- The squares resize the frame, and the round one above turns it. Drag the callout itself to move the
+- A zoom's area has four small squares too, which resize it.
+- The squares round the frame resize it, and the round one above turns it. Drag the callout itself to move the
   frame.
 
 **The Callout panel**, below the properties' tabs, has the rest:
@@ -1096,7 +1132,8 @@ object.
 
 **A callout you drew yourself**, from lines and a frame, can become one of these. Select its pieces and
 choose **Make callout**. It looks the same and takes the pieces' place, including white shapes used to hide a side
-of the frame, and from then on it follows what it joins. mosaic never does this without being asked.
+of the frame, and from then on it follows what it joins. Two circles or boxes joined by two lines become a zoom, with
+its lines moved to where they touch exactly. mosaic never does this without being asked.
 
 **Taking it apart:** **Ungroup** gives you ordinary objects that look the same. The lines and frame stay
 fused, so nothing shifts. **Make permanent** merges those into one shape.

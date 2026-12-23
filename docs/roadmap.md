@@ -378,8 +378,10 @@ The author's choices are in brackets.
 - [x] Callouts, first kind (asked 2026-12-22): lines flaring from a point, an area or an object to a frame round
       panels, drawn with a tool (C) or made from a selection; following what they join; the frame opened between
       the lines as one line; a callout drawn by hand taken over on request; a Callout panel; PowerPoint shapes
-- [ ] Callouts, more kinds, one at a time: a zoom box and circle (an empty frame unless a panel is clicked),
-      then a line to a label (a white curved arrow), then a bracket or brace to a panel
+- [x] Callouts, zooms (asked 2026-12-22): a box, rounded box, circle or ellipse on a picture joined to an empty frame, or
+      to a panel that's clicked, by lines that touch both exactly; the area shown enlarged in it if wanted; zooms drawn by hand
+      and zoom insets turned into them on request; the kind switched on a callout there is
+- [ ] Callouts, more kinds, one at a time: a line to a label (a white curved arrow), then a bracket or brace to a panel
 - [ ] The Zoom inset button replaced by the zoom callouts, once they've been tried
 - [ ] Title tabs joined to a frame
 - [ ] Release the above as the next version

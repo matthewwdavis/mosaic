@@ -132,6 +132,40 @@ export async function run(app, params) {
     return finish();
   }
 
+  if (scene === "calloutzoom") {
+    // A zoom circle on a plot, its area shown enlarged in the frame, with the Callout panel
+    await app.placeFiles([`${dir}/growth_curves.svg`], [20, 20], false);
+    await settle();
+    const [pic] = store.items();
+    store.update("Arrange", () => { const f = pic.frame; store.item(pic.id).frame = [12, 30, 120, (120 * f[3]) / f[2]]; });
+    app.prefs.callout_looks = {};
+    const [x, y, w, hh] = store.item(pic.id).frame, at = [x + w * 0.62, y + hh * 0.42], r = 9;
+    app.addCallout({ kind: "zoomcircle", from: { on: [pic.id], at: { k: "oval", b: [(at[0] - r - x) / w, (at[1] - r - y) / hh, (at[0] + r - x) / w, (at[1] + r - y) / hh] } }, to: { frame: [160, 34, 74, 74] } });
+    app.calloutCopy(true);
+    app.prefs.callout_looks = {};
+    await settle();
+    centreOn(124, 88, 2.2);
+    inspector.render();
+    document.getElementById("itab-arrange")?.click();
+    inspector.showCallout();
+    return finish();
+  }
+
+  if (scene === "calloutzooms") {
+    // Zooms: an empty frame of the area's shape, a panel framed, and the ends over each other
+    const cell = (id, x, y, w, h, color, more = {}) => ({ id, type: "shape", geom: "ellipse", frame: [x, y, w, h], rot: 0, flip_h: false, flip_v: false, fill: { color, opacity: 1 }, stroke: { color: "#1b1b1b", width: 0.5, dash: "solid", cap: "round", join: "round", opacity: 1 }, ...more });
+    const tissue = (id, x, y) => ({ id, type: "group", name: "", items: [cell(`${id}0`, x, y, 90, 70, "#d3ecdf", { geom: "rect", stroke: null }), ...[0, 1, 2, 3, 4, 5].flatMap((i) => [0, 1, 2, 3].map((j) => cell(`${id}${i}${j}`, x + 3 + i * 14.4, y + 3 + j * 16.6, 12, 13, i === 3 && j === 1 ? "#e69f00" : "#009e73", { stroke: null })))] });
+    store.update("Tissue", (doc) => doc.pages[0].items.push(tissue("a", 20, 30), tissue("b", 20, 140), tissue("c", 216, 140), cell("p", 136, 142, 56, 66, "#f7e3bd", { geom: "rect" })), { select: [] });
+    const add = (kind, on, k, c, r, to) => { app.prefs.callout_looks = {}; app.addCallout({ kind, from: { on: [], seen: { k, c, w: 2 * r[0], h: 2 * r[1], rot: 0, ...(k === "box" ? { r: r[2] || 0 } : {}) } }, to }); };
+    add("zoomcircle", null, "oval", [69, 56], [9, 9], { frame: [140, 24, 82, 82] });
+    add("zoombox", null, "box", [69, 166], [9, 9], { on: ["p"] });
+    add("zoombox", null, "box", [265, 166], [9, 9, 3], { frame: [270, 164, 60, 50] });
+    app.prefs.callout_looks = {};
+    store.select([]);
+    centreOn(180, 124, 1.8);
+    return finish();
+  }
+
   if (scene === "pivot") {
     // A group turned about its pivot, dragged onto a corner of its outline
     const line = (color, width) => ({ color, width, dash: "solid", cap: "round", join: "round", opacity: 1 });

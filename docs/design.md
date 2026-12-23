@@ -983,6 +983,19 @@ pre-export check says so.
   side is no conflict; the figure put together is followed once.
   *More kinds* go in the same key: `kind` picks how the target end and the lines are made; ends, marks, look, area, following and
   the panel's parts are shared, so switching kind keeps what both have.
+  *Zooms* (kinds `zoombox` and `zoomcircle`, calloutzoom.js; the author's choices: the frame starts empty, a clicked panel is framed
+  instead, and an enlarged copy is an option) are the same two ends and lines. The source is an area kept in fractions of its picture
+  (`from.at`: a box with its corners' share, or an oval), outlined by default. An empty frame has the area's shape while `to.like` is
+  set. Between two ovals the lines are the common tangents; between boxes, corners. Ends that overlap still have lines, which a flare's
+  don't: the two edges of the hull that go from one end to the other, with the area cut off where the outlines meet. One end inside the
+  other, or two boxes crossing like a plus, has no such pair, so no lines. `tests/test_callout.py` measures the
+  tangents of thousands of random pairs with formulas of its own, to 0.01 pt.
+  *The enlarged copy* (`to.copy`, part `copy`) is the source's own picture again with its crop, turn, mirroring and mask set from the area and the
+  frame at every draw. The frame keeps its width and takes the area's proportions, so the copy is never stretched. An older mosaic
+  shows it as the cropped picture it is.
+  *A mark with a line unlike the frame's* is drawn beside the fused group, since a fused outline has one look.
+  *Zoom insets converted* (`calloutFromInset`): the box, lines and inset become the callout's parts with their ids, so what's
+  attached to them stays attached. Nothing is converted without being asked, and the inset code is untouched.
 - **Clicking through empty shapes (2026-11-03, the author's choices):** a shape with no fill, or a
   fully clear one, is picked only by its line (and its text: the author's choice), so a click inside it
   reaches what's underneath; a fill you can see catches clicks (the author's choice over faint fills too).
