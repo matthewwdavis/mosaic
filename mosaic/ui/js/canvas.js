@@ -25,7 +25,8 @@ import {
   itemBBox, itemLabel, itemCorners, itemsBBox, keepFieldKeys, lengthText, lineMidpoints, lineSamples, mul, nearestStretch,
   fmt, pointInPoly, rotate, roundStep, s, shapeCatalog, svgMatrix, tabBase, translate, uid,
 } from "./util.js";
-import { followTabs, mirrorTabs, remapTabs, scaleRows, scaleTab } from "./tabs.js";
+import { followTabs, isTabbed, mirrorTabs, remapTabs, scaleRows, scaleTab } from "./tabs.js";
+import { tabTool } from "./tabtool.js";
 
 // The zoom's limits: 5% to 4000% (the top raised from 3200% on 27 Nov 2026)
 export const ZOOM_MIN = 0.05, ZOOM_MAX = 40;
@@ -195,6 +196,7 @@ export const canvas = {
     this.editor.addEventListener("input", (e) => {
       if (!this.editing) return;
       this.editing.typed = !(e.inputType === "historyUndo" && JSON.stringify(this.editorModel()) === this.editing.parsed);
+      this.typedInTab();
     });
     store.on((what, detail) => {
       if (what === "doc") { this.render(detail); this.loadPlotLines(); }
@@ -654,7 +656,7 @@ export const canvas = {
     let lostNow = false;
     results.forEach((r, i) => {
       if (!this.showDrawn(items[i], r, keys[i])) return;
-      if (r.autofit_frame) autofit.push([r.id, r.autofit_frame]);
+      if (r.autofit_frame && !(this.editing?.id === r.id && this.editing.size)) autofit.push([r.id, r.autofit_frame]);   // (a title tab being typed in is as big as what's typed)
       // A scale bar's label beside it, its letters a new width: its frame makes room (scalebar.js)
       if (r.label_w != null && items[i].type === "scalebar" && beside(items[i])
         && Math.abs(r.label_w - (items[i].label_w ?? -1)) > 0.005) widths.push([r.id, r.label_w]);
@@ -708,7 +710,7 @@ export const canvas = {
     const [gk, origin] = key;
     e.g.innerHTML = r.svg;
     // (a bracket's label being typed in stays hidden when it's drawn again; its lines show)
-    if (this.editing?.id === r.id && it.type === "bracket") for (const t of e.g.querySelectorAll("text")) t.style.visibility = "hidden";
+    if (this.editing?.id === r.id && (it.type === "bracket" || it.tab)) for (const t of e.g.querySelectorAll("text")) t.style.visibility = "hidden";
     e.g.removeAttribute("transform");
     e.geomKey = gk;
     e.origin = origin;
@@ -1115,7 +1117,8 @@ export const canvas = {
     return at ? { kind: "gap", at: this.toScreen(...apply(m, ...at)) } : null;
   },
   drawHandles(it) {
-    const o = this.overlay;
+    const o = this.overlay, tab = this.pickedTab();
+    if (tab) return this.drawTabHandles(o, tab);
     if (isCallout(it)) return this.drawCalloutHandles(o, it);
     if (it.type === "line") {
       o.append(s("polyline", { class: "sel-outline line",
@@ -1152,6 +1155,8 @@ export const canvas = {
     if (this.cropping) return this.cropHandleAt(pt);
     if (this.pointEdit) return null;
     if (!sel.length) return null;
+    const tab = this.pickedTab();
+    if (tab) return tab.g.locked || tab.it.locked ? null : this.tabHandleAt(tab, pt);
     if (sel.length === 1 && isCallout(sel[0])) return sel[0].locked ? null : this.calloutHandleAt(sel[0], pt);
     let found = null;
     for (const hd of sel.length > 1 ? this.boxHandles(resizable(sel)) : this.handlesFor(sel[0])) {
@@ -1302,6 +1307,11 @@ export const canvas = {
     if (this.pointEdit && this.pointDown(pt, p)) return;
     const hd = this.handleAt(pt);
     if (hd) return this.startHandle(hd, p, e);
+    // A title tab: taken in hand, and dragged along its frame's side (with several objects selected, or to add its frame
+    // to those with Shift or ⌘, it's a part of the frame)
+    const tab = this.cropping || e.shiftKey ? null : this.tabAt(p), many = store.selection.length > 1 && store.selection.includes(tab?.g.id);
+    if (tab && !many && (!addKey(e) || this.pickedTab()?.it === tab.it)) return this.tabDown(tab, p, e);
+    if (this.tabPick) { this.tabPick = null; if (store.selection.length === 1) store.emit("selection"); }
     const hit = this.itemAt(p);
     if (this.cropping) {
       const it = store.item(this.cropping);
@@ -1311,7 +1321,7 @@ export const canvas = {
     }
     // Inside a selected empty shape, a press without Shift: a drag moves the selection (with ⌘,
     // unsnapped, as for any ⌘-drag), and a click without one picks what's under it (⌘: adds it)
-    const holder = (!e.shiftKey && store.selected().find((it) => emptyShape(it) && !it.locked && this.inside(it, p))) || null;
+    const holder = (!e.shiftKey && store.selected().find((g) => { const it = tabBase(g) || g; return emptyShape(it) && !g.locked && this.inside(it, p); })) || null;
     // A guide lies over the objects, except where guideOver says the object comes first
     const guide = this.guideOver(pt, hit ?? holder, e);
     if (guide) return this.startGuide(guide.axis, guide.index);
@@ -1375,6 +1385,8 @@ export const canvas = {
     }
     if (["calloutdraw", "calloutto", "calloutarea", "calloutspan"].includes(op.type)) return this.calloutDrag(p, e);
     if (op.type === "callout") return this.calloutDragTo(p, e);
+    if (op.type === "tab") return this.tabDragTo(p, e);
+    if (op.type === "tabhandle") return this.tabHandleTo(p, e);
     if (op.type === "cutend") return this.cutDrag(p, e);
     if (op.type === "move") return this.moveTo(p, e);
     if (op.type === "resize") return this.resizeTo(p, e);
@@ -1405,6 +1417,8 @@ export const canvas = {
     }
     if (op.type === "guide") return this.finishGuide(op, cancelled);
     if (op.type === "pivot") return this.finishPivot(op, cancelled);
+    if (op.type === "tab") return this.finishTab(op, cancelled);
+    if (op.type === "tabhandle") return this.finishTabHandle(op, cancelled);
     if (op.type === "marquee") {
       const [ax, ay] = this.toPage(...op.start), [bx, by] = this.toPage(...op.cur);
       const box = [Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by)];
@@ -1511,7 +1525,8 @@ export const canvas = {
     else if (this.tool === "scalebar") cursor = this.scaleBarCursor(p);
     else if (this.tool === "select") {
       const hd = this.handleAt(pt);
-      if (hd) {
+      if (hd?.kind === "tab") cursor = this.tabCursor(hd, this.pickedTab());
+      else if (hd) {
         cursor = hd.kind === "rotate" ? "grab" : hd.kind === "pivot" ? "move" : (hd.kind === "mid" || hd.kind === "adjust") ? "pointer"
           : hd.kind === "gap" ? (this.gapAcross(store.selected()[0]) ? "col-resize" : "row-resize")
           : (hd.kind === "end" || hd.kind === "point") ? "move" : resizeCursor(hd.dir, hd.box ? hd : store.selected()[0]);
@@ -1519,7 +1534,7 @@ export const canvas = {
       else {
         const hit = this.itemAt(p), guide = this.guideOver(pt, hit, e);
         if (guide) cursor = guide.axis === "x" ? "col-resize" : "row-resize";
-        else if (hit) cursor = "move";
+        else if (hit || this.tabAt(p)) cursor = "move";
       }
     }
     this.stage.style.cursor = cursor;
@@ -1565,6 +1580,9 @@ export const canvas = {
     // for what's under it: a group opens)
     if (sel.length && this.tool === "select" && this.handleAt(pt)?.kind === "pivot" && this.centrePivot()) return;
     if (this.tool === "select" && sel.length === 1 && isCallout(sel[0]) && this.resetCalloutHandle(sel[0], this.handleAt(pt))) return;
+    const inHand = this.tool === "select" ? this.pickedTab() : null, tabHandle = inHand && this.handleAt(pt), tab = this.tool === "select" ? this.tabAt(p) : null;
+    if (tabHandle?.kind === "tab") return this.resetTabHandle(inHand, tabHandle);
+    if (tab) return this.startEdit(tab.it.id);   // (a title tab's words)
     const hit = this.itemAt(p);
     if (!hit) {   // a double-click outside the group being edited leaves it
       if (store.scope.length && store.exitGroup()) announce("Left the group");
@@ -1578,12 +1596,20 @@ export const canvas = {
     }
     const label = isLeader(hit) || isBracket(hit) ? partOf(hit, "label") : null;
     if (label && this.hits(label, p, 4 / this.k)) this.startEdit((wordsOf(label) || label).id);   // (a leader's own label, or a bracket's: its words)
+    else if (isTabbed(hit)) this.openFrame(hit);
     else if (hit.type === "group") this.enterGroup(hit.id);
     else if (hit.type === "symbol") this.onEditSymbol?.(hit.id);
     else if (hit.equation) this.onEditEquation?.(hit.id);
     else if (hit.type === "picture") this.startCrop(hit.id);
     else if (hit.geom === "custom") this.startPointEdit(hit.id);
     else if (hit.type === "shape" || hit.type === "bracket") this.startEdit(hit.id);
+  },
+  // A frame with title tabs, double-clicked (or Enter): its words, or its picture's crop, as if it had none
+  openFrame(g) {
+    const base = tabBase(g);
+    if (base.equation) this.onEditEquation?.(base.id);
+    else if (base.type === "picture") this.startCrop(base.id);
+    else this.startEdit(base.id);
   },
   // Dangerous mode (liftedtext.js): on, a double-click on a placed plot's text lifts it out, and the
   // texts of the plot under the pointer are outlined (the one a double-click would take, solid)
@@ -2160,6 +2186,7 @@ export const canvas = {
     this.snapGuides = [];
     if (op.type === "adjust") op.cancelled = true;
     if (op.type === "pivot") { this.finishPivot(op, true); return true; }
+    if (op.type === "tab") { this.finishTab(op, true); return true; }
     if (op.type === "boxrotate") this.loosePivot = op.loose;
     if (!["pan", "marquee", "draw", "guide"].includes(op.type)) store.cancelLive();
     this.drawGuides();
@@ -2172,6 +2199,7 @@ export const canvas = {
   startHandle(hd, p, e) {
     const it = store.selected()[0];
     if (hd.kind === "crop") return this.startCropHandle(hd, p);
+    if (hd.kind === "tab") return this.startTabHandle(hd, p);
     if (hd.kind === "pivot") return this.startPivot(p);
     if (hd.box) return hd.kind === "rotate" ? this.startBoxTurn(hd) : this.startBoxResize(hd, p);
     if (hd.part) return this.startCalloutDrag(hd, p);
@@ -3406,7 +3434,7 @@ export const canvas = {
       top: store.history.length, redo: 0, typed: false };
     const e = this.els.get(id);
     // (a bracket's lines stay in view: only its label goes while it's typed in)
-    if (e && it.type === "bracket") for (const t of e.g.querySelectorAll("text")) t.style.visibility = "hidden";
+    if (e && (it.type === "bracket" || it.tab)) for (const t of e.g.querySelectorAll("text")) t.style.visibility = "hidden";   // (so does a title tab's box)
     else if (e) e.g.style.visibility = "hidden";
     const ed = this.editor;
     this.fillEditor(it.text);
@@ -3435,7 +3463,10 @@ export const canvas = {
   },
   // The editor's HTML made again from runs (anything over its words, such as spelling's
   // underlines, is drawn again: spelling.js)
-  filled() { document.dispatchEvent(new CustomEvent("fa-editor-filled")); },
+  filled() {
+    document.dispatchEvent(new CustomEvent("fa-editor-filled"));
+    if (this.editing?.words) this.typedInTab();
+  },
   // The editor over the shape, its text where it will be drawn: at the top, in the middle or at
   // the bottom (the text's anchor; textlayout.py, AUTOFIT_EXTRA under it). A box that grows to
   // fit its text grows downwards; otherwise text taller than the shape spills out both ways from
@@ -3532,6 +3563,7 @@ export const canvas = {
       const it = store.item(ed.id);
       // (read while it's still shown, at the zoom it was filled at)
       const paragraphs = it ? this.editorModel() : null;
+      this.untypeTab(ed);
       this.editing = null;
       this.editor.hidden = true;
       const e = this.els.get(ed.id);
@@ -3555,6 +3587,7 @@ export const canvas = {
         return;
       }
       const empty = paragraphs.every((p) => p.runs.every((r) => !r.t.trim()));
+      if (empty && it.tab) { this.onEmptyTab?.(ed.id, ed.isNew); return; }   // (a title tab with no words goes)
       if (empty && it.textbox) {
         const inLeader = store.scopeItems().find((g) => { const l = isLeader(g) || isBracket(g) ? partOf(g, "label") : null; return l && idsWithin([l]).has(ed.id); });   // (its line stays, to a place)
         store.update(ed.isNew ? "Add text" : "Delete text", (doc) => {
@@ -4437,4 +4470,4 @@ function gapMarks(i, pairs, fin) {
 export { SUBSCRIPT, SUPERSCRIPT };
 
 // The Callout tool and a callout's handles (callouttool.js)
-Object.assign(canvas, calloutTool, spanTool, cutTool);
+Object.assign(canvas, calloutTool, spanTool, cutTool, tabTool);

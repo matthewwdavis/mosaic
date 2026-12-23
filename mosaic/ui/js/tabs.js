@@ -11,8 +11,9 @@
 //   tabs    rows: {"side sit": {how: "even" (each in the middle of an equal share of the side) or "pack" (next to one
 //           another, gap points apart, at along), same: all as wide as the widest}}, for the tabs of one side that go
 //           together, where they're not each at a place of their own; on: ids of what a frame made for its tabs goes
-//           round, margin [left, top, right, bottom] outside that, hand: moved by hand, so it no longer follows, at:
-//           where it was when last drawn; seen: {line, fill}, the frame's look when last drawn
+//           round, margin [left, top, right, bottom] outside that, r: its corners' radius, hand: moved by hand, so it no
+//           longer follows, at: where it was when last drawn; lent: a picture's border was put on for its tabs; seen:
+//           {line, fill}, the frame's look when last drawn
 //   tab     side    0 the top, 1 the right, 2 the bottom, 3 the left, of the frame's own box, turned as it is
 //           at      how far along that it is, 0 to 1, of the room it has: 0 the left (or top) end, 0.5 the middle
 //           sit     "out" (outside, on the edge: absent), "across" it (over: the share of it outside, 0.5) or "in"
@@ -122,6 +123,17 @@ export function opened(g) {
   if (edge) { wearLine(base, frameLine(g, base, edge)); g.items = g.items.filter((it) => it !== edge); }
   return base;
 }
+// What a frame with tabs has as the frame it is: its line on itself, and its group's name and flags. fn changes that in
+// place; the tabs and the rest are drawn again after (followTabs)
+const FLAGS = ["locked", "hidden"];
+export function changeFrame(g, fn) {
+  const base = opened(g);
+  for (const k of FLAGS) if (g[k]) base[k] = g[k];
+  const was = base.name, out = fn(base);
+  for (const k of FLAGS) { if (base[k]) g[k] = base[k]; else delete g[k]; delete base[k]; }
+  if (base.name !== was) g.name = base.name || "Frame with title tabs";
+  return out;
+}
 
 // Drawing them ----------------------------------------------------------------------------------------
 
@@ -199,7 +211,10 @@ function follow(T, base, find) {
   const on = T.on.map(find).filter((it) => it && !it.hidden), now = [...base.frame, base.rot || 0], off = (a, b) => a.some((v, i) => Math.abs(v - b[i]) > 0.02);
   const fit = on.length && !T.hand ? fitFrame(on, T.margin || [4, 4, 4, 4]) : null, to = fit && [...fit.frame, fit.rot || 0];
   if (to && T.at && off(now, T.at) && off(now, to)) T.hand = true;
-  else if (to) Object.assign(base, { frame: fit.frame, rot: fit.rot || 0 });
+  else if (to) {
+    Object.assign(base, { frame: fit.frame, rot: fit.rot || 0 });
+    if (T.r && base.geom === "rect") base.rounding = Math.min(round((2 * T.r) / Math.min(...fit.frame.slice(2))), 1);
+  }
   T.at = [...base.frame, base.rot || 0].map(round);
 }
 function draw(g, find, fused) {
@@ -396,6 +411,7 @@ export function scaleTab(t, by) {
 export function scaleRows(T, by) {
   for (const row of Object.values(T.rows || {})) if (row.gap) row.gap = by(row.gap);
   if (T.margin) T.margin = T.margin.map(by);
+  if (T.r) T.r = by(T.r);
   wider(T.seen?.line, by);
 }
 // A copy's ids (canvas.copyItems)
