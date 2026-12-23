@@ -209,21 +209,28 @@ export async function calloutPartChecks(app, t) {
   }
   check(!bad.length, "each kind made each other and back keeps what it joins, and undo gives back just what there was", J(bad));
 
-  // A bracket along a plot's axis pulls onto its ticks
-  await start();
-  await app.placeFiles([t.picture], [60, 60], false);
-  await settle();
-  const pic = store.items().find((x) => x.type === "picture");
-  await until(() => canvas.plotSnaps(it(pic.id), true).length, 15000);
-  const ticks = canvas.plotSnaps(it(pic.id), true), along = (axis) => ticks.filter((s) => s.axis === axis).map((s) => s.v).sort((a, b) => a - b), xs = along(0), across = ticks.find((s) => s.axis === 0);
-  check(xs.length >= 3 && along(1).length >= 3, "a placed plot's ticks are found, on both axes", J([xs, along(1)]));
-  if (xs.length >= 4) {
+  // A bracket along a plot's axis pulls onto its ticks, the plot by itself or in a group
+  const line2 = (a, b, c, d) => `<line x1="${a}" y1="${b}" x2="${c}" y2="${d}" stroke="#000" stroke-width="1"/>`, tx = [40, 75, 110, 145, 180], ty = [20, 43, 66, 88];
+  const plot = btoa(`<svg xmlns="http://www.w3.org/2000/svg" width="200pt" height="110pt" viewBox="0 0 200 110">${line2(30, 10, 30, 95)}${line2(30, 95, 190, 95)}${tx.map((x) => line2(x, 95, x, 98)).join("")}${ty.map((y) => line2(27, y, 30, y)).join("")}<circle cx="100" cy="50" r="4"/></svg>`);
+  for (const grouped of [false, true]) {
+    const where = grouped ? ", in a group too" : "";
+    await start();
+    await app.placeFiles([await rpc("selftest_scratch", "ticks_plot.svg", plot)], [60, 60], false);
+    await settle();
+    const pic = store.items().find((x) => x.type === "picture"), box = rect("tickbox", ...pic.frame);
+    if (grouped) store.update("Grouped", (doc) => { const l = doc.pages[0].items; l.push({ id: "tickgroup", type: "group", items: [...l.splice(0), { ...box, fill: null }] }); }, { select: [] });
+    await settle();
+    await until(() => canvas.plotSnaps(it(pic.id), true).length, 15000);
+    const ticks = canvas.plotSnaps(it(pic.id), true), along = (axis) => ticks.filter((s) => s.axis === axis).map((s) => s.v).sort((a, b) => a - b), xs = along(0), across = ticks.find((s) => s.axis === 0);
+    check(xs.length === 5 && along(1).length === 4 && xs.every((x, i) => near(x - pic.frame[0], tx[i], 0.02)), `a placed plot's ticks are found, on both axes${where}`, J([xs, along(1), pic.frame]));
+    if (xs.length < 4) continue;
     const y = across.span[1] + 4, z = 6 / canvas.k;
     app.run("toolCalloutBracket");
     await t.drag([xs[0] + z * 0.8, y], [xs[3] - z * 0.8, y]);
     await click([(xs[0] + xs[3]) / 2, y + 40]);
     const e = now() && calloutState(now(), find).braces.from.ends.map((p) => p[0]).sort((a, b) => a - b);
-    check(e && near(e[0], xs[0], 0.02) && near(e[1], xs[3], 0.02) && now().callout.from.on.join() === pic.id, "a bracket drawn along the axis goes from tick to tick", J([e, xs, canvas.k, canvas.plotSnaps(it(pic.id)).filter((s) => !s.axis), it(pic.id).frame]));
+    check(e && near(e[0], xs[0], 0.02) && near(e[1], xs[3], 0.02) && now().callout.from.on.join() === (grouped ? "tickgroup" : pic.id), `a bracket drawn along the axis goes from tick to tick${where}`, J([e, xs, canvas.k, now()?.callout.from]));
+    if (grouped) continue;
     app.run("toolCalloutBracket");
     await t.drag([xs[0] + z * 0.8, y], [xs[3] - z * 0.8, y], { metaKey: true });
     await click([(xs[0] + xs[3]) / 2, y + 60]);
