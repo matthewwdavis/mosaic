@@ -1699,9 +1699,11 @@ export const inspector = {
     const differ = (i) => new Set(shifts.map((v) => v[i])).size > 1, [dx, dy] = shifts[0] || [0, 0];
     const shift = (fn) => canvas.changeText("Shift text", { body: (x) => setShift(x, fn(shiftOf(x))) }, whole);
     const turned = texts.length === 1 && (it.rot || 0) % 180 ? " On an object turned on its side, along its words." : "";
+    // (⌘ or Ctrl with the arrow keys: main.js, app.nudgeWords and tabtool.nudgeTabWords)
+    const keys = ` ${this.app.mod.replace(/\+$/, "")} with the arrow keys moves them 0.1 pt the way the arrow points on the page, 1 pt with Shift`;
     return [tip(radioField("Line up by", bys.size === 1 ? [...bys][0] : null, BY, (v) => canvas.changeText("Line up text by", { body: (x) => setBy(x, v, !!it.tab) }, whole), { mixed: bys.size > 1 }), "Line up by", BY_TIP),
-      row(tip(numField("Shift right", dx, "pt", (v) => shift(([, y]) => [v, y]), { step: 0.1, mixed: differ(0) }), "Shift right", `The words moved right from where they’d be, left below 0, as they read.${turned} The box stays as it is`),
-        tip(numField("Shift up", -dy || 0, "pt", (v) => shift(([x]) => [x, -v]), { step: 0.1, mixed: differ(1) }), "Shift up", `The words moved up from where they’d be, down below 0, as they read.${turned} The box stays as it is`))];
+      row(tip(numField("Shift right", dx, "pt", (v) => shift(([, y]) => [v, y]), { step: 0.1, mixed: differ(0) }), "Shift right", `The words moved right from where they’d be, left below 0, as they read.${turned} The box stays as it is.${keys}`),
+        tip(numField("Shift up", -dy || 0, "pt", (v) => shift(([x]) => [x, -v]), { step: 0.1, mixed: differ(1) }), "Shift up", `The words moved up from where they’d be, down below 0, as they read.${turned} The box stays as it is.${keys}`))];
   },
 
   // Raised (dir > 0) or lowered text: the Home tab's switch (textRibbon.script), on what the

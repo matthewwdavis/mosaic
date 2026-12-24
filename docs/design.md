@@ -1096,6 +1096,13 @@ pre-export check says so.
   from `brackets.upgradeItems`): `anchor_by: "caps"`, and the extra room below that lifted the words (up to twice the 0.04 lift) moved
   above, in `pad` and insets alike, so the box keeps its size and only the words move. Compare against a checkpoint from before shows such
   tabs restyled, which they are.
+- **⌘ (Ctrl) with the arrow keys on shapes and text boxes (2026-12-24, "yes"):** as on a title
+  tab in hand, they move the words of the shapes and text boxes selected (`text.shift`) 0.1 pt,
+  1 pt with Shift, the way the arrow points on the page (`app.nudgeWords`, through
+  `wordplace.asRead` with the object's turn, half a turn more when it's flipped upside down as
+  the engine draws its words), one undo step a press as plain arrow nudges are. The rest of a
+  mixed selection stays put; with nothing with words selected they move the selection as plain
+  arrows do, as before. Typing keeps them for the caret (a field's keys never reach it).
 - **Clicking through empty shapes (2026-11-03, the author's choices):** a shape with no fill, or a
   fully clear one, is picked only by its line (and its text: the author's choice), so a click inside it
   reaches what's underneath; a fill you can see catches clicks (the author's choice over faint fills too).

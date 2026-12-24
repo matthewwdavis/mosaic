@@ -671,6 +671,11 @@ height you drag at, with the label above. Drag upright instead for one with its 
     lines, Capitals goes from the first line's capitals to the last line's baseline.
   - **Shift right** and **Shift up** move the words from there, in points (0.1 pt steps; below 0 is left or down),
     as the words read: on a box turned on its side, along its words. The box keeps its size.
+  - Or press **⌘** (Ctrl) and the arrow keys with the shapes or text boxes selected: their words move 0.1 pt the way
+    the arrow points on the page, 1 pt with **Shift**, and the boxes stay put (on a box turned on its side, → still moves
+    them right on the page, and its Shift fields say how far that is along its words). Each press is one step to undo.
+    Of a selection with pictures, lines or groups in it, only the words move; with no words selected, ⌘ and the arrow
+    keys move the selection as the arrow keys do. While you type in a box, they move the cursor as ever.
   - Shapes and text boxes start on **Line box** with no shift, so nothing made before moves; title tabs go by the
     capitals. Copy style and Paste style carry both. PowerPoint export puts the words in the same place, as text you
     can still edit: their margins are set to put them there.
@@ -2499,6 +2504,8 @@ Export still work, saving what you've typed.
   Option (Alt), everything the box touches.
 - Arrow keys: move by one step, which follows the zoom (the status bar shows it); Shift: 10 steps;
   Option (Alt): a tenth of a step. Option+Shift+arrows: resize by one step.
+- ⌘ (Ctrl) + arrows: move the words in the selected shapes, text boxes or title tab 0.1 pt the way the arrow
+  points, without moving them; with Shift, 1 pt.
 - Enter: edit text, or crop a picture. Escape: finish, deselect, or cancel a drag.
 - With a drawing tool chosen, Enter places a 2 cm shape in the middle of the view.
 - While dragging: Shift keeps lines straight and shapes square; Option (Alt) duplicates;

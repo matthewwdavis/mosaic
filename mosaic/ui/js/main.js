@@ -16,7 +16,8 @@ import {
   allLines, allRegions, idsWithin, noteFollowers, shiftItem, turnable, turnedFrame, withRegionLines,
 } from "./canvas.js";
 import { calloutActions, newBracketTo } from "./calloutapp.js";
-import { followCallouts, isCallout, partOf } from "./callout.js";
+import { followCallouts, hasWords, isCallout, partOf } from "./callout.js";
+import { asRead, setShift, shiftOf, shiftWords } from "./wordplace.js";
 import { tabActions } from "./tabapp.js";
 import { followTabs, isTabbed } from "./tabs.js";
 import { contextMenu } from "./contextmenu.js";
@@ -1433,6 +1434,26 @@ const app = {
     });
     if (!resize) this.noteTransform({ kind: "move", dx, dy });
     if (sel.length === 1) announce(describeItem(store.selected()[0], store.doc));
+  },
+  // ⌘ (Ctrl) with the arrow keys, no title tab in hand: the words of the shapes and text boxes selected moved in them (their
+  // text.shift, wordplace.js), dx and dy in points as seen on the page, as a tab's are (tabtool.nudgeTabWords): on one turned,
+  // along its words the way the arrow points. The rest selected (pictures, lines, empty shapes, groups) stay where they are.
+  // False when nothing selected has words: the keys then move the selection as the plain arrows do
+  nudgeWords(dx, dy) {
+    const all = store.selected().filter(wordsInIt);
+    if (!all.length) return false;
+    const sel = all.filter((it) => !it.locked);
+    if (!sel.length) { announce(all.length === 1 ? "It’s locked" : "They’re locked"); return true; }
+    store.update("Move words", (doc) => {
+      for (const s of sel) {
+        const it = findDeep(doc.pages[store.pageIndex].items, s.id), [x, y] = shiftOf(it.text);
+        // (its words turned as drawn: with it, and half round more flipped upside down, as the engine draws them, resolve._shape)
+        const [a, b] = asRead((it.rot || 0) + (it.flip_v ? 180 : 0), dx, dy);
+        setShift(it.text, [x + a, y + b]);
+      }
+    });
+    announce(sel.length === 1 ? `Words ${shiftWords(shiftOf(store.item(sel[0].id).text))}` : `Moved the words in ${sel.length} objects`);
+    return true;
   },
   // Swatches (swatches.js): the figure's named colours, and palettes kept in your library -------
 
@@ -3764,6 +3785,12 @@ document.addEventListener("keydown", (e) => {
     if (tabInHand.g.locked) announce("It’s locked"); else canvas.nudgeTabWords(tabInHand, dx * k, dy * k);
     return;
   }
+  // ⌘ (Ctrl) with them, shapes or text boxes with words selected: their words in them, the same (app.nudgeWords). With none,
+  // on as plain arrows. (Typing in a box never comes here: ⌘ with the arrows is the caret's there)
+  if (arrows[e.key] && mod(e) && !e.altKey && store.selection.length && (onCanvas || e.target.closest?.(".items"))) {
+    const [dx, dy] = arrows[e.key], k = e.shiftKey ? 1 : 0.1;
+    if (app.nudgeWords(dx * k, dy * k)) { e.preventDefault(); return; }
+  }
   if (arrows[e.key] && store.selection.length && (onCanvas || e.target.closest?.(".items"))) {
     e.preventDefault();
     const [dx, dy] = arrows[e.key], step = app.nudgeStep().pt;   // Shift 10 steps, Option a tenth, Option+Shift resizes
@@ -3778,6 +3805,8 @@ document.addEventListener("keyup", (e) => {
 window.addEventListener("blur", () => {
   canvas.setMeasureKey(false);
 });
+// What ⌘ (Ctrl) with the arrow keys moves the words in: a shape or text box with words (not a group, a picture or a line)
+const wordsInIt = (it) => it?.type === "shape" && hasWords(it);
 function isField(el) {
   return el && (el.matches?.("input, textarea, select") || el.isContentEditable);
 }

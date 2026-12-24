@@ -2285,6 +2285,8 @@ export const panels = {
         h("li", {}, "Arrow keys: move by a round step that follows the zoom (shown in the status bar; 1 pt when "
           + "switched off there); with Shift by 10 steps; with Option/Alt by a tenth of one"),
         h("li", {}, "Option/Alt+Shift+arrows: make the object one step wider, narrower, taller or shorter"),
+        h("li", {}, `${isMac ? "⌘" : "Ctrl"}+arrows: move the words in the selected shapes, text boxes or title tab 0.1 pt the way the `
+          + "arrow points, without moving them; with Shift, 1 pt"),
         h("li", {}, "Enter: edit text, or crop a picture; Escape: finish"),
         h("li", {}, "With a drawing tool chosen, Enter places a 2 cm shape in the middle of the view"),
         h("li", {}, "Shapes menu (S): arrow keys move, typing a name jumps to it, Enter chooses, Escape closes"),

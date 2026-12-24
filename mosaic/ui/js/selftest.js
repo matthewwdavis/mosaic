@@ -8620,6 +8620,64 @@ async function textModelChecks() {
 // the same, letter by letter, and the buttons must show it (pressed, or "mixed" for some). Then
 // the same on boxes only selected, several at once, a bracket's bold label with one letter not
 // bold, undo, copying and pasting, the browser's own formatting, and the figure saved and reopened
+// ⌘ (Ctrl) and the arrow keys on shapes and text boxes with words (2026-12-24): their words move in them (text.shift), the
+// way the arrow points on the page, 0.1 pt (Shift 1 pt), one undo step a press; the Text tab's Shift fields say so at once.
+// Pictures, lines, empty shapes and groups keep moving as plain arrows move them, and typing keeps the keys for the caret
+async function wordsKeyChecks(app) {
+  store.setDoc(await rpc("new_document"));
+  canvas.fit();
+  await settle();
+  const mod = isMac ? { metaKey: true } : { ctrlKey: true }, J = JSON.stringify;
+  const words = (id, x, y, rot = 0, t = "Wildtype") => ({ id, type: "shape", geom: "rect", textbox: true, frame: [x, y, 60, 14], rot, flip_h: false, flip_v: false, stroke: null, fill: null,
+    text: { paragraphs: [{ align: "ctr", runs: [{ t, font: "Helvetica", size: 6 }] }], insets: [0, 0, 0, 0], wrap: false, anchor: "ctr", autofit: "none" } });
+  store.update("Words to nudge", (doc) => doc.pages[store.pageIndex].items.push(words("wkA", 40, 40), words("wkB", 140, 80, 90), gRectFor("wkC", 40, 120, 40, 30),
+    { id: "wkL", type: "line", points: [[120, 160], [180, 170]], arrow_start: null, arrow_end: null, stroke: { color: "#000000", width: 1, dash: "solid", cap: "flat", join: "miter", opacity: 1 } }), { select: ["wkA"] });
+  await settle();
+  const shift = (id) => store.item(id).text?.shift || [0, 0], frame = (id) => J(store.item(id).frame || store.item(id).points);
+  // (the Text tab's field: drawn again here, as the panel is on the next frame after any change, which a hidden window never runs)
+  const shown = (label) => { const f = fieldByLabel(label); return f ? +f.value : NaN; };
+  try {
+    const fa = frame("wkA"), n0 = store.history.length;
+    key("ArrowRight", mod); await settle();
+    check(near(shift("wkA")[0], 0.1, 1e-6) && near(shift("wkA")[1], 0, 1e-6) && frame("wkA") === fa && store.history.length === n0 + 1,
+      `${isMac ? "⌘" : "Ctrl"}→ on a text box moves its words 0.1 pt right in it, not the box, one step to undo`, J([shift("wkA"), frame("wkA"), store.history.length - n0]));
+    check(near(shown("Shift right"), 0.1, 1e-6), "its Text tab's Shift right says 0.1", J(shown("Shift right")));
+    key("ArrowUp", { ...mod, shiftKey: true }); await settle();
+    check(near(shift("wkA")[1], -1, 1e-6) && near(shown("Shift up"), 1, 1e-6) && frame("wkA") === fa && store.history.length === n0 + 2,
+      "with Shift a point up, Shift up saying 1", J([shift("wkA"), shown("Shift up")]));
+    app.undo(); await settle();
+    check(near(shift("wkA")[0], 0.1, 1e-6) && near(shift("wkA")[1], 0, 1e-6), "one undo takes back one press", J(shift("wkA")));
+    // Turned on its side: the way the arrow points on the page, the words seen moving right
+    store.select(["wkB"]); await settle();
+    const seen = () => { const r = [...canvas.els.get("wkB").g.querySelectorAll("text")].map((t) => t.getBoundingClientRect()); return [Math.min(...r.map((b) => b.left)), Math.min(...r.map((b) => b.top))]; };
+    const was = seen(), fb = frame("wkB");
+    key("ArrowRight", { ...mod, shiftKey: true }); await settle();
+    const now = seen();
+    check(near(shift("wkB")[0], 0, 1e-6) && near(shift("wkB")[1], -1, 1e-6) && near(now[0] - was[0], canvas.k, 0.3) && near(now[1], was[1], 0.3) && frame("wkB") === fb,
+      "on a box turned on its side, ⇧→ moves its words a point right on the page (a point up as they read)", J([shift("wkB"), was, now, canvas.k]));
+    // A mixed selection: only the words move
+    const fc = frame("wkC"), fl = frame("wkL");
+    store.select(["wkA", "wkC", "wkL"]); await settle();
+    key("ArrowLeft", mod); await settle();
+    check(near(shift("wkA")[0], 0, 1e-6) && frame("wkC") === fc && frame("wkL") === fl && !store.item("wkC").text?.shift && frame("wkA") === fa,
+      "with a shape without words and a line selected too, only the text box's words move", J([shift("wkA"), frame("wkC"), frame("wkL")]));
+    // Nothing with words: moved as the arrow keys move it
+    store.select(["wkC", "wkL"]); await settle();
+    const step = app.nudgeStep().pt;
+    key("ArrowRight", mod); await settle();
+    check(near(store.item("wkC").frame[0], 40 + step, 1e-6) && near(store.item("wkL").points[0][0], 120 + step, 1e-6),
+      `with nothing with words selected, ${isMac ? "⌘" : "Ctrl"}→ moves the selection a step, as → does`, J([store.item("wkC").frame, store.item("wkL").points, step]));
+    // Typing: the caret's
+    store.select(["wkA"]); canvas.startEdit("wkA"); await settle();
+    const before = J(store.item("wkA").text), ev = new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true, ...mod });
+    canvas.editor.dispatchEvent(ev); await settle();
+    check(canvas.editing && !ev.defaultPrevented && J(store.item("wkA").text) === before, `while typing, ${isMac ? "⌘" : "Ctrl"}← is left to the caret`, J([!!canvas.editing, ev.defaultPrevented]));
+  } finally {
+    if (canvas.editing) canvas.commitEdit();
+    store.select([]);
+  }
+}
+
 async function textFormatChecks(app, out) {
   store.setDoc(await rpc("new_document"));
   canvas.fit();
@@ -9060,6 +9118,7 @@ async function textFormatChecks(app, out) {
   check(reopened && texts(reopened) === before && drawnAll() === drawnBefore,
     "saved and opened again: every box's runs and how they're drawn are the same", reopened ? "" : "couldn't save");
   store.select([]);
+  await wordsKeyChecks(app);
 }
 
 // Colour tools (colourtools.js, 7 Dec 2026): every colour menu ends with "This figure" (the figure's
