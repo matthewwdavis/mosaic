@@ -428,6 +428,27 @@ def clip_path(area: list) -> tuple:
     return _inside_clip(area)[0]
 
 
+def picture_border(item: dict, local: bool = False) -> list:
+    """A picture's border, round its frame or the shape it's cropped to, with the outline round
+    that border (not round the picture): a line like any other (flat ends and sharp corners unless
+    it says otherwise), outlined as a rectangle's line is. On the page, or in the frame's own
+    points (local), where the editor draws it over the picture (canvas.drawBorder)."""
+    border = item.get("border") or {}
+    if float(border.get("width", 0) or 0) <= 0:
+        return []
+    w, h = item["frame"][2], item["frame"][3]
+    area = item_area(item, local=local)
+    if area:
+        edge = clip_path(area)[0]
+    else:
+        edge = Path().move_to(0, 0).line_to(w, 0).line_to(w, h).line_to(0, h).close()
+        if not local:
+            edge = edge.transformed(frame_matrix(item["frame"], item.get("rot", 0.0), item.get("flip_h", False), item.get("flip_v", False)))
+    stroke = make_stroke({"cap": "flat", "join": "miter", **border})
+    line = even_dashes(DrawPath(edge, stroke=stroke, meta={"item": item.get("id")}))
+    return fade_together(with_outline([line], item.get("outline"), [(edge, False)]))
+
+
 def flat_prims(prims: list, m: Matrix | None = None, _paths: dict | None = None):
     """Every primitive, those inside groups (outlines, clipped pictures, symbols' copies) included,
     those in a group with a matrix as they are on the page."""
@@ -874,15 +895,7 @@ class Resolver:
         area = item_area(item)   # cropped to a shape
         if area:
             r.prims = [DrawGroup(r.prims, 1.0, meta={"role": "clipped", "item": item.get("id")}, clip=[clip_path(area)])]
-        border = item.get("border") or {}
-        if float(border.get("width", 0)) > 0:   # round the frame, or the shape it's cropped to
-            edge = clip_path(area)[0] if area else Path().move_to(0, 0).line_to(w, 0).line_to(w, h).line_to(0, h).close().transformed(
-                frame_matrix(item["frame"], item.get("rot", 0.0), item.get("flip_h", False), item.get("flip_v", False)))
-            # A line round it like any other (flat ends and sharp corners unless it says otherwise),
-            # with an outline round the border, not the picture
-            stroke = make_stroke({"cap": "flat", "join": "miter", **border})
-            line = even_dashes(DrawPath(edge, stroke=stroke, meta={"item": item.get("id")}))
-            r.prims += fade_together(with_outline([line], item.get("outline"), [(edge, False)]))
+        r.prims += picture_border(item)
         return r
 
     def _shape(self, item: dict) -> Resolved:

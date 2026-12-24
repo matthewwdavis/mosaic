@@ -2175,6 +2175,14 @@ class Api(SpellingApi, agentchat.AgentChatApi):
         path, even_odd = clip_path(area)
         return {"d": path.to_svg(3), "even_odd": bool(even_odd)}
 
+    def picture_border(self, item: dict) -> dict:
+        """A picture's border and the outline round it, as the exports draw them, in the frame's own
+        points (the editor draws the picture itself, and this over it): {svg, bbox}."""
+        from ..export.svgwriter import fragment
+        from ..resolve import Resolved, picture_border, union_bbox
+        r = Resolved(item.get("id", "x"), prims=picture_border(item, local=True))
+        return {"svg": fragment(r, f"{item.get('id', 'x')}-border") if r.prims else "", "bbox": union_bbox(p.bbox() for p in r.prims)}
+
     def outline_in(self, item: dict, matrix: list[float]) -> dict | None:
         """A shape's area mapped through an affine matrix [a, b, c, d, e, f] (the page into a
         picture's own points, for Crop to shape drawn over it): {subpaths: [[segment, ...]], with

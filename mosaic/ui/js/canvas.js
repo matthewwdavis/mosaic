@@ -392,10 +392,11 @@ export const canvas = {
     const asset = { ...stored, variants: shownVariants(it, stored, () => this.updatePreviews()) };
     const url = this.previewUrl(it, asset);
     const key = JSON.stringify([it.frame, it.crop, it.rot, it.flip_h, it.flip_v, it.opacity, it.page_index,
-      asset.variants, this.previewVariant(asset, it).kind, it.mask, it.border]);
+      asset.variants, this.previewVariant(asset, it).kind, it.mask]);
     if (e.key === key && e.img?.isConnected) {
       if (e.url !== url) this.swapPreview(e, url);   // only a sharper (or lighter) drawing for a new zoom
       this.showDetail(e, this.previewDetail(it, asset));
+      this.drawBorder(it, e);
       return;
     }
     e.key = key;
@@ -416,18 +417,34 @@ export const canvas = {
     // (a shape crop clips this, in the frame's own units: on the inner svg it would be in the file's)
     const framed = s("g");
     framed.append(inner);
+    // (faded on its own: the border isn't, as in the exports)
+    framed.setAttribute("opacity", it.opacity ?? 1);
     e.g.replaceChildren(framed);
     e.g.setAttribute("transform", svgMatrix(m));
-    e.g.setAttribute("opacity", it.opacity ?? 1);
-    // A border round the frame, or round the shape it's cropped to (once the engine sends it)
-    e.borderEl = null;
-    if (it.border?.width > 0) {
-      e.borderEl = s(it.mask ? "path" : "rect", { class: "picture-border", fill: "none", stroke: it.border.color || "#000000",
-        "stroke-width": it.border.width, x: 0, y: 0, width: it.frame[2], height: it.frame[3] });
-      e.g.append(e.borderEl);
-    }
+    e.g.removeAttribute("opacity");
     this.clipTo(e, it.id, it.mask ? it : null, true, framed);   // cropped to a shape, in its own frame
     this.showDetail(e, this.previewDetail(it, asset));
+    this.drawBorder(it, e);
+  },
+  // A picture's border, round its frame or the shape it's cropped to, and the outline round that border: from the
+  // engine, as the exports draw them (resolve.picture_border), in the frame's own points over the picture. Asked for
+  // again only when the border, its outline, the frame's size or the crop shape change; until the engine's drawing
+  // comes, a plain line shows the border (and while it's changed, what was drawn before)
+  drawBorder(it, e) {
+    const b = it.border?.width > 0 ? it.border : null;
+    const key = b ? JSON.stringify([it.frame[2], it.frame[3], it.mask, b, it.outline]) : null;
+    if (!e.borderEl) e.borderEl = s("g", { class: "picture-border" });
+    if (e.borderEl.parentNode !== e.g || e.g.lastChild !== e.borderEl) e.g.append(e.borderEl);
+    if (e.borderKey === key) return;
+    e.borderKey = key;
+    if (!b) { e.borderEl.replaceChildren(); return; }
+    if (!e.borderEl.firstChild && !it.mask) {
+      e.borderEl.append(s("rect", { fill: "none", stroke: b.color || "#000000", "stroke-width": b.width, "stroke-opacity": b.opacity ?? 1,
+        x: 0, y: 0, width: it.frame[2], height: it.frame[3] }));
+    }
+    rpc("picture_border", { ...it, frame: [0, 0, it.frame[2], it.frame[3]], rot: 0, flip_h: false, flip_v: false }).then((res) => {
+      if (e.borderKey === key) e.borderEl.innerHTML = res?.svg || "";
+    }).catch((err) => console.error(err));
   },
   // A clip from the engine (area_path): a picture's crop shape in its frame, or a clipping
   // mask's shape on the page. Asked for again only when the shape changes
@@ -436,10 +453,7 @@ export const canvas = {
       source.adj, source.rounding, source.round_joins, source.path, source.mask, source.fill?.even_odd]) : null;
     const cid = `fa-area-${id}`;
     if (e.clipKey === key) {   // the same clip, put back on a redrawn picture
-      if (key && e.clipD) {
-        target.setAttribute("clip-path", `url(#${cid})`);
-        if (e.borderEl?.tagName === "path") e.borderEl.setAttribute("d", e.clipD);
-      }
+      if (key && e.clipD) target.setAttribute("clip-path", `url(#${cid})`);
       return;
     }
     e.clipKey = key;
@@ -461,7 +475,6 @@ export const canvas = {
       cp.firstChild.setAttribute("clip-rule", res?.even_odd ? "evenodd" : "nonzero");
       e.clipD = res?.d || "M0 0";
       target.setAttribute("clip-path", `url(#${cid})`);
-      if (e.borderEl?.tagName === "path") e.borderEl.setAttribute("d", e.clipD);
     }).catch((err) => console.error(err));
   },
   // The copy a picture is drawn from: the one its PDF export uses (assets.SourceResolver.for_pdf),
