@@ -150,6 +150,7 @@ export async function borderChecks(app, h) {
   check(!pic().border && !pic().outline && !looks(border(pid)), "Border unticked: the border and its outline go", J([pic().border, pic().outline, border(pid)?.innerHTML]));
 
   // A picture's title tab gives it a border; its outline goes round frame and tab as one, as on a rectangle frame
+  const looksWere = app.prefs.tab_look;
   const type = async (say) => { await until(() => canvas.editing); document.execCommand("insertText", false, say); await settle(); canvas.commitEdit(); await settle(); };
   for (const [frameName, make] of [["a picture", () => pid], ["a rectangle", () => {
     store.update("Frame", (doc) => doc.pages[store.pageIndex].items.push({ id: "bRect", type: "shape", geom: "rect", frame: [240, 40, 120, 80], rot: 0, flip_h: false, flip_v: false,
@@ -157,13 +158,14 @@ export async function borderChecks(app, h) {
     return "bRect";
   }]]) {
     const fid = make();
+    delete app.prefs.tab_look;   // (a first tab's look, joined to its frame, whatever tab an earlier part made last)
     canvas.tabPick = null;
     store.select([fid]);
     await settle();
     app.run("titleTab");
     await type("Dose");
     const g = () => store.items().find((x) => isTabbed(x) && x.items.some((y) => y.id === fid)), edge = () => edgeOf(g());
-    if (!g()) { check(false, `${frameName} gets a title tab`); continue; }
+    if (!edge()) { check(false, `${frameName} gets a title tab joined to it`, J(g() || null)); continue; }
     canvas.tabPick = null;
     store.select([g().id]);
     await settle();
@@ -183,4 +185,5 @@ export async function borderChecks(app, h) {
     await until(() => !shows(drawnOf(edge()?.id), "#009e73"), 4000);
     check(!edge()?.outline && edge()?.stroke?.width > 0 && !shows(drawnOf(edge().id), "#009e73"), `${frameName} with a title tab: unticked, the outline goes and the line stays`, J(edge()));
   }
+  if (looksWere) app.prefs.tab_look = looksWere; else delete app.prefs.tab_look;
 }
