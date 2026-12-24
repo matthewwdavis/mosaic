@@ -23,7 +23,7 @@ from ..assets import KIND_EXT, get_cache, new_asset, new_asset_from_bytes, refre
 from ..fonts import config_dir, get_font_index
 from .. import journals as _journals
 from ..journals import DEFAULT_SIZE
-from ..resolve import Resolver, shape_outline
+from ..resolve import Resolver, shape_outline, union_bbox
 from ..updates import parse_version
 from . import clipboard, figurehistory, kept, powerpoint
 from .._labapp import agentchat   # (the AI agents tab's switch: imports no agent code, _labapp/agentchat.py)
@@ -2141,14 +2141,19 @@ class Api(SpellingApi, agentchat.AgentChatApi):
                     res["outline"] = shape_outline(it)   # (what a click picks it by)
                 elif it.get("type") == "line":
                     res["sites"] = connect.line_sites(r.prims)
-                elif r.fused:   # (a group's merged outline: what a click picks it by, its fill only if it has one)
-                    pieces = [p for p in r.fused.get("items", [r.fused]) if p.get("geom") == "custom"]
+                elif r.fused or r.fused_over:   # (a group's merged outline: what a click picks it by, its fill only if it has one)
+                    prims = r.prims
+                    if it.get("fused") and r.fused_over:   # (what goes over its pictures, the editor puts there: canvas.showDrawn)
+                        over = resolver.resolve(r.fused_over)
+                        res["over"], prims = fragment(over, f"{it.get('id', 'x')}-over"), [*r.prims, *over.prims]
+                        res["bbox"] = union_bbox([r.bbox, over.bbox])
+                    pieces = [p for one in (r.fused, r.fused_over) if one for p in one.get("items", [one]) if p.get("geom") == "custom"]
                     own = [(p, shape_outline(p)) for p in pieces]
                     res["outline"] = {"fill": [d for p, o in own if p.get("fill") for d in o["fill"]],
                                       "line": [d for _, o in own for d in o["line"]], "even_odd": False,
-                                      "reach": max(float((p.get("stroke") or {}).get("width", 0.0)) for p in pieces) / 2}
+                                      "reach": max([float((p.get("stroke") or {}).get("width", 0.0)) for p in pieces] or [0.0]) / 2}
                     if it.get("fused"):
-                        res["sites"] = connect.fused_sites(it, r.prims, resolver.context)
+                        res["sites"] = connect.fused_sites(it, prims, resolver.context)
                 out.append(res)
             except Exception as exc:
                 out.append({"id": it.get("id"), "svg": "", "bbox": None, "warnings": [str(exc)]})

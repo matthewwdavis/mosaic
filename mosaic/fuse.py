@@ -1,11 +1,19 @@
-"""Fused outlines: the lines, arrows and shapes of a group with `fuse` on, drawn as one merged
-outline instead of overlapping (Pathfinder's Unite, live: the objects stay as they are, and
-switching it off gives their own look back).
+"""Fused outlines: the lines, arrows and shapes of a group with `fuse` on, and the borders of its
+pictures, drawn as one merged outline instead of overlapping (Pathfinder's Unite, live: the objects
+stay as they are, and switching it off gives their own look back).
 
 A fused group is drawn as other objects would be (parts): one freeform shape, or a few on top of
 one another, where its lowest line or shape was, each shape's text over it, and what can't fuse
-(pictures, text boxes, scale bars, clipping masks...) as it is. Every writer and the editor draw
-those, so they agree. Groups inside the group make no difference, fused or not (members).
+(pictures without a border, text boxes, scale bars, clipping masks...) as it is. Every writer and
+the editor draw those, so they agree. Groups inside the group make no difference, fused or not
+(members).
+
+A picture with a border fuses as a shape with no fill of its own would (as_shape): its frame, or the
+shape it's cropped to, with its border for a line and the outline round that for its outline. The
+picture is drawn as it is, in its place, without its border, which is now part of the fused line. That
+line goes over the topmost such picture (its `-over` part), as their borders did; what's filled stays
+where the lowest object was, under the pictures, but where a filled shape or line lay over a picture,
+which is filled over the pictures too (_on_pictures), so the fill never covers what showed of a picture.
 
 Its look (look_from): the line of the top shape with one, and the fill of the top shape with one, or
 those of the objects the group names (fuse_line, fuse_fill: ids). Only shapes with a fill are filled,
@@ -70,19 +78,49 @@ _OUTSIDE = ("outside", "outside_gaps", "outside_only", "outside_only_gaps", None
 
 
 def fusable(item: dict) -> bool:
-    """Whether an object's outline can fuse: a line, or a shape that draws something (not a text box,
-    nor an area fill, which takes its area from its lines)."""
+    """Whether an object's outline can fuse: a line, a shape that draws something (not a text box,
+    nor an area fill, which takes its area from its lines), or a picture with a border."""
     if item.get("hidden"):
         return False
     if item.get("type") == "line":
         return bool(item.get("stroke")) and len(item.get("points") or []) >= 2
+    if item.get("type") == "picture":
+        return bool(item.get("frame")) and _border_width(item) > 0
     return item.get("type") == "shape" and not item.get("textbox") and item.get("geom") != "region" \
         and bool(item.get("frame")) and bool(item.get("fill") or item.get("stroke"))
 
 
+def _border_width(item: dict) -> float:
+    try:
+        return float((item.get("border") or {}).get("width", 0) or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def as_shape(item: dict, edge: bool = False) -> dict:
+    """What of an object fuses: a picture with a border as a shape with no fill of its own, of its frame
+    or the shape it's cropped to, turned and flipped as it's drawn, its border for its line (flat ends
+    and sharp corners unless it says otherwise) and the outline round that for its outline, as
+    resolve.picture_border draws them; marked `picture`. Its border's `fade` stays out: the fused line is
+    the group's, not the picture's. `edge`: the line round a picture and its title tabs (picture_edges),
+    which has its border, marked so too. Anything else as it is."""
+    if item.get("type") != "picture":
+        return {**item, "picture": True} if edge or item.get("picture_edge") else item
+    mask = item.get("mask") or {}
+    border = {k: v for k, v in (item.get("border") or {}).items() if k != "fade"}
+    out = {"id": item.get("id"), "type": "shape", "geom": mask.get("geom", "rect"), "frame": item["frame"],
+           "rot": float(item.get("rot") or 0.0), "flip_h": bool(item.get("flip_h")), "flip_v": bool(item.get("flip_v")),
+           "fill": None, "stroke": {"cap": "flat", "join": "miter", **border}, "picture": True,
+           **({"even_odd": True} if mask.get("even_odd") else {}),   # (a crop shape with holes: _area)
+           **{k: mask[k] for k in ("adj", "rounding", "path") if mask.get(k) is not None}}
+    if item.get("outline"):
+        out["outline"] = item["outline"]
+    return out
+
+
 def members(items: list[dict]) -> list[dict]:
-    """The lines and shapes among a group's objects that fuse, bottom to top, those in groups within
-    it too (but not in clipping masks)."""
+    """The lines, shapes and bordered pictures among a group's objects that fuse, bottom to top, those
+    in groups within it too (but not in clipping masks)."""
     out = []
     for it in items:
         if it.get("type") == "group":
@@ -112,32 +150,47 @@ def area_fills(items: list[dict]) -> list[dict]:
 def parts(group: dict, items: list[dict] | None = None, context: dict | None = None) -> list[dict]:
     """The objects a fused group is drawn as, bottom to top (`items`: its objects, less a clipping
     mask's shape; `context`: the page's by id, for area fills to find their lines). As they are, if
-    fewer than two can fuse."""
+    fewer than two can fuse. With a bordered picture in it, the fused line (and fill over a picture)
+    is an object of its own, id `<group>-over`, just over the topmost such picture, each picture drawn
+    without its border; the editor's drawing of it (`fused`: canvas.js) leaves the pictures out."""
     items = group.get("items", []) if items is None else items
     fusing = members(items)
     if len(fusing) < 2:
         return items
-    fills = [] if all(is_line(it) for it in fusing) else area_fills(items)
+    edges = picture_edges(items)
+    shapes = [as_shape(it, it.get("id") in edges) for it in fusing]
+    fills = [] if all(is_line(it) for it in shapes) else area_fills(items)
     areas = [_filled_area(it, context if context is not None else {m["id"]: m for m in fusing if m.get("id")}) for it in fills]
     fills = [it for it, a in zip(fills, areas) if a]
-    one = fused(fusing, group.get("fuse_round"), [a for a in areas if a], group.get("fuse_line"), group.get("fuse_fill"),
+    one = fused(shapes, group.get("fuse_round"), [a for a in areas if a], group.get("fuse_line"), group.get("fuse_fill"),
                 bool(group.get("fuse_colors")))
     if one is None:
         return items
+    over = one.pop("over", None)
     if fills:   # its area fills go under its line, over the rest of what's inside
         at = one["items"].index(None)
         one["items"] = [p for p in one["items"][:at] if p] + [{**it} for it in fills] + [p for p in one["items"][at:] if p]
-    one = {"id": group.get("id"), "name": group.get("name") or "Fused outline", **one}
-    for i, piece in enumerate(one.get("items", [])):
-        piece.setdefault("id", f"{group.get('id')}-{i + 1}")
+    gid, name = group.get("id"), group.get("name") or "Fused outline"
+    if over is not None:   # (under the pictures, and over them: each one shape, or a group of them, or nothing)
+        one, over = (_pieces(p) for p in (one["items"], over))
+    if one is not None:
+        one = _named(one, gid, name)
+    if over is not None:
+        over = _named(over, f"{gid}-over", name)
     inside = {id(m) for m in [*fusing, *fills]}
+    top = next((m for m, s in zip(reversed(fusing), reversed(shapes)) if s.get("picture")), None)
 
     def rest(its):
         out = []
         for it in its:
             if id(it) in inside:
-                if (it.get("text") or {}).get("paragraphs"):   # (its words, over the fused shape)
+                if it.get("type") == "picture":   # (as it is, but its border, which the line over it has)
+                    if not group.get("fused"):
+                        out.append({k: v for k, v in it.items() if k not in ("border", "outline")})
+                elif (it.get("text") or {}).get("paragraphs"):   # (its words, over the fused shape)
                     out.append({**it, "stroke": None, "fill": None, "outline": None, "arrow_start": None, "arrow_end": None})
+                if it is top and over is not None:
+                    out.append(over)
             elif it.get("type") == "group" and not it.get("clip"):
                 kids = rest(it.get("items", []))
                 if kids:
@@ -151,10 +204,39 @@ def parts(group: dict, items: list[dict] | None = None, context: dict | None = N
     out, placed = [], False
     for it in items:
         if not placed and takes_part(it):
-            out.append(one)
+            if one is not None:
+                out.append(one)
             placed = True
         out += rest([it])
     return out
+
+
+def picture_edges(items: list[dict]) -> set:
+    """The ids of the lines that go round a picture and its title tabs, among `items` (a frame with tabs'
+    `edge` part, the picture its `base`, ui/js/tabs.js): each has the picture's border, and fuses as that
+    would (as_shape), the fused line going over the picture."""
+    out = set()
+    for it in items:
+        if it.get("type") != "group":
+            continue
+        kids = it.get("items", [])
+        if it.get("tabs") is not None and not it.get("callout") and any(k.get("part") == "base" and k.get("type") == "picture" for k in kids):
+            out |= {k.get("id") for k in kids if k.get("part") == "edge" and k.get("id")}
+        out |= picture_edges(kids)
+    return out
+
+
+def _pieces(pieces: list) -> dict | None:
+    """Pieces of a fused drawing as one shape, a group of them, or None for none."""
+    pieces = [p for p in pieces if p]
+    return None if not pieces else pieces[0] if len(pieces) == 1 else {"type": "group", "items": pieces}
+
+
+def _named(one: dict, id_: str, name: str) -> dict:
+    one = {"id": id_, "name": name, **one}
+    for i, piece in enumerate(one.get("items", [])):
+        piece.setdefault("id", f"{id_}-{i + 1}")
+    return one
 
 
 def _filled_area(item: dict, context: dict) -> dict | None:
@@ -187,7 +269,8 @@ def outline(group: dict, context: dict | None = None) -> Path | None:
     """The edge of everything a fused group draws as one, on the page: closed curves (holes too), along
     the middle of its line, or round what its lines paint where they join that as lines. For what
     goes by where it ends, such as a connector's end on it. None if it draws nothing as one."""
-    fusing = [it for it in members(group.get("items", [])) if _shows(it)]
+    edges = picture_edges(group.get("items", []))
+    fusing = [it for it in (as_shape(m, m.get("id") in edges) for m in members(group.get("items", []))) if _shows(it)]
     if not group.get("fuse") or len(members(group.get("items", []))) < 2 or not fusing:
         return None
     context = context if context is not None else {m["id"]: m for m in fusing if m.get("id")}
@@ -204,19 +287,21 @@ def outline(group: dict, context: dict | None = None) -> Path | None:
 def permanent(group: dict, context: dict | None = None) -> dict | None:
     """What a fused group is drawn as, as ordinary objects to take its place: one freeform, or a group
     of as few as make the same drawing (its fill, its lines, the shapes' texts, what couldn't fuse).
-    A line it was attached to goes to the new outline (canvas.linkNow). None if it draws nothing as one."""
-    gone = {m.get("id") for m in members(group.get("items", []))}
+    A line it was attached to goes to the new outline (canvas.linkNow). None if it draws nothing as one.
+    A bordered picture in it stays as it is drawn there: without its border, under the fused line."""
+    gone = {m.get("id") for m in members(group.get("items", [])) if m.get("type") != "picture"}
     context = context if context is not None else {m["id"]: m for m in members(group.get("items", [])) if m.get("id")}
-    out = parts(group, context=context)
-    if not group.get("fuse") or not any(p.get("id") == group.get("id") for p in out):
+    out, ours = parts(group, context=context), (group.get("id"), f"{group.get('id')}-over")
+    named = next((i for i in ours if _holds(out, i)), None)
+    if not group.get("fuse") or named is None:
         return None
 
     def plain(items):
         for it in items:
-            if it.get("id") == group.get("id"):   # (the fused shape, or the pieces it's drawn in)
+            if it.get("id") in ours:   # (the fused shape, or the pieces it's drawn in; and what goes over its pictures)
                 for p in it.get("items", [it]):
                     yield from plain([p]) if p.get("geom") == "region" else [
-                        {**{k: v for k, v in p.items() if k not in ("id", "lines")}, "name": group.get("name", "") if p is it else ""}]
+                        {**{k: v for k, v in p.items() if k not in ("id", "lines")}, "name": group.get("name", "") if p is it and it.get("id") == named else ""}]
             elif it.get("type") == "group" and it.get("fuse") is False:   # (what's left of a group in it)
                 yield {**{k: v for k, v in it.items() if k not in _GROUP}, "items": list(plain(it["items"]))}
             elif it.get("geom") == "region" and gone & set((it.get("region") or {}).get("items", [])):
@@ -235,6 +320,10 @@ def permanent(group: dict, context: dict | None = None) -> dict | None:
 _GROUP = ("fuse", "fuse_round", "fuse_line", "fuse_fill", "fuse_colors")
 
 
+def _holds(items: list[dict], id_) -> bool:
+    return any(it.get("id") == id_ or (it.get("type") == "group" and _holds(it.get("items", []), id_)) for it in items)
+
+
 def _as_shape(item: dict, context: dict) -> dict | None:
     """An area fill as an ordinary shape of the area it fills now, as drawn."""
     from .resolve import Resolver
@@ -250,7 +339,7 @@ def _as_shape(item: dict, context: dict) -> dict | None:
 
 # What each key of an object changes in the fused shape (its name, text and links don't)
 _LOOK = ("type", "geom", "adj", "rounding", "round_joins", "path", "frame", "rot", "flip_h", "flip_v", "points", "curve", "stroke", "fill",
-         "fill_reach", "outline", "arrow_start", "arrow_end", "area")
+         "fill_reach", "outline", "arrow_start", "arrow_end", "area", "picture", "even_odd")
 
 
 def fused(fusing: list[dict], radius: float | None = None, areas: list[dict] = (), line: str | None = None,
@@ -260,7 +349,8 @@ def fused(fusing: list[dict], radius: float | None = None, areas: list[dict] = (
     they meet rounded by `radius` points (none: sharp). areas: the areas of area fills beside them,
     inside the outline too (then a group, with a None where they go). line, fill: the ids of the ones
     whose line and fill it has, else as look_from finds them. colors: each line in its own colour. None
-    if nothing is left to draw. Kept while they stay the same: a page is laid out several times an export."""
+    if nothing is left to draw. Kept while they stay the same: a page is laid out several times an export.
+    With a picture among them (as_shape), always a group, with "over": what goes over the pictures."""
     gives = [[k for k, i in (("line", line), ("fill", fill)) if i and it.get("id") == i] for it in [*fusing, *areas]]
     key = json.dumps([{**{k: it[k] for k in _LOOK if it.get(k) is not None}, **({"gives": g} if g else {})}
                       for it, g in zip([*fusing, *areas], gives)], sort_keys=True)
@@ -289,9 +379,10 @@ def _fused(key: str, radius: float, colors: bool = False) -> dict | None:
     own = frame_matrix(top["frame"], **turn) if top.get("frame") else Matrix()
     back = own.inverse()
 
-    def freeform(outline: Path, look: dict, filled: Path | None = None) -> dict | None:
-        """A path as a shape; filled: the part of it the fill is in, if not all."""
-        box = outline.bbox()
+    def freeform(outline: Path, look: dict, filled: Path | None = None, box: tuple | None = None) -> dict | None:
+        """A path as a shape; filled: the part of it the fill is in, if not all; box: its frame, if not
+        round it (a gradient laid across all of the fill, though this is only some of it)."""
+        box = box if box and outline.segs else outline.bbox()
         if not box or box[2] - box[0] <= 1e-6 or box[3] - box[1] <= 1e-6:
             return None
         w, h = box[2] - box[0], box[3] - box[1]
@@ -317,26 +408,40 @@ def _fused(key: str, radius: float, colors: bool = False) -> dict | None:
         outline = _blunted(outline, [p for _, a in each for p in a], wide)
     solid = [a for it, a in each if is_line(it) or (is_filled(it) and not it.get("area"))]
     filled = outline if len(solid) == len(each) else _outline(solid, radius, width, wide)
+    # Pictures (their borders) among them: what shows of them, and what's filled over them
+    pics = _on_pictures(each) if any(it.get("picture") for it in joined) else None
+    if pics is not None and radius > 0 and solid and filled is not outline:
+        filled = _with_corners(filled, outline, each, solid)
     if bands:
         # (inside the shapes, but not an area fill between them, a line goes, as any does)
         within = _outline([a for it, a in each if not it.get("area")], radius, width, wide) if areas else outline
         fills = _fills(each, filled, look, outline, colors, radius, back)
-        return _banded(bands, edge, look, outline, filled, within, bool(areas), radius, back, freeform, fills, colors)
+        return _banded(bands, edge, look, outline, filled, within, bool(areas), radius, back, freeform, fills, colors, pics)
     fills = _fills(each, filled, look, outline, colors, radius, back)
-    if not areas and not fills:
+    if pics is None and not areas and not fills:
         return freeform(outline, look, None if filled is outline or look.get("fill") is None else filled)
     # What's filled, the area fills over it (None), and over them the line round it all
     around, under = look.get("outline"), []
     if around and look.get("fill") and str(around.get("type", "outside")) in ("outside", "outside_gaps"):
         if not areas and filled is not outline:   # (in an empty shape it's on both sides of the line, as ever: under the fills)
-            under, around = [_under(outline, look, filled, fills, freeform)], None
+            under, around = [_under(outline, look, filled, fills, freeform, pics)], None
         else:
             around = {**around, "type": str(around.get("type", "outside")).replace("outside", "outside_only")}
-    pieces = under + ([freeform(p, {"fill": f, "stroke": None, "outline": None}) for p, f in fills or [(filled, look["fill"])]] if look.get("fill") else [])
+    paint = (fills or [(filled, look["fill"])]) if look.get("fill") else []
+    line = freeform(outline, {"fill": None, "stroke": look.get("stroke"), "outline": around}) if look.get("stroke") or around else None
+    if pics is not None:   # (the fill where the lowest of them was, but what's over a picture; over the pictures, the rest)
+        below, above = _over_pictures(paint, pics[1])
+        whole = outline.bbox()
+
+        def filling(p, f):
+            return freeform(p, {"fill": f, "stroke": None, "outline": None}, box=whole if f.get("gradient") else None)
+        return {"type": "group", "items": [filling(p, f) for p, f in below] + ([None] if areas else []),
+                "over": [p for p in [*under, *(filling(p, f) for p, f in above), line] if p]}
+    pieces = under + [freeform(p, {"fill": f, "stroke": None, "outline": None}) for p, f in paint]
     if areas:
         pieces.append(None)
     if look.get("stroke") or around:
-        pieces.append(freeform(outline, {"fill": None, "stroke": look.get("stroke"), "outline": around}))
+        pieces.append(line)
     return {"type": "group", "items": pieces}
 
 
@@ -348,11 +453,12 @@ def _outline(objects: list, radius: float, line: float = 0.0, wide: float = 0.0)
 
 
 def _banded(bands: list[dict], edge: dict, look: dict, outline: Path, filled: Path, within: Path, areas: bool, radius: float,
-            to: Matrix, freeform, fills: list | None = None, colors: bool = False) -> dict | None:
+            to: Matrix, freeform, fills: list | None = None, colors: bool = False, pics: tuple | None = None) -> dict | None:
     """Lines that join a line round shapes, or one another, as lines: what they paint is one area, the
     fused line, with its own outline round that, and what's filled of the shapes under it. Inside the
     shapes (`within`) the lines go, as any do. Each is a freeform of its own: exact where lines meet
-    at a shallow angle, where a line drawn round an area this narrow would end short and blunt."""
+    at a shallow angle, where a line drawn round an area this narrow would end short and blunt. pics:
+    with pictures among the shapes (_on_pictures), a group with what goes over them ("over")."""
     from .resolve import _contours, _edge_band, _undashed, even_dashes, make_stroke
     line, around = (edge["stroke"], _outlined(edge)) if edge.get("stroke") else (_round(edge.get("outline")), None)
     grow = float(around.get("width", 1.0)) if around else 0.0
@@ -390,10 +496,11 @@ def _banded(bands: list[dict], edge: dict, look: dict, outline: Path, filled: Pa
             own.append((paint, each[0], float(line.get("width", 1.0)), None))
         layers = _layers(own, core, radius)
     pieces, fill = [], look.get("fill") if filled.segs else None
-    if fill:
+    if fill and pics is None:
         pieces += [freeform(p, {"fill": f, "stroke": None, "outline": None}) for p, f in fills or [(filled, fill)]]
     if areas:
         pieces.append(None)
+    rim, under = None, False
     if around:
         rim = _outline([a for a in painted(grow) if a], max(radius - grow / 2, 0.0))
         if kind.startswith(("inside", "outside_only")):   # (on one side of the shapes' edge only)
@@ -404,12 +511,24 @@ def _banded(bands: list[dict], edge: dict, look: dict, outline: Path, filled: Pa
         off = [core] if min(f["opacity"] for _, f, _ in layers) < 1 or float(around.get("opacity", 1.0)) < 1 else []
         if under and (any(float(f.get("opacity", 1.0)) < 1 or f.get("gradient") for _, f in fills or [(None, fill)]) or off):
             off.append(filled)
+        if under and pics is not None:   # (over the pictures, kept off what's filled where none shows)
+            off.append(_without(filled, pics[0]))
         for area in off:   # (nothing of it shows through what can be seen through)
             rim = _without(rim, area)
-        pieces.insert(0 if under else len(pieces),
-                      freeform(rim, {"fill": {"color": around.get("color", "#ffffff"), "opacity": float(around.get("opacity", 1.0))},
-                                     "stroke": None, "outline": None, "lines": [grow]}))
-    pieces += [freeform(p, {"fill": f, "stroke": None, "outline": None, "lines": [min(widths)]}) for p, f, widths in layers]
+        rim = freeform(rim, {"fill": {"color": around.get("color", "#ffffff"), "opacity": float(around.get("opacity", 1.0))},
+                             "stroke": None, "outline": None, "lines": [grow]})
+        if pics is None:
+            pieces.insert(0 if under else len(pieces), rim)
+    lines = [freeform(p, {"fill": f, "stroke": None, "outline": None, "lines": [min(widths)]}) for p, f, widths in layers]
+    if pics is not None:   # (the fill where the lowest of them was, but what's over a picture; over the pictures, the rest)
+        below, above = _over_pictures((fills or [(filled, fill)]) if fill else [], pics[1])
+        whole = outline.bbox()
+
+        def filling(p, f):
+            return freeform(p, {"fill": f, "stroke": None, "outline": None}, box=whole if f.get("gradient") else None)
+        return {"type": "group", "items": [filling(p, f) for p, f in below] + ([None] if areas else []),
+                "over": [p for p in [*([rim] if under else []), *(filling(p, f) for p, f in above), *([] if under else [rim]), *lines] if p]}
+    pieces += lines
     if not areas:
         pieces = [p for p in pieces if p]
         if len(pieces) < 2:
@@ -431,21 +550,86 @@ def _same_paint(a: dict, b: dict) -> bool:
         and float(a.get("opacity", 1.0)) == float(b.get("opacity", 1.0))
 
 
-def _under(outline: Path, look: dict, filled: Path, fills: list, freeform) -> dict | None:
+def _under(outline: Path, look: dict, filled: Path, fills: list, freeform, pics: tuple | None = None) -> dict | None:
     """The outline of the line round shapes that aren't all filled, to go under their fills; kept off
-    any of them that can be seen through."""
+    any of them that can be seen through. pics: with pictures among them (_on_pictures), it goes over
+    those: kept off what's filled where none shows, and off what shows of one, but round the line there
+    and round what's filled over one."""
     from .resolve import _contours, make_stroke
     around, line = look["outline"], look["stroke"]
     clear = float(line.get("opacity", 1.0)) < 1 or float(around.get("opacity", 1.0)) < 1
-    if not clear and not any(_clear(f) for _, f in fills):   # (all of it, for the fills and then its line to go over)
+    if pics is None and not clear and not any(_clear(f) for _, f in fills):   # (all of it, for the fills and then its line to go over)
         return freeform(outline, look, filled)
     drawn = DrawPath(outline, stroke=make_stroke(line))
-    rim = union([_painted(p, Matrix()) for p in _contours([DrawPath(filled, fill=Fill("#000000")), drawn], around)])
-    rim = _without(rim, filled)
+    if pics is None:
+        rim = union([_painted(p, Matrix()) for p in _contours([DrawPath(filled, fill=Fill("#000000")), drawn], around)])
+        rim = _without(rim, filled)
+    else:
+        shows, over = pics
+
+        def band(path=None):   # (round the line, or round an area)
+            return union([_painted(p, Matrix()) for p in _contours([drawn if path is None else DrawPath(path, fill=Fill("#000000"))], around)])
+        rims = [band(), _without(band(filled), shows), *([band(over)] if over.segs else [])]
+        rim = _without(union([[_to_skia(r)] for r in rims if r.segs]), _without(filled, shows))
     if clear:
         rim = _without(rim, union([_painted(drawn, Matrix())]))
     return freeform(rim, {"fill": {"color": around.get("color", "#ffffff"), "opacity": float(around.get("opacity", 1.0))},
                           "stroke": None, "outline": None, "lines": [float(around.get("width", 1.0))]})
+
+
+def _on_pictures(each: list) -> tuple[Path, Path]:
+    """Where the pictures that fuse show, and what's filled over them, from the order of what's inside the
+    outline ((object, its areas), bottom to top): (what shows of the pictures, under no filled shape or
+    line that's part of the inside; the filled ones that lie over some of a picture, all of each, less
+    what shows of a picture over them), each a Path in points (empty for none)."""
+    shows, cover = None, []
+    for it, a in each:
+        if it.get("area") or not a:
+            continue
+        whole = functools.reduce(_plus, a)
+        if it.get("picture"):
+            shows = _plus(shows, whole)
+        elif shows is not None and (is_line(it) or is_filled(it)):
+            if _polygon(whole).intersection(_polygon(shows)).area > 1e-6:
+                cover.append(whole)
+            shows = _less(shows, whole)
+    over = functools.reduce(_plus, cover) if cover else None
+    if over is not None and shows is not None:
+        over = _less(over, shows)
+    return tuple(_back(p) if p is not None else Path() for p in (shows, over))
+
+
+def _with_corners(filled: Path, outline: Path, each: list, solid: list) -> Path:
+    """What's filled, with what Round joins added to the outline beside it: a picture has nothing to
+    fill a corner with, so where a filled shape meets one, the shape's fill goes into it."""
+    added = _without(outline, union([a for _, a in each]))
+    if not added.segs:
+        return filled
+    near = shapely.unary_union([_polygon(a) for areas in solid for a in areas])
+    kept = [sub for sub in added.subpaths() if len(r := _rings(sub)[0]) >= 3 and Polygon(r).distance(near) < 4 * FINE]
+    return union([[_to_skia(filled)], [_to_skia(Path([s for sub in kept for s in sub.segs]))]]) if kept else filled
+
+
+def _over_pictures(paint: list, over: Path) -> tuple[list, list]:
+    """What's filled ([(path, fill)], bottom to top) in two: what goes under the pictures, where the
+    lowest object was, and what goes over them (`over`: where filled shapes and lines lay over some of a
+    picture, all of each). An opaque fill runs on under what's over the pictures, so no seam shows where
+    they meet; one that can be seen through is cut off there, or it would show twice."""
+    if not over.segs:
+        return paint, []
+    cut, below, above = _to_skia(over), [], []
+    for path, f in paint:
+        k = _to_skia(path)
+        up = _both(k, cut)
+        if up is None:
+            below.append((path, f))
+            continue
+        above.append((_back(up), f))
+        if not _clear(f):
+            below.append((path, f))
+        elif (left := _less(k, cut)) is not None:
+            below.append((_back(left), f))
+    return below, above
 
 
 def _fills(each: list, filled: Path, look: dict, outline: Path, colors: bool, radius: float, to: Matrix) -> list | None:
@@ -652,6 +836,39 @@ def _common(a: pathops.Path, area) -> pathops.Path | None:
     return _to_skia(_traced(want))
 
 
+def _plus(a: pathops.Path | None, b: pathops.Path) -> pathops.Path:
+    """Two areas as one (a None: the other)."""
+    if a is None:
+        return b
+    want = _polygon(a).union(_polygon(b))
+    try:
+        out = pathops.op(a, b, pathops.PathOp.UNION)
+        if _same_area(_polygon(out), want):
+            return out
+    except (pathops.PathOpsError, ValueError):
+        pass
+    return _to_skia(_traced(want))
+
+
+def _both(a: pathops.Path, b: pathops.Path) -> pathops.Path | None:
+    """Where two areas overlap, with their own curves; None if nowhere."""
+    want = _polygon(a).intersection(_polygon(b))
+    if want.area <= 1e-6:
+        return None
+    try:
+        out = pathops.op(a, b, pathops.PathOp.INTERSECTION)
+        if _same_area(_polygon(out), want):
+            return out
+    except (pathops.PathOpsError, ValueError):
+        pass
+    return _to_skia(_traced(want))
+
+
+def _back(a: pathops.Path) -> Path:
+    """A skia area as a path in points."""
+    return _tidy(from_skia(a).transformed(Matrix.scale(1.0 / SCALE)))
+
+
 def _without(path: Path, area: Path) -> Path:
     left = _less(_to_skia(path), _to_skia(area)) if path.segs and area.segs else _to_skia(path)
     return _tidy(from_skia(left).transformed(Matrix.scale(1.0 / SCALE))) if left is not None else Path()
@@ -766,7 +983,7 @@ def _kept_off(outline: dict | None) -> dict:
 def _line_like(item: dict) -> bool:
     """A shape drawn as a line: with no fill, and a line that doesn't go round an area (an arc)."""
     from .presets import encloses
-    if item.get("type") != "shape" or is_filled(item) or not item.get("stroke"):
+    if item.get("type") != "shape" or is_filled(item) or not item.get("stroke") or item.get("picture"):
         return False
     if item.get("geom") == "custom":
         return not any(c[0] == "Z" for sp in (item.get("path") or {}).get("subpaths", []) if sp.get("stroke", True)
@@ -789,7 +1006,8 @@ def _area(item: dict, width: float, to: Matrix) -> list:
             return [a for p in lines for a in _painted(p, to)]
         lines = [p for p in lines if p.meta.get("role") in ("line-end", "outline")]
     out = [a for p in lines for a in _painted(p, to)]
-    for path, even_odd in item_area(item) or []:
+    # (a picture's crop shape with holes: as_shape)
+    for path, even_odd in item_area({**item, "fill": {"even_odd": True}} if item.get("even_odd") else item) or []:
         path = path.transformed(to)
         out.append(_to_skia(path, even_odd))
         s = make_stroke(stroke)

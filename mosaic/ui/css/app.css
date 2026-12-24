@@ -731,6 +731,7 @@ body.eyedropping.eyedrop-busy .stage, body.eyedropping.eyedrop-busy .stage * { c
 .callout-part .callout-on { margin: 0.15rem 0 0.3rem; overflow-wrap: anywhere; }
 /* Fused outlines (fuse.js): an object drawn in its group's merged outline shows only its text */
 .fused-part > :not(text) { display: none; }
+.fused-border > .picture-border { display: none; }   /* (a picture's border in a fused outline: its line has it) */
 .scope-note { position: absolute; top: 0.6rem; left: 0.6rem; z-index: 3; display: flex; gap: 0.6rem; align-items: center;
   padding: 0.3rem 0.4rem 0.3rem 0.8rem; border: 2px solid var(--sel); border-radius: 0.5rem; background: var(--panel);
   color: var(--text); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2); max-width: 60%; }

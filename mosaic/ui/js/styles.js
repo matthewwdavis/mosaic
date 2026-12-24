@@ -9,7 +9,7 @@
 // anything else; onto one, a line's look goes to its lines and frame. A title tab's look (tabs.js) goes whole to other
 // title tabs, and a frame's to a frame as if it had none.
 import { clone, shapeCatalog } from "./util.js";
-import { canFuse, filled, fuseLook, fuseMembers, fusedIn, isLine, roundOf } from "./fuse.js";
+import { canFuse, filled, fuseLook, fuseMembers, fusedIn, isLine, lineOf, roundOf } from "./fuse.js";
 import { isBracket, isCallout, isLeader, lookOf, partOf, wearLook } from "./callout.js";
 import { bracketStroke, keepBar, setLabelKey, upgradeItems } from "./brackets.js";
 import { changeFrame, dress, frameAlone, isTabbed, tabLook, tabsOf, wearTab } from "./tabs.js";
@@ -47,7 +47,7 @@ export function styleOf(it) {
     const parts = fusedIn(it), first = it.items.map(styleOf).find(Boolean) || null;
     if (!parts) return first && canFuse(it) ? { ...first, fuse: { on: false } } : first;
     const { edge, fill } = fuseLook(parts, it), line = parts.findLast(isLine), words = parts.map(styleOf).find((st) => st.text);
-    return { object_style: null, stroke: clone(edge?.stroke ?? null), outline: clone(edge?.outline ?? null), fill: clone(fill?.fill ?? null),
+    return { object_style: null, stroke: clone(lineOf(edge) ?? null), outline: clone(edge?.outline ?? null), fill: clone(fill?.fill ?? null),
       ...(words ? { text: words.text } : {}),
       fuse: { on: true, round: roundOf(it), colors: !!it.fuse_colors,
         lines: line ? { stroke: pick(line.stroke, LINE_KEYS), outline: clone(line.outline ?? null) } : null } };
@@ -177,7 +177,9 @@ function onCallout(g, st) {
 // one with no fill staying open unless none has any, and its lines that one's lines' outline and,
 // unless they keep their own, colour (with none there, a line in the old line's colour has the new
 // one's). Each line keeps its thickness, dashes and arrowheads, and a shape with nothing else its
-// line. Whose look it has is Automatic again
+// line. A picture's border takes the line as a shape's does (it keeps its border where there's no line
+// to take, so it stays in the outline), and the outline round it; it has no fill to take. Whose look it
+// has is Automatic again
 const LINE_KEYS = ["color", "swatch", "opacity"];
 function fuseLike(g, st) {
   const { round, colors, lines } = st.fuse;
@@ -186,11 +188,18 @@ function fuseLike(g, st) {
   put(g, "fuse_colors", colors || null);
   delete g.fuse_line;
   delete g.fuse_fill;
-  const parts = fuseMembers(g.items), shapes = parts.filter((it) => !isLine(it)), before = fuseLook(parts).edge?.stroke?.color;
+  const parts = fuseMembers(g.items), shapes = parts.filter((it) => !isLine(it)), before = lineOf(fuseLook(parts).edge)?.color;
   const open = !shapes.some(filled), now = lines?.stroke || (st.stroke && pick(st.stroke, LINE_KEYS));
+  const last = shapes.findLast((it) => it.type !== "picture");
   for (const it of shapes) {
+    if (it.type === "picture") {
+      if (!st.stroke) continue;
+      it.border = { ...clone(st.stroke), ...(it.border?.fade ? { fade: true } : {}) };
+      put(it, "outline", clone(st.outline));
+      continue;
+    }
     delete it.object_style;
-    if (!st.fill || filled(it) || (open && it === shapes.at(-1))) it.fill = clone(st.fill);
+    if (!st.fill || filled(it) || (open && it === last)) it.fill = clone(st.fill);
     if (st.stroke || filled(it)) it.stroke = clone(st.stroke);
     it.outline = clone(st.outline);
   }

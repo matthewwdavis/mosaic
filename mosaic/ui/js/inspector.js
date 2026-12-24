@@ -21,8 +21,8 @@ import { colourTools, propOf } from "./colourtools.js";
 import { applyToLabel, applyToParagraph, differs, labelDiffers } from "./textstyles.js";
 import { UNIT_CHOICES, anchorFor, convert, convertLength, keepBar as keepScaleBar, measuredText, niceLength, pxPerPt, scaleText, setLabelSide } from "./scalebar.js";
 import { DEFAULT_GAP } from "./gridlayout.js";
-import { COLOURS_TIP, FILL_TIP, FUSE_TIP, LINE_TIP, PERMANENT_TIP, ROUND_MAX, ROUND_SHAPE_TIP, ROUND_START, ROUND_TIP, fuseLook, fuseMembers, fusePicks,
-  givesFill, givesLine, isLine, roundOf } from "./fuse.js";
+import { COLOURS_TIP, FILL_TIP, FUSE_TIP, LINE_TIP, PERMANENT_TIP, ROUND_MAX, ROUND_SHAPE_TIP, ROUND_START, ROUND_TIP, asShape, fuseLook, fuseMembers, fusePicks,
+  fusedAround, givesFill, givesLine, isLine, roundOf } from "./fuse.js";
 import { measureGaps } from "./gaps.js";
 import { copiesOf, scaleOf, symbolOf } from "./symbols.js";
 import { aspectWords, differs as looksDiffer, setsAll, takes } from "./objectstyles.js";
@@ -283,8 +283,9 @@ export const inspector = {
     const named = (i) => (names.filter((n) => n === names[i]).length > 1 ? `${names[i]} (${names.slice(0, i + 1).filter((n) => n === names[i]).length})` : names[i]);
     const field = (label, what, gives, now, usual, tipText) => {
       const seen = (it) => () => canvas.peek(it?.id || null);
-      const options = [{ value: "", label: "Automatic", picture: () => (usual ? stylePicture(usual, null) : null), over: seen(usual) },
-        ...parts.map((it, i) => ({ value: it.id, label: named(i), picture: () => stylePicture(it, null), over: seen(it),
+      // (a picture by its border, as the shape it fuses as)
+      const options = [{ value: "", label: "Automatic", picture: () => (usual ? stylePicture(asShape(usual), null) : null), over: seen(usual) },
+        ...parts.map((it, i) => ({ value: it.id, label: named(i), picture: () => stylePicture(asShape(it), null), over: seen(it),
           disabled: gives(it) ? null : what === "fill" && isLine(it) ? "a line has no fill to give" : `no ${what}` }))];
       return tip(pictureField(label, now?.id || "", options, (id) => this.app.fuseLookFrom(what, id), { closed: () => canvas.peek(null) }), label, tipText);
     };
@@ -1073,11 +1074,15 @@ export const inspector = {
     return this.strokeSection.call(ctx, { ...it, type: "line", stroke: { cap: "flat", join: "miter", ...line } }, { title: "Border", lead: [tick], tail: this.borderFade(it) });
   },
   // Whether the picture's transparency fades its border and the outline round it too (border.fade, model.py): the picture,
-  // border and outline faded as one. Not on a frame whose line goes round its title tabs (on its edge part): it's theirs too
+  // border and outline faded as one. Not on a frame whose line goes round its title tabs (on its edge part): it's theirs too;
+  // nor where its border is part of a fused outline (Fuse outlines): that line is all the objects'
   borderFade(it) {
     const g = it.part === "base" ? store.selected().find(isTabbed) : null;
     if (g && edgeOf(g)) {
       return (it.opacity ?? 1) < 1 ? [h("p", { class: "hint" }, "Its border goes round its title tabs too, so it doesn’t fade with the picture.")] : [];
+    }
+    if (fusedAround(store.items(), it.id)) {
+      return (it.opacity ?? 1) < 1 ? [h("p", { class: "hint" }, "Its border is part of a fused outline, so it doesn’t fade with the picture.")] : [];
     }
     return [tip(checkField("Fades with the picture", !!it.border.fade, (on) => this.edit(on ? "Border fades with the picture" : "Border doesn’t fade", (o) => {
       if (!o.border) return;

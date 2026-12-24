@@ -3,7 +3,7 @@
 
 import { assetUrl, rpc } from "./api.js";
 import { store } from "./store.js";
-import { fusable, fuseMembers, fusedAreas, fusedDrawing, fusedId, fusedIn, fusedKey } from "./fuse.js";
+import { fusable, fuseMembers, fusedAreas, fusedDrawing, fusedId, fusedIn, fusedKey, topPicture } from "./fuse.js";
 import { followGrids } from "./gridlayout.js";
 import { asLabel, followLabels, labelLetter, pageLabels, panelAt } from "./labels.js";
 import { finishEdits } from "./symbols.js";
@@ -304,8 +304,9 @@ export const canvas = {
     this.pageShadow.setAttribute("height", page.height);
     this.drawPageAids();
     const seen = new Set();
+    this.overs = new Map();   // (a fused outline's line over its pictures, by the picture it goes just over: syncFused)
     this.syncChildren(this.itemsLayer, page.items, seen);
-    for (const id of [...this.els.keys()]) if (!seen.has(id)) { this.els.get(id).g.remove(); this.els.delete(id); }
+    for (const id of [...this.els.keys()]) if (!seen.has(id)) { const e = this.els.get(id); e.g.remove(); e.over?.remove(); this.els.delete(id); }
     this.markScope();
     this.flushResolve();
     this.drawGrid();
@@ -336,27 +337,33 @@ export const canvas = {
     } else if (!names.length) this.scopeNote.dataset.path = "";
   },
   // `fused`: the ids drawn as one outline here (fuse.js), their own drawing hidden but for its
-  // text; `one`: the group whose outline that is, drawn just under the lowest of them
+  // text (a picture's but for its border); `one`: the group whose outline that is, drawn just under
+  // the lowest of them, and what of it goes over its pictures just over the topmost (this.overs).
+  // How many elements `parent` holds now
   syncChildren(parent, items, seen, fused = null, one = null) {
     const taken = one && new Set(fusedAreas(one).map((a) => a.id)), holds = (it) => taken.has(it.id) || (!it.clip && !!it.items?.some(holds));
     const lead = one ? items.findIndex((it) => fuseMembers([it]).length || holds(it)) : -1;
-    if (lead >= 0) this.syncFused(parent, one, lead, seen);
+    let at = 0;
+    const put = (el) => { if (parent.children[at] !== el) parent.insertBefore(el, parent.children[at] || null); at++; };
     items.forEach((it, i) => {
+      if (i === lead) put(this.syncFused(one, seen));
       seen.add(it.id);
       let e = this.els.get(it.id);
       if (!e) {
         e = { g: s("g", { "data-id": it.id }), key: null };
         this.els.set(it.id, e);
       }
-      const at = lead >= 0 && i >= lead ? i + 1 : i;
-      if (parent.children[at] !== e.g) parent.insertBefore(e.g, parent.children[at] || null);
+      put(e.g);
       e.g.style.display = it.hidden ? "none" : "";
-      e.g.classList.toggle("fused-part", !!fused?.has(it.id));
+      const part = !!fused?.has(it.id);
+      e.g.classList.toggle("fused-part", part && it.type !== "picture");
+      e.g.classList.toggle("fused-border", part && it.type === "picture");
+      if (this.overs.has(it.id)) put(this.overs.get(it.id));
       if (it.type === "group") {
         e.g.removeAttribute("transform");
         const parts = fused && !it.clip ? null : fusedIn(it);
-        this.syncChildren(e.g, it.items, seen, parts ? this.fusedIds(it, parts) : it.clip ? null : fused, parts ? it : null);
-        while (e.g.children.length > it.items.length + (parts ? 1 : 0)) e.g.lastChild.remove();
+        const held = this.syncChildren(e.g, it.items, seen, parts ? this.fusedIds(it, parts) : it.clip ? null : fused, parts ? it : null);
+        while (e.g.children.length > held) e.g.lastChild.remove();
         // A clipping mask: the top part's shape clips the rest and isn't drawn itself
         const mask = it.clip && it.items.length > 1 ? it.items[it.items.length - 1] : null;
         if (mask) this.els.get(mask.id).g.style.display = "none";
@@ -367,10 +374,13 @@ export const canvas = {
         this.renderVector(it, e);
       }
     });
+    return at;
   },
   // The merged outline of a group's lines, arrows and shapes (Fuse outlines), from the engine as
-  // the rest is, among the group's own objects
-  syncFused(parent, group, at, seen) {
+  // the rest is, among the group's own objects: its element, to go under the lowest of them. With
+  // pictures' borders in it, its line goes over the topmost of those pictures, an element of its own
+  // (e.over), put there as the pictures are (syncChildren)
+  syncFused(group, seen) {
     const drawing = this.fusedNow(group);
     seen.add(drawing.id);
     let e = this.els.get(drawing.id);
@@ -378,11 +388,17 @@ export const canvas = {
       e = { g: s("g", { class: "fused-outline" }), key: null };
       this.els.set(drawing.id, e);
     }
-    if (parent.children[at] !== e.g) parent.insertBefore(e.g, parent.children[at] || null);
+    const top = topPicture(group);
+    if (top) this.overs.set(top.id, e.over ||= s("g", { class: "fused-outline fused-over" }));
+    else if (e.over) { e.over.remove(); e.over = null; }
     this.renderVector(drawing, e);
+    return e.g;
   },
   // (their own drawings show until the merged one is there to take their place)
-  fusedIds(group, parts) { return new Set(this.els.get(fusedId(group))?.g.firstChild ? [...fusedAreas(group, parts), ...parts].map((p) => p.id) : []); },
+  fusedIds(group, parts) {
+    const e = this.els.get(fusedId(group));
+    return new Set(e?.g.firstChild || e?.over?.firstChild ? [...fusedAreas(group, parts), ...parts].map((p) => p.id) : []);
+  },
   fusedNow: (group) => fusedDrawing(group, (id) => findDeep(store.items(), id)),
   // Pictures are drawn here directly: the frame maps the cropped source box
   renderPicture(it, e) {
@@ -630,6 +646,7 @@ export const canvas = {
       // Only moved: shift what's drawn instead of asking the engine again
       const dx = origin[0] - e.origin[0], dy = origin[1] - e.origin[1];
       e.g.setAttribute("transform", dx || dy ? `translate(${dx} ${dy})` : "");
+      e.over?.setAttribute("transform", dx || dy ? `translate(${dx} ${dy})` : "");   // (a fused outline's line over its pictures)
       if (it.region?.at && e.regionSeed) {   // (an area found already, its lines back where they were then: carryFills)
         it.region = { ...it.region, seed: e.regionSeed };
         delete it.region.at;
@@ -727,6 +744,7 @@ export const canvas = {
     if (!e) return false;
     const [gk, origin] = key;
     e.g.innerHTML = r.svg;
+    if (e.over) { e.over.innerHTML = r.over || ""; e.over.removeAttribute("transform"); }   // (a fused outline's line over its pictures: syncFused)
     // (a bracket's label being typed in stays hidden when it's drawn again; its lines show)
     if (this.editing?.id === r.id && (it.type === "bracket" || it.tab)) for (const t of e.g.querySelectorAll("text")) t.style.visibility = "hidden";
     e.g.removeAttribute("transform");
@@ -745,7 +763,7 @@ export const canvas = {
     e.outline = r.outline ? { fill: r.outline.fill.map((d) => new Path2D(d)), line: r.outline.line.map((d) => new Path2D(d)),
       evenOdd: r.outline.even_odd, reach: r.outline.reach || 0 } : null;
     // (a merged outline just drawn takes the place of its objects' own drawings)
-    if (it.fused && r.svg) for (const c of it.items) this.els.get(c.id)?.g.classList.add("fused-part");
+    if (it.fused && (r.svg || r.over)) for (const c of it.items) this.els.get(c.id)?.g.classList.add(c.type === "picture" ? "fused-border" : "fused-part");
     const before = JSON.stringify(e.sites || null), letters = JSON.stringify(e.words || null);
     e.words = r.words || null;
     e.sites = r.sites || null;

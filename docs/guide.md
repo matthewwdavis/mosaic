@@ -414,7 +414,10 @@ warning that its text and curves are distorted. Its buttons:
   outline are drawn; the picture's own **Transparency** fades the picture, not its border.
   Tick **Fades with the picture** under Border to fade the border and its outline with it, all as
   one, so the picture doesn't show darker under the half of the border that lies over it (not on
-  a frame whose title tabs share its line, which goes round them too).
+  a frame whose title tabs share its line, which goes round them too, nor on a border that's part of
+  a fused outline).
+  A picture's border can [fuse](#fusing-outlines) with lines and shapes, so one line runs round the
+  photo and a box or arrow beside it.
   An equation has the same Border, and so has an older figure's zoom inset.
 
 ### Cropping a picture
@@ -960,12 +963,12 @@ To keep the shapes as they are and only draw them joined, fuse their outlines in
 
 ## Fusing outlines
 
-**Fuse outlines** draws lines, arrows and shapes as one: a single outline runs round them all, with
-no edges where they cross or touch. A box with arrows running into it becomes one silhouette.
+**Fuse outlines** draws lines, arrows, shapes and pictures' borders as one: a single outline runs round
+them all, with no edges where they cross or touch. A box with arrows running into it becomes one silhouette.
 
 ![Two arrows and a box, three times: overlapping, fused in the box's look, and fused with round joins and the arrows' own colours, selected, with Fuse outlines ticked and the Fuse panel open in the properties](images/fuse.png)
 
-- **Switch it on:** select the lines, arrows and shapes and tick **Fuse outlines** in the
+- **Switch it on:** select the lines, arrows, shapes and pictures with a border and tick **Fuse outlines** in the
   properties panel, above its tabs. They become a group (a group you have already gets the same
   switch). It's in the right-click menu and command search (⌘/) too. Ticking it opens the **Fuse**
   panel, below the open tab's settings, and scrolls to it: everything else here is set there.
@@ -985,6 +988,14 @@ no edges where they cross or touch. A box with arrows running into it becomes on
   they meet along the middle of the angle; and a line that ends on a thicker one stops at its edge. With
   round joins, the rounded corner has the line's colour.
 - **Shapes with no fill stay open.** Fuse an empty frame with a filled box and only the box is filled.
+- **A picture with a border** fuses as a shape with no fill would: its frame (or the shape it's cropped to)
+  with its border as its line, and the border's outline as its outline. One line runs round the photo and
+  what it's fused with, with no border line where they meet, and it goes over the photo, as the border did.
+  The picture itself stays where it is in the group, drawn as it is. Nothing is filled over the photo,
+  except where a filled shape or a line in front of it covers it anyway; a box behind it stays behind it.
+  Its border can give the outline its line through **Line from** (Automatic takes it when the picture is
+  the top shape with a line). Title tabs on the picture go with its border. A picture with no border is
+  drawn as it is, as before, and unticking Fuse outlines gives the picture its own border back.
 - **Lines stay solid when no shape has a fill.** An arrow fused with an empty box runs into the box's
   line. It takes that line's colour (unless lines keep their own), and keeps its own thickness, dashes and head. Its part inside the
   box goes. With a filled box, the arrow becomes part of its inside instead, filled and outlined like it.
@@ -1006,8 +1017,9 @@ no edges where they cross or touch. A box with arrows running into it becomes on
   (⌘⇧C, ⌘⇧V) do the same, and copying a group that isn't fused stops the fusing. The other group's lines
   keep their thickness, dashes and heads, and its Line from and Fill from go back to Automatic.
 - **Make permanent** replaces the group with ordinary objects that look exactly the same: one freeform
-  shape, or a few in a group if there's text, an outlined line, or more than one colour. Pictures and
-  other things that don't fuse stay as they were. Undo brings the live group back. It's in the
+  shape, or a few in a group if there's text, an outlined line, or more than one colour. A picture whose
+  border was fused loses its border, and the line that went over it is a freeform over it. Pictures with
+  no border and other things that don't fuse stay as they were. Undo brings the live group back. It's in the
   right-click menu and command search too.
 - **The objects stay separate.** The group goes where it covers least of what was between its
   objects: a frame behind some panels stays behind them. Double-click the group to move, resize or
@@ -1015,8 +1027,8 @@ no edges where they cross or touch. A box with arrows running into it becomes on
   outline follows as you drag. Text in the shapes stays on top. The group moves, resizes, turns and
   flips like any other, its outline and any gradient with it.
 - **What takes part:** lines and arrows with their heads and ends, shapes, and those in groups
-  inside the group. A dashed line joins as its dashes. Pictures, text boxes, scale bars,
-  brackets, symbols and clipping masks in the group are drawn as they are.
+  inside the group, and pictures' borders. A dashed line joins as its dashes. Pictures without a border, text
+  boxes, scale bars, brackets, symbols and clipping masks in the group are drawn as they are.
 
 Every export and copy has the same outline, with its curves. In PowerPoint it's one freeform shape; where
 outlined lines join an outlined frame it's a group of them: the fill, the outline and the line.

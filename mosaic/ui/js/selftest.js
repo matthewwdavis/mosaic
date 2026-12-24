@@ -9488,7 +9488,7 @@ export async function run(app, params) {
     if (params.get("only") === "freeform") { await freeformChecks(app); throw ONLY; }
     if (params.get("only") === "areagap") { await areaGapChecks(app); throw ONLY; }
     if (params.get("only") === "objectstyles") { await objectStyleChecks(app, out); throw ONLY; }
-    if (params.get("only") === "fuse") { await fuseChecks(app, { check, until, settle, drag, pointer, screenOf, out }); throw ONLY; }
+    if (params.get("only") === "fuse") { await fuseChecks(app, { check, until, settle, drag, pointer, screenOf, out, picture: given.find((f) => f.endsWith(".svg")) || given[0] }); throw ONLY; }
     if (params.get("only") === "tabs") { await tabChecks(app, { check, until, settle, drag, pointer, key, screenOf, picture: given.find((f) => f.endsWith(".svg")) || given[0], out, random: params.get("random") }); throw ONLY; }
     if (params.get("only") === "callout") { await calloutChecks(app, { check, until, settle, drag, pointer, key, screenOf, picture: given.find((f) => f.endsWith(".svg")) || given[0], out, random: params.get("random") }); throw ONLY; }
     if (params.get("only") === "groupnudge") { await groupNudgeChecks(app); throw ONLY; }
@@ -10831,7 +10831,7 @@ export async function run(app, params) {
     await part("freeform", freeformChecks, app);
     await part("areagap", areaGapChecks, app);
     await part("groupnudge", groupNudgeChecks, app);
-    await part("fuse", fuseChecks, app, { check, until, settle, drag, pointer, screenOf, out });
+    await part("fuse", fuseChecks, app, { check, until, settle, drag, pointer, screenOf, out, picture: given.find((f) => f.endsWith(".svg")) || given[0] });
     await part("callout", calloutChecks, app, { check, until, settle, drag, pointer, key, screenOf, picture: given.find((f) => f.endsWith(".svg")) || given[0], out, random: params.get("random") });
     await part("tabs", tabChecks, app, { check, until, settle, drag, pointer, key, screenOf, picture: given.find((f) => f.endsWith(".svg")) || given[0], out, random: params.get("random") });
     await part("copyname", copyNameChecks, app);

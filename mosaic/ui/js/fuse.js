@@ -1,14 +1,38 @@
 // Fused outlines (fuse.py): a group with `fuse` on is drawn as one merged outline of its lines,
-// arrows and shapes, which stay objects of their own to edit. Switching it off gives back their
-// overlapping look.
+// arrows and shapes, and its pictures' borders, which stay objects of their own to edit. Switching it
+// off gives back their overlapping look. A picture with a border fuses as a shape with no fill of its
+// own, its border its line (fuse.as_shape); the picture itself is drawn as it is, and the merged line
+// goes over the topmost such picture (the engine's "over" drawing: canvas.showDrawn).
 import { itemCorners, lineSamples, pointInPoly, shapeCatalog, tabBase } from "./util.js";
 
-// Whether an object's outline can fuse: a line, or a shape that draws something (not a text box,
-// nor an area fill, which takes its area from its lines). fuse.fusable's twin
+// Whether an object's outline can fuse: a line, a shape that draws something (not a text box, nor an
+// area fill, which takes its area from its lines), or a picture with a border. fuse.fusable's twin
 export function fusable(it) {
   if (it.hidden) return false;
   if (it.type === "line") return !!it.stroke && it.points?.length >= 2;
+  if (it.type === "picture") return !!it.frame && it.border?.width > 0;
   return it.type === "shape" && !it.textbox && it.geom !== "region" && !!it.frame && !!(it.fill || it.stroke);
+}
+// An object's line as it fuses: a picture's is its border (flat ends and sharp corners unless it says otherwise;
+// whether it fades with the picture stays the picture's), anything else's its stroke
+export function lineOf(it) {
+  if (it?.type !== "picture") return it?.stroke || null;
+  if (!(it.border?.width > 0)) return null;
+  const { fade, ...line } = it.border;   // eslint-disable-line no-unused-vars
+  return { cap: "flat", join: "miter", ...line };
+}
+// A picture with a border as the shape it fuses as, to show its look (fuse.as_shape)
+export const asShape = (it) => (it?.type === "picture" ? { id: it.id, type: "shape", geom: it.mask?.geom || "rect", frame: it.frame, rot: it.rot || 0,
+  fill: null, stroke: lineOf(it), ...(it.outline ? { outline: it.outline } : {}) } : it);
+// The lines that go round a picture and its title tabs (a frame with tabs' edge part, the picture its base): each has
+// the picture's border, and fuses as that would (fuse.picture_edges)
+export const pictureEdges = (items) => new Set(items.flatMap((it) => (it.type !== "group" ? []
+  : [...(tabBase(it)?.type === "picture" ? it.items.filter((k) => k.part === "edge").map((k) => k.id) : []), ...pictureEdges(it.items)])));
+// The topmost picture (or line round one and its tabs) whose border is in a group's fused outline: what's drawn over the
+// pictures goes just over it
+export function topPicture(g) {
+  const edges = pictureEdges(g.items);
+  return (fusedIn(g) || []).findLast((it) => it.type === "picture" || edges.has(it.id)) || null;
 }
 // The lines and shapes among objects that fuse, bottom to top, those in groups among them too (but
 // not in clipping masks). fuse.members' twin
@@ -41,6 +65,16 @@ export function fusedIn(g) {
   const parts = fuseMembers(inside(g));
   return parts.length > 1 ? parts : null;
 }
+// The fused group whose merged outline an object is drawn in, among `items` (the outermost); null for none
+export function fusedAround(items, id) {
+  for (const g of items) {
+    if (g.type !== "group" || g.hidden) continue;
+    if (fusedIn(g)?.some((x) => x.id === id)) return g;
+    const inner = g.clip ? null : fusedAround(g.items, id);
+    if (inner) return inner;
+  }
+  return null;
+}
 
 // Whose look the merged outline has: {edge (the object whose line goes round it), fill (the one whose
 // fill is in it, null for none), open (shapes with no fill stay open in it), solid (no shape has a
@@ -52,10 +86,12 @@ export const isLine = (it) => it.type === "line" || (!filled(it) && !!it.stroke 
   ? !(it.path?.subpaths || []).some((sp) => sp.stroke !== false && sp.cmds.some((c) => c[0] === "Z")) : !shapeCatalog.shapes[it.geom]?.closed));
 const outlined = (it) => !!it.outline && (it.outline.width ?? 1) > 0;
 // (a shape with nothing to see, a clear fill and no line, has no part in it)
-const shows = (it) => isLine(it) || filled(it) || (!!it.stroke && (it.stroke.opacity ?? 1) > 0) || outlined(it);
+const shows = (it) => isLine(it) || filled(it) || (!!lineOf(it) && (lineOf(it).opacity ?? 1) > 0) || outlined(it);
 // What an object can give the merged outline: a line to go round it (its own, or an outline), a fill
-export const givesLine = (it) => shows(it) && (!!it.stroke || outlined(it));
+export const givesLine = (it) => shows(it) && (!!lineOf(it) || outlined(it));
 export const givesFill = (it) => filled(it) && !isLine(it);
+// (a shape with no fill stays open in it; a picture is no empty shape, though it gives no fill)
+const empty = (it) => !filled(it) && it.type !== "picture";
 // The objects a group names to give the line and the fill (fuse_line, fuse_fill: ids), null for one
 // that isn't in it any more or has none to give: the choice goes back to Automatic
 export function fusePicks(g, parts) {
@@ -66,13 +102,13 @@ export function fuseLook(parts, g = null) {
   const now = autoLook(parts), { line, fill } = fusePicks(g, parts);
   if (!line && !fill) return now;
   const shapes = parts.filter((it) => !isLine(it) && shows(it)), in_ = fill || now.fill;
-  return { edge: line || now.edge, fill: in_, open: !!in_ && shapes.some((it) => !filled(it)), solid: !in_ && parts.some(isLine) };
+  return { edge: line || now.edge, fill: in_, open: !!in_ && shapes.some(empty), solid: !in_ && parts.some(isLine) };
 }
 function autoLook(parts) {
   const shapes = parts.filter((it) => !isLine(it) && shows(it)), line = parts.findLast((it) => isLine(it) && outlined(it));
   if (!shapes.length) return { edge: line || parts.findLast(isLine) || parts.at(-1), fill: null, open: false, solid: false };
   const fill = shapes.findLast(filled) || null;
-  return { edge: shapes.findLast((it) => it.stroke || outlined(it)) || line || null, fill, open: !!fill && shapes.some((it) => !filled(it)),
+  return { edge: shapes.findLast((it) => lineOf(it) || outlined(it)) || line || null, fill, open: !!fill && shapes.some(empty),
     solid: !fill && parts.some(isLine) };
 }
 
@@ -140,8 +176,8 @@ function spread(it) {
   return out;
 }
 
-export const FUSE_TIP = "Draws lines, arrows and shapes as one, with a single outline round them all, in the fill and line of the "
-  + "top shape. They stay separate objects; switched off, they overlap again. Objects not in a group yet are grouped";
+export const FUSE_TIP = "Draws lines, arrows, shapes and pictures' borders as one, with a single outline round them all, in the fill and line "
+  + "of the top shape. They stay separate objects; switched off, they overlap again. Objects not in a group yet are grouped";
 
 // The corners where fused objects meet, rounded: the group's fuse_round, a radius in points (absent:
 // sharp, as they start). Ticked first, it's ROUND_START; after that the last radius used
@@ -164,7 +200,7 @@ export const PERMANENT_TIP = "Replaces the group with ordinary objects that look
 export const fusedId = (g) => `fused-${g.id}`;
 // What each key of an object changes in the merged outline (fuse._LOOK): its name, text and links don't
 const LOOK = ["type", "geom", "adj", "rounding", "round_joins", "path", "frame", "rot", "flip_h", "flip_v", "points", "curve", "stroke", "fill",
-  "fill_reach", "outline", "arrow_start", "arrow_end"];
+  "fill_reach", "outline", "arrow_start", "arrow_end", "border", "mask"];
 // The merged outline as an object for the engine to draw (canvas.syncChildren): the group with only
 // what fuses in it, without text, and the area fills beside them. `fused` marks it as a drawing, not
 // an object of the page; `around`: the lines and shapes round those area fills outside the group
@@ -173,11 +209,12 @@ export function fusedDrawing(g, find, parts = fusedIn(g)) {
   if (!parts) return null;
   const areas = fusedAreas(g, parts), ids = new Set(parts.map((p) => p.id));
   const around = [...new Set(areas.flatMap((a) => a.region.items))].filter((id) => !ids.has(id)).map(find).filter(Boolean);
-  const { line, fill } = fusePicks(g, parts);
+  const { line, fill } = fusePicks(g, parts), edges = pictureEdges(g.items);
   return { id: fusedId(g), type: "group", fuse: true, ...(roundOf(g) ? { fuse_round: g.fuse_round } : {}),
     ...(line ? { fuse_line: line.id } : {}), ...(fill ? { fuse_fill: fill.id } : {}), ...(g.fuse_colors ? { fuse_colors: true } : {}),
     fused: true, group: g.id,
-    items: [...areas, ...parts.map((p) => ({ id: p.id, ...Object.fromEntries(LOOK.filter((k) => p[k] != null).map((k) => [k, p[k]])) }))],
+    items: [...areas, ...parts.map((p) => ({ id: p.id, ...Object.fromEntries(LOOK.filter((k) => p[k] != null).map((k) => [k, p[k]])),
+      ...(edges.has(p.id) ? { picture_edge: true } : {}) }))],
     ...(around.length ? { around } : {}) };
 }
 // A drawing as it is relative to its first line or shape, so moved as a whole it isn't drawn again:

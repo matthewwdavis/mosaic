@@ -8,7 +8,7 @@ import { apply, clone, frameMatrix, itemBBox, parseHex } from "./util.js";
 import * as tg from "./tabgeom.js";
 import { leaves, removeAll } from "./calloutadopt.js";
 import { endOf, hasWords, isCallout, isLeader, listed, radiusOf, round, targetEnd } from "./callout.js";
-import { fuseLook, fusedIn } from "./fuse.js";
+import { fuseLook, fusedIn, lineOf } from "./fuse.js";
 import { alike, canTab, dress, endFor, followTabs, isTabbed, rowKey, tabsOf, wrap } from "./tabs.js";
 
 const TALL = 40, OFF = 2.5, INSIDE = 4;   // a tab's box is no deeper than this, nor further off its frame's edge outside, or inside (pt)
@@ -117,8 +117,13 @@ function takeIn(items, f, sizeOf, neat) {
       g = whole;
       corner = g.fuse_round || 0;
       const { edge, fill } = fuseLook(fusedIn(g), g);
-      Object.assign(frame, { stroke: clone(edge?.stroke ?? null), fill: clone(fill?.fill ?? null), part: "base" });
-      if (edge?.outline) frame.outline = clone(edge.outline); else delete frame.outline;
+      if (frame.type !== "picture") Object.assign(frame, { stroke: clone(edge?.stroke ?? null), fill: clone(fill?.fill ?? null), part: "base" });
+      else {   // (a picture's border takes the fused line, its fade kept; it has no fill)
+        const line = edge === frame ? null : lineOf(edge);
+        if (line) frame.border = { ...line, ...(frame.border?.fade ? { fade: true } : {}) };
+        frame.part = "base";
+      }
+      if (edge?.outline) frame.outline = clone(edge.outline); else if (edge !== frame) delete frame.outline;
       for (const k of ["fuse", "fuse_round", "fuse_colors", "fuse_line", "fuse_fill"]) delete g[k];
       Object.assign(g, { tabs: {}, items: [frame], name: g.name || frame.name || "Frame with title tabs" });
     } else g = wrap(listOf(items, frame), frame);

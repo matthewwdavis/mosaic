@@ -73,7 +73,9 @@ Every item has an `id` and a `type`:
             own sides ([0, 0] its top left before it was turned; absent, the middle). fuse
             true: its lines, arrows and shapes (those of groups in it too) are drawn as one, their
             outlines merged, with the top shape's line and the top filled one's fill (fuse.py);
-            they stay as they are here, and without it they overlap as ever.
+            they stay as they are here, and without it they overlap as ever. A picture with a
+            border fuses as a shape with no fill, its border its line: the picture is drawn in its
+            place without it, the merged line over the topmost such picture (fuse.as_shape).
             fuse_round: the radius (points) of the corners where they meet; absent, sharp.
             fuse_line, fuse_fill: the ids of the objects in it whose line and fill it has instead
             (ignored for one that isn't there or has none). fuse_colors true: its lines keep

@@ -954,6 +954,40 @@ pre-export check says so.
   In the editor (fuse.js) the merged outline is a drawing of its own among the group's objects, from the
   engine, moved with the group without being drawn again; the objects' own drawings are hidden but
   for text, and still take the clicks inside the group.
+  *Pictures' borders (2026-12-24, asked for as "fuse outlines with photo border"):* a picture with a border is a
+  member (`fuse.fusable`), fused as `fuse.as_shape` makes it: an unfilled shape of its frame or crop shape, turned and
+  flipped, with the border as its line (flat ends and sharp corners unless the border says otherwise, `fade` left out)
+  and the border's outline as its outline, the twin `resolve.picture_border` already draws. A picture with no border
+  stays out, drawn exactly as before (`tests/data/fuse_pictures_golden.json`, made from main before the change). The
+  picture keeps its place in the stack and is drawn without border or outline. The fused drawing splits in two: what's
+  filled stays where the lowest member was (id `<group>`), and the line, its outline and any fill over a picture go in
+  `<group>-over`, just over the topmost bordered picture (inside its own subgroup if it's nested), as the borders
+  were over their pictures. The fill follows the stack (`fuse._on_pictures`): it's never painted over what showed of a
+  photo, except where a filled shape or line in front of that photo covered it anyway, all of that object then going
+  over (an opaque fill runs on under it too, so no seam shows; a see-through one is cut so it isn't doubled). The
+  rejected ways: moving the pictures down under the fill (breaks "the picture stays in its place"), clipping holes in
+  the photos (doubles edges with transparency and PowerPoint can't keep it), or the whole drawing over the top picture
+  (it would cover the texts and pictures between). A picture counts as an area with no fill of its own: not an "empty"
+  shape (the panel's "Shapes with no fill stay open" leaves it out), and a filled shape's Round joins corner next to a
+  picture is filled (`_with_corners`), since the photo has nothing to fill it with. The outline round the line
+  (`_under`, `_banded` with `pics`) keeps off what's filled where no photo shows, and goes round the line over the
+  photos and round what's filled over one. Keep each line's colour works as with shapes: only lines keep theirs, so
+  the border takes the edge's colour unless it is the edge (Automatic, or Line from). Line from lists the picture,
+  shown by its border. A frame with title tabs whose base is a picture already had its line on its `edge` shape round
+  frame and tabs; that edge now fuses as the picture's border would (`fuse.picture_edges`, the editor's drawing marks
+  it `picture_edge`), so it's consistent with a bordered picture and the line goes over the photo. A shape frame's
+  tabs in a fused group stand apart as closed shapes; the picture frame keeps its edge, as the tabs reaching into
+  the frame to hide their seam would otherwise be filled over the photo. `border.fade` doesn't apply in a fuse (the
+  line is all the members'): the tick gives way to a note, as on a frame whose line goes round its tabs, and the
+  picture fades alone. *Make permanent:* the pieces as drawn, so the picture loses border and outline and keeps its
+  id, the `-over` freeform over it. *Editor:* the drawing (`fusedDrawing`, LOOK keys now with `border`, `mask`) leaves
+  the pictures out (`parts` with `fused`), `Resolver` gives the over part apart (`Resolved.fused_over`) and
+  `Api.resolve` returns it as `over`, with the outline and connection points of both; `canvas.syncFused` keeps it in
+  an element of its own (`e.over`) that `syncChildren` puts just after the top picture's element and `renderVector`
+  moves with the drawing. A picture in it gets `fused-border`, hiding only its `.picture-border`. PowerPoint and
+  copy-out get the pieces as freeforms with the picture, unbordered and so no longer an exact picture of itself,
+  between them, as on the page. Existing fused groups with a bordered picture in them now draw it joined; that was
+  the request.
 - **Callouts (2026-12-22, the author's choices):** lines from a detail to a frame round the panels that show it. A
   callout is a group with a `callout` key: the key holds where it goes, its objects how it looks (model.py). After every
   change `followCallouts` (callout.js, from `canvas.followLinks`) draws the objects again from the key and from where what

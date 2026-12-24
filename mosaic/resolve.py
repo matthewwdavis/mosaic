@@ -76,6 +76,7 @@ class Resolved:
     words: list | None = None                   # a shape's letters: how far in from its frame's left, top, right and bottom they start
     text_off: list | None = None                # a shape's words: how far (right, down, as they read) from where the line box would put them
     fused: dict | None = None                   # a fused group's merged shape, as drawn (fuse.py)
+    fused_over: dict | None = None              # and what of it goes over its bordered pictures (fuse.parts' "-over")
 
 
 def union_bbox(boxes):
@@ -449,6 +450,14 @@ def picture_border(item: dict, local: bool = False) -> list:
     return fade_together(with_outline([line], item.get("outline"), [(edge, False)]))
 
 
+def _flat_items(items: list):
+    """Every object, those in groups too."""
+    for it in items:
+        yield it
+        if it.get("type") == "group":
+            yield from _flat_items(it.get("items", []))
+
+
 def flat_prims(prims: list, m: Matrix | None = None, _paths: dict | None = None):
     """Every primitive, those inside groups (outlines, clipped pictures, symbols' copies) included,
     those in a group with a matrix as they are on the page."""
@@ -805,6 +814,10 @@ class Resolver:
                 from .fuse import parts
                 was, shown = shown, parts(item, shown, self.context)
                 r.fused = next((c for c in shown if c.get("id") == item.get("id")), None) if shown is not was else None
+                over = f"{item.get('id')}-over"
+                r.fused_over = next((c for c in _flat_items(shown) if c.get("id") == over), None) if shown is not was else None
+                if r.fused_over is not None and item.get("fused"):   # (the editor's drawing: it's drawn apart, over the pictures, api.resolve)
+                    shown = [c for c in shown if c is not r.fused_over]
             for child in shown:
                 if child.get("hidden"):
                     continue

@@ -2315,12 +2315,12 @@ const app = {
     }, { select: [g.id] });
     announce(fuse ? `${asked} objects grouped${areas.length ? ", with the area fill between them" : ""}, their outlines fused` : `Grouped ${g.items.length} objects`);
   },
-  // Fuse outlines (fuse.js): the lines, arrows and shapes selected drawn as one merged outline, or
+  // Fuse outlines (fuse.js): the lines, arrows, shapes and pictures' borders selected drawn as one merged outline, or
   // overlapping again. The switch is the group's; objects not in one yet are grouped
   fuseNow() { return fuseSwitch(store.selected(), store.scope.map((id) => findDeep(store.page().items, id)).filter(Boolean)); },
   fuseOutlines(on = null) {
     const now = this.fuseNow();
-    if (!now) return announce("Select two or more lines, arrows or shapes, or a group of them, to fuse their outlines");
+    if (!now) return announce("Select two or more lines, arrows, shapes or pictures with a border, or a group of them, to fuse their outlines");
     const fuse = on ?? !now.on;
     if (fuse === now.on && !now.mixed) return;
     if (fuse && now.loose) return this.group(true);
@@ -3553,7 +3553,7 @@ app.commands = {
   ...Object.fromEntries(SAME.map(([what, name]) => [sameCommand(what), cmd(`Select same ${name.toLowerCase()}`, () => app.selectSame(what))])),
   group: cmd("Group", () => app.group(), `${M}G`, key("g"), "Group"),
   ungroup: cmd("Ungroup", () => app.ungroup(), `${M}${S}G`, key("g", { shift: true }), "Ungroup"),
-  fuseOutlines: cmd("Fuse outlines: draw the selected lines, arrows and shapes as one merged outline, or overlapping again",
+  fuseOutlines: cmd("Fuse outlines: draw the selected lines, arrows, shapes and pictures' borders as one merged outline, or overlapping again",
     () => app.fuseOutlines(), null, null, "Fuse"),
   fusePermanent: cmd("Make fused outlines permanent: ordinary objects that look the same, in place of the fused group",
     () => app.fusePermanent(), null, null, "Make permanent"),

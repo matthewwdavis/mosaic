@@ -192,6 +192,65 @@ export async function fuseChecks(app, h) {
   await calloutChecks(app, h);
   await panelChecks(app, h);
   await roundShapeChecks(app, h);
+  await pictureChecks(app, h);
+}
+
+// A picture's border fuses as a shape's line: one line round the photo and a box, over the photo, the picture drawn as
+// it is without its border; switched off, its border is back as it was
+async function pictureChecks(app, h) {
+  const { until, settle, picture } = h;
+  const check = (ok, name, detail = "") => h.check(ok, name, String(detail).replace(/"/g, "'"));
+  const J = JSON.stringify, it = (id) => findDeep(store.items(), id);
+  if (!picture) return check(false, "a picture is given for the fused border checks");
+  store.setDoc(await rpc("new_document"));
+  canvas.fit();
+  await app.placeFiles([picture], [60, 60], false);
+  await settle();
+  const pid = store.items().find((x) => x.type === "picture")?.id;
+  if (!pid) return check(false, "a picture is placed for the fused border checks");
+  store.update("Border", (doc) => Object.assign(findDeep(doc.pages[store.pageIndex].items, pid), { border: { color: "#000000", width: 2 }, frame: [60, 60, 120, 80] }));
+  store.update("Objects", (doc) => doc.pages[store.pageIndex].items.push(rect("fpicB", 100, 40, 40, 30)), { select: [pid, "fpicB"] });
+  await settle();
+  const box = () => { inspector.render(); return document.querySelector("#inspector .fuse-strip input[type=checkbox]"); };
+  const drawing = () => canvas.els.get(fusedId(store.selected()[0] || { id: "" }));
+  const pic = () => canvas.els.get(pid).g, hidden = (el) => !el || getComputedStyle(el).display === "none";
+  // 1. A picture with a border and a box can fuse: the switch is there, its callout says pictures' borders fuse
+  const sw = box(), tip = sw && tipOf(sw.closest(".field"));
+  check(sw && !sw.checked && /pictures’ borders|pictures' borders/.test(tip?.desc || ""), "a bordered picture and a box have the Fuse outlines switch, its callout naming pictures' borders", J(tip));
+  check(!(await (async () => { store.update("No border", (doc) => { delete findDeep(doc.pages[store.pageIndex].items, pid).border; }); await settle();
+    const none = box(); store.undo(); await settle(); return none; })()), "a picture with no border and one box have nothing to fuse");
+  store.select([pid, "fpicB"]);
+  box().click();
+  await until(() => drawing()?.over?.firstChild);
+  await settle();
+  const g = store.selected()[0], over = drawing()?.over;
+  check(g?.fuse && g.items.map((x) => x.id).join() === `${pid},fpicB`, "ticked, the picture and the box are a fused group", J(g?.items?.map((x) => x.id)));
+  // 2. The picture is drawn as it is, without its border; the line round them both goes just over it, the box's fill under it
+  check(pic().classList.contains("fused-border") && hidden(pic().querySelector(".picture-border")) && !hidden(pic().querySelector("image")),
+    "the picture shows, its own border hidden", pic().outerHTML.slice(0, 200));
+  check(pic().nextElementSibling === over && over.querySelector("path[style*='stroke:#000000']") && drawing().g.querySelector("path[style*='fill:#ffd700']")
+    && drawing().g.compareDocumentPosition(pic()) & Node.DOCUMENT_POSITION_FOLLOWING, "the line round them goes over the picture, the box's fill under it",
+  `${over?.outerHTML.slice(0, 200)} ${drawing()?.g.outerHTML.slice(0, 200)}`);
+  const res = (await rpc("resolve", {}, [canvas.fusedNow(g)], [], []))[0];
+  const ds = [...over.querySelectorAll("path")].map((p) => p.getAttribute("d"));
+  check(ds.length && ds.every((d) => res.over?.includes(d)) && !res.svg.includes("<image"), "it's the line the engine draws over the pictures", res.over?.slice(0, 200));
+  check(hidden(canvas.els.get("fpicB").g.querySelector("path")), "the box's own drawing is hidden");
+  check(inspector.borderFade({ ...it(pid), opacity: 0.5 }).some((e) => /fused outline/.test(e.textContent)), "Fades with the picture gives way to a note: the border is the fused line's");
+  // 3. Moved, the line goes with it; switched off, the picture's border is back and nothing is drawn over it
+  store.update("Move", (doc) => { const x = findDeep(doc.pages[store.pageIndex].items, g.id); for (const k of x.items) k.frame[0] += 10; });
+  await settle();
+  check(/translate\(10 0\)/.test(over.getAttribute("transform") || "") || !over.getAttribute("transform"), "moved, the line over the picture goes with it", over.getAttribute("transform"));
+  store.undo();
+  await settle();
+  store.select([g.id]);
+  app.fuseOutlines(false);
+  await until(() => !pic().classList.contains("fused-border"));
+  await settle();
+  check(!over.isConnected && !hidden(pic().querySelector(".picture-border")) && pic().querySelector(".picture-border path, .picture-border rect"),
+    "switched off, the picture's border is back and nothing is drawn over it", pic().outerHTML.slice(0, 300));
+  store.undo();
+  await until(() => drawing()?.over?.firstChild);
+  check(drawing().over.isConnected && pic().nextElementSibling === drawing().over, "undone, fused again, the line over the picture");
 }
 
 // The Fuse panel, under whichever tab is open: ticking Fuse outlines opens it and goes to it; whose
