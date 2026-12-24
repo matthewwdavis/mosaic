@@ -240,6 +240,24 @@ def europepmc_record(r: dict, by: str = "doi") -> dict:
             "nlm_status": ("Completed" if r.get("dateOfCompletion") else "") if str(r.get("source") or "") == "MED" else str(r.get("source") or "")}
 
 
+_INLINE = ("i", "b", "u", "sup", "sub")
+
+
+def _inline_markup(el) -> str:
+    """An element's text with its inline markup kept as tags (<i>, <b>, <u>, <sup>, <sub>; any other
+    element's text kept, its tags not; text escaped): PubMed's ArticleTitle as the index sets it (rules 11,
+    L2). Its plain text is what "title" holds (itertext): every comparison reads that, never this."""
+    if el is None:
+        return ""
+    out = [html.escape(el.text or "", quote=False)]
+    for child in el:
+        inner = _inline_markup(child)
+        tag = str(child.tag or "").lower()
+        out.append(f"<{tag}>{inner}</{tag}>" if tag in _INLINE else inner)
+        out.append(html.escape(child.tail or "", quote=False))
+    return "".join(out)
+
+
 def pubmed_records(xml_text: str) -> list[dict]:
     """PubMed's efetch XML as the second index's records."""
     try:
@@ -273,6 +291,9 @@ def pubmed_records(xml_text: str) -> list[dict]:
         page = a.findtext("Pagination/MedlinePgn") or a.findtext("Pagination/StartPage") or ""
         mc = art.find("MedlineCitation")
         out.append({"doi": idmod.norm_doi(doi), "title": "".join(a.find("ArticleTitle").itertext()) if a.find("ArticleTitle") is not None else "",
+                    # (its inline markup kept apart, shown only: the italics a title has (rules 11, L2); "title" stays
+                    # the plain text every comparison reads)
+                    "title_markup": _inline_markup(a.find("ArticleTitle")),
                     "authors": authors, "authors_complete": (al.get("CompleteYN", "Y") if al is not None else "Y") != "N",
                     "journal": a.findtext("Journal/Title") or "", "journal_abbr": [x for x in (a.findtext("Journal/ISOAbbreviation"),) if x],
                     "issn": issn, "year": year, "year_online": _year(ad.findtext("Year")) if ad is not None else None,

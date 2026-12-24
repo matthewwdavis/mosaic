@@ -160,6 +160,8 @@ def merge_ref(base: dict | None, ours: dict | None, theirs: dict | None, *, keep
         out["deleted"] = _pick("deleted", b_del, o_del, t_del, ours_later, d_conf, loser_time)
         if out["deleted"] is _MISSING:
             out["deleted"] = None
+    if keep_found:
+        conflicts = _keep_held(out, ours, theirs, conflicts)
     # A key both sides changed: the winner's, the other an alias
     for c in conflicts:
         if c["field"] == "key" and c["value"] and c["value"] not in out.get("aliases", []) and c["value"] != out.get("key"):
@@ -174,6 +176,24 @@ def merge_ref(base: dict | None, ours: dict | None, theirs: dict | None, *, keep
     if keep_found:
         _keep_found(out, ours, theirs)
     return out, conflicts
+
+
+def _keep_held(out: dict, ours: dict, theirs: dict, conflicts: list) -> list:
+    """Holds found from evidence (evidencehold) after a sync's merge whose two sides both changed them: every
+    hold either side carries (a hold only blocks: one device's audit never drops the other's), and no
+    conflict to show for it. One side's change alone (a hold found, or cleared by a fresh audit with usable
+    evidence) is the merge's as any field's."""
+    from . import evidencehold
+    field = "csl." + evidencehold.KEY
+    if not any(c.get("field") == field for c in conflicts):
+        return conflicts
+    csl = out.get("csl") if isinstance(out.get("csl"), dict) else None
+    if csl is not None:
+        rec = evidencehold.record_of(evidencehold.union(evidencehold.holds(ours), evidencehold.holds(theirs)))
+        csl.pop(evidencehold.KEY, None)
+        if rec is not None:
+            csl[evidencehold.KEY] = rec
+    return [c for c in conflicts if c.get("field") != field]
 
 
 def _keep_found(out: dict, ours: dict, theirs: dict) -> None:

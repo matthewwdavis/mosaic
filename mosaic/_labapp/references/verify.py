@@ -82,6 +82,9 @@ status()), "can_mark", "can_approve"}. Each finding:
     {"id": "year-online-not-print", "field": "issued", "severity": "error" | "warning" | "notice",
      "kind": "rule" | "registry", "message": English with {placeholders} (the translation key),
      "values": {...}, "stored"?, "registry"?, "registry_may_be_wrong": bool, "safe": bool,
+     "evidence_supports"?: True (rules 11: the reference's PDF or page prints the record's value where
+     the registry's differs: the row is the person's own tick; never read as registry_may_be_wrong, which
+     takes a reason for caution away elsewhere: review M1 of 23 Dec 2026),
      "change"?: {field: proposed value (None: take it out)}, "detail"?: [English words],
      "proposal_from"?: "registry" | "list" | "nlm" (short names: where the proposal came from; "nlm"
      is the journal list's form, offered as a suggestion only),
@@ -203,9 +206,11 @@ import urllib.parse
 
 from . import format as fmt
 from . import doifound
+from . import evidencehold
 from . import ids as idmod
 from . import journalabbr
 from . import lookup
+from . import pdfevidence
 from . import preprintrule as rule
 from . import secondindex
 from ..i18n import N_
@@ -227,7 +232,14 @@ from ..i18n import N_
 # 10: the final re-check (23 Dec 2026): an index author list cut short never confirms the authors and
 # disagrees with a record holding no more names than it shows (M-A); a preprint's own PubMed/PMC record
 # (M-B) and a PubMed citation NLM hasn't reviewed ("as supplied by the publisher") are no second index.
-RULES = 10
+# 11: more sources of evidence (23 Dec 2026, L1-L2): a reference's PDF or the publisher's page that prints a
+# detail otherwise holds the mark (pdf-differs, page-differs, pdf-title-case; evidence never confirms), and a
+# hold found so travels with the reference (evidencehold); a retraction or expression of concern known from
+# Retraction Watch holds it like the registry's; a lone page the registry writes as a range ("305-305") is
+# never proposed doubled and holds until a person keeps the record's; rows that only take out a preprint's
+# number or change the form of a name's initials are the person's own tick, one that only swaps an
+# invisible character never starts ticked; a row the evidence contradicts is the person's own tick.
+RULES = 11
 MARK_FORMAT = 4               # (1: marks made before every printed detail had to be confirmed; 2: before the registry and a second
                               # index both had to confirm a detail for the mark's "registry" fields (audit rules 8); 3: before that
                               # second index had to be independent of the registry (a copy of its deposit, AGRICOLA's or a preprint
@@ -347,7 +359,7 @@ MESSAGES = {
     "identifier-differs": ("notice", N_("The {label} {stored} isn't the registry's ({registry})")),
     "identifiers-unconfirmed": ("notice", N_("The registry doesn't confirm {n, plural, one {# identifier or address} other {# identifiers or addresses}}: worth a look, they don't hold the mark back")),
     # (review of 23 Dec 2026: a form-only difference is shown, never hidden by a mark; it doesn't hold the mark back (an owner's decision to come))
-    "form-only": ("notice", N_("Written in another form than the registry's (“{stored}”, the registry “{registry}”): the same words and numbers; it prints as the record holds it")),
+    "form-only": ("notice", N_("Written in another form than the registry's (“{stored}”, the registry “{registry}”): the same words and numbers; the record's form is the one printed, its markup as formatting")),
     "author-particle": ("warning", N_("Author {n}: “{stored}”; the registry has “{registry}” (a particle lost or moved)")),
     "journal-differs": ("error", N_("The journal is “{stored}”; the registry says “{registry}”")),
     "journal-abbreviated": ("warning", N_("The journal's full name holds an abbreviation (“{stored}”); the registry's name is “{registry}”")),
@@ -369,6 +381,20 @@ MESSAGES = {
     "index-differs": ("error", N_("The two indexes disagree on the {label}: the registry gives {registry}, {index_name} gives {index}")),
     "index-correction": ("warning", N_("{index_name} lists a later notice about this item ({kind}: {reference}): check whether it changes what the reference prints")),
     "preprint-versions-differ": ("warning", N_("The preprint's versions differ in their {what} (version {first}, version {last}): check which version the reference cites")),
+    # (rules 11: more sources of evidence. Evidence only disagrees, never confirms: a PDF of the record's own
+    # paper and version, a publisher's page of its own DOI)
+    "pdf-differs": ("error", N_("The attached PDF prints the {label} otherwise: “{source}”; the record has “{stored}”, the registry “{registry}”")),
+    "page-differs": ("error", N_("The publisher's page gives the {label} otherwise: “{source}”; the record has “{stored}”, the registry “{registry}”")),
+    "pdf-title-case": ("error", N_("The attached PDF's title has capitals the record's lacks: {words}")),
+    "pdf-other-paper": ("notice", N_("The attached PDF may be another paper: it wasn't compared with the record")),
+    "pdf-other-version": ("notice", N_("The attached PDF is another version than the record's: it wasn't compared with the record")),
+    "page-other-paper": ("notice", N_("The publisher's page found for this reference is another work's: it wasn't compared with the record")),
+    "evidence-hold-unreadable": ("error", N_("A hold another check of this reference left can't be read: check the reference against its source, then set this aside")),
+    "retracted-watch": ("error", N_("Retraction Watch lists this paper as retracted ({date}): {notice}")),
+    "concern-watch": ("warning", N_("Retraction Watch lists an expression of concern about this paper ({date}): {notice}")),
+    "pages-registry-doubled": ("notice", N_("The registry writes the one page “{stored}” as a range, “{registry}”: the record's page is kept until a person checks it")),
+    # (rules 11, L2: italics from the indexes' own markup: a note and a row only the person ticks)
+    "title-italics-index": ("notice", N_("{sources} set words of the title in italics that the record doesn't: {words}")),
 }
 
 # Words a finding may list in "detail" (translated one by one)
@@ -393,7 +419,16 @@ SIGNS = {"zenodo": N_("a Zenodo DOI, address or publisher"), "cran": N_("a CRAN 
          "form-dash": N_("a dash"), "form-quotes": N_("quotation marks"), "form-case": N_("capitals"), "form-end": N_("a full stop at the end"),
          "form-initials": N_("the initials' full stops or spaces"), "form-range": N_("a page range written short"),
          "form-locator": N_("the article number in the page slot"), "form-markup": N_("italics or other markup"),
-         "form-spaces": N_("spaces"), "form-characters": N_("a character's form")}
+         "form-spaces": N_("spaces"), "form-characters": N_("a character's form"),
+         # (the version an attached PDF is: pdf-other-version's detail; rules 11)
+         "version-preprint": N_("a preprint"), "version-manuscript": N_("an accepted manuscript"),
+         "version-published": N_("the published paper"),
+         # (a hold found earlier by a check of the PDF or the page and carried with the reference)
+         "carried": N_("found by an earlier check of the PDF or the page, which this check didn't have"),
+         # (a registry title with a formula given as TeX and as MathML: compared as given, proposed once; rules 11)
+         "formula-twice": N_("the registry gives a formula twice, as TeX and as its characters: the proposal has it once"),
+         # (title-italics-index: sources that set a span otherwise)
+         "italics-conflict": N_("the sources set some of these otherwise: those aren't proposed")}
 
 # The registry's status in a report (report["registry"]["status"], its label "label"): "agreed" only
 # when no value the registry gives differs and none was set aside; a difference a person kept is
@@ -414,7 +449,10 @@ REGISTRY_ASKED = ("agreed", "agreed-noted", "differs", "differs-kept")   # (the 
 # prints in a reference: the coordinator's decision of 21 Dec 2026) and "form-only" (a detail the
 # registry confirms, written in another form: shown, never holding the mark back until the owner
 # decides whether forms should: review of 23 Dec 2026)
-_NOT_A_DIFFERENCE = ("identifiers-unconfirmed", "abstract-differs", "form-only")
+# Rules 11: the evidence notes (a PDF or page of another paper or version: shown, never holding) and the
+# italics the indexes' markup shows (a row the person ticks; it must not stop marking on arrival)
+_NOT_A_DIFFERENCE = ("identifiers-unconfirmed", "abstract-differs", "form-only", "pdf-other-paper", "pdf-other-version",
+                     "page-other-paper", "title-italics-index")
 
 # Findings that hold the mark back even when set aside: the record (or the check) has to be put right
 NEVER_SETTLED = ("audit-failed", "name-unreadable", "compare-failed", "doi-found-unconfirmed", "doi-other-work")
@@ -712,6 +750,16 @@ def _pages(v) -> tuple[str, str]:
     return a, b
 
 
+def _doubled_page(v) -> str:
+    """The one page a range whose two ends are the same page writes ("305-305", "e12-e12": "305", "e12"),
+    else "" (rules 11: no repair ever writes a lone page as a range)."""
+    s = str(v or "").strip()
+    a, b = _pages(s)
+    if a and b and a == b:
+        return re.split(f"\\s*[-{_DASHES}]\\s*", s, maxsplit=1)[0].strip()
+    return ""
+
+
 def _wordlist():
     from .. import spelling
     try:
@@ -832,6 +880,7 @@ MARK_STATUS = {"verified": N_("Verified"),
                "changed": N_("Verified, but its details have changed since: audit it again"),
                "earlier-rules": N_("Verified under earlier rules: audit it again"),
                "doi-unconfirmed": N_("Marked verified, but its DOI was found by an app and nobody has confirmed it: not verified until a person confirms the DOI"),
+               "evidence-held": N_("Marked verified, but a check of its PDF or the publisher's page found a detail printed otherwise: not verified until that is settled"),
                "unverified": N_("Not verified")}
 
 
@@ -860,13 +909,16 @@ def _earlier_rules(mark: dict) -> bool:
 def status(record: dict) -> str:
     """"verified", "changed" (verified, but its details have changed since), "earlier-rules" (verified
     under earlier rules: no longer counts), "doi-unconfirmed" (marked, but its DOI was found by an app
-    and no person has confirmed it: doifound) or "unverified" (MARK_STATUS). Only "verified" is
-    verified."""
+    and no person has confirmed it: doifound), "evidence-held" (marked, but it carries a hold a check of
+    its PDF or page found and nobody set aside: evidencehold, rules 11) or "unverified" (MARK_STATUS).
+    Only "verified" is verified."""
     mark = state_of(record)["mark"]
     if not mark:
         return "unverified"
     if doifound.unconfirmed(record):
         return "doi-unconfirmed"
+    if _open_holds(record):
+        return "evidence-held"
     if _earlier_rules(mark):
         return "earlier-rules"
     if mark.get("v") != MARK_FORMAT:
@@ -2199,7 +2251,10 @@ def rules(csl: dict, known_italic: set | None = None, today: _dt.date | None = N
         if a.isdigit() and b.isdigit() and int(b) < int(a):
             why.append("backwards")
         if preprint and server:
-            out.append(_finding("pages-server-number", "page", stored=page, change={"page": None}, safe=True))
+            # (taking the preprint's number out of the pages is a house style's choice, not a fact (N5, end-to-end
+            # test of 23 Dec 2026: pre-ticked rows took it out of records that keep it): the person's own tick,
+            # tick_why "house-style"; rules 11)
+            out.append(_finding("pages-server-number", "page", stored=page, change={"page": None}))
         if why:
             out.append(_finding("pages-odd", "page", values={"page": page}, stored=page, detail=[SIGNS[w] for w in why],
                                 change={"page": re.sub(r"\s+", "", page)} if why == ["spaces"] else None))
@@ -2808,15 +2863,64 @@ def _title_cased(plain: str) -> bool:
     return sum(w[0].isupper() for w in sig) / len(sig) >= 0.7
 
 
-def _registry_title(reg: dict) -> str:
-    """The registry's title as CSL keeps rich text: <i>, <sub>, <sup> kept; other markup out."""
+# A registry's tags (JATS, HTML) for subscripts, superscripts and small capitals, as the record keeps them
+# (rules 11: the same form as prose's refprep.rich_text, which prints them; their text was always kept)
+_REG_SUB = re.compile(r"<(/?)(?:jats:)?(?:sub|inf)(?:\s[^<>]*)?>", re.I)
+_REG_SUP = re.compile(r"<(/?)(?:jats:)?sup(?:\s[^<>]*)?>", re.I)
+_REG_SC = re.compile(r"<(/?)(?:jats:)?(?:sc|scp|smallcaps)(?:\s[^<>]*)?>", re.I)
+# JATS's alternatives: a formula as TeX beside its MathML (or a picture of it): the MathML's text alone is the
+# formula as it prints; MathML's annotations are no text
+_REG_ALTERNATIVES = re.compile(r"<((?:jats:)?alternatives)\b[^>]*>(.*?)</\1>", re.S | re.I)
+_REG_TEX_OR_PICTURE = re.compile(r"<((?:jats:)?tex-math)\b[^>]*>.*?</\1>|<(?:jats:)?inline-graphic\b[^>]*>(?:\s*</(?:jats:)?inline-graphic>)?",
+                                 re.S | re.I)
+_REG_ANNOTATION = re.compile(r"<((?:mml:)?annotation(?:-xml)?)\b[^>]*>.*?</\1>", re.S | re.I)
+
+
+def _formula_once(t: str) -> str:
+    """A registry's text with each formula it gives as TeX and as MathML once (the MathML's text: as prose's
+    refprep.rich_text prints it); unchanged when it gives none."""
+    def one(m):
+        inner = m.group(2)
+        return _REG_TEX_OR_PICTURE.sub("", inner) if re.search(r"<(?:mml:)?math\b", inner, re.I) else inner
+    if "alternatives" not in t.lower():
+        return t
+    return _REG_ANNOTATION.sub("", _REG_ALTERNATIVES.sub(one, t))
+
+
+def _registry_title(reg: dict, *, proposed: bool = False) -> str:
+    """The registry's title as CSL keeps rich text: <i>, <sub>, <sup>, <sc> kept (a registry's JATS or HTML
+    tags for them read as those); other markup out, its text kept. proposed: the form a repair proposes, with
+    a formula the registry gives both as TeX and as MathML once (_formula_once). Every comparison reads the
+    title without proposed, as before (rules 11 changes no comparison: the formula's TeX is still compared
+    as the registry gives it)."""
+    t = str(reg.get("title") or "")
+    if proposed:
+        t = _formula_once(t)
+    t = re.sub(r"<(/?)jats:italic>", r"<\1i>", t)
+    t = re.sub(r"<(/?)em>", r"<\1i>", t)
+    t = _REG_SUB.sub(r"<\1sub>", t)
+    t = _REG_SUP.sub(r"<\1sup>", t)
+    t = _REG_SC.sub(r"<\1sc>", t)
+    t = re.sub(r"<(?!/?(?:i|sub|sup|sc)>)[^>]+>", "", t)
+    t = re.sub(r"\s+", " ", html.unescape(t) if "&" in t and "<" not in t else t).strip()
+    t = _clean_chars(t)   # (Crossref's U+2010 hyphens and no-break spaces: never proposed back)
+    # (Crossref often keeps the full stop a journal prints after a title)
+    if re.search(r"(?:[a-z]{3,}|\))\.$", t) and not re.search(r"\b(?:sp|spp|al|var|subsp|ssp|cv|Jr|Inc|Ltd|Co|etc)\.$", t):
+        t = t[:-1]
+    return t
+
+
+def _registry_title_rules10(reg: dict) -> str:
+    """The registry's title in the form rules 10 read it: <i>, <sub> and <sup> as the registry writes them
+    kept, every other tag out (a JATS sub, sup or small capitals too). What limits() reads for its
+    "glued" and "capitals" checks, which look at the tags themselves: the markup rules 11 keeps never
+    changes them (review S1 of 23 Dec 2026)."""
     t = str(reg.get("title") or "")
     t = re.sub(r"<(/?)jats:italic>", r"<\1i>", t)
     t = re.sub(r"<(/?)em>", r"<\1i>", t)
     t = re.sub(r"<(?!/?(?:i|sub|sup)>)[^>]+>", "", t)
     t = re.sub(r"\s+", " ", html.unescape(t) if "&" in t and "<" not in t else t).strip()
-    t = _clean_chars(t)   # (Crossref's U+2010 hyphens and no-break spaces: never proposed back)
-    # (Crossref often keeps the full stop a journal prints after a title)
+    t = _clean_chars(t)
     if re.search(r"(?:[a-z]{3,}|\))\.$", t) and not re.search(r"\b(?:sp|spp|al|var|subsp|ssp|cv|Jr|Inc|Ltd|Co|etc)\.$", t):
         t = t[:-1]
     return t
@@ -2867,11 +2971,12 @@ def _subtitle_missing(reg: dict) -> str:
     return sub if place in ("missing", "unsure") else ""
 
 
-def _title_variants(reg: dict) -> list[str]:
+def _title_variants(reg: dict, *, proposed: bool = False) -> list[str]:
     """The registry's title as a reference prints it whole: with its subtitle when the title doesn't
     hold it (first as capture stores it, "Title: Subtitle", then ". " and " " between), else the title.
-    The main title alone is never one: a title missing its subtitle is incomplete (review N1, 21 Dec 2026)."""
-    t = _registry_title(reg)
+    The main title alone is never one: a title missing its subtitle is incomplete (review N1, 21 Dec 2026).
+    proposed: each as a repair proposes it (_registry_title's), in the same order."""
+    t = _registry_title(reg, proposed=proposed)
     if not t:
         return []
     sub, place = _subtitle_place(reg)
@@ -2884,6 +2989,21 @@ def _title_variants(reg: dict) -> list[str]:
     return [f"{t}: {sub}", f"{t}. {sub}", f"{t} {sub}"]
 
 
+def _formula_sign(compared: str, proposed: str) -> list:
+    """The detail a title finding carries when the registry gives a formula twice (as TeX and as MathML)."""
+    return [SIGNS["formula-twice"]] if _plain(compared) != _plain(proposed) else []
+
+
+def _title_proposal(stored: str, compared: str, proposed: str, change: dict | None) -> dict | None:
+    """A title finding's change with the registry's title as a repair proposes it (a formula once), or
+    None when that is what the record holds already (the finding stays: a person checks it)."""
+    if not change or "title" not in change:
+        return change
+    if _plain(compared) == _plain(proposed):
+        return {**change, "title": change["title"] if change["title"] != compared else proposed}
+    return None if proposed == stored else {**change, "title": proposed}
+
+
 def _compare_title(csl: dict, reg: dict, plan: dict) -> tuple[list[dict], dict, list]:
     """The stored title (said once: plan["base"]) beside the registry's: (findings, edits, wraps),
     the edits and italics in the base title's plain-text places that bring back what the registry
@@ -2891,6 +3011,7 @@ def _compare_title(csl: dict, reg: dict, plan: dict) -> tuple[list[dict], dict, 
     stored_raw = str(csl.get("title") or "")
     base = plan["base"]
     reg_raw = _registry_title(reg)
+    reg_proposed = _registry_title(reg, proposed=True)
     if not stored_raw or not reg_raw:
         return [], {}, []
     s = _end_stop(_title_key(base))
@@ -2901,9 +3022,15 @@ def _compare_title(csl: dict, reg: dict, plan: dict) -> tuple[list[dict], dict, 
         rk = _end_stop(_title_key(reg_raw))
         ratio = difflib.SequenceMatcher(None, s.casefold(), rk.casefold()).ratio()
         return [_finding("title-differs", "title", kind="registry", stored=stored_raw, registry=reg_raw,
-                         change=None if rk == s else {"title": reg_raw}, may_be_wrong=True, detail=[SIGNS["subtitle-unsure"]],
+                         change=_title_proposal(stored_raw, reg_raw, reg_proposed, None if rk == s else {"title": reg_raw}),
+                         may_be_wrong=True, detail=[SIGNS["subtitle-unsure"]] + _formula_sign(reg_raw, reg_proposed),
                          values={"similarity": round(ratio, 2)})], {}, []
     variants = _title_variants(reg)
+    # (rules 11: what a repair proposes is the registry's title with a formula it gives as TeX and as MathML
+    # once; what is compared is as before)
+    proposed_variants = _title_variants(reg, proposed=True)
+    if len(proposed_variants) != len(variants):
+        proposed_variants = variants
     keys = [_end_stop(_title_key(v)) for v in variants]
     zenodo_style = reg.get("source") == "datacite" and bool(re.match(r"^[\w.-]+/[\w.-]+: ", _plain(reg_raw)))
     best = next((v for v, k in zip(variants, keys) if k == s), None) or \
@@ -2912,13 +3039,16 @@ def _compare_title(csl: dict, reg: dict, plan: dict) -> tuple[list[dict], dict, 
         # (the main title alone: the subtitle the registry gives is missing; the whole title proposed,
         # as capture stores it)
         return [_finding("title-differs", "title", kind="registry", stored=stored_raw, registry=variants[0],
-                         change={"title": variants[0]}, detail=[SIGNS["subtitle"]], values={"similarity": 1.0})], {}, []
+                         change=_title_proposal(stored_raw, variants[0], proposed_variants[0], {"title": variants[0]}),
+                         detail=[SIGNS["subtitle"]] + _formula_sign(variants[0], proposed_variants[0]), values={"similarity": 1.0})], {}, []
     if best is None:
         ratios = [(difflib.SequenceMatcher(None, s.casefold(), k.casefold()).ratio(), v) for v, k in zip(variants, keys)]
         ratio, best = max(ratios, key=lambda x: x[0])
         sev = "warning" if ratio >= 0.85 else "error"
+        best_proposed = proposed_variants[variants.index(best)]
         return [_finding("title-differs", "title", kind="registry", severity=sev, stored=stored_raw, registry=best,
-                         change=None if zenodo_style else {"title": best}, may_be_wrong=zenodo_style,
+                         change=_title_proposal(stored_raw, best, best_proposed, None if zenodo_style else {"title": best}),
+                         may_be_wrong=zenodo_style, detail=_formula_sign(best, best_proposed) or None,
                          values={"similarity": round(ratio, 2)})], {}, []
     out = []
     sp, _spans, s_it = _parse_rich(base)
@@ -2973,7 +3103,8 @@ def _compare_title(csl: dict, reg: dict, plan: dict) -> tuple[list[dict], dict, 
         partly = bool(lost) and len(edits) < sum(len(w.split(" → ")[0]) for w in lost)
         out.append(_finding("title-case", "title", kind="registry", severity="error" if lost else "notice",
                             values={"words": ", ".join(words[:12]) + (" …" if len(words) > 12 else "")}, stored=stored_raw,
-                            registry=best, change={"title": best if (not lost or partly) else fixed}, may_be_wrong=not lost))
+                            registry=best, change={"title": proposed_variants[variants.index(best)] if (not lost or partly) else fixed},
+                            may_be_wrong=not lost))
         if partly:
             return out, None, []   # (the words didn't line up: the registry's title is the proposal)
     if missing:
@@ -3356,6 +3487,18 @@ def _compare(csl: dict, reg: dict, today: _dt.date, plan: dict | None = None, ti
         suffix = idmod.norm_doi(reg.get("doi") or csl.get("DOI") or "").split("/", 1)[-1]
         if ra and not rp and suffix and idmod.ascii_lower(ra) == idmod.ascii_lower(suffix):
             ra = ""
+        # (a lone page the registry writes as a range, "305-305": never proposed doubled, its page proposed alone;
+        # a record holding that page alone is held until a person keeps it (pages-registry-doubled): end-to-end
+        # test of 23 Dec 2026, a pre-ticked row turned "305" into "305-305"; rules 11)
+        # Only the lone page against it (or none) is read so; a record's own range against it ("305-306") is
+        # compared with the registry's range as before, its proposal the lone page (review S3 of 23 Dec 2026)
+        lone = _doubled_page(rp)
+        rp_raw = rp
+        lone_case = bool(lone) and ((not sp and not sa) or (bool(sp) and _norm_num(sp) in (_norm_num(rp_raw), _norm_num(lone)))
+                                    or (not sp and bool(sa) and _norm_num(sa) in (_norm_num(rp_raw), _norm_num(lone))))
+        # (an article number that is the lone page, no page stored: a lone case too, the same as the page (review G1))
+        if lone_case:
+            rp = lone
         theirs = rp or ra
         if theirs and not sp and not sa:
             change = {"page": rp} if rp else {"article-number": ra, "page": ra}
@@ -3366,6 +3509,13 @@ def _compare(csl: dict, reg: dict, today: _dt.date, plan: dict | None = None, ti
             a2, b2 = _pages(rp) if rp else (_norm_num(ra), "")
             same = (a1, b1) == (a2, b2) or _norm_num(mine) in {_norm_num(rp), _norm_num(ra)} - {""} \
                 or (sa and _norm_num(sa) in {_norm_num(rp), _norm_num(ra)} - {""})
+            if lone_case:
+                # (the record's page, or its article number when it has no page (review G1): held as the lone page is)
+                same = _norm_num(mine) == _norm_num(rp_raw)   # (the record holds the registry's own doubled form: the same)
+                if not same:
+                    out.append(_finding("pages-registry-doubled", "page", kind="registry", values={"stored": mine, "registry": rp_raw},
+                                        stored=mine, registry=rp_raw, may_be_wrong=True))
+                    same = True   # (said: no other pages finding, and no value to tick)
             if not same:
                 if a1 == a2 and not b1 and b2:
                     out.append(_finding("pages-start-only", "page", kind="registry", values={"stored": mine, "registry": rp},
@@ -3375,7 +3525,7 @@ def _compare(csl: dict, reg: dict, today: _dt.date, plan: dict | None = None, ti
                                         stored=mine, registry=theirs, may_be_wrong=True))
                 else:
                     differs_place = differs_place or not reissue
-                    change = {"page": rp} if rp else {"page": ra, "article-number": ra}
+                    change = {"page": lone or rp} if rp else {"page": ra, "article-number": ra}
                     out.append(_finding("pages-differs", "page", kind="registry", values={"stored": mine, "registry": theirs},
                                         stored=mine, registry=theirs, change=None if reissue else change, may_be_wrong=reissue))
     # Publisher (where styles print it: a journal article's is a suggestion, _compare_more)
@@ -3771,7 +3921,9 @@ def _form_suggestions(notes: list[dict]) -> list[dict]:
 
 # Findings about the indexes themselves (their dates disagree, a second index differs): they hold the
 # mark until a person decides, but don't make the registry "differ" from the record (_settle)
-_NOT_A_REGISTRY_DIFFERENCE = ("year-dates-differ", "index-differs", "index-correction", "preprint-versions-differ")
+_NOT_A_REGISTRY_DIFFERENCE = ("year-dates-differ", "index-differs", "index-correction", "preprint-versions-differ",
+                              # (rules 11: evidence that disagrees blocks; it says nothing of the registry)
+                              "pdf-differs", "page-differs", "pdf-title-case", "evidence-hold-unreadable")
 # The types a mark may come from the indexes alone: journal articles, and preprints on a server named
 # (markable_type). Every other type (books, chapters, reports, theses, software, datasets, web pages,
 # conference papers…) is confirmed by a person, detail by detail (the owner's decision, 22 Dec 2026)
@@ -3868,9 +4020,10 @@ def index_limits(csl: dict, reg: dict | None) -> dict:
     title = str(csl.get("title") or "")
     plain = _plain(title)
     if title:
-        if _caps_run(plain) or _caps_run(_registry_title(reg)):
+        reg_title = _registry_title_rules10(reg)   # (review S1: the tags as rules 10 saw them)
+        if _caps_run(plain) or _caps_run(reg_title):
             out["title"] = "capitals"
-        elif _GLUED.search(title) or _GLUED.search(_registry_title(reg)):
+        elif _GLUED.search(title) or _GLUED.search(reg_title):
             out["title"] = "glued"
         elif _ITALIC_PHRASE.search(plain):
             out["title"] = "italics"
@@ -4377,6 +4530,592 @@ def _second_check(csl: dict, reg: dict, preprint: bool, agreed: set) -> dict:
     return out
 
 
+# Evidence: a reference's PDF, the publisher's page (rules 11: the scope of more sources of evidence, 23 Dec 2026) ----
+#
+# An evidence item (the scope's E2 record): {"kind": "pdf" | "page", "source": a PDF's SHA-256 or the page's address,
+# "how": "helper" | "extension" | "fetch", "read": ISO time, "version", "fit", "quality", "record": the second index's
+# record shape (secondindex: "title", "title_forms"?, "authors" [{family, given, initials} | {literal}],
+# "authors_complete", "year", "years", "volume", "issue", "page", "article_number", "doi")}. It is read for what it
+# DISAGREES on, never for what it confirms (the copy branch of _second_check): a detail it prints otherwise holds
+# the mark (pdf-differs, page-differs; pdf-title-case), its agreement confirms nothing. Only usable evidence is
+# compared (evidence_usable): the rest is shown in report["evidence"], and a PDF or page of another paper or
+# version is a quiet note.
+#
+# Kind "pdf" (pdfevidence, its parser): usable when read by this parser (pdfevidence.current), quality "ok", the
+# record's own paper (pdfevidence.fit_problem for THIS record, worked out here: a "fit" the caller kept for
+# another record never counts) and the record's own version: "published" for a published record, "preprint" for
+# a preprint (rule.kind PREPRINT: its own server's PDF; a PDF of its journal paper is another version). "unknown",
+# "manuscript", or a published record's preprint: never compared.
+#
+# Kind "page" (the contract for the page parser, the scope's L4; SCOPE section 2): one item per reader of one page
+# ("reader": "highwire" | "jsonld" | "dublincore" | "prism"; "source": the page's address, one for every reader of
+# that page), with "quality" ("ok"; "unreachable", "challenge" (a refusal or challenge page), "many" (a page of many
+# papers), "inconsistent" (its readers disagree: the parser may say so) never compared), "titles" (how many
+# citation titles the page holds: exactly 1 to be compared), "fit" ("" or why it is another work) and "record" with
+# "doi" (the page's citation_doi / DC.identifier / prism.doi, which must equal the record's DOI exactly) and
+# "authors_complete" (True only when the reader knows the list is whole; else a shorter list says nothing of the
+# names it doesn't show). Readers of one page that disagree with each other on a detail say nothing of it. The
+# journal's name is never compared (abbreviations, platform codes), nor a page's capitals.
+
+EVIDENCE_KINDS = ("pdf", "page")
+EVIDENCE_FIELDS = ("title", "author", "issued", "volume", "issue", "page", "DOI")
+EVIDENCE_FINDINGS = ("pdf-differs", "page-differs", "pdf-title-case")
+EVIDENCE_NOTES = ("pdf-other-paper", "pdf-other-version", "page-other-paper")
+_EVIDENCE_DIFFERS = {"pdf": "pdf-differs", "page": "page-differs"}
+_PARTICLE_WORDS = {"van", "von", "der", "den", "de", "del", "della", "dei", "degli", "di", "da", "das", "dos", "do", "du", "la",
+                   "le", "lo", "los", "las", "ten", "ter", "te", "zu", "zum", "zur", "af", "av", "y", "e", "bin", "ibn", "al", "el",
+                   "st", "saint", "mac", "mc"}
+
+
+def evidence_usable(ev, csl: dict) -> tuple[str, str]:
+    """(status, note): "usable" (compared), else why not, with the quiet note it gives ("" none): "stale" (a
+    PDF read by an older parser: read again), "unread" (a scan, unreadable text, a cover page, a page that
+    couldn't be read or refused), "unclear" (the record's title names no one paper; a page with no DOI, or not
+    one title), "inconsistent" (a page whose readers disagree), "other-paper" (pdf-other-paper,
+    page-other-paper), "other-version" (pdf-other-version), "unknown-version" (a PDF that shows no version),
+    "not-evidence" (not an evidence item)."""
+    if not isinstance(ev, dict) or ev.get("kind") not in EVIDENCE_KINDS or not isinstance(ev.get("record", {}), dict):
+        return "not-evidence", ""
+    csl = csl if isinstance(csl, dict) else {}
+    if ev["kind"] == "pdf":
+        if not pdfevidence.current(ev):
+            return "stale", ""
+        fit = pdfevidence.fit_problem(ev, csl)   # (a scan, an unreadable page: "unread")
+        if fit in ("cover", "unread", "unchecked"):
+            return "unread", ""
+        if fit == "generic":
+            return "unclear", ""
+        if fit:
+            return "other-paper", "pdf-other-paper"
+        want = "preprint" if rule.kind(csl) == rule.PREPRINT else "published"
+        version = str(ev.get("version") or "unknown")
+        if version == want:
+            return "usable", ""
+        if version in ("published", "preprint", "manuscript"):
+            return "other-version", "pdf-other-version"
+        return "unknown-version", ""
+    if ev.get("quality") == "inconsistent":
+        return "inconsistent", ""
+    if ev.get("quality") != "ok":
+        return "unread", ""
+    rec = ev.get("record") or {}
+    doi, own = idmod.norm_doi(csl.get("DOI") or ""), idmod.norm_doi(rec.get("doi") or "")
+    if not doi or not own or ev.get("titles") != 1:
+        return "unclear", ""
+    if own != doi or ev.get("fit"):
+        return "other-paper", "page-other-paper"
+    return "usable", ""
+
+
+def _ev_fold(s) -> str:
+    return re.sub(r"[^a-z0-9]", "", secondindex.fold(s))
+
+
+def _ev_family(p: dict) -> str:
+    """A family name as evidence is compared: particles ("de", "van der") off, accents and case off, letters
+    and digits only (a PDF keeps a particle as printed: "de Souza" for the record's "Souza", L3's note 3).
+    A group's name with its leading "The" off, printed or not."""
+    if p.get("literal"):
+        return _ev_fold(re.sub(r"^\s*the\s+", "", str(p["literal"]), flags=re.I))
+    words = " ".join(str(x) for x in (p.get("non-dropping-particle"), p.get("dropping-particle"), p.get("family")) if x).split()
+    while len(words) > 1 and secondindex.fold(words[0]).strip(".'’") in _PARTICLE_WORDS:
+        words = words[1:]
+    return _ev_fold(" ".join(words))
+
+
+def _ev_first_initial(p: dict) -> str:
+    g = str(p.get("given") or "").strip()
+    letters = _ev_fold(g)[:1] if g else ""
+    return letters or _ev_fold(p.get("initials") or "")[:1]
+
+
+def _ev_authors(csl: dict, rec: dict):
+    """The record's authors beside the evidence's: True (every name it shows agrees, and the count where
+    the evidence knows it), False (another name in a place, a different count of a whole list, names the
+    record lacks), None (it shows none, or a name it shows can't be read surely). Family names compared
+    folded, particles aside; given names by their first letter only (a PDF prints them as the paper does:
+    "Ada B." where the record has "Ada", L3's note 2). A name read in the other order ("Wei Zhang" for
+    "Zhang Wei") or with a letter glued on its end (an affiliation's "a"), L3's blind spots: none."""
+    whole = _dicts(csl.get("author"))
+    stored = [p for p in whole if not is_others(p)]
+    shown = [p for p in rec.get("authors") or [] if isinstance(p, dict)]
+    if not stored or not shown:
+        return None
+    half = len(shown) // 2
+    if len(shown) % 2 == 0 and half and shown[:half] == shown[half:]:
+        shown = shown[:half]   # (a page that repeats its author block: one list)
+    cut = len(stored) < len(whole)
+    complete = rec.get("authors_complete") is True
+    if not cut and complete and len(stored) != len(shown):
+        return False
+    if not cut and len(shown) > len(stored):
+        return False   # (the evidence shows more names than the record holds, and the record isn't cut short)
+    for a, b in zip(stored, shown):
+        if bool(a.get("literal")) != bool(b.get("literal")):
+            return None   # (a group's name beside a person's: not read surely)
+        fa, fb = _ev_family(a), _ev_family(b)
+        if not fa or not fb:
+            return None
+        if fa != fb:
+            if not a.get("literal") and (_ev_fold(b.get("given")) == fa or (fb.startswith(fa) and len(fb) == len(fa) + 1)):
+                return None   # (read in the other order, or an affiliation's letter glued on: L3's blind spots)
+            return False
+        ia, ib = _ev_first_initial(a), _ev_first_initial(b)
+        if ia and ib and ia != ib:
+            return False
+    return True
+
+
+def _ev_title(csl: dict, rec: dict):
+    forms = [f for f in (rec.get("title_forms") or []) if isinstance(f, str) and f.strip()] or \
+        ([rec["title"]] if isinstance(rec.get("title"), str) and rec["title"].strip() else [])
+    mine = _s_key(csl.get("title"), True)
+    if not mine or not forms:
+        return None
+    keys = [_s_key(f, True) for f in forms]
+    if not any(keys):
+        return None
+    # (every spelling a hyphen at a line's end allows is one form: the title differs only when none agrees,
+    # L3's note 1; a space more or less inside a word, as hyphens are read, is no difference)
+    if any(k == mine or k.replace(" ", "") == mine.replace(" ", "") for k in keys if k):
+        return True
+    # (the record's main title alone on the page, its subtitle set apart: says nothing of the subtitle)
+    main = _s_key(re.split(r"\s*[:.?!]\s+|\s+[–—-]\s+", _plain(csl.get("title")), maxsplit=1)[0], True)
+    if main and main != mine and main in keys:
+        return None
+    return False
+
+
+def _ev_year(csl: dict, rec: dict, reg: dict | None):
+    """A year the evidence prints (a citation line's: "year" when its lines agree, L3's note 5) beside the
+    record's: False only when it is neither the record's year nor one of the registry's own dates' years
+    (an online year, a print year: registry_years); lines that disagree say nothing."""
+    y = fmt.year_of(csl)
+    if not y or not rec.get("year"):
+        return None
+    try:
+        shown = int(rec["year"])
+    except (TypeError, ValueError):
+        return None
+    if shown == int(y):
+        return True
+    return None if shown in registry_years(reg) else False
+
+
+def _ev_doi(csl: dict, rec: dict, reg: dict | None):
+    mine, shown = idmod.norm_doi(csl.get("DOI") or ""), idmod.norm_doi(rec.get("doi") or "")
+    if not mine or not shown:
+        return None
+    return shown in {mine, idmod.norm_doi((reg or {}).get("doi") or "")}
+
+
+def _ev_says(field: str, csl: dict, rec: dict, reg: dict | None):
+    """Whether evidence (its record) agrees with a detail as a record holds it: True, False (it prints it
+    otherwise), None (it says nothing of it, or the record holds none)."""
+    rec = rec if isinstance(rec, dict) else {}
+    if field == "title":
+        return _ev_title(csl, rec)
+    if field == "author":
+        return _ev_authors(csl, rec)
+    if field == "issued":
+        return _ev_year(csl, rec, reg)
+    if field in ("volume", "issue"):
+        got = _s_num(csl.get(field), rec.get(field))
+        return None if got == "missing" else got
+    if field in ("page", "article-number"):
+        got = _s_pages(csl, rec)   # (a single number after a colon is the article number: _s_pages reads either, L3's note 4)
+        return None if got == "missing" else got
+    if field == "DOI":
+        return _ev_doi(csl, rec, reg)
+    return None
+
+
+def _ev_field(field: str, csl: dict) -> str:
+    """The record's field a compared detail is: the pages, or the article number when that is all it has."""
+    if field == "page" and not str(csl.get("page") or "").strip() and str(csl.get("article-number") or "").strip():
+        return "article-number"
+    return field
+
+
+def _ev_shown(field: str, rec: dict) -> str:
+    if field == "title":
+        return str(rec.get("title") or "")
+    if field == "issued":
+        return str(rec.get("year") or "")
+    if field == "DOI":
+        return str(rec.get("doi") or "")
+    return _shown_index(field, rec)
+
+
+def _stored_shown(field: str, csl: dict) -> str:
+    if field == "author":
+        return _names_text([p.get("literal") or ", ".join(x for x in (p.get("family"), p.get("given")) if x)
+                            for p in _dicts(csl.get("author")) if not is_others(p)])
+    if field == "issued":
+        return str(fmt.year_of(csl) or "")
+    if field in ("page", "article-number"):
+        return str(csl.get("page") or csl.get("article-number") or "")
+    if field == "title":
+        return _plain(csl.get("title"))
+    return str(csl.get(field) or "")
+
+
+def _registry_shown(field: str, reg: dict | None) -> str:
+    if not reg:
+        return ""
+    if field == "DOI":
+        return str(reg.get("doi") or "")
+    return _shown_registry(field, reg)
+
+
+def _pdf_capitals(csl: dict, rec: dict) -> list[str]:
+    """Words the PDF's title capitalises mid-sentence that the record has in lower case (a proper noun lost:
+    "dna" for "DNA", "quercus" for "Quercus"), as "dna → DNA"; only from a title the PDF sets in sentence case
+    (not Title Case, not capitals, with a long word in lower case), only a word that isn't the first of a
+    sentence, and only where the two titles are the same words (Q12a)."""
+    return _pdf_capitals_said(csl, rec) or []
+
+
+def _pdf_capitals_said(csl: dict, rec: dict) -> list[str] | None:
+    """_pdf_capitals, or None when the PDF's title says nothing of capitals (another wording, Title Case,
+    capitals, or no long word in lower case): only a title that speaks of them settles a carried capitals
+    hold (review S2 of 23 Dec 2026)."""
+    stored = _plain(csl.get("title"))
+    forms = [f for f in (rec.get("title_forms") or []) if isinstance(f, str)] or ([rec["title"]] if isinstance(rec.get("title"), str) else [])
+    st = list(re.finditer(r"[^\W_]+", stored))
+    for form in forms:
+        plain = _plain(form)
+        rt = list(re.finditer(r"[^\W_]+", plain))
+        if len(rt) != len(st) or not rt or [secondindex.fold(m.group(0)) for m in rt] != [secondindex.fold(m.group(0)) for m in st]:
+            continue
+        if _title_cased(plain) or plain.isupper():
+            return None
+        if not any(m.group(0).islower() and len(m.group(0)) >= 4 and m.group(0).lower() not in _SMALL for m in rt[1:]):
+            return None   # (no long word in lower case: nothing shows the PDF's title is in sentence case)
+        out = []
+        for i, (x, ym) in enumerate(zip(st, rt)):
+            y = ym.group(0)
+            first = i == 0 or bool(re.search(r"[:.?!]\s*$", plain[: ym.start()]))
+            if not first and x.group(0).islower() and not y.islower():
+                out.append(f"{x.group(0)} → {y}")
+        return out
+    return None
+
+
+def _evidence_check(csl: dict, reg: dict | None, evidence, preprint: bool) -> dict:
+    """What evidence says of the record's details (modelled on the copy branch of _second_check: it is read
+    for what it DISAGREES on; its agreement confirms nothing): {"items": report["evidence"]'s entries,
+    "findings": pdf-differs / page-differs (a detail printed otherwise: kind "registry", the registry may
+    be wrong, no value to tick), pdf-title-case (capitals lost: Q12a, a hold, never a row), "notes" (a PDF or
+    page of another paper or version: quiet), "supports" (details where usable evidence agrees with the
+    record and the registry's value otherwise: its finding is marked "evidence_supports", the person's own
+    tick, and nothing else changes), "capitals" (a PDF title in sentence case spoke of capitals), "gave": {kind: the
+    record's fields usable evidence of that kind gave (a carried hold of that kind and field is then
+    settled afresh)}, "usable": [(item, record)]}."""
+    out = {"items": [], "findings": [], "notes": [], "supports": set(), "gave": {}, "usable": [], "capitals": False}
+    items = [e for e in (evidence or []) if isinstance(e, dict)]
+    usable = []
+    for ev in items:
+        st, note = evidence_usable(ev, csl)
+        entry = {"kind": str(ev.get("kind") or ""), "source": str(ev.get("source") or ""), "how": str(ev.get("how") or ""),
+                 "version": str(ev.get("version") or ""), "status": st, "fields": {}}
+        if ev.get("reader"):
+            entry["reader"] = str(ev["reader"])
+        out["items"].append(entry)
+        if st == "usable":
+            usable.append((ev, entry))
+        elif note and not any(n["id"] == note for n in out["notes"]):
+            detail = [SIGNS["version-" + str(ev.get("version"))]] if note == "pdf-other-version" and \
+                ("version-" + str(ev.get("version"))) in SIGNS else None
+            n = _suggestion(note, "DOI", kind="registry")
+            if detail:
+                n["detail"] = detail
+                n["sig"] = _sig(n)
+            out["notes"].append(n)
+    verdicts = {}
+    for k, (ev, _entry) in enumerate(usable):
+        for f in EVIDENCE_FIELDS:
+            verdicts[(k, f)] = _ev_says(_ev_field(f, csl), csl, ev.get("record"), reg)
+    # (readers of one page that disagree with each other on a detail say nothing of it)
+    pages: dict = {}
+    for k, (ev, _entry) in enumerate(usable):
+        if ev["kind"] == "page":
+            pages.setdefault(str(ev.get("source") or ""), []).append(k)
+    for group in pages.values():
+        for f in EVIDENCE_FIELDS:
+            says = {verdicts[(k, f)] for k in group} - {None}
+            if len(says) > 1:
+                for k in group:
+                    verdicts[(k, f)] = None
+                    usable[k][1]["fields"][f] = "inconsistent"
+    reg_csl = None
+    if reg:
+        reg_csl = _registry_as_csl(reg, preprint)
+        if reg.get("doi"):
+            reg_csl["DOI"] = reg["doi"]
+    for k, (ev, entry) in enumerate(usable):
+        rec = ev.get("record") or {}
+        kind = ev["kind"]
+        for f in EVIDENCE_FIELDS:
+            field = _ev_field(f, csl)
+            v = verdicts[(k, f)]
+            entry["fields"].setdefault(f, "agrees" if v is True else "differs" if v is False else "absent")
+            if v is None:
+                continue
+            out["gave"].setdefault(kind, set()).add(field)
+            if v is False:
+                shown_reg = _registry_shown(field, reg)
+                f_ = _finding(_EVIDENCE_DIFFERS[kind], field, kind="registry", may_be_wrong=True,
+                              values={"label": FIELD_LABELS.get(field, field), "source": _ev_shown(f, rec) or "–",
+                                      "stored": _stored_shown(field, csl) or "–", "registry": shown_reg or "–"},
+                              stored=_stored_shown(field, csl), registry={"registry": shown_reg, "source": _ev_shown(f, rec),
+                                                                          "from": str(ev.get("source") or "")})
+                f_["evidence"] = kind
+                if not any(x["sig"] == f_["sig"] for x in out["findings"]):
+                    out["findings"].append(f_)
+            elif reg_csl is not None and _ev_says(field, reg_csl, rec, reg) is False:
+                out["supports"].add(field)   # (the record as the evidence prints it, the registry otherwise)
+        if kind == "pdf" and verdicts.get((k, "title")) is True:
+            said = _pdf_capitals_said(csl, rec)
+            out["capitals"] = out["capitals"] or said is not None   # (a sentence-case title: it speaks of capitals)
+            lost = said or []
+            if lost:
+                entry["fields"]["title"] = "differs"
+                f_ = _finding("pdf-title-case", "title", kind="registry", may_be_wrong=True,
+                              values={"words": ", ".join(lost[:12]) + (" …" if len(lost) > 12 else "")},
+                              stored=_plain(csl.get("title")), registry={"source": str(rec.get("title") or ""), "from": str(ev.get("source") or "")})
+                f_["evidence"] = kind
+                if not any(x["sig"] == f_["sig"] for x in out["findings"]):
+                    out["findings"].append(f_)
+        diffs = [v for v in entry["fields"].values() if v == "differs"]
+        entry["status"] = "differs" if diffs else ("agrees" if "agrees" in entry["fields"].values() else "says-nothing")
+        out["usable"].append((ev, rec))
+    return out
+
+
+def _evidence_doubts(f: dict, csl: dict, usable: list, reg: dict | None) -> list[str]:
+    """The kinds of usable evidence that print a detail otherwise than a finding's proposal for it (its row
+    is then the person's own tick: tick_why "evidence")."""
+    out = []
+    for field, value in (f.get("change") or {}).items():
+        base = "page" if field == "article-number" else field
+        if base not in EVIDENCE_FIELDS:
+            continue
+        after = {**csl, field: value} if value not in (None, "", [], {}) else {k: v for k, v in csl.items() if k != field}
+        for ev, rec in usable:
+            if _ev_says(field if field != "article-number" else "page", after, rec, reg) is False:
+                out.append(ev["kind"])
+    return list(dict.fromkeys(out))
+
+
+def evidence_digest(evidence) -> str:
+    """A short digest of the evidence an audit was given (an app keeps it with a report: a kept report is
+    not current once the evidence it was made with changed, scope E9); "" for none."""
+    items = [e for e in (evidence or []) if isinstance(e, dict)]
+    if not items:
+        return ""
+    keep = ("kind", "source", "parser", "reader", "version", "fit", "quality", "titles", "page_kind", "record")
+    blob = sorted(_canon({k: e.get(k) for k in keep}) for e in items)
+    return hashlib.sha256(_canon(blob).encode("utf-8")).hexdigest()[:20]
+
+
+# Holds carried with the reference (evidencehold, Q2a) ----------------------------------------------------
+
+def _held_finding(h: dict) -> dict:
+    """A carried hold as its finding again (the same sig as when it was found), "carried": True."""
+    if h.get("id") == evidencehold.UNREADABLE:
+        f = _finding("evidence-hold-unreadable", "DOI", kind="registry", may_be_wrong=True)
+    else:
+        f = _finding(h["id"], h["field"], kind="registry", may_be_wrong=True, values=h.get("values") or {},
+                     stored=h.get("stored"), registry=h.get("registry"))
+        f["evidence"] = h.get("kind")
+    f["carried"] = True
+    return f
+
+
+def _hold_of(f: dict) -> dict:
+    if f.get("id") == "evidence-hold-unreadable":
+        return {"id": evidencehold.UNREADABLE}
+    return {"id": f["id"], "field": f["field"], "kind": f.get("evidence") or "", "values": copy.deepcopy(f.get("values") or {}),
+            "stored": copy.deepcopy(f.get("stored")), "registry": copy.deepcopy(f.get("registry"))}
+
+
+def _open_holds(record: dict) -> list[dict]:
+    """The holds a record carries that nobody set aside (its findings' sigs not dismissed)."""
+    try:
+        held = evidencehold.holds(record)
+    except Exception:   # noqa: BLE001 (a record of an odd shape: no hold read; the audit says what it can)
+        return []
+    if not held:
+        return []
+    gone = {d.get("sig") for d in state_of(record).get("dismissed") or [] if isinstance(d, dict)}
+    return [h for h in held if _held_finding(h)["sig"] not in gone]
+
+
+def held_changes(record: dict, report: dict | None) -> dict:
+    """The change to a record's details an audit's report asks for, so its holds travel with it
+    (evidencehold.held_changes: {"_archive_evidence_held": record or None}, or {})."""
+    return evidencehold.held_changes(record, report)
+
+
+# Retraction Watch (rules 11, Q10) --------------------------------------------------------------------------
+
+def _retraction_findings(record: dict, reg: dict | None, retraction) -> list[dict]:
+    """A retraction or an expression of concern Retraction Watch lists (the app's health.Retractions entry
+    for the DOI, {"nature", "date", "notice"}, given as retraction=; a library reference's own
+    health.retracted, which the apps write from it, read too): a finding that holds the mark as the
+    registry's retraction does, set aside the same way (a paper cited on purpose); none when the registry's
+    record already says so."""
+    got = []
+    for r in (retraction, ((record or {}).get("health") or {}).get("retracted") if is_library_ref(record) else None):
+        if isinstance(r, dict) and str(r.get("nature") or "").strip():
+            got.append(r)
+    if not got:
+        return []
+    kinds = {str(u.get("type") or "") for u in (reg or {}).get("updates") or [] if isinstance(u, dict)}
+    out = []
+    for r in got:
+        nature = str(r.get("nature") or "").strip().lower()
+        fid = "concern-watch" if "concern" in nature else "retracted-watch"
+        if fid == "retracted-watch" and kinds & {"retraction", "withdrawal", "removal"}:
+            continue
+        if fid == "concern-watch" and "expression-of-concern" in kinds:
+            continue
+        f = _finding(fid, "DOI", values={"date": str(r.get("date") or "?"), "notice": idmod.norm_doi(r.get("notice") or "") or ""},
+                     registry={"nature": str(r.get("nature") or ""), "date": str(r.get("date") or ""), "notice": str(r.get("notice") or "")})
+        if not any(x["sig"] == f["sig"] for x in out):
+            out.append(f)
+    if any(f["id"] == "retracted-watch" for f in out):
+        out = [f for f in out if f["id"] != "concern-watch"]   # (a retraction wins over a concern: health.parse_retractions)
+    return out
+
+
+# Italics from the sources' own markup (rules 11, L2: the scope's section 3) ---------------------------------
+
+def _rich_norm(raw: str) -> tuple[str, list, list]:
+    """A title's plain text with spaces made single and the ends trimmed (a final full stop off), each
+    character's italics, and its place in the plain text _parse_rich gives."""
+    plain, _spans, italic = _parse_rich(str(raw or ""))
+    text, flags, where = [], [], []
+    for i, (c, it) in enumerate(zip(plain, italic)):
+        if c.isspace():
+            if text and text[-1] == " ":
+                continue
+            c = " "
+        text.append(c)
+        flags.append(it)
+        where.append(i)
+    while text and text[0] == " ":
+        text.pop(0), flags.pop(0), where.pop(0)
+    while text and text[-1] in (" ", "."):
+        text.pop(), flags.pop(), where.pop()
+    return "".join(text), flags, where
+
+
+def _italic_runs(text: str, flags: list) -> list[tuple[int, int]]:
+    """The runs of italic characters, trimmed to their words (spaces and stops at their ends off)."""
+    out, i, n = [], 0, len(flags)
+    while i < n:
+        if not flags[i]:
+            i += 1
+            continue
+        j = i
+        while j < n and flags[j]:
+            j += 1
+        a, b = i, j
+        while a < b and not text[a].isalnum():
+            a += 1
+        while b > a and not text[b - 1].isalnum():
+            b -= 1
+        if a < b:
+            out.append((a, b))
+        i = j
+    return out
+
+
+def _italic_sources(reg: dict) -> list[tuple[str, str]]:
+    """(name, title with its markup) of each answer already fetched (Q6a: no request for this): the
+    registry's (Crossref's, with the subtitle it gives as a record joins it), Europe PMC's or PubMed's (the
+    second index's record, a copy's too: italics confirm nothing)."""
+    out = []
+    if reg.get("source") == "crossref":
+        for v in _title_variants(reg)[:1] or [_registry_title(reg)]:
+            if v:
+                out.append(("Crossref", v))   # i18n-ignore (a registry's name)
+    got = reg.get("second") if isinstance(reg.get("second"), dict) else {}
+    rec = got.get("record") if isinstance(got.get("record"), dict) else None
+    if rec is not None:
+        if got.get("source") == "europepmc" and rec.get("title"):
+            out.append(("Europe PMC", str(rec["title"])))   # i18n-ignore (an index's name)
+        elif got.get("source") == "pubmed" and rec.get("title_markup"):
+            out.append(("PubMed", str(rec["title_markup"])))   # i18n-ignore (an index's name)
+    return out
+
+
+def _index_italics(csl: dict, reg: dict, plan: dict) -> list[dict]:
+    """title-italics-index: words Europe PMC or PubMed set in italics that the record's title doesn't, as one
+    suggestion with a wrap proposal (a row only the person ticks: never pre-ticked, never Tick All; it never
+    holds a mark, on arrival either: _NOT_A_DIFFERENCE; Q5a). Guards (SCOPE section 3): a span of 1 to 4
+    words, never the whole title, never only small words; the source's plain text the record's exactly
+    (capitals aside); no letter changed (only <i> put round words the record has upright, wholly); the
+    record's own italics never taken out; a span the registry sets in italics is its own finding's
+    (title-italics-registry); a span another source with italics of its own sets otherwise (upright, or
+    other bounds) is shown, never proposed; italics confirm nothing."""
+    raw = str(csl.get("title") or "")
+    base = plan.get("base") if isinstance(plan, dict) else None
+    if not raw or base != raw:
+        return []   # (a title said twice: its own finding first)
+    rt, rflags, rwhere = _rich_norm(base)
+    if not rt:
+        return []
+    total = len(re.findall(r"[^\W_]+", rt))
+    aligned = []
+    for name, marked in _italic_sources(reg):
+        st, sflags, _w = _rich_norm(marked)
+        if len(st) == len(rt) and st.casefold() == rt.casefold():
+            aligned.append((name, sflags, set(_italic_runs(st, sflags))))
+    if not aligned:
+        return []
+    by_span: dict = {}
+    for name, sflags, runs in aligned:
+        if name == "Crossref":
+            continue
+        for a, b in runs:
+            words = re.findall(r"[^\W_]+", rt[a:b])
+            if not 1 <= len(words) <= 4 or len(words) >= total or all(w.lower() in _SMALL for w in words):
+                continue
+            if (a > 0 and rt[a - 1].isalnum()) or (b < len(rt) and rt[b].isalnum()):
+                continue   # (italics inside a word: never)
+            if any(rflags[a:b]):
+                continue   # (the record has it in italics, wholly or in part: nothing proposed, nothing taken out)
+            by_span.setdefault((a, b), []).append(name)
+    if not by_span:
+        return []
+    proposed, conflicting = [], []
+    for (a, b), names in sorted(by_span.items()):
+        crossref = next((runs for n, _f, runs in aligned if n == "Crossref"), None)
+        if crossref is not None and (a, b) in crossref:
+            continue   # (the registry's italics: title-italics-registry proposes them)
+        others = [runs for n, f, runs in aligned if n not in names and any(f)]
+        (conflicting if any((a, b) not in runs for runs in others) else proposed).append((a, b, names))
+    if not proposed and not conflicting:
+        return []
+    shown = [f"{rt[a:b]} ({', '.join(names)})" for a, b, names in proposed + conflicting]
+    sources = list(dict.fromkeys(n for _a, _b, names in proposed + conflicting for n in names))
+    change = None
+    if proposed:
+        wraps = [(rwhere[a], rwhere[b - 1] + 1) for a, b, _n in proposed]
+        new = _build_title(base, {}, wraps, set())
+        if _plain(new) == _plain(base) and new != base:
+            change = {"title": new}
+    s = _suggestion("title-italics-index", "title", kind="registry", values={"sources": ", ".join(sources), "words": "; ".join(shown)},
+                    stored=raw, change=change)
+    if conflicting:
+        s["detail"] = [SIGNS["italics-conflict"]]
+        s["sig"] = _sig(s)
+    return [s]
+
+
 def doi_other_work(record: dict, registry, *, today: _dt.date | None = None) -> list[str]:
     """Why the DOI's registry record looks like another item than the record (SIGNS ids: a notice, a
     review or comment, a yearbook's copy, or two of another journal, title, year, first author, volume
@@ -4402,13 +5141,15 @@ def _registry_age(reg: dict | None, now: _dt.datetime) -> float | None:
 
 
 def audit(record: dict, registry=None, *, known_italic=None, today: _dt.date | None = None, max_age: float | None = REGISTRY_MAX_AGE,
-          now: _dt.datetime | None = None) -> dict:
+          now: _dt.datetime | None = None, evidence=None, retraction=None) -> dict:
     """A record's findings (_audit). A registry record that can't be read as one (a cached or
     normalised record of another shape) leaves this record unchecked, as if the registry couldn't
     be asked ("unreachable"); a record that can't be read at all is one blocking finding
     (audit-failed). One record's oddity never stops a list, and never confirms anything (review T6,
-    21 Dec 2026)."""
-    kw = {"known_italic": known_italic, "today": today, "max_age": max_age, "now": now}
+    21 Dec 2026). evidence: the reference's evidence items (a PDF's, a publisher's page's: _evidence_check;
+    rules 11), compared for what they disagree on, never confirming; retraction: Retraction Watch's entry for
+    the DOI ({"nature", "date", "notice"}: health.Retractions.get), held like the registry's retraction."""
+    kw = {"known_italic": known_italic, "today": today, "max_age": max_age, "now": now, "evidence": evidence, "retraction": retraction}
     if not isinstance(record, dict):
         return _failed_report(record, {"error": type(record).__name__, "where": "not a record"})   # (review F8)
     try:
@@ -4463,7 +5204,7 @@ def _failed_report(record, err: dict | None = None) -> dict:
 
 
 def _audit(record: dict, registry=None, *, known_italic=None, today: _dt.date | None = None, max_age: float | None = REGISTRY_MAX_AGE,
-           now: _dt.datetime | None = None) -> dict:
+           now: _dt.datetime | None = None, evidence=None, retraction=None) -> dict:
     """A record's findings. registry: a registry record (anything normalise() reads), None when the
     registry wasn't asked (the rules only), "not-found" when no registry knows the DOI, or
     "unreachable" when it couldn't be asked. A registry's own answer (Crossref's, DataCite's JSON)
@@ -4531,6 +5272,33 @@ def _audit(record: dict, registry=None, *, known_italic=None, today: _dt.date | 
     if reg_error:
         # (never a silent "couldn't be asked": the finding says the comparison failed, and where (review F7))
         findings.append(_finding("compare-failed", "DOI", values={"error": _trace_text(reg_error)}))
+    # (rules 11: a retraction or concern Retraction Watch lists, held like the registry's (Q10))
+    findings += _retraction_findings(record, reg, retraction)
+    # (rules 11: evidence, read for what it disagrees on: _evidence_check. A detail it prints as the record
+    # holds it and the registry otherwise: that registry value's row is the person's own tick (tick_why
+    # "evidence"). Its own flag, "evidence_supports", never "registry_may_be_wrong": that one other rules read
+    # as the registry's known error (other_work_reasons drops a volume, page, year or journal difference
+    # flagged so), and evidence must never take a reason for caution away (review M1 of 23 Dec 2026))
+    ev = _evidence_check(csl, reg if reg_status == "checked" else None, evidence, preprint)
+    for f in findings:
+        if f.get("kind") == "registry" and f["field"] in ev["supports"] and f["id"] not in EVIDENCE_FINDINGS:
+            f["evidence_supports"] = True
+    findings += ev["findings"]
+    # (a hold found from evidence and carried with the reference: open until a person sets it aside, or
+    # until usable evidence of its kind gives that detail again (it is then read afresh, above))
+    have = {f["sig"] for f in findings}
+    carried_items = []
+    for h in evidencehold.holds(record):
+        if h.get("id") != evidencehold.UNREADABLE and h["field"] in ev["gave"].get(h["kind"], set()) \
+                and (h.get("id") != "pdf-title-case" or ev["capitals"]):
+            continue   # (a capitals hold: only a PDF title in sentence case speaks of capitals again (review S2))
+        cf = _held_finding(h)
+        if cf["sig"] not in have:
+            findings.append(cf)
+            have.add(cf["sig"])
+            carried_items.append({"kind": str(h.get("kind") or ""), "source": str((h.get("registry") or {}).get("from") or "")
+                                  if isinstance(h.get("registry"), dict) else "", "how": "", "version": "", "status": "carried",
+                                  "fields": {h["field"]: "differs"} if h.get("field") else {}})
     findings = _short_proposals(findings, csl, reg)
     another = {f["field"] for f in findings if f["id"] == "short-journal-another"}
     findings = [f for f in findings if not (f["id"] == "short-journal-other" and f["field"] in another)]   # (the registry's says more)
@@ -4544,7 +5312,9 @@ def _audit(record: dict, registry=None, *, known_italic=None, today: _dt.date | 
         findings = [f for f in findings if f["id"] != "author-list-incomplete"]
     suggestions = [] if any(f["field"] == "container-title-short" or "container-title-short" in (f.get("change") or {}) for f in findings) \
         else _short_suggestions(csl, reg)
-    suggestions = reg_suggestions + suggestions
+    suggestions = reg_suggestions + suggestions + ev["notes"]
+    if reg is not None and reg_status == "checked":
+        suggestions += _index_italics(csl, reg, plan)   # (rules 11, L2: the indexes' italics, a note and a row the person ticks)
     found = doifound.unconfirmed(record)
     came = doifound.came_with(record) if found else []
     if found:
@@ -4568,6 +5338,11 @@ def _audit(record: dict, registry=None, *, known_italic=None, today: _dt.date | 
         if d:
             f["dismissed_by"] = {k: d.get(k) for k in ("by", "when", "note") if d.get(k)}
     _name_changes(findings, csl)   # (one proposal per kind from the single names' findings still open)
+    for f in findings + suggestions:
+        # (a proposal usable evidence prints otherwise: its row is the person's own tick (tick_why "evidence"))
+        doubts = _evidence_doubts(f, csl, ev["usable"], reg) if f.get("change") and ev["usable"] else []
+        if doubts:
+            f["evidence_doubts"] = doubts
     # What the registry confirms, what a person has, what neither has yet
     agreed = _agreement(csl, reg, preprint) if reg_status == "checked" else set()
     forms = form_only(csl, reg, agreed) if reg_status == "checked" else []   # (a mark never hides one: review of 23 Dec 2026)
@@ -4664,6 +5439,8 @@ def _audit(record: dict, registry=None, *, known_italic=None, today: _dt.date | 
         # (a DOI an app found and a person confirmed: the person's, never the registry's alone)
         checked["registry"].remove("DOI")
         checked["person"].append("DOI")
+    for f in findings + suggestions:
+        _no_doubled_page(f)   # (no repair writes a doubled lone page, by any route (review G1))
     findings.sort(key=_sort_key)
     report = {"rules": RULES, "fingerprint": fp, "key": key_of(record),
               "ref": (record or {}).get("id") if is_library_ref(record) else None,
@@ -4683,7 +5460,14 @@ def _audit(record: dict, registry=None, *, known_italic=None, today: _dt.date | 
               # an app keeps reports without the registry's record (archive's slim_report), and tick_why reads it)
               "back_file": back_file(reg, fmt.year_of(csl)) if reg is not None else None,
               # (details the registry confirms that the record writes in another form: form_only)
-              "form_only": forms}
+              "form_only": forms,
+              # (rules 11: what each evidence item said (E7), a digest of what was given (an app's kept report
+              # is not current once it changed: E9), and the holds the reference should carry from now on
+              # (evidencehold: held_changes); the open ones, fresh and carried)
+              "evidence": ev["items"] + carried_items, "evidence_digest": evidence_digest(evidence),
+              "held": evidencehold.record_of([_hold_of(f) for f in findings
+                                              if (f["id"] in EVIDENCE_FINDINGS or f["id"] == "evidence-hold-unreadable")
+                                              and not f["dismissed"]])}
     if reg is not None:
         age = _registry_age(reg, now)
         report["registry"]["stale"] = max_age is not None and (age is None or age > max_age)
@@ -4748,6 +5532,8 @@ def indexes_agree(report: dict | None) -> bool:
         return False   # (a DOI an app found and nobody confirmed: never the registry's alone)
     if not report.get("markable_type", True) or report.get("limits") or report.get("other_work"):
         return False   # (a type, a value or a record the indexes can't confirm alone: audit rules 7)
+    # (rules 11, E5: evidence that prints a detail otherwise, a carried hold, Retraction Watch's word: open, the
+    # mark can't be made; set aside by a person, the record is no longer the indexes' alone (below))
     return not any(f.get("dismissed") for f in report.get("findings") or []) and \
         not any(s.get("dismissed") for s in report.get("suggestions") or [] if s["id"] not in _NOT_A_DIFFERENCE)
 
@@ -4785,13 +5571,15 @@ def _short_proposals(findings: list[dict], csl: dict, reg: dict | None) -> list[
 
 
 def audit_online(record: dict, fetch=None, *, known_italic=None, today: _dt.date | None = None,
-                 max_age: float | None = REGISTRY_MAX_AGE, now: _dt.datetime | None = None, stop=None) -> dict:
+                 max_age: float | None = REGISTRY_MAX_AGE, now: _dt.datetime | None = None, stop=None, evidence=None,
+                 retraction=None) -> dict:
     """audit() with the registry asked through fetch (registry_fetcher() when None). stop() (when
     given) is asked before every request after the first: True stops (the report then says the
-    registry couldn't be asked, or leaves the cited version's DOI unfound)."""
+    registry couldn't be asked, or leaves the cited version's DOI unfound). evidence, retraction: audit()'s."""
     fetch = fetch or registry_fetcher()
     doi = idmod.norm_doi(csl_of(record).get("DOI"))
-    report = audit(record, _ask(fetch, doi) if doi else None, known_italic=known_italic, today=today, max_age=max_age, now=now)
+    report = audit(record, _ask(fetch, doi) if doi else None, known_italic=known_italic, today=today, max_age=max_age, now=now,
+                   evidence=evidence, retraction=retraction)
     _resolve_concept(report, record, fetch, stop=stop)
     return report
 
@@ -5210,7 +5998,7 @@ def _copied_identifiers(records: list, reports: list, dois: dict) -> None:
 
 
 def audit_many(records, fetch=None, *, known_italic=None, today: _dt.date | None = None, progress=None, each=None,
-               max_age: float | None = REGISTRY_MAX_AGE, now: _dt.datetime | None = None) -> dict:
+               max_age: float | None = REGISTRY_MAX_AGE, now: _dt.datetime | None = None, evidence_of=None, retraction_of=None) -> dict:
     """Every record audited: one lookup per DOI (fetch None: the rules only), genus names learned
     from the list's own italics, and the list's own checks. progress(done, total) may return False
     to stop: it is asked after each record, and again (with the same numbers) before each further
@@ -5219,7 +6007,8 @@ def audit_many(records, fetch=None, *, known_italic=None, today: _dt.date | None
     the list's own checks add to it). Every DOI, and every version looked for, is asked once in a
     run. Runs where it is called: an app runs it on a worker thread. {"reports", "summary",
     "list_findings", "complete"} ("complete" False when stopped: the reports and the list's checks
-    cover the records done)."""
+    cover the records done). evidence_of(record) -> a list of evidence items, retraction_of(record) -> Retraction
+    Watch's entry or None (rules 11: audit()'s evidence and retraction for each record)."""
     records = list(records or [])
     known = learn_italic(records) | {w.lower() for w in known_italic or ()}
     reports = []
@@ -5245,7 +6034,12 @@ def audit_many(records, fetch=None, *, known_italic=None, today: _dt.date | None
                 break
             finally:
                 run.armed = True
-        rep = audit(r, reg, known_italic=known, today=today, max_age=max_age, now=now)
+        extra = {}
+        if evidence_of is not None:
+            extra["evidence"] = evidence_of(r)
+        if retraction_of is not None:
+            extra["retraction"] = retraction_of(r)
+        rep = audit(r, reg, known_italic=known, today=today, max_age=max_age, now=now, **extra)
         if run is not None:
             try:
                 _resolve_concept(rep, r, run, stop=stop)
@@ -5311,6 +6105,9 @@ def _mark(report: dict, by: str, when: str | None, person: list, note: str = "")
         mark["second"] = {k: (report.get("second") or {}).get(k) or "" for k in ("status", "source", "index", "name")}
     if note:
         mark["note"] = str(note)
+    evidence = [{k: str(e.get(k) or "") for k in ("kind", "source", "status")} for e in report.get("evidence") or [] if isinstance(e, dict)]
+    if evidence:
+        mark["evidence"] = evidence   # (rules 11, E7: what evidence the mark was made with; additive, MARK_FORMAT stays 4)
     kept = [f["sig"] for f in report.get("findings") or [] if f.get("dismissed")]
     if kept:
         mark["kept"] = kept
@@ -5465,13 +6262,25 @@ def apply_audit(record: dict, report: dict, by: str, when: str | None = None, *,
 
 # Repair ---------------------------------------------------------------------------------------
 
+def _no_doubled_page(f: dict) -> None:
+    """No repair writes a lone page doubled ("305-305"), by any route: a proposal of one is the lone page, and
+    never ticked (review G1 of 23 Dec 2026; fix a)."""
+    change = f.get("change") or {}
+    for field in ("page", "article-number"):
+        v = change.get(field)
+        lone = _doubled_page(str(v)) if isinstance(v, str) else ""
+        if lone:
+            change[field] = lone
+            f["safe"] = False
+
+
 def _rank(f: dict) -> int:
     """Whose proposal leads a field: the registry's (0), a rule's (1), a registry's in doubt (2), a
     suggestion (3)."""
     if f.get("suggestion"):
         return 3
     if f["kind"] == "registry":
-        return 2 if f["registry_may_be_wrong"] else 0
+        return 2 if f["registry_may_be_wrong"] else 0   # (never evidence_supports: evidence never changes which proposal leads (review M1))
     return 1
 
 
@@ -5616,6 +6425,35 @@ _JOURNAL_TICKABLE = ("journal-abbreviated", "journal-missing")
 # Text fields whose rows may be ticked only when they tidy the text (spaces, invisible characters): any
 # other change, of a word, a capital, italics, a dash, is the person's own
 _TEXT_FIELDS = ("title", "title-short", "container-title", "collection-title", "event-title", "publisher", "publisher-place")
+# Findings whose row takes a stored value out, or changes it, on a house style's ground rather than a fact's
+# (rules 11, end-to-end test of 23 Dec 2026): the person's own tick, never pre-ticked or ticked by Tick All
+_HOUSE_STYLE = ("pages-server-number",)
+_NAME_PARTS_TEXT = ("family", "given", "literal", "suffix", "dropping-particle", "non-dropping-particle")
+
+
+def _name_form_change(stored, proposed) -> str:
+    """How a proposed name list (or one name) differs from the stored one when it changes only a form:
+    "characters" (only invisible or no-break characters, spaces as a space: the same names as they print),
+    "initials" (only full stops and spaces: "Rio A" and "Rio A.", "J.A." and "J. A.": a house style's choice
+    the owner hasn't made, N3), "" (anything more, or not name lists)."""
+    a = [stored] if isinstance(stored, dict) else stored
+    b = [proposed] if isinstance(proposed, dict) else proposed
+    if not isinstance(a, list) or not isinstance(b, list) or len(a) != len(b) or a == b:
+        return ""
+    if not all(isinstance(p, dict) for p in a + b):
+        return ""
+
+    def chars(p):
+        return {k: re.sub(r"[\s\u00a0\u202f\u2007]+", " ", _INVISIBLE.sub("", _CONTROL.sub("", str(v)))).strip() if isinstance(v, str) else v
+                for k, v in p.items() if v not in (None, "")}
+
+    def form(p):
+        return {k: re.sub(r"[\s.]+", "", v) if isinstance(v, str) else v for k, v in chars(p).items()}
+    if [chars(x) for x in a] == [chars(y) for y in b]:
+        return "characters"
+    if [form(x) for x in a] == [form(y) for y in b]:
+        return "initials"
+    return ""
 
 
 def _tidy_only_text(stored, proposed) -> bool:
@@ -5637,7 +6475,10 @@ def tick_why(record: dict, report: dict, row: dict) -> str:
     another item: other_work_reasons), "type" (a type the indexes don't confirm alone, or the type
     itself), "capitals" (a value in capitals), "text" (a title or name changed beyond spaces: a word, a
     capital, italics), "journal" (another journal's name, a book's or series' title, a back file's name
-    of today), "pages" (a range turned into one page or an e-locator)."""
+    of today), "pages" (a range turned into one page or an e-locator); rules 11: "evidence" (a proposal
+    from evidence, or one usable evidence prints otherwise), "house-style" (a value taken out or changed
+    on a house style's ground: a preprint's number in the pages, only the stops or spaces of a name's
+    initials)."""
     csl = csl_of(record)
     field = str(row.get("field") or "").split("@", 1)[0]
     stored, proposed = row.get("stored"), row.get("proposed")
@@ -5648,6 +6489,9 @@ def tick_why(record: dict, report: dict, row: dict) -> str:
         return "alone"   # (a suffix added, taken off or changed: "Jr", "Sr", "III" say which person it is)
     sigs = set(row.get("findings") or [])
     behind = [f for f in (report.get("findings") or []) + (report.get("suggestions") or []) if f.get("sig") in sigs]
+    if any(f.get("evidence_doubts") or f.get("evidence") or f.get("evidence_supports") for f in behind):
+        return "evidence"   # (rules 11, E4/E6: a proposal from evidence, one the PDF or the page prints otherwise, or a
+                            # registry value it prints otherwise)
     if row.get("registry_may_be_wrong") or row.get("suggestion") or any(f.get("suggestion") or f.get("registry_may_be_wrong")
                                                                           or f.get("proposal_from") in ("list", "nlm") for f in behind):
         return "doubted"
@@ -5655,6 +6499,8 @@ def tick_why(record: dict, report: dict, row: dict) -> str:
         return "found-doi"
     if row.get("source") == "registry" and (report.get("other_work") or any(f.get("id") == "doi-other-work" for f in report.get("findings") or [])):
         return "other-work"
+    if set(row.get("ids") or []) & set(_HOUSE_STYLE) or any(f.get("id") in _HOUSE_STYLE for f in behind):
+        return "house-style"   # (a value taken out on a house style's ground: a preprint's number in the pages (N5))
     if field == "type" or not markable_type(csl):
         return "type"
     # (capitals: a text's or a name's only; an identifier's letters (a DOI's "QUILL") are no sign)
@@ -5664,6 +6510,8 @@ def tick_why(record: dict, report: dict, row: dict) -> str:
         return "capitals"
     if field in _TEXT_FIELDS and field != "container-title" and not _tidy_only_text(stored, proposed):
         return "text"
+    if field in NAME_VARIABLES and _name_form_change(stored, proposed) == "initials":
+        return "house-style"   # (only the stops or spaces of initials: house style, the owner's to choose (N3))
     if field == "container-title":
         ids = set(row.get("ids") or [])
         if not ids or not ids <= set(_JOURNAL_TICKABLE) or str(csl.get("type") or "") != "article-journal" \
@@ -5711,7 +6559,11 @@ def tick_level(record: dict, report: dict, row: dict) -> str:
     author is starts ticked or is ticked by Tick All."""
     if tick_why(record, report, row):
         return "person"
-    return "pre" if row.get("safe") and not row.get("suggestion") else "bulk"
+    level = "pre" if row.get("safe") and not row.get("suggestion") else "bulk"
+    field = str(row.get("field") or "").split("@", 1)[0]
+    if level == "pre" and field in NAME_VARIABLES and _name_form_change(row.get("stored"), row.get("proposed")) == "characters":
+        return "bulk"   # (only a no-break space or an invisible character in a name: Tick All may tick it, never ticked to start; rules 11)
+    return level
 
 
 def changes_of(rows) -> dict:

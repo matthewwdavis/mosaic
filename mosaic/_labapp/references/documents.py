@@ -11,7 +11,8 @@ then title + year + first author).
 
     carried(ref, library_id)          the copy a document keeps of a library's reference
     for_library(entry)                a document's copy as a library takes it (no key, nothing private
-                                      but how its DOI came: doifound.imported)
+                                      but how its DOI came: doifound.imported, and the holds found from
+                                      evidence: evidencehold.imported)
     differences(entry, csl)           the details that differ ("title", "author", ...), or []
     same_paper(a, b)                  how two copies are the same paper ("archive", "doi", ...), or None
     merge_entries(ours, theirs)       two documents' references merged by paper, not by key (Combine):
@@ -25,6 +26,7 @@ import re
 import unicodedata
 
 from . import doifound
+from . import evidencehold
 from . import format as fmt
 from .match import Matcher, norm_doi
 
@@ -67,6 +69,9 @@ def for_library(entry: dict) -> dict:
     out = {k: copy.deepcopy(v) for k, v in (entry or {}).items() if k != "id" and not str(k).startswith("_")}
     if (entry or {}).get(doifound.DOI_FOUND) is not None:
         out = doifound.imported({**out, doifound.DOI_FOUND: copy.deepcopy(entry[doifound.DOI_FOUND])})
+    if (entry or {}).get(evidencehold.KEY) is not None:
+        # (holds found from evidence: they travel with the copy, and only block (evidencehold.imported))
+        out = evidencehold.imported({**out, evidencehold.KEY: copy.deepcopy(entry[evidencehold.KEY])})
     return out
 
 
@@ -145,7 +150,8 @@ def merge_entries(ours: list, theirs: list) -> dict:
     "added": [keys], "renamed": [{"from", "to", "title"}] (a new paper whose key had to change),
     "differs": [{"key": our key, "theirs": their copy under our key, "fields": [CSL fields]}] (the
     same paper with other printed details, markup included: a co-author's corrected record is never
-    dropped unseen; ours stays in "entries" until the app takes theirs)}."""
+    dropped unseen; ours stays in "entries" until the app takes theirs)}. A hold found from evidence
+    their copy carries comes into ours in "entries" (evidencehold: a hold only blocks)."""
     ours = [e for e in ours or [] if isinstance(e, dict) and e.get("id")]
     out = list(ours)
     taken = {e["id"] for e in ours}
@@ -170,17 +176,29 @@ def merge_entries(ours: list, theirs: list) -> dict:
         if same is not None:
             if same["id"] != key:
                 renames[key] = same["id"]
+            mine = evidencehold.holds(same)
+            if any(h not in mine for h in evidencehold.holds(t)):
+                # (their copy carries a hold ours lacks: ours carries it too, whatever else differs (a hold only
+                # blocks; evidencehold, rules 11))
+                joined = {**evidencehold.imported(copy.deepcopy(same), own=t), "id": same["id"]}
+                out[next(i for i, e in enumerate(out) if e is same)] = joined
+                for table in (pseudo, by_archive):
+                    for k, v in list(table.items()):
+                        if v is same:
+                            table[k] = joined
+                same = joined
             fields = printed_differences(same, t)
             if fields and not any(d["key"] == same["id"] for d in differs):
                 # (their copy as an import: how its DOI came, read as doifound.imported against ours)
-                differs.append({"key": same["id"], "theirs": {**doifound.imported(copy.deepcopy(t), own=same), "id": same["id"]},
+                theirs_now = evidencehold.imported(doifound.imported(copy.deepcopy(t), own=same), own=same)   # (holds: both sides')
+                differs.append({"key": same["id"], "theirs": {**theirs_now, "id": same["id"]},
                                 "fields": fields})
             continue
         new = free_key(key, taken)
         if new != key:
             renames[key] = new
             renamed.append({"from": key, "to": new, "title": fmt.plain(t.get("title"))})
-        entry = {**doifound.imported(copy.deepcopy(t)), "id": new}   # (a co-author's copy: their "confirmed" confirms nothing here)
+        entry = {**evidencehold.imported(doifound.imported(copy.deepcopy(t))), "id": new}   # (a co-author's copy: their "confirmed" confirms nothing here)
         out.append(entry)
         taken.add(new)
         added.append(new)

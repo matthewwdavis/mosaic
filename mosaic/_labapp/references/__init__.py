@@ -25,4 +25,8 @@ with archive closed or open).
                record, the verified mark (lost when a detail changes), repairs field by field
     preprints  a preprint folded into its published paper (and taken apart again); what a cited
                key resolves to, and what to cite when a preprint is picked (the paper, when known)
+    pdfevidence what a paper's own first page prints (from the layout of its text), as evidence
+               for the audit: only ever to disagree with a record, never to confirm one
+    evidencehold a hold the audit found from a PDF or the publisher's page, carried with the
+               reference (its details, exports, document copies, merges) so it holds everywhere
 """

@@ -12,6 +12,11 @@ item["custom"]["archive-doi-found"] (doifound.json_out; read there and at the it
 (doifound.outside: confirmed only as "confirmed": true, never who or when; read back by
 doifound.imported: a file's "confirmed" confirms nothing). CSV leaves it out (written only: nothing
 reads it back). Formatters ignore the field; nothing prints it.
+A hold found from evidence (evidencehold) goes the same way: BibTeX and BibLaTeX
+"archive-evidence-held", RIS "C8  - archive-evidence-held <encoded>", CSL JSON
+item["custom"]["archive-evidence-held"], EndNote XML <custom8> "archive-evidence-held <encoded>" (archive's
+EndNote reader takes it from any custom field), read back by evidencehold.imported (a hold only blocks: kept
+as it comes). CSV leaves it out.
 
   BibLaTeX  .bib   biber and biblatex (LaTeX), written only (read through from_bibtex)
   CSV       .csv   spreadsheets (Excel, Numbers, LibreOffice), written only
@@ -41,6 +46,7 @@ import re
 
 from .. import kept as _kept
 from . import doifound as _found
+from . import evidencehold as _held
 from . import ids as _ids
 
 FORMATS = {"bib": ("BibTeX", "bib"), "ris": ("RIS", "ris"), "json": ("CSL JSON", "json")}
@@ -60,9 +66,12 @@ def items_of(refs: list) -> list[dict]:
         else:
             item = dict(r)
         found = _found.outside(item).get(_found.DOI_FOUND)
+        held = _held.outside(item).get(_held.KEY)   # (a hold found from evidence travels as it is: evidencehold)
         item = {k: v for k, v in item.items() if not str(k).startswith("_")}
         if found:
             item[_found.DOI_FOUND] = found
+        if held:
+            item[_held.KEY] = held
         if item.get("DOI"):
             item["DOI"] = _ids.bare_doi(item["DOI"])   # (the DOI alone, as formatters and other programs take it: review N7)
         out.append(item)
@@ -244,6 +253,8 @@ def bibtex_entry(r: dict, n: int = 1) -> str:
     add("note", r.get("note"))
     if isinstance(r.get(_found.DOI_FOUND), dict):
         add(_found.FIELD, _found.encode(r[_found.DOI_FOUND]), raw=True)
+    if isinstance(r.get(_held.KEY), dict):
+        add(_held.FIELD, _found.encode(r[_held.KEY]), raw=True)
     body = ",\n".join(f"  {k} = {v}" if k == "month" else f"  {k} = {{{v}}}" for k, v in fields)
     return f"@{kind}{{{_bib_key(r, n)},\n{body}\n}}\n"
 
@@ -317,6 +328,8 @@ def ris_entry(r: dict) -> str:
         add("N1", RIS_CUT_SHORT[role])
     if isinstance(r.get(_found.DOI_FOUND), dict):
         add("C8", f"{_found.FIELD} {_found.encode(r[_found.DOI_FOUND])}")
+    if isinstance(r.get(_held.KEY), dict):
+        add("C8", f"{_held.FIELD} {_found.encode(r[_held.KEY])}")
     lines.append(("ER", ""))
     return "".join(f"{tag}  - {value}\r\n" for tag, value in lines)
 
@@ -327,7 +340,7 @@ def to_ris(refs: list) -> str:
 
 def to_csljson(refs: list) -> str:
     # (how a DOI an app found came: under the item's "custom", the one place the CSL schema allows it)
-    items = [_found.json_out(it) for it in items_of(refs)]
+    items = [_held.json_out(_found.json_out(it)) for it in items_of(refs)]
     return json.dumps(items, indent=2, ensure_ascii=False) + "\n"
 
 
@@ -478,6 +491,8 @@ def biblatex_entry(r: dict, n: int = 1) -> str:
     add("note", r.get("note"))
     if isinstance(r.get(_found.DOI_FOUND), dict):
         add(_found.FIELD, _found.encode(r[_found.DOI_FOUND]), raw=True)
+    if isinstance(r.get(_held.KEY), dict):
+        add(_held.FIELD, _found.encode(r[_held.KEY]), raw=True)
     body = ",\n".join(f"  {k} = {{{v}}}" for k, v in fields)
     return f"@{kind}{{{_bib_key(r, n)},\n{body}\n}}\n"
 
@@ -582,6 +597,7 @@ ENDNOTE_TYPES = {
 }
 GENERIC = ("Generic", 13)
 ENDNOTE_FOUND = "custom7"   # (EndNote's Custom 7 field: how a DOI an app found came, "archive-doi-found <encoded>")
+ENDNOTE_HELD = "custom8"    # (EndNote's Custom 8 field: a hold found from evidence, "archive-evidence-held <encoded>")
 
 
 _NOT_XML = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
@@ -653,6 +669,8 @@ def endnote_record(r: dict, n: int, ET) -> object:
     text(rec, "language", r.get("language"))
     if isinstance(r.get(_found.DOI_FOUND), dict):   # (how a DOI an app found came, as RIS's C8 line: archive reads it back)
         ET.SubElement(rec, ENDNOTE_FOUND).text = f"{_found.FIELD} {_found.encode(r[_found.DOI_FOUND])}"
+    if isinstance(r.get(_held.KEY), dict):   # (a hold found from evidence, as RIS's C8 line: archive reads it back)
+        ET.SubElement(rec, ENDNOTE_HELD).text = f"{_held.FIELD} {_found.encode(r[_held.KEY])}"
     return rec
 
 
@@ -1216,6 +1234,8 @@ def from_bibtex(text: str) -> list[dict]:
                     item["container-title"] = server
         if f.get(_found.FIELD):   # (how a DOI an app found came: its "confirmed" confirms nothing here)
             item = _found.imported({**item, _found.DOI_FOUND: re.sub(r"\s+", "", f[_found.FIELD])})
+        if f.get(_held.FIELD):   # (a hold found from evidence: it only blocks, kept as it comes)
+            item = _held.imported({**item, _held.KEY: re.sub(r"\s+", "", f[_held.FIELD])})
         items.append(item)
     return items
 
@@ -1325,6 +1345,10 @@ def _ris_item(r: dict) -> dict:
     found = next((v.split(" ", 1)[1].strip() for v in r.get("C8") or [] if v.startswith(_found.FIELD + " ")), None)
     if found:   # (how a DOI an app found came: its "confirmed" confirms nothing here)
         item = _found.imported({**item, _found.DOI_FOUND: found})
+    held = [v.split(" ", 1)[1].strip() for v in r.get("C8") or [] if v.startswith(_held.FIELD + " ")]
+    if held:   # (holds found from evidence: they only block; every line counts)
+        item = _held.imported({**item, _held.KEY: None},
+                              own={_held.KEY: _held.record_of(_held.union(*[_held.holds({_held.KEY: h}) for h in held]))})
     from . import tidy
     for role in ("author", "editor"):
         named = [a for a in item.get(role) or [] if not tidy.is_etal(a)]
@@ -1341,7 +1365,7 @@ def from_csljson(text: str) -> list[dict]:
         data = data.get("items") if isinstance(data.get("items"), list) else [data]
     # (how a DOI an app found came, kept with its DOI, from "custom" or the item's own key: its
     # "confirmed" confirms nothing here)
-    return [_found.json_in(d) for d in data if isinstance(d, dict)]
+    return [_held.json_in(_found.json_in(d)) for d in data if isinstance(d, dict)]
 
 
 def sniff(text: str) -> str:

@@ -123,5 +123,7 @@ def combine(refs: list[dict], keep_id: str, choices: dict | None = None) -> dict
         health["retracted"] = next(((r.get("health") or {}).get("retracted") for r in others if (r.get("health") or {}).get("retracted")), None)
     from . import doifound
     csl = doifound.merged(refs, csl)   # (how the kept DOI came: unconfirmed on any side, unconfirmed; the callers carry() legacy records first)
+    from . import evidencehold
+    csl = evidencehold.merged(refs, csl)   # (holds found from evidence: every side's (rules 11))
     return {"csl": csl, "aliases": aliases, "folders": union("folders"), "labels": union("labels"), "notes": notes,
             "attachments": atts, "flags": flags, "related": related, "health": health}
