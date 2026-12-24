@@ -8,7 +8,7 @@ import { cutName } from "./calloutcut.js";
 import { canvas, findDeep } from "./canvas.js";
 import { compareViews } from "./compare.js";
 import { store } from "./store.js";
-import { clone } from "./util.js";
+import { clone, isMac } from "./util.js";
 
 const find = (id) => store.item(id);
 
@@ -155,7 +155,7 @@ export async function calloutPartChecks(app, t) {
   check(box("Lies").value === "over" && order().indexOf("callout") > order().indexOf("coS"), "Lies: a new one is in front of what it starts from", order().join());
   await set("Lies", "under");
   check(order().indexOf("callout") < order().indexOf("coS") && order().indexOf("fill") < order().indexOf("coA"), "Behind it: that covers its end, the frame's fill still under the panel", order().join());
-  const kb = async (k) => { store.select([now().id]); key(k, { metaKey: true, shiftKey: true, code: `Key${k.toUpperCase()}` }); await settle(); };
+  const kb = async (k) => { store.select([now().id]); key(k, { metaKey: isMac, ctrlKey: !isMac, shiftKey: true, code: `Key${k.toUpperCase()}` }); await settle(); };   // (Ctrl+Shift off the Mac)
   await kb("f");
   check(order().at(-1) === "callout" && order().indexOf("fill") < order().indexOf("coA") && box("Lies").value === "over", "⌘⇧F brings it to the front", order().join());
   await kb("b");

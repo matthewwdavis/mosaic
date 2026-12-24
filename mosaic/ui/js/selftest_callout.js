@@ -305,8 +305,8 @@ export async function calloutChecks(app, h) {
     check(near(at().ends[1][1], 183, 0.6) && near(at().ends[0][1], 110, 0.05), "with ⌘ held it goes anywhere", J(at().ends));
     await pull(hdl("tip"), 0, 20);
     check(near(at().tip[1], 166.5, 1) && Number.isFinite(now().callout.bracket.tip) && now().callout.bracket.depth === undefined, "the tip dragged along the bracket stays there, as deep", J([at().tip, now().callout.bracket]));
-    await pull(hdl("tip"), 9, 0);
-    check(near(at().depth, 12, 0.6), "and dragged out, the bracket is deeper", J(now().callout.bracket));
+    await pull(hdl("tip"), 15, 0);   // (well past the 6 CSS px that count as across, whatever zoom the page fits the window at)
+    check(near(at().depth, 18, 0.6), "and dragged out, the bracket is deeper", J([now().callout.bracket, at().depth, canvas.k]));
     canvas.resetCalloutHandle(now(), hdl("tip"));
     await settle();
     check(now().callout.bracket.tip === undefined && near(at().tip[1], (at().ends[0][1] + at().ends[1][1]) / 2, 0.01), "double-clicked, the tip is in the middle", J(now().callout.bracket));
