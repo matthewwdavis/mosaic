@@ -21,7 +21,7 @@ import { asRead, setShift, shiftOf, shiftWords } from "./wordplace.js";
 import { tabActions } from "./tabapp.js";
 import { followTabs, isTabbed } from "./tabs.js";
 import { contextMenu } from "./contextmenu.js";
-import { ROUND_MAX, ROUND_START, areasWith, fusePlace, fuseSwitch, fusedIn, roundOf } from "./fuse.js";
+import { ROUND_MAX, ROUND_START, areasWith, dashesDiffer, fuseMembers, fusePlace, fuseSwitch, fusedIn, roundOf } from "./fuse.js";
 import { gridFor } from "./gridlayout.js";
 import { canHold, copiesOf, editGroup, finishEdits, makeSymbol, placedItems, symbolOf } from "./symbols.js";
 import { middle, panelAt } from "./labels.js";
@@ -2299,6 +2299,8 @@ const app = {
     for (const a of areas) ids.add(a.id);
     const were = fuse ? sel.filter((it) => fusedIn(it)) : [], round = Math.max(0, ...were.map(roundOf));
     const how = { ...(round ? { fuse_round: round } : {}), ...(were.some((it) => it.fuse_colors) ? { fuse_colors: true } : {}) };
+    // (each line's dashes kept where they're dashed differently, unless a group of them was told not to)
+    if (fuse && dashesDiffer(fuseMembers(sel)) && !were.some((it) => it.fuse_dashes === false)) how.fuse_dashes = true;
     for (const k of ["fuse_line", "fuse_fill"]) {   // (whose look they had, if they had one object's)
       const named = new Set(were.map((it) => it[k]).filter(Boolean));
       if (named.size === 1) [how[k]] = named;
@@ -2329,6 +2331,7 @@ const app = {
       for (const id of ids) {
         const g = findDeep(doc.pages[store.pageIndex].items, id);
         if (fuse) g.fuse = true; else delete g.fuse;
+        if (fuse && g.fuse_dashes === undefined && dashesDiffer(fuseMembers(g.items))) g.fuse_dashes = true;   // (as for a new fuse: group)
       }
     });
     announce(fuse ? "Outlines fused" : "Outlines overlap again");
@@ -2379,6 +2382,16 @@ const app = {
   fuseColours(on) {
     this.setFuse(on ? "Keep each line’s colour" : "One look", "fuse_colors", on || null);
     announce(on ? "Each line keeps its own colour" : "Lines take the colour of what they join");
+  },
+  // Keep each line's dashes: kept as false when it's unticked, so fusing them again doesn't tick it again
+  fuseDashes(on) {
+    const now = this.fuseNow();
+    if (!now?.on) return;
+    const ids = now.groups.map((g) => g.id);
+    store.update(on ? "Keep each line’s dashes" : "One line’s dashes", (doc) => {
+      for (const id of ids) findDeep(doc.pages[store.pageIndex].items, id).fuse_dashes = !!on;
+    });
+    announce(on ? "Each stretch of the outline keeps its own dashes" : "The outline has the dashes of the line round it");
   },
   // Make permanent: each fused group selected as ordinary objects that look the same (fuse.permanent),
   // in its place. What was attached to an object that's gone stays where it is

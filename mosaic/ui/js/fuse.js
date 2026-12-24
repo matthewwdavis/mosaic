@@ -194,6 +194,15 @@ export const FILL_TIP = "The object whose fill is inside the outline. Automatic:
   + "group, it's Automatic again";
 export const COLOURS_TIP = "Lines and arrows keep their own colours, meeting the shapes at the shapes' edges. The outline stays the same. "
   + "Off, they take the colour of what they join";
+export const DASHES_TIP = "Each stretch of the outline keeps the dashes of the shape or picture border it runs along, laid out evenly from end "
+  + "to end of the stretch, and solid where a line joins it. Lines keep their own dashes either way. On to start when they're dashed differently";
+// What an object's line is dashed as (fuse._dash_of): its dashes, their spacing and whether they're laid out evenly
+const dashOf = (it) => {
+  const l = lineOf(it), d = l?.dash || "solid";
+  return d === "solid" ? "solid" : `${d} ${l.dash_spacing ?? 1} ${l.even_dashes !== false}`;
+};
+// Whether the objects' lines are dashed differently: then Keep each line's dashes is offered, and on for a new fuse
+export const dashesDiffer = (parts) => new Set(parts.filter((it) => lineOf(it)).map(dashOf)).size > 1;
 export const PERMANENT_TIP = "Replaces the group with ordinary objects that look just the same: one freeform shape, or a few in a group "
   + "when it needs more. Undo brings the live group back";
 
@@ -212,6 +221,7 @@ export function fusedDrawing(g, find, parts = fusedIn(g)) {
   const { line, fill } = fusePicks(g, parts), edges = pictureEdges(g.items);
   return { id: fusedId(g), type: "group", fuse: true, ...(roundOf(g) ? { fuse_round: g.fuse_round } : {}),
     ...(line ? { fuse_line: line.id } : {}), ...(fill ? { fuse_fill: fill.id } : {}), ...(g.fuse_colors ? { fuse_colors: true } : {}),
+    ...(g.fuse_dashes ? { fuse_dashes: true } : {}),
     fused: true, group: g.id,
     items: [...areas, ...parts.map((p) => ({ id: p.id, ...Object.fromEntries(LOOK.filter((k) => p[k] != null).map((k) => [k, p[k]])),
       ...(edges.has(p.id) ? { picture_edge: true } : {}) }))],
@@ -228,6 +238,6 @@ export function fusedKey(drawing) {
     ...(p.items ? { items: p.items.map(moved) } : {}) });
   // (an area fill's frame and seed follow from its lines, so they don't count)
   const items = drawing.items.map((p) => (p.geom === "region" ? { ...p, frame: undefined, name: undefined, region: { items: p.region.items } } : moved(p)));
-  const how = [drawing.fuse_round, drawing.fuse_line, drawing.fuse_fill, drawing.fuse_colors].map((v) => v || "").join(" ");
+  const how = [drawing.fuse_round, drawing.fuse_line, drawing.fuse_fill, drawing.fuse_colors, drawing.fuse_dashes].map((v) => v || "").join(" ");
   return [how + JSON.stringify([items, (drawing.around || []).map(moved)]), [ox, oy]];
 }

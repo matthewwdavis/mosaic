@@ -987,6 +987,14 @@ them all, with no edges where they cross or touch. A box with arrows running int
   two lines cross, the front one's colour is on top; where two of the same thickness end at one point,
   they meet along the middle of the angle; and a line that ends on a thicker one stops at its edge. With
   round joins, the rounded corner has the line's colour.
+- **Keep each line's dashes:** each stretch of the outline keeps the dashes of the shape (or picture's
+  border) it runs along. A dashed box joined to a solid frame by lines, as in a hand-made zoom callout,
+  stays dashed while the frame and the lines stay solid. The dashes are laid out evenly from one end of
+  their stretch to the other, and where a line meets a dashed stretch the line runs on unbroken. An outline
+  round the line goes round each dash, as it does round the dashed shape on its own, and on round the
+  solid stretches as one. It's ticked to start when you fuse objects whose lines are dashed differently;
+  untick it and the whole outline has the dashes of the line round it, as fused groups made before it had.
+  Lines and arrows keep their own dashes either way.
 - **Shapes with no fill stay open.** Fuse an empty frame with a filled box and only the box is filled.
 - **A picture with a border** fuses as a shape with no fill would: its frame (or the shape it's cropped to)
   with its border as its line, and the border's outline as its outline. One line runs round the photo and
@@ -1012,7 +1020,7 @@ them all, with no edges where they cross or touch. A box with arrows running int
   joined. An open space between two objects fills in where it's narrower than twice the radius; a gap
   they enclose always stays, with smaller corners if it's too small for the radius.
 - **Give other groups the same look:** **Copy look** copies the group's line and fill, its lines' look,
-  and whether they keep their colours and have round joins. Select another group and press **Paste look**
+  and whether they keep their colours and dashes and have round joins. Select another group and press **Paste look**
   in its Fuse panel, or **Paint look** and click the group on the page. Copy style and Paste style
   (⌘⇧C, ⌘⇧V) do the same, and copying a group that isn't fused stops the fusing. The other group's lines
   keep their thickness, dashes and heads, and its Line from and Fill from go back to Automatic.

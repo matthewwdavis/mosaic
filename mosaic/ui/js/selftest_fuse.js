@@ -193,6 +193,44 @@ export async function fuseChecks(app, h) {
   await panelChecks(app, h);
   await roundShapeChecks(app, h);
   await pictureChecks(app, h);
+  await dashChecks(app, h);
+}
+
+// Keep each line's dashes: a dashed box joined to a solid frame by lines (a hand-made zoom callout) keeps its dashes
+// in the fused outline, on to start as they're dashed differently; unticked, the outline is the frame's line all round
+async function dashChecks(app, h) {
+  const { until, settle } = h;
+  const check = (ok, name, detail = "") => h.check(ok, name, String(detail).replace(/"/g, "'"));
+  const J = JSON.stringify, white = { color: "#ffffff", width: 0.75, dash: "solid", cap: "round", join: "miter", opacity: 1 }, edge = { color: "#000000", width: 0.5 };
+  store.setDoc(await rpc("new_document"));
+  canvas.fit();
+  store.update("Objects", (doc) => doc.pages[store.pageIndex].items.push(
+    rect("fdS", 60, 80, 30, 28, { geom: "roundRect", fill: null, stroke: { ...white, dash: "dash", dash_spacing: 0.7 }, outline: edge }),
+    rect("fdB", 130, 20, 180, 120, { geom: "roundRect", fill: null, stroke: white, outline: edge }),
+    line("fdL1", [[90, 80], [131, 26]], 0.75, { stroke: white, outline: edge }), line("fdL2", [[90, 108], [131, 134]], 0.75, { stroke: white, outline: edge })),
+  { select: ["fdS", "fdB", "fdL1", "fdL2"] });
+  await settle();
+  app.fuseOutlines(true);
+  const g = store.selected()[0], drawing = () => canvas.els.get(fusedId(g))?.g;
+  await until(() => drawing()?.firstChild);
+  await settle();
+  inspector.render();
+  const keep = () => [...document.querySelectorAll("#inspector .fuse-section .field")].find((f) => f.textContent.includes("Keep each line's dashes"))?.querySelector("input");
+  check(g.fuse_dashes === true && keep()?.checked, "fused, a dashed box and a solid frame keep each line's dashes, ticked to start", J([g.fuse_dashes, !!keep()]));
+  const res = async () => (await rpc("resolve", {}, [canvas.fusedNow(it(g.id))], [], []))[0].svg;
+  const islands = (svg) => (svg.match(/M/g) || []).length;
+  const kept = await res();
+  check([...drawing().querySelectorAll("path")].every((p) => kept.includes(p.getAttribute("d"))), "it's the outline the engine draws");
+  keep().click();
+  await until(() => it(g.id).fuse_dashes === false);
+  await settle();
+  const one = await res();
+  check(it(g.id).fuse_dashes === false && islands(one) < islands(kept), "unticked, the outline is one line all round, and stays unticked", J([it(g.id).fuse_dashes, islands(one), islands(kept)]));
+  store.undo();
+  await settle();
+  check(it(g.id).fuse_dashes === true, "undone, it keeps them again");
+  store.select([]);
+  function it(id) { return findDeep(store.items(), id); }
 }
 
 // A picture's border fuses as a shape's line: one line round the photo and a box, over the photo, the picture drawn as

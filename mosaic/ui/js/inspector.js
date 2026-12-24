@@ -21,8 +21,8 @@ import { colourTools, propOf } from "./colourtools.js";
 import { applyToLabel, applyToParagraph, differs, labelDiffers } from "./textstyles.js";
 import { UNIT_CHOICES, anchorFor, convert, convertLength, keepBar as keepScaleBar, measuredText, niceLength, pxPerPt, scaleText, setLabelSide } from "./scalebar.js";
 import { DEFAULT_GAP } from "./gridlayout.js";
-import { COLOURS_TIP, FILL_TIP, FUSE_TIP, LINE_TIP, PERMANENT_TIP, ROUND_MAX, ROUND_SHAPE_TIP, ROUND_START, ROUND_TIP, asShape, fuseLook, fuseMembers, fusePicks,
-  fusedAround, givesFill, givesLine, isLine, roundOf } from "./fuse.js";
+import { COLOURS_TIP, DASHES_TIP, FILL_TIP, FUSE_TIP, LINE_TIP, PERMANENT_TIP, ROUND_MAX, ROUND_SHAPE_TIP, ROUND_START, ROUND_TIP, asShape, dashesDiffer, fuseLook,
+  fuseMembers, fusePicks, fusedAround, givesFill, givesLine, isLine, roundOf } from "./fuse.js";
 import { measureGaps } from "./gaps.js";
 import { copiesOf, scaleOf, symbolOf } from "./symbols.js";
 import { aspectWords, differs as looksDiffer, setsAll, takes } from "./objectstyles.js";
@@ -264,6 +264,12 @@ export const inspector = {
     if (lines) {
       kids.push(tip(checkField("Keep each line's colour", own, (on) => app.fuseColours(on), { mixed: !own && colours.some(Boolean) }),
         "Keep each line's colour", COLOURS_TIP));
+    }
+    // Each stretch in the dashes of what it runs along: for objects dashed differently (or a group that has it)
+    const dashes = groups.map((g) => !!g.fuse_dashes), kept = dashes.every(Boolean);
+    if (groups.some((g) => g.fuse_dashes || dashesDiffer(fuseMembers(g.items)))) {
+      kids.push(tip(checkField("Keep each line's dashes", kept, (on) => app.fuseDashes(on), { mixed: !kept && dashes.some(Boolean) }),
+        "Keep each line's dashes", DASHES_TIP));
     }
     // The corners where they meet, sharp unless this is ticked, with its radius beside it
     kids.push(this.roundField(groups.map(roundOf), (on, r) => app.roundJoins(on, r), ROUND_TIP));

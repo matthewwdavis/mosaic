@@ -49,7 +49,7 @@ export function styleOf(it) {
     const { edge, fill } = fuseLook(parts, it), line = parts.findLast(isLine), words = parts.map(styleOf).find((st) => st.text);
     return { object_style: null, stroke: clone(lineOf(edge) ?? null), outline: clone(edge?.outline ?? null), fill: clone(fill?.fill ?? null),
       ...(words ? { text: words.text } : {}),
-      fuse: { on: true, round: roundOf(it), colors: !!it.fuse_colors,
+      fuse: { on: true, round: roundOf(it), colors: !!it.fuse_colors, dashes: !!it.fuse_dashes,
         lines: line ? { stroke: pick(line.stroke, LINE_KEYS), outline: clone(line.outline ?? null) } : null } };
   }
   if (it.type === "scalebar") {
@@ -182,10 +182,11 @@ function onCallout(g, st) {
 // has is Automatic again
 const LINE_KEYS = ["color", "swatch", "opacity"];
 function fuseLike(g, st) {
-  const { round, colors, lines } = st.fuse;
+  const { round, colors, dashes, lines } = st.fuse;
   g.fuse = true;
   put(g, "fuse_round", round || null);
   put(g, "fuse_colors", colors || null);
+  if (dashes) g.fuse_dashes = true; else if (g.fuse_dashes) g.fuse_dashes = false;   // (unticked, it stays so: main.fuseDashes)
   delete g.fuse_line;
   delete g.fuse_fill;
   const parts = fuseMembers(g.items), shapes = parts.filter((it) => !isLine(it)), before = lineOf(fuseLook(parts).edge)?.color;

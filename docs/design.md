@@ -988,6 +988,27 @@ pre-export check says so.
   copy-out get the pieces as freeforms with the picture, unbordered and so no longer an exact picture of itself,
   between them, as on the page. Existing fused groups with a bordered picture in them now draw it joined; that was
   the request.
+  *Keep each line's dashes (2026-12-24, asked for with a hand-built zoom callout from PowerPoint: a small dashed
+  rounded rectangle, the big solid frame and two solid connectors, all white 0.75 pt with a black 0.5 pt outline):* before, the fused outline was drawn all round in the edge's line (the top shape's, the solid frame), so the
+  small box came out solid, with Keep each line's colour too: that only recolours lines, and the "keeps its own width
+  and dashes" in fuse.py's notes is about lines that join the line as lines (a dashed line was always drawn as its
+  dashes), never a shape's edge. Now `fuse_dashes` true (a choice of its own, next to the colours') splits the line
+  round the shapes in stretches (`fuse._stretches`): along the outline, every 0.2 pt and then closely where it changes,
+  whose edge it runs on (the top one within 0.08 pt; the edge's own dashes along none), solid where a line that joins
+  it as a line lies over it, a stretch shorter than the line is wide going with the one before. If that's all the
+  line's own dashes nothing changes (a group of solid shapes is drawn as ever). Otherwise the line is drawn as areas
+  through `_banded` (as lines that join it already were), its band from `_kept_band`: each solid stretch stroked as a
+  line with its corners, on round into the first dash either side by half the band's width so a corner where they meet
+  is whole; each dashed stretch laid out by `dashes.layout` from end to end (a dash at each end, as `even_dashes` does
+  for an open line, so there's no stub where it meets the solid line); a whole closed curve in one dash pattern laid
+  out round it with no seam. The outline round it is the same band grown, so round each dash as `with_outline` goes
+  round a dashed line (gaps filled for "both_filled"), and one band round the solid stretches and the lines. The
+  dash pattern is the stretch's shape's (dash, spacing, even), at the fused line's width and ends. *Defaults:* a key
+  absent (every group fused before) or false draws as before (`tests/data/fuse_dashes_golden.json`, from main); the
+  editor sets it true when it fuses objects dashed differently (`main.group(true)`, `fuseOutlines`), and unticking it
+  stores false, so fusing them again later doesn't tick it again. Make permanent strips it with the other keys; Copy
+  look (styles.js `fuse.dashes`) and a callout's kept join settings carry it; Compare and Combine see it as any key.
+  PowerPoint and copy-out get the line as filled freeforms, as for outlined lines joining an outlined frame.
 - **Callouts (2026-12-22, the author's choices):** lines from a detail to a frame round the panels that show it. A
   callout is a group with a `callout` key: the key holds where it goes, its objects how it looks (model.py). After every
   change `followCallouts` (callout.js, from `canvas.followLinks`) draws the objects again from the key and from where what

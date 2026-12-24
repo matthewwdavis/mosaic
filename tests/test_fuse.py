@@ -1098,3 +1098,112 @@ def test_a_dotted_line_fused_keeps_every_dot(seed, colors):
     if colors:
         own = next(p for p in fuse.permanent(group)["items"] if (p.get("fill") or {}).get("color") == "#d55e00")
         assert sum(1 for sub in own["path"]["subpaths"] for c in sub["cmds"] if c[0] == "M") == dots
+
+
+# Keep each line's dashes (fuse_dashes) ---------------------------------------------------------------
+
+def _dash_golden():
+    import sys
+    import os
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import fuse_dashes_golden
+    return fuse_dashes_golden
+
+
+@pytest.mark.parametrize("name", sorted(_dash_golden().cases()))
+def test_groups_dashed_differently_draw_as_before_without_it(name):
+    """Made before Keep each line's dashes (no key), or with it off, a group draws as main drew it."""
+    g = _dash_golden()
+    import fuse_pictures_golden as base
+    items, how = g.cases()[name]
+    was = json.load(open(g.GOLDEN))[name]
+    assert base.drawn(items, **how) == was and base.drawn(items, **how, fuse_dashes=False) == was
+
+
+def zoom_ink(how):
+    """A hand-built zoom callout fused (fuse_dashes_golden.zoom_callout): its white and its black ink."""
+    items = _dash_golden().zoom_callout()
+    drawn = paths(group(*items, **how))
+    return items, drawn, ink([p for p in drawn if p.fill and p.fill.color == "#ffffff"]), ink([p for p in drawn if p.fill and p.fill.color == "#000000"])
+
+
+def test_a_zoom_callout_keeps_the_small_boxs_dashes():
+    items, drawn, white, black = zoom_ink({"fuse_dashes": True})
+    small = shapely_box(159.62, 27.99, 167.11, 35.17).buffer(1.0)
+    parts = getattr(white, "geoms", [white])
+    # The frame and the connectors (with the dashes they meet) as they were; round the small box, its dashes
+    dashes, rest = [p for p in parts if small.contains(p)], [p for p in parts if not small.contains(p)]
+    alone = [p for p in paths(items[0]) if p.stroke]   # (the box on its own: its dashes as laid out)
+    assert len(rest) == 3 and len(dashes) >= 6 and len(dashes) >= len(fuse._rings(alone[0].path)) - 4
+    for x, y in ((220, 2.66), (269.69, 30), (171.5, 16.7), (171.6, 45.3)):   # (the frame's top and right, along each connector)
+        assert white.distance(Point(x, y)) < 0.05
+    # Without it, the small box is solid: one with the connector that meets it
+    assert len(getattr(zoom_ink({})[2], "geoms", [])) == 3
+    # One outline band round the solid line work, with none of it across the white where the connectors meet the boxes
+    band = sorted(getattr(black, "geoms", [black]), key=lambda p: -p.area)[0]
+    for x, y in ((220, 2.66 - 0.6), (171.5 + 0.6, 16.7 + 0.25), (171.6 - 0.55, 45.3 + 0.25)):
+        assert band.distance(Point(x, y)) < 0.1
+    order = [p.fill.color for p in drawn if isinstance(p, DrawPath) and p.fill]
+    assert max(i for i, c in enumerate(order) if c == "#000000") < min(i for i, c in enumerate(order) if c == "#ffffff")   # (the white over it all)
+    # The connectors and the frame stay solid: no gap along them
+    for a, b in (((168.5, 24.5), (174.5, 9.1)), ((168.6, 38.8), (174.5, 51.6)), ((190, 2.66), (250, 2.66))):
+        assert white.buffer(0.01).contains(LineString([a, b]))
+
+
+def test_kept_dashes_change_nothing_where_theyre_all_alike():
+    items = mix()
+    def bare(drawn):
+        return [re.sub(r" at 0x[0-9a-f]+", "", repr(p)) for p in drawn]
+    assert bare(paths(group(*items, fuse_dashes=True))) == bare(paths(group(*items)))
+    dashed = [box("a", 10, 10, stroke=stroke(1, dash="dash")), box("b", 40, 20, stroke=stroke(1, dash="dash"))]
+    assert bare(paths(group(*dashed, fuse_dashes=True))) == bare(paths(group(*dashed)))
+
+
+def test_a_filled_box_and_a_dashed_frame_keep_their_own():
+    g = group(box("b", 10, 10), box("f", 30, 25, fill=None, stroke=stroke(1, dash="dash")), fuse_dashes=True)
+    drawn = paths(g)
+    line_ = ink([p for p in drawn if p.fill and p.fill.color == "#000000"])
+    # The filled box's own edges solid all along; the frame's dashed
+    assert line_.buffer(0.01).contains(LineString([(10, 12), (10, 38)])) and line_.buffer(0.01).contains(LineString([(12, 10), (48, 10)]))
+    right = line_.intersection(shapely_box(69, 27, 71, 53))
+    assert len(getattr(right, "geoms", [right])) >= 3
+    assert ink([p for p in drawn if p.fill and p.fill.color == "#ffd700"]).contains(Point(20, 20))
+
+
+def test_a_dotted_photo_border_and_a_solid_frame():
+    doc = {"assets": {"a": {"size_pt": [120.0, 80.0]}}}
+    photo = {"id": "p", "type": "picture", "asset": "a", "frame": [20, 20, 60, 40], "rot": 0, "crop": [0, 0, 0, 0],
+             "border": {"color": "#000000", "width": 1, "dash": "sysDot", "cap": "round"}}
+    g = group(photo, box("b", 60, 40, 40, 30, fill=None, stroke=stroke(1)), fuse_dashes=True)
+    line_ = ink([p for p in paths(g, doc) if isinstance(p, DrawPath) and p.fill and p.fill.color == "#000000"])
+    top = line_.intersection(shapely_box(22, 19, 78, 21))
+    assert len(getattr(top, "geoms", [top])) >= 10   # (dots along the photo)
+    assert line_.buffer(0.01).contains(LineString([(100, 42), (100, 68)]))   # (the frame solid)
+    assert line_.intersection(shapely_box(22, 22, 78, 58)).area < 1e-6   # (nothing over the photo)
+
+
+def test_kept_dashes_with_round_joins_and_made_permanent():
+    items = _dash_golden().zoom_callout()
+    for how in ({"fuse_dashes": True, "fuse_round": 1.5}, {"fuse_dashes": True, "fuse_colors": True}, {"fuse_dashes": True}):
+        g = group(*items, name="Callout", **how)
+        assert paths(g)
+        plain = fuse.permanent(g)
+        assert '"fuse' not in json.dumps(plain) and re.sub(" at 0x[0-9a-f]+", "", repr(paths(plain))) == re.sub(" at 0x[0-9a-f]+", "", repr(paths(g)))
+
+
+def test_kept_dashes_in_every_export(cache, tmp_path):
+    doc = page_with(group(*[{**it, **({"frame": [it["frame"][0] - 150, it["frame"][1] + 20, *it["frame"][2:]]} if "frame" in it else
+                                     {"points": [[x - 150, y + 20] for x, y in it["points"]]})} for it in _dash_golden().zoom_callout()],
+                          fuse_dashes=True))
+    doc["pages"][0]["background"] = "#8899aa"
+    res = export_document(doc, str(tmp_path / "out"), formats=("svg", "pdf", "png", "pptx"), dpi=576, transparent=False, cache=cache)
+    assert not res.get("errors")
+    with Image.open(tmp_path / "out.png") as im:
+        rgb = im.convert("RGB")
+    # Along the small box's left side: white dashes, their black outlines between them
+    seen = [rgb.getpixel((round((159.62 - 150) * 8), round((y + 20) * 8))) for y in [28.5 + 0.05 * k for k in range(120)]]
+    runs = [c for i, c in enumerate(seen) if c in ((255, 255, 255), (0, 0, 0)) and (i == 0 or seen[i - 1] != c)]
+    assert len([c for i, c in enumerate(runs) if i == 0 or runs[i - 1] != c]) >= 4
+    with zipfile.ZipFile(tmp_path / "out.pptx") as z:
+        slide = z.read("ppt/slides/slide1.xml").decode()
+    assert slide.count("<a:custGeom") >= 2
