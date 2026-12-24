@@ -57,6 +57,9 @@ fetch() returns {"status", "source", "index", "record", "fetched", "asked"} (and
            a notice found by the work's title (not linked to it) is one of "corrections" too, its type
            "<the index's type> (found by its title)"
   server   (a preprint's) the server's own answer {"status", "source", "record"}: its details, shown
+  notices  (only when there is no record: "not-indexed", "unreachable") the notices with the work's title
+           Europe PMC's search found ({"type", "reference", "id", "title"}, as a record's "corrections"):
+           a retraction or correction is never dropped because the work itself wasn't found
 """
 from __future__ import annotations
 
@@ -458,6 +461,10 @@ def fetch(http, doi: str, *, registry: dict | None = None, title: str = "", on: 
     def done(answer: dict) -> dict:
         if details is not None:
             answer["server"] = details   # (a preprint's own details: shown, never a confirmation)
+        if notices and not isinstance(answer.get("record"), dict):
+            # (a notice with the work's title, while no record of the work itself is kept to carry it: never
+            # dropped, so an app can still say it and hold the mark (A3 review B1, 23 Dec 2026))
+            answer["notices"] = [dict(n) for n in notices]
         return answer
     # Europe PMC, by the DOI (and a notice by the work's title): its PubMed or PMC record only, NLM's
     # reviewed citation and no preprint's (copy_of_deposit: one that isn't is kept as a copy, and PubMed

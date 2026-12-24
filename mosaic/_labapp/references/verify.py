@@ -210,6 +210,7 @@ from . import evidencehold
 from . import ids as idmod
 from . import journalabbr
 from . import lookup
+from . import pageevidence
 from . import pdfevidence
 from . import preprintrule as rule
 from . import secondindex
@@ -3572,10 +3573,14 @@ def _sort_key(f: dict):
 
 
 def _merge(findings: list[dict]) -> list[dict]:
-    """One finding per (id, field): the registry's (with its proposal) over the rule's."""
+    """One finding per (id, field): the registry's (with its proposal) over the rule's. A page's finding is
+    one per page route too (its host, how it was read): a hold carried from the publisher's own page stays
+    beside another site's, each settled only by its own page (review B5 of L4)."""
     by: dict[tuple, dict] = {}
     for f in findings:
         k = (f["id"], f["field"], f["values"].get("n"))
+        if f.get("evidence") == "page" and isinstance(f.get("registry"), dict):
+            k += _page_route(f["registry"].get("from"), f["registry"].get("how"))
         have = by.get(k)
         if have is None:
             by[k] = f
@@ -4569,11 +4574,11 @@ _PARTICLE_WORDS = {"van", "von", "der", "den", "de", "del", "della", "dei", "deg
 
 def evidence_usable(ev, csl: dict) -> tuple[str, str]:
     """(status, note): "usable" (compared), else why not, with the quiet note it gives ("" none): "stale" (a
-    PDF read by an older parser: read again), "unread" (a scan, unreadable text, a cover page, a page that
-    couldn't be read or refused), "unclear" (the record's title names no one paper; a page with no DOI, or not
-    one title), "inconsistent" (a page whose readers disagree), "other-paper" (pdf-other-paper,
-    page-other-paper), "other-version" (pdf-other-version), "unknown-version" (a PDF that shows no version),
-    "not-evidence" (not an evidence item)."""
+    PDF or a page read by an older parser: read again; an older read of a page read since, _evidence_check),
+    "unread" (a scan, unreadable text, a cover page, a page that couldn't be read or refused), "unclear" (the
+    record's title names no one paper; a page with no DOI, or not one title), "inconsistent" (a page whose
+    readers disagree), "other-paper" (pdf-other-paper, page-other-paper), "other-version" (pdf-other-version),
+    "unknown-version" (a PDF that shows no version), "not-evidence" (not an evidence item)."""
     if not isinstance(ev, dict) or ev.get("kind") not in EVIDENCE_KINDS or not isinstance(ev.get("record", {}), dict):
         return "not-evidence", ""
     csl = csl if isinstance(csl, dict) else {}
@@ -4594,6 +4599,8 @@ def evidence_usable(ev, csl: dict) -> tuple[str, str]:
         if version in ("published", "preprint", "manuscript"):
             return "other-version", "pdf-other-version"
         return "unknown-version", ""
+    if not pageevidence.current(ev):
+        return "stale", ""   # (a page read by an older parser is never compared, nor settles a hold: review S6)
     if ev.get("quality") == "inconsistent":
         return "inconsistent", ""
     if ev.get("quality") != "ok":
@@ -4629,13 +4636,18 @@ def _ev_first_initial(p: dict) -> str:
     return letters or _ev_fold(p.get("initials") or "")[:1]
 
 
-def _ev_authors(csl: dict, rec: dict):
+def _ev_authors(csl: dict, rec: dict, lower: bool = False):
     """The record's authors beside the evidence's: True (every name it shows agrees, and the count where
     the evidence knows it), False (another name in a place, a different count of a whole list, names the
     record lacks), None (it shows none, or a name it shows can't be read surely). Family names compared
     folded, particles aside; given names by their first letter only (a PDF prints them as the paper does:
     "Ada B." where the record has "Ada", L3's note 2). A name read in the other order ("Wei Zhang" for
-    "Zhang Wei") or with a letter glued on its end (an affiliation's "a"), L3's blind spots: none."""
+    "Zhang Wei") or with a letter glued on its end (an affiliation's "a"), L3's blind spots: none.
+    A list not known to be whole (a page's Highwire tags alone) that is longer or shorter than the record's
+    says nothing (None): it may leave names out, or list another kind of contributor (review S2 and fix check
+    F2 of L4). lower: the reading for a verdict that can only make a row the person's own tick (a proposal
+    the evidence contradicts, the evidence supporting the record): main's, where a longer list differs
+    whether known whole or not, and a shorter one agrees on the names it shows."""
     whole = _dicts(csl.get("author"))
     stored = [p for p in whole if not is_others(p)]
     shown = [p for p in rec.get("authors") or [] if isinstance(p, dict)]
@@ -4648,7 +4660,7 @@ def _ev_authors(csl: dict, rec: dict):
     complete = rec.get("authors_complete") is True
     if not cut and complete and len(stored) != len(shown):
         return False
-    if not cut and len(shown) > len(stored):
+    if not cut and (complete or lower) and len(shown) > len(stored):
         return False   # (the evidence shows more names than the record holds, and the record isn't cut short)
     for a, b in zip(stored, shown):
         if bool(a.get("literal")) != bool(b.get("literal")):
@@ -4663,6 +4675,8 @@ def _ev_authors(csl: dict, rec: dict):
         ia, ib = _ev_first_initial(a), _ev_first_initial(b)
         if ia and ib and ia != ib:
             return False
+    if not complete and not lower and len(shown) != len(stored):
+        return None   # (the names it shows agree, but a list not known whole of another length says no more)
     return True
 
 
@@ -4709,14 +4723,15 @@ def _ev_doi(csl: dict, rec: dict, reg: dict | None):
     return shown in {mine, idmod.norm_doi((reg or {}).get("doi") or "")}
 
 
-def _ev_says(field: str, csl: dict, rec: dict, reg: dict | None):
+def _ev_says(field: str, csl: dict, rec: dict, reg: dict | None, lower: bool = False):
     """Whether evidence (its record) agrees with a detail as a record holds it: True, False (it prints it
-    otherwise), None (it says nothing of it, or the record holds none)."""
+    otherwise), None (it says nothing of it, or the record holds none). lower: the reading for a verdict
+    that can only lower a row's tick (_ev_authors)."""
     rec = rec if isinstance(rec, dict) else {}
     if field == "title":
         return _ev_title(csl, rec)
     if field == "author":
-        return _ev_authors(csl, rec)
+        return _ev_authors(csl, rec, lower)
     if field == "issued":
         return _ev_year(csl, rec, reg)
     if field in ("volume", "issue"):
@@ -4808,15 +4823,30 @@ def _evidence_check(csl: dict, reg: dict | None, evidence, preprint: bool) -> di
     "findings": pdf-differs / page-differs (a detail printed otherwise: kind "registry", the registry may
     be wrong, no value to tick), pdf-title-case (capitals lost: Q12a, a hold, never a row), "notes" (a PDF or
     page of another paper or version: quiet), "supports" (details where usable evidence agrees with the
-    record and the registry's value otherwise: its finding is marked "evidence_supports", the person's own
-    tick, and nothing else changes), "capitals" (a PDF title in sentence case spoke of capitals), "gave": {kind: the
-    record's fields usable evidence of that kind gave (a carried hold of that kind and field is then
-    settled afresh)}, "usable": [(item, record)]}."""
-    out = {"items": [], "findings": [], "notes": [], "supports": set(), "gave": {}, "usable": [], "capitals": False}
+    record and the registry's value otherwise, read as _ev_authors' lower reading reads a list: its finding
+    is marked "evidence_supports", the person's own tick, and nothing else changes), "capitals" (a PDF title
+    in sentence case spoke of capitals), "gave": {kind: the record's fields usable evidence of that kind gave
+    (a carried PDF hold of that kind and field is then settled afresh)}, "agreed": {(field, (host, how))}
+    where a page read now agrees, on the authors only with a list known to be whole (a carried page hold
+    made by that route is then settled: review B5 and fix check F2 of L4), "usable": [(item, record)]}."""
+    out = {"items": [], "findings": [], "notes": [], "supports": set(), "gave": {}, "usable": [], "capitals": False,
+           "agreed": set()}
     items = [e for e in (evidence or []) if isinstance(e, dict)]
     usable = []
+    # (a page read more than once: its newest read that learned something (quality "ok") is the page's word,
+    # an older one says nothing beside it; read times compared as times, whatever their form: review B5 and
+    # its fix check)
+    newest: dict = {}
+    for ev in items:
+        if ev.get("kind") == "page" and pageevidence.current(ev) and ev.get("quality") == "ok":
+            src, when = str(ev.get("source") or ""), _parse_time(ev.get("read"))
+            if when is not None and (src not in newest or when > newest[src]):
+                newest[src] = when
     for ev in items:
         st, note = evidence_usable(ev, csl)
+        if st == "usable" and ev["kind"] == "page" and str(ev.get("source") or "") in newest and \
+                _parse_time(ev.get("read")) != newest[str(ev.get("source") or "")]:
+            st, note = "stale", ""
         entry = {"kind": str(ev.get("kind") or ""), "source": str(ev.get("source") or ""), "how": str(ev.get("how") or ""),
                  "version": str(ev.get("version") or ""), "status": st, "fields": {}}
         if ev.get("reader"):
@@ -4832,10 +4862,11 @@ def _evidence_check(csl: dict, reg: dict | None, evidence, preprint: bool) -> di
                 n["detail"] = detail
                 n["sig"] = _sig(n)
             out["notes"].append(n)
-    verdicts = {}
+    verdicts, lowers = {}, {}
     for k, (ev, _entry) in enumerate(usable):
         for f in EVIDENCE_FIELDS:
             verdicts[(k, f)] = _ev_says(_ev_field(f, csl), csl, ev.get("record"), reg)
+            lowers[(k, f)] = _ev_says(_ev_field(f, csl), csl, ev.get("record"), reg, lower=True) if f == "author" else verdicts[(k, f)]
     # (readers of one page that disagree with each other on a detail say nothing of it)
     pages: dict = {}
     for k, (ev, _entry) in enumerate(usable):
@@ -4844,9 +4875,10 @@ def _evidence_check(csl: dict, reg: dict | None, evidence, preprint: bool) -> di
     for group in pages.values():
         for f in EVIDENCE_FIELDS:
             says = {verdicts[(k, f)] for k in group} - {None}
-            if len(says) > 1:
+            lows = {lowers[(k, f)] for k in group} - {None}
+            if len(says) > 1 or len(lows) > 1:
                 for k in group:
-                    verdicts[(k, f)] = None
+                    verdicts[(k, f)] = lowers[(k, f)] = None
                     usable[k][1]["fields"][f] = "inconsistent"
     reg_csl = None
     if reg:
@@ -4860,21 +4892,24 @@ def _evidence_check(csl: dict, reg: dict | None, evidence, preprint: bool) -> di
             field = _ev_field(f, csl)
             v = verdicts[(k, f)]
             entry["fields"].setdefault(f, "agrees" if v is True else "differs" if v is False else "absent")
+            if lowers[(k, f)] is True and reg_csl is not None and _ev_says(field, reg_csl, rec, reg, lower=True) is False:
+                out["supports"].add(field)   # (the record as the evidence prints it, the registry otherwise)
             if v is None:
                 continue
             out["gave"].setdefault(kind, set()).add(field)
+            if v is True and kind == "page" and (f != "author" or rec.get("authors_complete") is True):
+                out["agreed"].add((field, _page_route(ev.get("source"), ev.get("how"))))
             if v is False:
                 shown_reg = _registry_shown(field, reg)
                 f_ = _finding(_EVIDENCE_DIFFERS[kind], field, kind="registry", may_be_wrong=True,
                               values={"label": FIELD_LABELS.get(field, field), "source": _ev_shown(f, rec) or "–",
                                       "stored": _stored_shown(field, csl) or "–", "registry": shown_reg or "–"},
                               stored=_stored_shown(field, csl), registry={"registry": shown_reg, "source": _ev_shown(f, rec),
-                                                                          "from": str(ev.get("source") or "")})
+                                                                          "from": str(ev.get("source") or ""),
+                                                                          **({"how": str(ev.get("how") or "")} if kind == "page" else {})})
                 f_["evidence"] = kind
                 if not any(x["sig"] == f_["sig"] for x in out["findings"]):
                     out["findings"].append(f_)
-            elif reg_csl is not None and _ev_says(field, reg_csl, rec, reg) is False:
-                out["supports"].add(field)   # (the record as the evidence prints it, the registry otherwise)
         if kind == "pdf" and verdicts.get((k, "title")) is True:
             said = _pdf_capitals_said(csl, rec)
             out["capitals"] = out["capitals"] or said is not None   # (a sentence-case title: it speaks of capitals)
@@ -4893,6 +4928,21 @@ def _evidence_check(csl: dict, reg: dict | None, evidence, preprint: bool) -> di
     return out
 
 
+def _page_route(source, how) -> tuple[str, str]:
+    """A page read's route: its host and how it was read (fetched, the extension)."""
+    host = (urllib.parse.urlsplit(str(source or "")).hostname or "").lower()
+    return host, str(how or "")
+
+
+def _page_hold_settled(h: dict, agreed: set) -> bool:
+    """Whether a carried page hold is settled: the page that made it (its host, read the same way), read
+    again by this parser, now agrees on the held detail. Another site's page, the other route, or a hold
+    that doesn't say how its page was read: never (review B5)."""
+    reg = h.get("registry") if isinstance(h.get("registry"), dict) else {}
+    route = _page_route(reg.get("from"), reg.get("how"))
+    return bool(route[0] and route[1]) and (h.get("field"), route) in agreed
+
+
 def _evidence_doubts(f: dict, csl: dict, usable: list, reg: dict | None) -> list[str]:
     """The kinds of usable evidence that print a detail otherwise than a finding's proposal for it (its row
     is then the person's own tick: tick_why "evidence")."""
@@ -4903,7 +4953,7 @@ def _evidence_doubts(f: dict, csl: dict, usable: list, reg: dict | None) -> list
             continue
         after = {**csl, field: value} if value not in (None, "", [], {}) else {k: v for k, v in csl.items() if k != field}
         for ev, rec in usable:
-            if _ev_says(field if field != "article-number" else "page", after, rec, reg) is False:
+            if _ev_says(field if field != "article-number" else "page", after, rec, reg, lower=True) is False:
                 out.append(ev["kind"])
     return list(dict.fromkeys(out))
 
@@ -5289,7 +5339,10 @@ def _audit(record: dict, registry=None, *, known_italic=None, today: _dt.date | 
     have = {f["sig"] for f in findings}
     carried_items = []
     for h in evidencehold.holds(record):
-        if h.get("id") != evidencehold.UNREADABLE and h["field"] in ev["gave"].get(h["kind"], set()) \
+        if h.get("id") != evidencehold.UNREADABLE and h.get("kind") == "page":
+            if _page_hold_settled(h, ev["agreed"]):
+                continue   # (a page hold: only its own page, read again now, agreeing (review B5 of L4))
+        elif h.get("id") != evidencehold.UNREADABLE and h["field"] in ev["gave"].get(h["kind"], set()) \
                 and (h.get("id") != "pdf-title-case" or ev["capitals"]):
             continue   # (a capitals hold: only a PDF title in sentence case speaks of capitals again (review S2))
         cf = _held_finding(h)

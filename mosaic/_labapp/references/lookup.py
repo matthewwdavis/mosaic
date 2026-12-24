@@ -51,9 +51,14 @@ an address not recorded is answered 404.
 from __future__ import annotations
 
 import difflib
+import functools
 import html
+import http.client
+import ipaddress
+import itertools
 import json
 import re
+import socket
 import threading
 import time
 import urllib.error
@@ -112,6 +117,16 @@ class Unreachable(LookupFailed):
     that got this isn't counted as done."""
 
 
+class NotPublic(LookupFailed):
+    """An address off the public web (this computer, its network, a link-local, multicast or unspecified
+    address, an IPv4 address inside an IPv6 one), or one with a password or an unusual port: never asked
+    (Http.get(public=True): checked again on the address the name resolves to, as it is connected)."""
+
+
+class TimedOut(Unreachable):
+    """The answer didn't come whole before the caller's deadline (Http.get(deadline=)): what came is dropped."""
+
+
 class NotFound(LookupFailed):
     """Every registry was asked and none knows the DOI (registry_record): an answer, unlike Refused
     or Unreachable."""
@@ -130,6 +145,220 @@ class Answer:
 
     def text(self) -> str:
         return self.body.decode("utf-8", "replace")
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect answered, not followed (Http.get(follow=False)): urllib then gives it as an HTTPError,
+    which _fetch turns into an Answer with its status and Location."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+# The public web only (Http.get(public=True)) ----------------------------------------------------------
+
+_NAT64 = ipaddress.ip_network("64:ff9b::/96")
+
+
+def address_public(ip) -> bool:
+    """Whether an address is on the public internet: not loopback, private (10/8, 172.16/12, 192.168/16, fc00::/7
+    …), shared (100.64/10), link-local, multicast, unspecified or reserved; an IPv4 address inside an IPv6 one
+    (::ffff:a.b.c.d, NAT64's 64:ff9b::a.b.c.d) is judged as itself, a 6to4 or Teredo one never public."""
+    try:
+        ip = ip if isinstance(ip, (ipaddress.IPv4Address, ipaddress.IPv6Address)) else ipaddress.ip_address(str(ip).split("%", 1)[0])
+    except ValueError:
+        return False
+    if ip.version == 6:
+        if ip.ipv4_mapped is not None:
+            return address_public(ip.ipv4_mapped)
+        if ip.sixtofour is not None or ip.teredo is not None:
+            return False   # (6to4 and Teredo: tunnels through relays, never counted as the public web)
+        if ip in _NAT64:
+            return address_public(ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF))
+    return bool(ip.is_global and not (ip.is_multicast or ip.is_private or ip.is_loopback or ip.is_link_local
+                                      or ip.is_unspecified or ip.is_reserved))
+
+
+def _address_allowed(ip) -> bool:
+    return address_public(ip)
+
+
+def _port_allowed(scheme: str, port) -> bool:
+    return port is None or port == {"https": 443, "http": 80}.get(scheme)
+
+
+def _resolve(host: str, port):
+    return socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM)
+
+
+class _PastDeadline(TimeoutError):
+    pass
+
+
+def _resolve_by(host: str, port, deadline: float | None):
+    """_resolve, given up at the deadline (the lookup goes on in its own thread, its answer unused: a name
+    lookup can't be stopped)."""
+    if deadline is None:
+        return _resolve(host, port)
+    box: dict = {}
+
+    def run():
+        try:
+            box["infos"] = _resolve(host, port)
+        except BaseException as exc:   # noqa: BLE001 (handed to the caller)
+            box["error"] = exc
+    worker = threading.Thread(target=run, name="labapp-name-lookup", daemon=True)
+    worker.start()
+    worker.join(max(0.0, deadline - time.monotonic()))
+    if worker.is_alive():
+        raise _PastDeadline("deadline")
+    if "error" in box:
+        raise box["error"]
+    return box["infos"]
+
+
+def url_problem(url: str) -> str:
+    """Why an address is not one to ask on the public web ("" when it is): "scheme" (not http(s)), "credentials"
+    (a name or password in it), "port" (not the scheme's own), "private" (an address or a name off the public
+    web: an IP address that isn't public, localhost, a name without a dot, a number written as a host)."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return "port"
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return "scheme"
+    if parts.username is not None or parts.password is not None or "@" in parts.netloc:
+        return "credentials"
+    if not _port_allowed(parts.scheme, port):
+        return "port"
+    host = parts.hostname.rstrip(".").lower()
+    try:
+        ip = ipaddress.ip_address(host.split("%", 1)[0])
+    except ValueError:
+        ip = None
+    if ip is not None:
+        return "" if _address_allowed(ip) else "private"
+    if host == "localhost" or host.endswith((".localhost", ".local", ".internal", ".lan", ".home.arpa")) or "." not in host:
+        return "private"
+    if re.fullmatch(r"(?:0x[0-9a-f]+|[0-9.]+)", host):
+        return "private"   # (a number written as a host: "2130706433", "0x7f000001", "127.1")
+    return ""
+
+
+class _NotPublicAddress(OSError):
+    pass
+
+
+class _Watch:
+    """A request's deadline (time.monotonic()): every socket it opens is shut when it passes, so no read,
+    however slowly the other side sends, outlives it."""
+
+    def __init__(self, deadline: float | None):
+        self.deadline, self.fired, self.socks = deadline, False, []
+        self._lock = threading.Lock()
+        self._timer = None
+        if deadline is not None:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                self.fired = True
+            else:
+                self._timer = threading.Timer(left, self._fire)
+                self._timer.daemon = True
+                self._timer.start()
+
+    def _fire(self):
+        with self._lock:
+            self.fired = True
+            socks = list(self.socks)
+        for s in socks:
+            try:
+                s.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+    def add(self, sock):
+        with self._lock:
+            if not self.fired:
+                self.socks.append(sock)
+                return
+        sock.close()
+        raise TimeoutError("deadline")
+
+    def stop(self):
+        if self._timer is not None:
+            self._timer.cancel()
+
+
+def _public_socket(host: str, port: int, timeout, watch: _Watch, check: bool):
+    """A connection to host: every address it resolves to checked (check: public only) before one is used."""
+    if watch.fired:
+        raise TimeoutError("deadline")
+    infos = _resolve_by(host, port, watch.deadline)
+    if check:
+        for *_x, sa in infos:
+            if not _address_allowed(sa[0]):
+                raise _NotPublicAddress(f"{host} is not on the public web")   # i18n-ignore (an internal reason)
+    err: OSError | None = None
+    for family, kind, proto, _name, sa in infos:
+        sock = socket.socket(family, kind, proto)
+        try:
+            watch.add(sock)
+            if timeout is not None and timeout is not socket._GLOBAL_DEFAULT_TIMEOUT:
+                sock.settimeout(timeout)
+            sock.connect(sa)
+            return sock
+        except OSError as exc:
+            err = exc
+            sock.close()
+    raise err or OSError(f"{host} has no address")   # i18n-ignore (an internal reason)
+
+
+class _GuardedHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, *a, watch: _Watch, check: bool, **kw):
+        super().__init__(*a, **kw)
+        self._watch, self._check = watch, check
+
+    def connect(self):
+        self.sock = _public_socket(self.host, self.port, self.timeout, self._watch, self._check)
+
+
+class _GuardedHTTPSConnection(http.client.HTTPSConnection):
+    def __init__(self, *a, watch: _Watch, check: bool, **kw):
+        super().__init__(*a, **kw)
+        self._watch, self._check = watch, check
+
+    def connect(self):
+        sock = _public_socket(self.host, self.port, self.timeout, self._watch, self._check)
+        self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+
+
+class _PublicRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect followed only to an address on the public web (http or https, url_problem)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if url_problem(newurl):
+            raise urllib.error.URLError(_NotPublicAddress(newurl))
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+class _GuardedHTTPHandler(urllib.request.HTTPHandler):
+    def __init__(self, watch: _Watch, check: bool):
+        super().__init__()
+        self._watch, self._check = watch, check
+
+    def http_open(self, req):
+        return self.do_open(functools.partial(_GuardedHTTPConnection, watch=self._watch, check=self._check), req)
+
+
+class _GuardedHTTPSHandler(urllib.request.HTTPSHandler):
+    def __init__(self, watch: _Watch, check: bool):
+        super().__init__()
+        self._watch, self._check = watch, check
+
+    def https_open(self, req):
+        return self.do_open(functools.partial(_GuardedHTTPSConnection, watch=self._watch, check=self._check), req,
+                            context=self._context)
 
 
 class Http:
@@ -158,25 +387,52 @@ class Http:
         return bool(until and time.monotonic() < until)
 
     def get(self, service: str, url: str, accept: str = "application/json", timeout: float = 25.0,
-            max_bytes: int | None = None, to_file: str | None = None) -> Answer:
+            max_bytes: int | None = None, to_file: str | None = None, follow: bool = True, public: bool = False,
+            deadline: float | None = None) -> Answer:
         """GET an address of a service. 404: LookupFailed("Not found"); 401/403/429: Refused (and
         the service left alone for REFUSAL_PAUSE); a server error (5xx): Unreachable (nothing was
         learned); other failures: LookupFailed. to_file: the body written there (a PDF), not kept in
-        memory."""
+        memory. follow=False: a redirect is not followed but answered (its status and Location), so
+        the caller decides whether to ask the next address (pageevidence: robots.txt on each host).
+        public=True: only an address on the public web (url_problem; the address its name resolves to
+        checked again as it is connected, so a name can't point it at this computer): else NotPublic, and
+        no proxy is used. deadline (a time.monotonic() value): the answer whole by then, however slowly it
+        comes (every socket is shut at the deadline; waiting behind another request to the service, its
+        gap and the name's lookup count towards it), else TimedOut."""
+        if public:
+            why = url_problem(url)
+            if why:
+                raise NotPublic(why)
+        if deadline is not None and time.monotonic() >= deadline:
+            raise TimedOut("deadline")   # i18n-ignore (LookupFailed stays English: archive matches its words)
         if self.refused(service):
             raise Refused(f"{service} asked to be left alone for a while")   # i18n-ignore (LookupFailed stays English: archive matches its words)
-        with self._lock(service):
+        lock = self._lock(service)
+        # (with a deadline, waiting behind another request and the service's gap count towards it: a wait
+        # that would end past it is not begun (fix check of 23 Dec 2026))
+        if not lock.acquire(timeout=-1 if deadline is None else max(0.0, deadline - time.monotonic())):
+            raise TimedOut("deadline")   # i18n-ignore (LookupFailed stays English: archive matches its words)
+        try:
             gap = self.gaps.get(service.split(":")[0], DEFAULT_GAP)
             wait = self._last.get(service, 0) + gap - time.monotonic()
             if wait > 0 and self.standin is None:
+                if deadline is not None and time.monotonic() + wait >= deadline:
+                    raise TimedOut("deadline")   # i18n-ignore (LookupFailed stays English: archive matches its words)
                 time.sleep(wait)
             try:
                 self.sent.append(url)
                 if len(self.sent) > SENT_KEPT:
                     del self.sent[: len(self.sent) - SENT_KEPT]
-                ans = self._standin(url) if self.standin is not None else self._fetch(url, accept, timeout, max_bytes, to_file)
+                if self.standin is not None:
+                    ans = self._standin(url)
+                elif follow and not public and deadline is None:
+                    ans = self._fetch(url, accept, timeout, max_bytes, to_file)   # (as before: a stand-in _fetch keeps working)
+                else:
+                    ans = self._fetch(url, accept, timeout, max_bytes, to_file, follow=follow, public=public, deadline=deadline)
             finally:
                 self._last[service] = time.monotonic()
+        finally:
+            lock.release()
         if ans.status in (401, 403, 429):
             self._refused[service] = time.monotonic() + REFUSAL_PAUSE
             raise Refused(f"{service} said no ({ans.status})")   # i18n-ignore (LookupFailed stays English: archive matches its words)
@@ -211,10 +467,14 @@ class Http:
             body = str(got.get("text", "")).encode()
         return Answer(status, body, headers, got.get("url", url))
 
-    def _fetch(self, url: str, accept: str, timeout: float, max_bytes: int | None, to_file: str | None) -> Answer:
+    def _fetch(self, url: str, accept: str, timeout: float, max_bytes: int | None, to_file: str | None,
+               follow: bool = True, public: bool = False, deadline: float | None = None) -> Answer:
+        if public or deadline is not None:
+            return self._fetch_guarded(url, accept, timeout, max_bytes, to_file, follow, public, deadline)
         req = urllib.request.Request(url, headers={"User-Agent": self.user_agent, "Accept": accept})
+        opener = urllib.request.urlopen if follow else urllib.request.build_opener(_NoRedirect).open
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
+            with opener(req, timeout=timeout) as r:
                 headers = dict(r.headers.items())
                 if to_file is not None:
                     size = 0
@@ -234,6 +494,44 @@ class Http:
             return Answer(exc.code, b"", dict(exc.headers.items()) if exc.headers else {}, url)
         except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
             raise Unreachable(f"Couldn't reach {urllib.parse.urlparse(url).netloc}: {getattr(exc, 'reason', exc)}") from exc   # i18n-ignore (LookupFailed stays English: archive matches its words)
+
+    def _fetch_guarded(self, url: str, accept: str, timeout: float, max_bytes: int | None, to_file: str | None,
+                       follow: bool, public: bool, deadline: float | None) -> Answer:
+        """_fetch with its own connections: each address checked as it is connected (public), every socket
+        shut at the deadline, no proxy, redirects answered unless follow."""
+        watch = _Watch(deadline)
+        handlers = [urllib.request.ProxyHandler({}), _GuardedHTTPHandler(watch, public), _GuardedHTTPSHandler(watch, public)]
+        handlers.append(_NoRedirect() if not follow else _PublicRedirect() if public else urllib.request.HTTPRedirectHandler())
+        opener = urllib.request.build_opener(*handlers)
+        req = urllib.request.Request(url, headers={"User-Agent": self.user_agent, "Accept": accept})
+        try:
+            with opener.open(req, timeout=timeout) as r:
+                headers = dict(r.headers.items())
+                body = r.read(max_bytes + 1) if max_bytes else r.read()
+                if watch.fired:
+                    raise TimedOut("deadline")   # i18n-ignore (LookupFailed stays English: archive matches its words)
+                if to_file is not None:
+                    if max_bytes and len(body) > max_bytes:
+                        raise LookupFailed("The file is larger than archive takes")   # i18n-ignore (LookupFailed stays English: archive matches its words)
+                    with open(to_file, "wb") as fh:
+                        fh.write(body)
+                    return Answer(r.status, b"", headers, r.geturl())
+                return Answer(r.status, body[:max_bytes] if max_bytes else body, headers, r.geturl())
+        except urllib.error.HTTPError as exc:
+            if watch.fired:
+                raise TimedOut("deadline") from exc   # i18n-ignore (LookupFailed stays English: archive matches its words)
+            return Answer(exc.code, b"", dict(exc.headers.items()) if exc.headers else {}, url)
+        except LookupFailed:
+            raise
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError, http.client.HTTPException) as exc:
+            reason = getattr(exc, "reason", exc)
+            if isinstance(reason, _NotPublicAddress) or isinstance(exc, _NotPublicAddress):
+                raise NotPublic("private") from exc   # i18n-ignore (LookupFailed stays English: archive matches its words)
+            if watch.fired or isinstance(reason, _PastDeadline) or (deadline is not None and time.monotonic() >= deadline):
+                raise TimedOut("deadline") from exc   # i18n-ignore (LookupFailed stays English: archive matches its words)
+            raise Unreachable(f"Couldn't reach {urllib.parse.urlparse(url).netloc}: {reason}") from exc   # i18n-ignore (LookupFailed stays English: archive matches its words)
+        finally:
+            watch.stop()
 
 
 # CSL from each service's records -------------------------------------------------------------------
@@ -920,22 +1218,85 @@ def by_isbn(http: Http, isbn: str) -> dict:
 
 # A web page's own description of itself (the tags Google Scholar reads) ----------------------------------
 
-_META = re.compile(r"<meta\b([^>]*)>", re.I)
-_ATTR = re.compile(r"""([a-zA-Z_:\-.]+)\s*=\s*("([^"]*)"|'([^']*)'|([^\s"'>]+))""")
+# A tag is read attribute by attribute first (a ">" inside a quoted value is the value's); one that doesn't read
+# so (a doubled or inner quote, a framework's "@x" or "[x]" attribute, a value over 10,000 characters, a value
+# holding "<meta") is read as it always was, up to its first ">". Tags never overlap: the next starts after the
+# last one's end. A tag read attribute by attribute holds no "<meta", so tags start where they always did, and
+# no tag main's reading found is hidden inside another; each reading stops at the next "<meta", so every
+# character is read a bounded number of times: a page of any shape is read in one pass, in memory as large as
+# the page (review F1 of 23 Dec 2026).
+_META_AT = re.compile(r"<meta\b", re.I)
+_NOT_META = r"<(?!(?i:meta)\b)"
+_META_RUN = re.compile(r"""(?:\s++|[\w:.-]++(?:\s*+=\s*+(?:"(?:[^"<]|%s){0,10000}+"|'(?:[^'<]|%s){0,10000}+'|(?:[^\s"'<>]|%s)++))?|/)*+"""
+                       % (_NOT_META, _NOT_META, _NOT_META))
+_META_SHUT = re.compile(r"\s*+>")
+# (a name is read from its first character only: a run of name characters with no "=" after it is passed over
+# once, not once for each of its characters)
+_ATTR = re.compile(r"""(?<![a-zA-Z_:\-.])([a-zA-Z_:\-.]++)\s*+=\s*+("([^"]*)"|'([^']*)'|([^\s"'>]++))""")
+_TITLE_OPEN = re.compile(r"<title\b[^<>]*>", re.I)
+_TITLE_CLOSE = re.compile(r"</title\s*>", re.I)
+
+
+def _meta_attrs(inner: str) -> dict:
+    return {a.group(1).lower(): html.unescape(a.group(3) or a.group(4) or a.group(5) or "") for a in _ATTR.finditer(inner)}
+
+
+def iter_meta(text: str):
+    """Every <meta> tag in text, in order, as its attributes (names in lower case, values unescaped)."""
+    pos, gt = 0, -1
+    while True:
+        m = _META_AT.search(text, pos)
+        if not m:
+            return
+        k = m.end()
+        run = _META_RUN.match(text, k)
+        shut = _META_SHUT.match(text, run.end())
+        if shut:
+            yield _meta_attrs(text[k:run.end()])
+            pos = shut.end()
+            continue
+        if gt < k:
+            gt = text.find(">", k)
+            if gt < 0:
+                return   # (no ">" left: no tag closes after this one)
+        yield _meta_attrs(text[k:gt])
+        pos = gt + 1
+
+
+def meta_tags(text: str, limit: int = 20000) -> list[dict]:
+    """iter_meta's tags, at most limit of them."""
+    return list(itertools.islice(iter_meta(text), max(0, limit)))
+
+
+def meta_values(tags) -> dict:
+    """{name (lower case): [values]} of tags (their attributes, as iter_meta gives them) that have a name (or
+    property) and a content."""
+    out: dict = {}
+    for attrs in tags:
+        name = (attrs.get("name") or attrs.get("property") or "").strip().lower()
+        if name and attrs.get("content", "").strip():
+            out.setdefault(name, []).append(attrs["content"].strip())
+    return out
+
+
+def page_title(text: str) -> str | None:
+    """The text of a page's first <title>, or None."""
+    t = _TITLE_OPEN.search(text)
+    if not t:
+        return None
+    end = _TITLE_CLOSE.search(text, t.end())
+    if not end:
+        return None
+    return re.sub(r"\s+", " ", html.unescape(text[t.end():end.start()])).strip()
 
 
 def page_meta(text: str) -> dict:
     """{name (lower case): [values]} from a page's <meta name|property=… content=…> tags, and "<title>"."""
-    out: dict = {}
     head = text[: MAX_PAGE]
-    for m in _META.finditer(head):
-        attrs = {a.group(1).lower(): html.unescape(a.group(3) or a.group(4) or a.group(5) or "") for a in _ATTR.finditer(m.group(1))}
-        name = (attrs.get("name") or attrs.get("property") or "").strip().lower()
-        if name and attrs.get("content", "").strip():
-            out.setdefault(name, []).append(attrs["content"].strip())
-    t = re.search(r"<title[^>]*>(.*?)</title>", head, re.I | re.S)
-    if t:
-        out["<title>"] = [re.sub(r"\s+", " ", html.unescape(t.group(1))).strip()]
+    out = meta_values(meta_tags(head))
+    title = page_title(head)
+    if title is not None:
+        out["<title>"] = [title]
     return out
 
 

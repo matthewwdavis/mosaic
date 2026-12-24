@@ -27,6 +27,9 @@ with archive closed or open).
                key resolves to, and what to cite when a preprint is picked (the paper, when known)
     pdfevidence what a paper's own first page prints (from the layout of its text), as evidence
                for the audit: only ever to disagree with a record, never to confirm one
+    pageevidence what the publisher's page for a DOI says of the paper (its citation_*, Dublin Core,
+               PRISM and JSON-LD tags, each detail only where they agree), as evidence of the same
+               kind; fetched only when an app asks (page_answer: robots.txt honoured, paced)
     evidencehold a hold the audit found from a PDF or the publisher's page, carried with the
                reference (its details, exports, document copies, merges) so it holds everywhere
 """
