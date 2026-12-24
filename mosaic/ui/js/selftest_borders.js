@@ -123,6 +123,30 @@ export async function borderChecks(app, h) {
   await settle();
   const faded = (el) => { for (let x = el; x && x !== canvas.itemsLayer; x = x.parentNode) if (x.getAttribute?.("opacity") && x.getAttribute("opacity") !== "1") return true; return false; };
   check(faded(drawnOf(pid).querySelector("image")) && !faded(border(pid)), "a faded picture's border and outline aren't faded, as in the exports", drawnOf(pid).outerHTML.slice(0, 300));
+  // Fades with the picture (border.fade): picture, border and outline faded as one layer (the picture faded once, by the
+  // group they're all in), kept as the border changes, gone with the border
+  { const fades = () => { const out = []; for (let x = drawnOf(pid).querySelector("image"); x && x !== canvas.itemsLayer; x = x.parentNode) if (x.getAttribute?.("opacity")) out.push([x === drawnOf(pid) ? "item" : x.tagName, x.getAttribute("opacity")]); return out; };
+    const was = border(pid).innerHTML, before = store.history.length;
+    store.select([pid]);
+    const shown = await tick("Fades with the picture");
+    await settle();
+    const together = J(fades().filter(([, v]) => v !== "1")) === J([["item", "0.5"]]) && border(pid).parentNode === drawnOf(pid) && faded(border(pid));
+    check(shown && pic().border.fade === true && store.history.length === before + 1 && together && border(pid).innerHTML === was,
+      "Fades with the picture: ticked, the picture, its border and outline fade as one, one undo step", J([shown, pic().border, store.history.length - before, fades(), faded(border(pid))]));
+    await hex("Line colour", "#D55E00");
+    check(pic().border.fade === true && pic().border.color === "#d55e00", "it stays ticked as the border's colour changes", J(pic().border));
+    await typeIn("Line width", "2");
+    check(pic().border.fade === true && pic().border.width === 2, "and its width", J(pic().border));
+    await hex("Line colour", "#000000"); await typeIn("Line width", "1");
+    store.update("Unfade a while", () => { delete pic().opacity; }); await settle();
+    check(!faded(border(pid)) && !faded(drawnOf(pid).querySelector("image")), "with the picture not faded, nothing is", J(fades()));
+    store.undo(); await settle();
+    await tick("Border round it");
+    check(!pic().border && !pic().outline, "the border unticked takes it with it", J([pic().border, pic().outline]));
+    store.undo(); await settle();
+    check(pic().border?.fade === true && pic().opacity === 0.5, "undone, the border is back still fading with the picture", J([pic().border, pic().opacity]));
+    await tick("Fades with the picture");
+    check(!("fade" in pic().border) && !faded(border(pid)) && faded(drawnOf(pid).querySelector("image")), "unticked, only the picture fades again", J([pic().border, fades()])); }
   store.update("Unfade", () => { delete pic().opacity; });
   for (const mask of [{ geom: "ellipse" }, { geom: "roundRect", rounding: 0.3 }, { geom: "custom", path: { subpaths: [{ w: 100, h: 100, cmds: [["M", 50, 0], ["L", 100, 100], ["L", 0, 100], ["Z"]] }] } }]) {
     store.update("Crop to shape", () => { pic().mask = mask; });
@@ -169,6 +193,13 @@ export async function borderChecks(app, h) {
     canvas.tabPick = null;
     store.select([g().id]);
     await settle();
+    if (frameName === "a picture") {   // (its line goes round the tab too: no Fades with the picture, and why while it's faded)
+      store.update("Fade frame", () => { findDeep(store.items(), fid).opacity = 0.5; }); await settle();
+      inspector.render();
+      check(!fieldByLabel("Fades with the picture") && document.querySelector("#inspector")?.textContent.includes("doesn’t fade with the picture"),
+        "a picture with a title tab joined: no Fades with the picture, and it says why", document.querySelector("#inspector")?.textContent.slice(0, 300));
+      store.undo(); await settle();
+    }
     const before = store.history.length;
     await tick("Outline around it");
     const out = edge()?.outline;

@@ -11,7 +11,7 @@ import {
 import { icon } from "./panels.js";
 import { calloutSection } from "./calloutpanel.js";
 import { refreshTabs, tabsSection } from "./tabpanel.js";
-import { canTab, changeFrame, frameAlone, isTabbed } from "./tabs.js";
+import { canTab, changeFrame, edgeOf, frameAlone, isTabbed } from "./tabs.js";
 import { contextMenu } from "./contextmenu.js";
 import { store } from "./store.js";
 import { MIXED as MIXED_LOOK, common, fontChoices, lookOf, switchState } from "./textformat.js";
@@ -1063,13 +1063,28 @@ export const inspector = {
     }));
     if (!b?.width) return section("Border", [tick]);
     const ctx = Object.create(this);
-    ctx.edit = (label, fn) => this.edit(label, (o, doc) => {   // (the Line fields, on the border)
-      const shim = { type: "line", stroke: { cap: "flat", join: "miter", ...o.border } };
+    ctx.edit = (label, fn) => this.edit(label, (o, doc) => {   // (the Line fields, on the border; whether it fades with the picture kept)
+      const { fade, ...line } = o.border, shim = { type: "line", stroke: { cap: "flat", join: "miter", ...line } };
       fn(shim, doc);
-      if (shim.stroke?.width > 0) o.border = shim.stroke;
+      if (shim.stroke?.width > 0) o.border = fade ? { ...shim.stroke, fade } : shim.stroke;
       else { delete o.border; delete o.outline; }
     });
-    return this.strokeSection.call(ctx, { ...it, type: "line", stroke: { cap: "flat", join: "miter", ...b } }, { title: "Border", lead: [tick] });
+    const { fade, ...line } = b;
+    return this.strokeSection.call(ctx, { ...it, type: "line", stroke: { cap: "flat", join: "miter", ...line } }, { title: "Border", lead: [tick], tail: this.borderFade(it) });
+  },
+  // Whether the picture's transparency fades its border and the outline round it too (border.fade, model.py): the picture,
+  // border and outline faded as one. Not on a frame whose line goes round its title tabs (on its edge part): it's theirs too
+  borderFade(it) {
+    const g = it.part === "base" ? store.selected().find(isTabbed) : null;
+    if (g && edgeOf(g)) {
+      return (it.opacity ?? 1) < 1 ? [h("p", { class: "hint" }, "Its border goes round its title tabs too, so it doesn’t fade with the picture.")] : [];
+    }
+    return [tip(checkField("Fades with the picture", !!it.border.fade, (on) => this.edit(on ? "Border fades with the picture" : "Border doesn’t fade", (o) => {
+      if (!o.border) return;
+      if (on) o.border = { ...o.border, fade: true }; else { o.border = { ...o.border }; delete o.border.fade; }
+    }), { mixed: this.mx("border.fade") }), "Fades with the picture",
+    "The picture’s Transparency fades its border and the outline round it too, all as one, so the picture doesn’t show darker "
+      + "under the half of the border that lies over its edge. Off, only the picture fades")];
   },
   // An outline round a picture's border (not round the picture itself), once it has a border
   borderOutlineSection(it) {
@@ -1555,6 +1570,7 @@ export const inspector = {
       kids.push(transparencyField("Line transparency", st.opacity, (op) => this.edit("Line transparency", (o) => { o.stroke = { ...o.stroke, opacity: op }; }),
         { mixed: this.mx("stroke.opacity") }));
     }
+    kids.push(...(opts.tail || []));
     return section(opts.title || "Line", kids);
   },
   // A contour in a second colour around the whole arrow or shape (lines, heads and fill)

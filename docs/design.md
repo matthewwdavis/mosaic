@@ -1350,6 +1350,19 @@ pre-export check says so.
   frame's own points, asked again only when the border, outline, frame size or crop shape
   change), and the picture's transparency fades only the picture, as the exports always did.
   A frame with title tabs was never affected: its line and outline are on its `edge` shape.
+  *Fades with the picture (2026-12-24, "it would be a nice option"):* `border.fade` true makes
+  the picture's opacity fade its border and outline too, off by default so nothing made before
+  changes. Faded as one layer (`resolve._picture`: picture at full strength, then border and
+  outline, in one `DrawGroup` with the picture's opacity; the canvas fades the item's `<g>`
+  instead of the picture's), not each by the same amount: half the border lies over the
+  picture, and fading them apart would show the picture through it, darker there than over the
+  page. PDF draws it as a transparency group, SVG as a faded `<g>`, PNG from the PDF; PowerPoint
+  and copy-out already take a bordered picture as an exact picture of itself, so it's faded
+  there too. The key lives on `border`, so it goes with the border and Copy style, Compare and
+  Combine carry it as part of it; the panel's Line fields edit a stand-in stroke and put it
+  back. On a frame whose line is on its title tabs' `edge` part the line goes round the tabs
+  too, a separate shape, so the tick isn't offered there (a hint says why while the picture is
+  faded); a key already set does nothing while the tabs share the line.
   Scale bars get transparency (the whole bar, label and outline as one group).
   Scale bars and brackets get the Outline section with two switches, round the bar or lines and
   round the text: the text's is a halo, each glyph's outline (fontTools, cached per glyph)

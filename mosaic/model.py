@@ -9,8 +9,12 @@ Every item has an `id` and a `type`:
             flip_h, flip_v, opacity, source: auto|pdf|svg|png, mask {geom, adj, rounding}: cropped to
             that shape, fitted to the frame (geom custom: path {subpaths} and even_odd, the outline
             of a shape drawn over it, in the frame's own points); border {color, width, swatch, dash,
-            dash_spacing, even_dashes, cap, join, opacity}: a line round it (flat ends and sharp
+            dash_spacing, even_dashes, cap, join, opacity, fade}: a line round it (flat ends and sharp
             corners unless it says otherwise); outline: round the border, only with one;
+            border.fade true (2026-12-24): the picture's opacity fades the border and its outline
+            too, picture, border and outline as one layer (resolve._picture); absent, only the
+            picture fades, as before. It goes with the border; on a frame whose line is on its
+            title tabs' edge part it does nothing (the line goes round the tabs too);
             scale (see scalebar); measured {line: [[x, y], [x, y]] in its source's points, length,
             unit}: the line last measured on it and the length typed, kept to show and start from
             when it's measured again; inset {box}: a zoom inset showing what's in that box (zoom.js); picture_kind:

@@ -889,13 +889,19 @@ class Resolver:
             return r
         m = (frame_matrix(item["frame"], item.get("rot", 0.0), item.get("flip_h", False), item.get("flip_v", False))
              @ Matrix.scale(w / (x1 - x0), h / (y1 - y0)) @ Matrix.translate(-x0, -y0))
+        # Faded alone, its border and the outline round that not; or with border.fade, all three as one layer, so the
+        # picture doesn't show darker under the half of the border that lies over its edge
+        fade, border = float(item.get("opacity", 1.0)), picture_border(item)
+        together = bool(border) and fade < 1.0 and bool((item.get("border") or {}).get("fade"))
         r.prims.append(DrawPicture(item["asset"], page_index, (sw, sh), (x0, y0, x1, y1), m,
-                                   float(item.get("opacity", 1.0)), item.get("source", "auto"),
+                                   1.0 if together else fade, item.get("source", "auto"),
                                    meta={"item": item.get("id")}))
         area = item_area(item)   # cropped to a shape
         if area:
             r.prims = [DrawGroup(r.prims, 1.0, meta={"role": "clipped", "item": item.get("id")}, clip=[clip_path(area)])]
-        r.prims += picture_border(item)
+        r.prims += border
+        if together:
+            r.prims = [DrawGroup(r.prims, fade, meta={"role": "faded with its border", "item": item.get("id")})]
         return r
 
     def _shape(self, item: dict) -> Resolved:

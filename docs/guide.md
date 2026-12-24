@@ -412,6 +412,9 @@ warning that its text and curves are distorted. Its buttons:
   Both sides of it), e.g. a dark edge that keeps a white border visible on a white page.
   The page shows the border and its outline as every export draws them, as a rectangle's line and
   outline are drawn; the picture's own **Transparency** fades the picture, not its border.
+  Tick **Fades with the picture** under Border to fade the border and its outline with it, all as
+  one, so the picture doesn't show darker under the half of the border that lies over it (not on
+  a frame whose title tabs share its line, which goes round them too).
   An equation has the same Border, and so has an older figure's zoom inset.
 
 ### Cropping a picture

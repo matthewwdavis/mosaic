@@ -417,11 +417,10 @@ export const canvas = {
     // (a shape crop clips this, in the frame's own units: on the inner svg it would be in the file's)
     const framed = s("g");
     framed.append(inner);
-    // (faded on its own: the border isn't, as in the exports)
-    framed.setAttribute("opacity", it.opacity ?? 1);
+    // (faded on its own, the border not, as in the exports; or with its border, all as one: drawBorder)
+    e.framed = framed;
     e.g.replaceChildren(framed);
     e.g.setAttribute("transform", svgMatrix(m));
-    e.g.removeAttribute("opacity");
     this.clipTo(e, it.id, it.mask ? it : null, true, framed);   // cropped to a shape, in its own frame
     this.showDetail(e, this.previewDetail(it, asset));
     this.drawBorder(it, e);
@@ -430,9 +429,13 @@ export const canvas = {
   // engine, as the exports draw them (resolve.picture_border), in the frame's own points over the picture. Asked for
   // again only when the border, its outline, the frame's size or the crop shape change; until the engine's drawing
   // comes, a plain line shows the border (and while it's changed, what was drawn before)
+  // The picture's transparency fades the picture alone, or (border.fade) picture, border and outline as one layer, as
+  // resolve._picture has them, so the picture doesn't show darker under the half of the border over its edge
   drawBorder(it, e) {
-    const b = it.border?.width > 0 ? it.border : null;
-    const key = b ? JSON.stringify([it.frame[2], it.frame[3], it.mask, b, it.outline]) : null;
+    const b = it.border?.width > 0 ? it.border : null, op = it.opacity ?? 1, together = !!b?.fade && op < 1;
+    e.framed?.setAttribute("opacity", together ? 1 : op);
+    if (together) e.g.setAttribute("opacity", op); else e.g.removeAttribute("opacity");
+    const key = b ? JSON.stringify([it.frame[2], it.frame[3], it.mask, { ...b, fade: undefined }, it.outline]) : null;
     if (!e.borderEl) e.borderEl = s("g", { class: "picture-border" });
     if (e.borderEl.parentNode !== e.g || e.g.lastChild !== e.borderEl) e.g.append(e.borderEl);
     if (e.borderKey === key) return;
