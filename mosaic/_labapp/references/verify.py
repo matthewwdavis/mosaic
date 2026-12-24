@@ -240,7 +240,15 @@ from ..i18n import N_
 # never proposed doubled and holds until a person keeps the record's; rows that only take out a preprint's
 # number or change the form of a name's initials are the person's own tick, one that only swaps an
 # invisible character never starts ticked; a row the evidence contradicts is the person's own tick.
-RULES = 11
+# 12: each notice a registry, the second index or Retraction Watch's list gives is its own finding (rules 11
+# kept one per kind, so a notice set aside could hide another: an erratum set aside hid a retraction listed
+# beside it, or the paper's own "Retracted Publication" type; P2 review B2, 24 Dec 2026), and only the index's
+# own "Retraction in" stands for that type. And every notice type an index can list is read, case- and
+# space-blind, from one table (secondindex.NOTICE_TYPES; P2 fix check, finding 1): rules 11 dropped
+# PubMed's "CorrectedandRepublishedIn" and "RetractedandRepublishedIn", and Europe PMC's "Retracted and
+# republished in", so a mark of rules 11 may rest on a notice it never saw, set aside or not: every mark of
+# rules 11 reads "earlier-rules" until an audit under these rules marks it again.
+RULES = 12
 MARK_FORMAT = 4               # (1: marks made before every printed detail had to be confirmed; 2: before the registry and a second
                               # index both had to confirm a detail for the mark's "registry" fields (audit rules 8); 3: before that
                               # second index had to be independent of the registry (a copy of its deposit, AGRICOLA's or a preprint
@@ -895,6 +903,11 @@ def _mark_rules(mark: dict) -> int | None:
 def _fingerprint_version(fp) -> int | None:
     m = re.match(r"^v(\d+):", str(fp or ""))
     return int(m.group(1)) if m else None
+
+
+# The findings that name one notice about the work (a registry's, the second index's, Retraction Watch's):
+# each its own finding (_merge), and the ones rules 12 changed (RULES)
+NOTICE_IDS = ("retracted", "concern", "corrected", "retracted-watch", "concern-watch", "index-correction")
 
 
 def _earlier_rules(mark: dict) -> bool:
@@ -3575,10 +3588,14 @@ def _sort_key(f: dict):
 def _merge(findings: list[dict]) -> list[dict]:
     """One finding per (id, field): the registry's (with its proposal) over the rule's. A page's finding is
     one per page route too (its host, how it was read): a hold carried from the publisher's own page stays
-    beside another site's, each settled only by its own page (review B5 of L4)."""
+    beside another site's, each settled only by its own page (review B5 of L4). A notice (NOTICE_IDS) is one
+    finding per notice (its own sig): two an index or registry lists are two, so setting one aside never
+    settles the other (rules 12, P2 review B2)."""
     by: dict[tuple, dict] = {}
     for f in findings:
         k = (f["id"], f["field"], f["values"].get("n"))
+        if f["id"] in NOTICE_IDS:
+            k += (f["sig"],)
         if f.get("evidence") == "page" and isinstance(f.get("registry"), dict):
             k += _page_route(f["registry"].get("from"), f["registry"].get("how"))
         have = by.get(k)
@@ -4152,6 +4169,33 @@ SECOND_REASONS = {"not-indexed": "one-index", "unreachable": "not-reached", "not
 INDEX_NAMES = {"europepmc": "Europe PMC", "pubmed": "PubMed", "biorxiv": "bioRxiv", "medrxiv": "medRxiv"}   # i18n-ignore (services' names)
 
 
+def index_names() -> list[str]:
+    """Every name the second index can go by in a notice's finding (index-correction's "index_name"): by the
+    record it found (secondindex.name_of: "Europe PMC (PubMed)", "Europe PMC (PubMed Central)"…), PubMed's
+    own ("PubMed", "PubMed (MEDLINE)"), and Europe PMC alone (an app naming a notice the index lists
+    without the work itself, as archive does). One notice under any of them is one notice: a set-aside
+    made under one holds under every other (_notice_set_aside; A3 fix check n1b, 24 Dec 2026)."""
+    base, pubmed = INDEX_NAMES["europepmc"], INDEX_NAMES["pubmed"]
+    names = [base, pubmed, f"{pubmed} (MEDLINE)"]   # i18n-ignore (services' names)
+    names += [f"{base} ({s})" for s in [*secondindex.SOURCE_NAMES.values(), *secondindex.SOURCE_NAMES]]
+    return list(dict.fromkeys(names))
+
+
+def _notice_set_aside(f: dict, dismissed: dict) -> dict | None:
+    """The set-aside of a notice the index lists (index-correction) made while the index went by another
+    name (index_names): the same notice, its kind, its reference and the index's own entry for it, only the
+    name differs. The set-aside entry, or None."""
+    values = f.get("values") if isinstance(f.get("values"), dict) else {}
+    for name in index_names():
+        if name == values.get("index_name"):
+            continue
+        alt = _finding("index-correction", f.get("field") or "DOI", kind="registry", values={**values, "index_name": name},
+                       registry=copy.deepcopy(f["registry"]) if "registry" in f else _NONE)
+        if alt["sig"] in dismissed:
+            return dismissed[alt["sig"]]
+    return None
+
+
 def second_status(reg: dict | None) -> str:
     """The second index's answer for a registry's record: secondindex.STATUSES ("not-asked" when the
     record came without one: a saved answer, an older cache's). "found" only for an independent index
@@ -4503,9 +4547,11 @@ def _second_check(csl: dict, reg: dict, preprint: bool, agreed: set) -> dict:
     # (a later notice an index lists, any index's, a copy's too: the blocking reading wins)
     corrections = list((rec or {}).get("corrections") or [])
     types = {str(t).strip().lower() for t in (rec or {}).get("pub_types") or []}
-    if "retracted publication" in types and not any("retract" in str(c.get("type") or "").lower() for c in corrections):
+    if "retracted publication" in types and not any(secondindex.notice_key(c.get("type")) == "retractionin" for c in corrections):
         # (the index types the paper itself as retracted: a warning on the paper, which a person may still
-        # cite on purpose and settle; never "another work" (review S4, 23 Dec 2026))
+        # cite on purpose and settle; never "another work" (review S4, 23 Dec 2026). Only the index's own
+        # "Retraction in" notice stands for it: a partial retraction, or any other notice, is another notice,
+        # and each is its own finding (rules 12, P2 review B2))
         corrections.append({"type": "Retracted Publication", "reference": str((rec or {}).get("id") or "–"), "id": ""})   # i18n-ignore (an index's own publication type)
     for c in corrections:
         out["findings"].append(_finding(
@@ -5040,6 +5086,35 @@ def _retraction_findings(record: dict, reg: dict | None, retraction) -> list[dic
     return out
 
 
+
+# (a registry's own notice, set aside, and the Retraction Watch finding the audit reads as that notice when
+# the registry lists it: _retraction_findings makes only the registry's then)
+_WATCH_AS_REGISTRY = {"retracted-watch": "retracted", "concern-watch": "concern"}
+
+
+def retraction_holds(record: dict, retraction) -> list[dict]:
+    """The Retraction Watch findings (retracted-watch, concern-watch) an entry of its list (the app's
+    health.Retractions entry for the record's DOI, {"nature", "date", "notice"}) gives the record that
+    nobody set aside: what holds a mark made before the list had the paper, so an app's count never reads
+    it verified until an audit (or a person) has seen it. The same findings, with the same sigs, as an audit
+    given retraction= makes. A person's set-aside of the registry's own notice of the same kind counts too
+    when the mark rests on it (an audit reads the list's as the registry's when the registry lists it). []
+    for no entry, or one of the wrong shape. labapp's status() doesn't read the list: the app asks here."""
+    if not isinstance(retraction, dict):
+        return []
+    found = _retraction_findings(record if isinstance(record, dict) else {}, None, retraction)
+    if not found:
+        return []
+    state = state_of(record)
+    dismissed = state["dismissed"]
+    gone = {d.get("sig") for d in dismissed}
+    # (the registry's own notice, set aside, counts only when the mark rests on that very set-aside (its sig
+    # among the mark's "kept"): the registry listed it when the mark was made, for these details, DOI and all;
+    # a set-aside made after the mark, or for another DOI's notice, covers nothing (P2 review note 3))
+    rests = {str(x) for x in ((state.get("mark") or {}).get("kept") or [])}
+    said = {d.get("id") for d in dismissed if d.get("sig") in rests}
+    return [f for f in found if f["sig"] not in gone and _WATCH_AS_REGISTRY.get(f["id"]) not in said]
+
 # Italics from the sources' own markup (rules 11, L2: the scope's section 3) ---------------------------------
 
 def _rich_norm(raw: str) -> tuple[str, list, list]:
@@ -5387,6 +5462,12 @@ def _audit(record: dict, registry=None, *, known_italic=None, today: _dt.date | 
     dismissed = {d["sig"]: d for d in state["dismissed"]}
     for f in findings + suggestions:
         d = None if f["id"] == FOUND_UNCONFIRMED else dismissed.get(f["sig"])   # (never set aside: confirm_found_doi)
+        if d is None and f["id"] == "index-correction":
+            # (a notice set aside while the index went by another name: the same notice, set aside; it takes
+            # that set-aside's sig, so putting it back finds it and a mark resting on it names it (n1b))
+            d = _notice_set_aside(f, dismissed)
+            if d:
+                f["sig"] = d["sig"]
         f["dismissed"] = bool(d)
         if d:
             f["dismissed_by"] = {k: d.get(k) for k in ("by", "when", "note") if d.get(k)}
@@ -6649,15 +6730,21 @@ def apply_repair(record: dict, rows) -> dict:
 
 # Counts --------------------------------------------------------------------------------------
 
-def summary(records, reports=None) -> dict:
+def summary(records, reports=None, *, status_of=None) -> dict:
     """{"total", "verified", "changed", "earlier_rules", "unverified", "need_checking", "open_findings",
     "line", "attention"} ("verified", "changed", "earlier_rules" and "unverified" add up to "total";
     only "verified" counts: a mark made under earlier rules needs checking): line {"message", "values"} ("124 of 124 verified"); attention the same
     ("3 need checking"), or None when every record is verified. With reports, also "registry" (how
     many reports have each registry status: "differs-kept" is never counted as "agreed") and
-    "indexes_agree" (how many the two indexes confirm alone, the registry and a second index: indexes_agree)."""
+    "indexes_agree" (how many the two indexes confirm alone, the registry and a second index: indexes_agree).
+    status_of: for an app that knows more than a record holds (Retraction Watch's list: retraction_holds; its
+    library's later check), the status it reads a verified record as (None: status()'s); it never makes a
+    record verified that status() doesn't (24 Dec 2026)."""
     records = list(records or [])
     states = [status(r) for r in records]
+    if status_of is not None:
+        # (an app that knows more than a record holds: it may read a verified one otherwise, never the other way)
+        states = [(str(status_of(r) or st) if st == "verified" else st) for r, st in zip(records, states)]
     total, verified, changed = len(records), states.count("verified"), states.count("changed")
     earlier = states.count("earlier-rules")
     need = total - verified

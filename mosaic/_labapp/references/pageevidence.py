@@ -63,7 +63,12 @@ The rules:
              given). A date naming two years is no date. "years" lists every year seen
   volume, issue
              numbers ("12", "3-4", "12A") without leading zeros ("03" is 3); a placeholder ("0", "ahead of
-             print", "n/a") is "odd", a supplement's label ("S1", "Suppl 1") "supplement"
+             print", "n/a") is "odd", a supplement's label ("S1", "Suppl 1") "supplement". One that is a number
+             the page gives as the paper's own is left out ("article-number"), however many readers give it:
+             any reader's first page (alone or a range's start, an e-locator's digits too: "e0412" is 412;
+             not a range from page one, "1-12", an issue's first pages or the PDF's own), or a tag named for
+             an article number or an e-locator (citation_article_number, prism.eLocationID and the like). A
+             platform that numbers its papers writes the number in prism.number as often as an issue
   page       first and last page ("101-110", "e0412", "R101-R110"; no leading zeros); a range from page 1 may
              be the PDF's own pages of an article numbered otherwise ("page-one"); a lone number without a
              volume ("no-volume"), of six digits or more, or of five that no second reader gives
@@ -132,7 +137,8 @@ from . import lookup
 from . import preprintrule
 from . import secondindex
 
-PARSER_VERSION = 2        # raised whenever what is read changes (an app reads the page again: current())
+PARSER_VERSION = 3        # raised whenever what is read changes (an app reads the page again: current()); 3: an
+#                           issue or volume that is the paper's own number left out ("article-number")
 READERS = ("highwire", "bepress", "dublincore", "prism", "jsonld")
 QUALITIES = ("ok", "unreachable", "challenge", "many", "inconsistent", "none")
 DETAILS = ("title", "authors", "year", "volume", "issue", "page", "doi", "journal")
@@ -937,6 +943,51 @@ def _merge_one(vals: dict, field: str) -> tuple[str, str]:
     return next(iter(got.values())), ""
 
 
+# A tag named for the paper's own number (its name folded to letters and digits): an article number, an e-locator
+_PAPER_NUMBER_TAG = re.compile(r"(?:articlenumber|articleno|elocationid|elocation)$")
+_NUMBER_WORD = re.compile(r"^(?:pp?\.?|pages?:?|art(?:icle)?\.?(?:\s*(?:no|nr|number)\.?)?|no\.?)\s*(?=[A-Za-z]{0,3}\d)", re.I)
+
+
+def _number_keys(s: str) -> set[str]:
+    """A first page's or paper number's keys: itself, and its digits when letters lead ("e0412": 412 too)."""
+    out = {_num_key(s)}
+    digits = re.sub(r"^[A-Za-z]{1,3}", "", s)
+    if digits != s:
+        out.add(_num_key(digits))
+    return out
+
+
+def _firsts(values: list) -> list[str]:
+    """Every first page the values give (a lone page, or a range's start), whatever else they hold."""
+    out = []
+    for v in values:
+        s = _NUMBER_WORD.sub("", _text(v), count=1)
+        m = _RANGE.match(s)
+        if m:
+            out.append(m.group(1))
+        elif _PAGE.match(s):
+            out.append(s)
+    return out
+
+
+def _paper_numbers(meta: dict, raws: dict) -> set[str]:
+    """The numbers the page gives that may be the paper's own (as _num_key keys): every reader's first page
+    (alone or a range's start; every one it gives when its pages are unreadable), and the value of any tag
+    named for an article number or an e-locator. A range from page one ("1-12") is no paper's number: an
+    issue's first pages, or the PDF's own."""
+    found: list[str] = []
+    for raw in raws.values():
+        pages, _why = _pages(raw)
+        if pages is None:
+            found.extend(_firsts(list(raw.get("range") or []) + list(raw.get("first") or [])))
+        elif not (pages[0] == "1" and pages[1] and pages[1] != "1"):
+            found.append(pages[0])
+    for name, values in meta.items():
+        if _PAPER_NUMBER_TAG.search(re.sub(r"[^a-z0-9]", "", name.lower())):
+            found.extend(_firsts(values))
+    return {k for f in found for k in _number_keys(f)}
+
+
 def _merge_pages(vals: dict, volume: bool) -> tuple[str, str]:
     """(pages, "") or ("", why). volume: whether the page gives a volume."""
     got = [vals[r]["pages"] for r in READERS if r in vals and vals[r].get("pages")]
@@ -1379,11 +1430,16 @@ def _read(meta: dict, blocks: list, signals: list, scan: dict, url: str, doi: st
     if years:
         record["years"] = years
     ev["dates"] = shown
+    numbers = _paper_numbers(meta, raws)
     for field in ("volume", "issue", "journal"):
         if field in within:
             absent[field] = within[field]
             continue
         v, why = _merge_one(vals, field)
+        if v and field != "journal" and _num_key(v) in numbers:
+            # (a number the page gives as the paper's own, its first page, e-locator or article number: a
+            # platform writes its article number in prism.number as often as an issue, and any reader may)
+            v, why = "", "article-number"
         if v:
             record[field] = v
         else:

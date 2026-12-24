@@ -86,10 +86,83 @@ SERVER_SOURCES = ("biorxiv", "medrxiv")
 # How a record's own source is named in the words a person reads (proper names: never translated)
 SOURCE_NAMES = {"MED": "PubMed", "PMC": "PubMed Central", "AGR": "AGRICOLA", "CBA": "Chinese Biological Abstracts",   # i18n-ignore (sources' names)
                 "PPR": "preprints", "ETH": "EThOS", "HIR": "NHS Evidence", "PAT": "patents", "CTX": "CiteXplore"}   # i18n-ignore (sources' names)
-# The kinds of a later notice an index lists about a work (Europe PMC's commentCorrectionList,
-# PubMed's CommentsCorrections): each one may change what the reference prints
-CORRECTION_TYPES = ("erratum in", "corrected and republished in", "retraction in", "partial retraction in",
-                    "expression of concern in", "update in", "republished in")
+# The kinds of a later notice an index lists about a work (Europe PMC's commentCorrectionList type,
+# PubMed's CommentsCorrections RefType, as NLM documents them, and the corrigendum and addendum some
+# journals name theirs): each one may change what the reference prints or whether it may be cited. Read
+# case- and space-blind (notice_type: PubMed writes "CorrectedandRepublishedIn", Europe PMC "Corrected and
+# republished in"), stored by the spaced form here (one retraction is one kind, "Retraction in", whichever
+# index listed it: P2 fix check, finding 1)
+NOTICE_TYPES = {"erratumin": "Erratum in", "correctedandrepublishedin": "Corrected and republished in",   # i18n-ignore (the indexes' own type names, shown as they give them)
+                "retractionin": "Retraction in", "partialretractionin": "Partial retraction in",   # i18n-ignore (the indexes' own type names, shown as they give them)
+                "expressionofconcernin": "Expression of concern in", "updatein": "Update in",   # i18n-ignore (the indexes' own type names, shown as they give them)
+                "republishedin": "Republished in", "retractedandrepublishedin": "Retracted and republished in",   # i18n-ignore (the indexes' own type names, shown as they give them)
+                "reprintin": "Reprint in", "corrigendumin": "Corrigendum in", "addendumin": "Addendum in"}   # i18n-ignore (the indexes' own type names, shown as they give them)
+# The other types the indexes document: a link to another item (a comment, a citation, data, a summary,
+# the paper's preprint or the published paper of a preprint: Europe PMC's "Preprint in" / "Preprint of"),
+# or this record's own role as the notice, comment or republication of another item (its publication
+# types say so: OTHER_WORK_PUB_TYPES): never a notice about this work
+NOT_NOTICE_TYPES = ("commenton", "commentin", "cites", "erratumfor", "retractionof", "partialretractionof",
+                    "expressionofconcernfor", "correctedandrepublishedfrom", "retractedandrepublishedfrom",
+                    "republishedfrom", "reprintof", "updateof", "summaryforpatientsin", "originalreportin",
+                    "associateddataset", "associatedpublication", "preprintin", "preprintof",
+                    "corrigendumfor", "addendumfor")
+# A type neither list knows with a word that begins like a correction, retraction, concern or
+# republication: a notice (it holds the paper; a person sets it aside), never dropped, unless it points
+# the other way: its last word "of", "for", "from" or "on" (about another item). Read at the start of a
+# word ("preprint" holds no "reprint": round 3 check, B1); a type with no direction word, or another one
+# ("Retraction", "Correction to"), holds, since the app can't tell which way it points (round 4 check).
+# A type written as one run-together word in one case ("publishederratumin") is read for a stem anywhere
+# in it, "preprint" taken out first.
+NOTICE_STEMS = ("retract", "correct", "errat", "corrigend", "addend", "concern", "republish", "reprint",
+                "withdraw", "updat", "notice")
+OTHER_DIRECTION = ("of", "for", "from", "on")
+CORRECTION_TYPES = tuple(v.lower() for v in NOTICE_TYPES.values())   # (the known kinds, spaced and lower case)
+
+
+def notice_key(kind) -> str:
+    """A notice type with case, spaces and anything but letters taken out ("RetractionIn", "Retraction in"
+    and "retraction IN" are one: "retractionin")."""
+    return re.sub(r"[^a-z]", "", str(kind or "").lower())
+
+
+def _type_words(kind) -> tuple:
+    """A type's words as written: PubMed's run together ("WithdrawalIn", "...andRepublished..."), Europe
+    PMC's spaced; and whether it was one run-together word. Such a word's trailing "in", "of", "for" or
+    "from" is split off as its direction ("withdrawalin", "withdrawalof"); never "on", which ends
+    "Retraction" and "Correction" (such a word holds: the safe side)."""
+    raw = re.sub(r"(?<=[a-z])and(?=[A-Z])", " and ", str(kind or "").strip())
+    words = [w.lower() for w in re.split(r"[^A-Za-z]+", re.sub(r"(?<=[a-z])(?=[A-Z])", " ", raw)) if w]
+    one = len(words) == 1
+    if one:
+        for end in ("from", "for", "of", "in"):
+            if len(words[0]) > len(end) + 2 and words[0].endswith(end):
+                words = [words[0][:-len(end)], end]
+                break
+    return words, one
+
+
+def notice_type(kind) -> str:
+    """The spaced form of a notice type an index lists about a work (NOTICE_TYPES; an unknown one with a
+    word beginning like a notice, NOTICE_STEMS, that doesn't point the other way, spaced as written:
+    "WithdrawalIn" is "Withdrawal in"), or "" for a type that is no notice about the work (NOT_NOTICE_TYPES,
+    a type ending in OTHER_DIRECTION, or nothing like a notice)."""
+    key = notice_key(kind)
+    if not key or key in NOT_NOTICE_TYPES:
+        return ""
+    if key in NOTICE_TYPES:
+        return NOTICE_TYPES[key]
+    words, one = _type_words(kind)
+    if not words or words[-1] in OTHER_DIRECTION:   # (its direction: its last word)
+        return ""
+    if one:   # (one run-together word: a stem anywhere in it, never the "reprint" of "preprint")
+        body = words[0].replace("preprint", "")
+        if not any(stem in body for stem in NOTICE_STEMS):
+            return ""
+    elif not any(w.startswith(stem) for w in words for stem in NOTICE_STEMS):
+        return ""
+    return " ".join(words)[:1].upper() + " ".join(words)[1:]
+
+
 # Publication types that say the index's record is a notice or comment about another item
 NOTICE_PUB_TYPES = ("published erratum", "retraction of publication", "retracted publication", "comment",
                     "expression of concern", "correction")
@@ -226,8 +299,12 @@ def europepmc_record(r: dict, by: str = "doi") -> dict:
     types = [str(t) for t in ((r.get("pubTypeList") or {}).get("pubType") or []) if t]
     corrections = []
     for c in (r.get("commentCorrectionList") or {}).get("commentCorrection") or []:
-        if str(c.get("type") or "").strip().lower() in CORRECTION_TYPES:
-            corrections.append({"type": str(c.get("type")), "reference": str(c.get("reference") or c.get("note") or ""),
+        kind = notice_type(c.get("type"))
+        if kind:
+            # (Europe PMC's own spelling kept when it is spaced, so a set-aside made on it holds; PubMed's
+            # run-together form given its spaced one)
+            own = re.sub(r"\s+", " ", str(c.get("type") or "").strip())
+            corrections.append({"type": own if " " in own else kind, "reference": str(c.get("reference") or c.get("note") or ""),
                                 "id": str(c.get("id") or "")})
     year = ji.get("yearOfPublication") or _year(ji.get("printPublicationDate")) or _year(r.get("pubYear"))
     page = str(r.get("pageInfo") or "").strip()
@@ -287,9 +364,8 @@ def pubmed_records(xml_text: str) -> list[dict]:
         doi = next((e.text for e in art.findall(".//ArticleIdList/ArticleId") if e.get("IdType") == "doi" and e.text), "") or \
             next((e.text for e in a.findall("ELocationID") if e.get("EIdType") == "doi" and e.text), "")
         types = [t.text for t in a.findall("PublicationTypeList/PublicationType") if t.text]
-        corrections = [{"type": c.get("RefType") or "", "reference": c.findtext("RefSource") or "", "id": c.findtext("PMID") or ""}
-                       for c in art.findall(".//CommentsCorrectionsList/CommentsCorrections")
-                       if re.sub(r"(?<!^)(?=[A-Z])", " ", c.get("RefType") or "").lower() in CORRECTION_TYPES]
+        corrections = [{"type": notice_type(c.get("RefType")), "reference": c.findtext("RefSource") or "", "id": c.findtext("PMID") or ""}
+                       for c in art.findall(".//CommentsCorrectionsList/CommentsCorrections") if notice_type(c.get("RefType"))]
         issn = [e.text for e in a.findall("Journal/ISSN") if e.text]
         page = a.findtext("Pagination/MedlinePgn") or a.findtext("Pagination/StartPage") or ""
         mc = art.find("MedlineCitation")
