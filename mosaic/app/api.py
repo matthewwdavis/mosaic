@@ -2126,6 +2126,8 @@ class Api(SpellingApi, agentchat.AgentChatApi):
                     res["handles"] = presets.handles(it["geom"], it["frame"][2], it["frame"][3], it.get("adj"))
                 if r.words is not None:
                     res["words"] = [round(v, 3) for v in r.words]   # (where its letters are: a leader line stops at them)
+                if r.text_off is not None:
+                    res["text_off"] = r.text_off   # (its words placed by their capitals or ink, or shifted: the editor's typing goes there)
                 if r.label_gap is not None:
                     # A scale bar's letters: how far from the bar, and the handle that moves them
                     res["handles"], res["label_gap"] = r.handles, r.label_gap

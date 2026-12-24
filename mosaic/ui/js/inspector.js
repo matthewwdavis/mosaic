@@ -33,6 +33,7 @@ import { ZOOM_SHAPES, zoomShape } from "./zoom.js";
 import { hiddenOf, liftedFrom } from "./liftedtext.js";
 import { cropToSize, drawnShapePicture, resetCrop } from "./crop.js";
 import { previousAdjustments } from "./reloadreset.js";
+import { BY, BY_TIP, byOf, setBy, setShift, shiftOf } from "./wordplace.js";
 import { STAR_LABELS, across, bracketStroke, followPValues, keepBar, labelRoom, pLabels, pStyle, plainOf, retext, setLabelKey, setPlainLabel,
   setQuickP, upgradeItems } from "./brackets.js";
 import {
@@ -1657,6 +1658,7 @@ export const inspector = {
       return b;
     };
     this.textLook = JSON.stringify(look);
+    const whole = canvas.editing?.id === it.id ? { typing: true, id: it.id, whole: true } : { ids };   // (the whole text, also while typing in it)
     return section("Text", [
       ...styleKids,
       button("Edit text", () => canvas.startEdit(it.id), "Edit text…"),
@@ -1677,17 +1679,29 @@ export const inspector = {
       this.symbolsField(),
       radioField("Align", align, [["l", "Left"], ["ctr", "Centre"], ["r", "Right"]],
         (v) => canvas.changeText("Align text", { para: (p) => { p.align = v; } }, target())),
-      ...(it.tab ? [] : [radioField("Vertical position", body.anchor || "t", [["t", "Top"], ["ctr", "Middle"], ["b", "Bottom"]],
-        (v) => canvas.changeText("Text position", { body: (x) => { x.anchor = v; } }, canvas.editing?.id === it.id ? { typing: true, id: it.id, whole: true } : { ids })),
-      checkField("Wrap text in the box", body.wrap !== false, (on) => this.edit("Wrap", (o) => { o.text.wrap = on; })),
+      radioField("Vertical position", body.anchor || "t", [["t", "Top"], ["ctr", "Middle"], ["b", "Bottom"]],
+        (v) => canvas.changeText("Text position", { body: (x) => { x.anchor = v; } }, whole)),
+      ...this.wordsPlace(it, ids, whole),
+      ...(it.tab ? [] : [checkField("Wrap text in the box", body.wrap !== false, (on) => this.edit("Wrap", (o) => { o.text.wrap = on; })),
       checkField("Resize the box to fit the text", body.autofit === "shape", (on) => this.edit("Autofit", (o) => { o.text.autofit = on ? "shape" : "none"; }))]),
       // Kerning: on for text made since mosaic kerned; text from before keeps its spacing until turned on
       checkField("Kerning",
         body.paragraphs.some((p) => (p.runs || []).some((r) => r.kern)),
-        (on) => canvas.changeText(on ? "Kerning on" : "Kerning off", { run: (r) => { if (on) r.kern = true; else delete r.kern; } },
-          canvas.editing?.id === it.id ? { typing: true, id: it.id, whole: true } : { ids })),
+        (on) => canvas.changeText(on ? "Kerning on" : "Kerning off", { run: (r) => { if (on) r.kern = true; else delete r.kern; } }, whole)),
       h("p", { class: "hint" }, "Kerning sets letter pairs such as Ty and AV closer, as the font says."),
     ]);
+  },
+
+  // What top, middle and bottom go by, and the words' shift from there, as they read (wordplace.js): for the objects
+  // selected (ids), or the whole text being typed in
+  wordsPlace(it, ids, whole) {
+    const texts = (it.tab ? [it] : ids.map((id) => store.item(id))).map((x) => x?.text).filter(Boolean), shifts = texts.map(shiftOf), bys = new Set(texts.map(byOf));
+    const differ = (i) => new Set(shifts.map((v) => v[i])).size > 1, [dx, dy] = shifts[0] || [0, 0];
+    const shift = (fn) => canvas.changeText("Shift text", { body: (x) => setShift(x, fn(shiftOf(x))) }, whole);
+    const turned = texts.length === 1 && (it.rot || 0) % 180 ? " On an object turned on its side, along its words." : "";
+    return [tip(radioField("Line up by", bys.size === 1 ? [...bys][0] : null, BY, (v) => canvas.changeText("Line up text by", { body: (x) => setBy(x, v, !!it.tab) }, whole), { mixed: bys.size > 1 }), "Line up by", BY_TIP),
+      row(tip(numField("Shift right", dx, "pt", (v) => shift(([, y]) => [v, y]), { step: 0.1, mixed: differ(0) }), "Shift right", `The words moved right from where they’d be, left below 0, as they read.${turned} The box stays as it is`),
+        tip(numField("Shift up", -dy || 0, "pt", (v) => shift(([x]) => [x, -v]), { step: 0.1, mixed: differ(1) }), "Shift up", `The words moved up from where they’d be, down below 0, as they read.${turned} The box stays as it is`))];
   },
 
   // Raised (dir > 0) or lowered text: the Home tab's switch (textRibbon.script), on what the

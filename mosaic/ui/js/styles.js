@@ -16,6 +16,7 @@ import { changeFrame, dress, frameAlone, isTabbed, tabLook, tabsOf, wearTab } fr
 
 const RUN_KEYS = ["font", "size", "bold", "italic", "color", "swatch", "underline"];
 const PARA_KEYS = ["align", "line_spacing", "space_before", "space_after", "style"];   // with swatch and text style links
+const BODY_KEYS = ["anchor_by", "shift"];   // what its words' place goes by, and their shift (wordplace.js)
 
 const takesEnds = (it) => it.type === "line" || it.geom === "custom" || !!shapeCatalog.shapes[it.geom]?.open;
 const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, clone(o[k])]));
@@ -67,7 +68,7 @@ export function styleOf(it) {
     if (it.geom !== "region") st.rounding = it.rounding || 0;
     if (it.geom === "custom") st.round_joins = it.round_joins || 0;
     const para = it.text?.paragraphs?.find((p) => p.runs?.length);
-    if (para) st.text = { run: pick(para.runs[0], RUN_KEYS), para: pick(para, PARA_KEYS) };
+    if (para) st.text = { run: pick(para.runs[0], RUN_KEYS), para: pick(para, PARA_KEYS), body: pick(it.text, BODY_KEYS) };
   }
   if (takesEnds(it)) {
     st.arrow_start = clone(it.arrow_start ?? null);
@@ -123,6 +124,7 @@ export function applyStyle(it, st) {
       else delete it.round_joins;
     }
     if (st.text) {
+      if (st.text.body && it.text) for (const k of BODY_KEYS) put(it.text, k, st.text.body[k]);   // (a style from before has none: they stay)
       for (const p of it.text?.paragraphs || []) {
         for (const k of PARA_KEYS) {
           if (k in st.text.para) p[k] = clone(st.text.para[k]);
@@ -147,8 +149,9 @@ export function applyStyle(it, st) {
 // look and, on one that isn't joined to its frame, its line
 export function applyToTab(g, it, st) {
   if (st.tab) return wearTab(g, it, st.tab);
-  const { geom, path, rounding, stroke, outline } = it, had = clone(it.fill ?? null);
+  const { geom, path, rounding, stroke, outline } = it, had = clone(it.fill ?? null), by = it.text?.anchor_by;
   applyStyle(it, st);
+  if (it.text && st.text?.body?.anchor_by === undefined && by !== undefined) it.text.anchor_by = by;   // (one going by the line box doesn't make the tab's words do)
   for (const [k, v] of Object.entries({ geom, path, rounding, ...(it.tab.join === false && st.stroke !== undefined ? {} : { stroke, outline }) })) if (v === undefined) delete it[k]; else it[k] = v;
   for (const k of ["object_style", "round_joins", "arrow_start", "arrow_end"]) delete it[k];
   if (it.tab.join === false && st.stroke !== undefined) it.tab.line = { ...(it.stroke ? { stroke: clone(it.stroke) } : {}), ...(it.outline ? { outline: clone(it.outline) } : {}) };

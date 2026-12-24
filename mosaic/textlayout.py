@@ -11,9 +11,18 @@ a manuscript's figures (170 text boxes, Helvetica 5-8 pt):
   and text under 6.5 pt sits SMALL_TEXT_SHIFT lower still (PowerPoint does this);
 - PowerPoint snaps baselines to a 1/300 in grid, so it differs from this model by up to
   0.12 pt.
+
+Where the words go in the box (2026-12-24, the author's choices): top, middle or bottom (anchor)
+by the line box, as PowerPoint places them (anchor_by absent or "line"); by the capitals
+("caps": the band from the first line's capitals' top to the last line's baseline, letters that
+hang below it left out, so words of one size share a baseline); or by the ink ("ink": the
+letters as drawn). Then shifted by `shift` [right, down] (points, as the words read). Left,
+centre and right stay by the letters' advances, as PowerPoint aligns them. `offset` says how far
+that is from where PowerPoint would put them, for its export (drawn_insets) and the editor.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 from .fonts import Face, FontIndex, glyph_fallback, resolve_face
@@ -63,6 +72,8 @@ class TextLayout:
     autofit_height: float = 0.0    # frame height an auto-fitted box would have
     autofit_width: float = 0.0     # frame width when wrapping is off and the box auto-fits
     overflow: bool = False
+    offset: tuple = (0.0, 0.0)     # (right, down) from where the line box and no shift would put the words
+    line_top: float = 0.0          # where the first line box's top is, below the area's top, with no offset
 
 
 def run_style(run: dict, defaults: dict | None = None) -> dict:
@@ -200,6 +211,74 @@ def _trimmed_width(line: list[_Piece]) -> float:
     return total
 
 
+def _shift(body: dict) -> tuple[float, float]:
+    """A text's shift, (right, down) in points as its words read; (0, 0) without one."""
+    s = body.get("shift")
+    try:
+        dx, dy = (float(v or 0.0) for v in s) if isinstance(s, (list, tuple)) and len(s) == 2 else (0.0, 0.0)
+    except (TypeError, ValueError):
+        return 0.0, 0.0
+    return (dx, dy) if all(abs(v) < 1e5 for v in (dx, dy)) else (0.0, 0.0)
+
+
+def _band(blocks: list, by) -> tuple[float, float] | None:
+    """The band words are placed by, (top, bottom) below the first line's top: from the capitals' top
+    on the first line with letters to the baseline of the last ("caps"), or their letters' outlines
+    ("ink"; with none to see, the capitals'); None for the line box, or with no letters."""
+    if by not in ("caps", "ink"):
+        return None
+    lines = [(ln, baseline, cap) for para_lines, _ in blocks for ln, baseline, _h, cap in para_lines
+             if any(not ch.isspace() for p in ln for ch in p.text)]
+    if not lines:
+        return None
+    caps = (lines[0][1] - lines[0][2], lines[-1][1])
+    if by == "caps":
+        return caps
+    top, bottom = math.inf, -math.inf
+    for ln, baseline, _ in lines:
+        for p in ln:
+            y = baseline - p.rise
+            for gid in p.gids:
+                ink = p.face.ink(gid)
+                if ink is not None:
+                    top, bottom = min(top, y - ink[3] * p.size), max(bottom, y - ink[1] * p.size)
+    return (top, bottom) if top <= bottom else caps
+
+
+def drawn_insets(body: dict, w: float, h: float, index: FontIndex | None = None,
+                 defaults: dict | None = None) -> tuple[list[float], str]:
+    """A text's insets and anchor that put its words where mosaic draws them in a w x h text area, for an
+    app that places text by the line box and has no shift (PowerPoint, its copied shapes): the offset
+    taken from one inset to the opposite one, so the room they leave between them, and so the box's
+    size when it fits its text, stays as it is; where that would leave one below 0, only the one that
+    places the words, or else another anchor (the words where they are; the box, on fitting its text
+    again there, a little larger); a negative inset only where nothing else puts them there."""
+    insets = [float(v) for v in (body.get("insets") or DEFAULT_INSETS)]
+    anchor = {"ctr": "ctr", "b": "b"}.get(body.get("anchor"), "t")
+    if not (body.get("anchor_by") in ("caps", "ink") or any(_shift(body))):
+        return insets, anchor
+    lay = layout_text(body, w, h, index, defaults)
+    dx, dy = lay.offset
+    l, t, r, b = insets
+    tall = lay.content_height + AUTOFIT_EXTRA
+    top = lay.line_top + dy   # (where the first line box goes: PowerPoint has it there with these)
+    ways = [(anchor, t + dy, b - dy)]
+    ways.append({"t": ("t", top, b), "b": ("b", t, h - tall - top), "ctr": ("ctr", t + 2 * max(dy, 0.0), b + 2 * max(-dy, 0.0))}[anchor])
+    lift = 2 * top - h + tall   # (centred: the top inset less the bottom one)
+    ways += [("t", top, b), ("b", t, h - tall - top), ("ctr", max(lift, 0.0), max(-lift, 0.0))]
+    anchor, t, b = next((way for way in ways if way[1] >= -1e-9 and way[2] >= -1e-9), ways[0])
+    aligns = {p.get("align", "l") for p in body.get("paragraphs") or []}
+    across = [(l + dx, r - dx)]
+    if aligns == {"l"}:
+        across.append((l + dx, r))
+    elif aligns == {"r"}:
+        across.append((l, r - dx))
+    elif aligns == {"ctr"} and not body.get("wrap", True):
+        across.append((l + 2 * max(dx, 0.0), r + 2 * max(-dx, 0.0)))
+    l, r = next((way for way in across if min(way) >= -1e-9), across[0])
+    return [max(v, 0.0) if v > -1e-9 else v for v in (l, t, r, b)], anchor
+
+
 def layout_text(body: dict, w: float, h: float, index: FontIndex | None = None,
                 defaults: dict | None = None) -> TextLayout:
     """Lay out a text body inside a w x h text area (frame coordinates, before insets)."""
@@ -238,7 +317,7 @@ def layout_text(body: dict, w: float, h: float, index: FontIndex | None = None,
                 box_h = lh * float(spacing.get("pct", 1.0))
             baseline = y + first_baseline(ref_face, ref_size, box_h) if "pts" not in spacing else \
                 y + box_h - ref_face.descent * ref_size
-            para_lines.append((ln, baseline, box_h))
+            para_lines.append((ln, baseline, box_h, ref_face.caps * ref_size))
             y += box_h
             first_line = False
         y += float(para.get("space_after", 0.0))
@@ -256,11 +335,21 @@ def layout_text(body: dict, w: float, h: float, index: FontIndex | None = None,
     else:
         y0 = tins
     out.overflow = content_h > avail_h + 0.01
+    out.line_top = y0
+    # By the capitals or the ink: that band at the top inset, in the middle between the insets, or at
+    # the bottom one (none to go by: the line box)
+    band = _band(blocks, body.get("anchor_by"))
+    if band is not None:
+        top, bottom = band
+        y0 = tins - top if anchor == "t" else h - bins - bottom if anchor == "b" else tins + (avail_h - top - bottom) / 2.0
+    dx, dy = _shift(body)
+    out.offset = (dx, y0 + dy - out.line_top)
+    y0 += dy
 
     widest = 0.0
     for para_lines, para in blocks:
         align = para.get("align", "l")
-        for ln, baseline, _box_h in para_lines:
+        for ln, baseline, _box_h, _cap in para_lines:
             lw = _trimmed_width(ln)
             widest = max(widest, lw)
             if align == "ctr":
@@ -269,6 +358,7 @@ def layout_text(body: dict, w: float, h: float, index: FontIndex | None = None,
                 x = w - rins - lw
             else:
                 x = lins
+            x += dx
             for p in ln:
                 st = p.style
                 out.runs.append(GlyphRun(

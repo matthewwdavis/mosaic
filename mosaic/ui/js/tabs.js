@@ -28,14 +28,18 @@
 //           fill    a number: the frame's line's colour, that strong; "own": the shape's own fill (or none); absent: as
 //                   the frame is filled
 //           line    {stroke, outline}: a line of its own, where it isn't joined; absent: the frame's
+//   Its words go by their capitals (text.anchor_by "caps"), in the middle of the room its pad leaves (text.anchor, and
+//   its paragraphs' align, as a text box's), shifted by text.shift (wordplace.js). Where it's wider or taller than they
+//   need (w, h, a row all as wide), the room beyond is on the side away from where they’re aligned (spareRoom)
 import { apply, clone, frameMatrix, invert, itemBBox, tabBase, uid } from "./util.js";
+import { spareRoom, upgradeLook } from "./wordplace.js";
 import * as geo from "./calloutgeom.js";
 import * as tg from "./tabgeom.js";
 import { endOf, fitFrame, hasWords, listed, lineLook, radiusOf, round } from "./callout.js";
 
 export const SIDES = ["Top", "Right", "Bottom", "Left"];
 export const SITS = [["out", "Outside"], ["across", "Across"], ["in", "Inside"]];
-export const RADIUS = 0.8, PAD = [2.7, 0.8], LIFT = 0.04;   // a first tab's corners and room round its words (pt), and how far up those are (of their size)
+export const RADIUS = 0.8, PAD = [2.7, 0.8];   // a first tab's corners and room round its words (pt)
 export const APART = 1;     // left between tabs at places of their own that would lie over one another (pt)
 const CLEAR = 0.04;         // left between shapes that fuse for each to keep its own outline (fuse.TOUCH)
 
@@ -172,9 +176,9 @@ export function layTabs(g, e, { line, fill, was = null, fused = false }) {
     const t = it.tab, s = at.get(it), side = tg.sideOf(e, s.side), r = Math.min(cornersOf(e, t), s.size[0] / 2, s.size[1] / 2), join = t.join !== false, pad = t.pad || (t.pad = insetsOf(it).map(round));
     adoptLook(it, was, { line, fill });
     t.n = n;
-    const c = side.at((s.a0 + s.a1) / 2, (s.lo + s.hi) / 2), size = s.size.map(round), more = wordsSize(it).map((v, i) => (size[i] - v - pad[i] - pad[i + 2]) / 2);
+    const c = side.at((s.a0 + s.a1) / 2, (s.lo + s.hi) / 2), size = s.size.map(round), more = wordsSize(it).map((v, i) => (size[i] - v - pad[i] - pad[i + 2]) / 2), room = spareRoom(it.text, more);
     Object.assign(it, { frame: [round(c[0] - size[0] / 2), round(c[1] - size[1] / 2), ...size], rot: turnOf(e, t), flip_h: false, flip_v: false });
-    it.text = { ...it.text, insets: pad.map((v, i) => round(v + Math.max(more[i % 2], 0))) };
+    it.text = { ...it.text, insets: pad.map((v, i) => round(v + room[i])) };
     delete it.adj;
     let meets = tg.tabOn(e, { ...s, r, round: join ? t.round || 0 : 0 });
     if (fused && join && meets.on) {   // (a line between them is kept by a hair's gap; with none, it reaches into the frame)
@@ -320,13 +324,15 @@ export function wrap(list, base) {
   list.splice(list.indexOf(base), 1, g);
   return g;
 }
-// What a tab looks like, without its words and where it is: for the next one, Match and Paste Style
-const KEYS = ["sit", "gap", "over", "end", "r", "join", "between", "round", "pad", "w", "h", "fill", "line"], PARA = ["line_spacing", "space_before", "space_after"], PLAIN = ["italic", "bold", "baseline", "underline"];
+// What a tab looks like, without its words and where it is: for the next one, Match and Paste Style. Where its words are
+// in it goes too (BODY, and its paragraphs' align)
+const KEYS = ["sit", "gap", "over", "end", "r", "join", "between", "round", "pad", "w", "h", "fill", "line"], PARA = ["align", "line_spacing", "space_before", "space_after"], PLAIN = ["italic", "bold", "baseline", "underline"];
+const BODY = ["anchor", "anchor_by", "shift"];
 const only = (o, keys) => Object.fromEntries(keys.filter((k) => o?.[k] !== undefined).map((k) => [k, clone(o[k])]));
 export function tabLook(it) {
   const p = it.text?.paragraphs?.[0], { t, ...run } = p?.runs?.[0] || {};   // eslint-disable-line no-unused-vars
   return { tab: { ...only(it.tab, KEYS), ...(it.tab.reads === "level" ? { reads: "level" } : {}) }, ...(it.tab.fill === "own" ? { fill: clone(it.fill ?? null) } : {}),
-    text: { run: Object.fromEntries(Object.entries(clone(run)).filter(([k]) => !["italic", "underline", "baseline"].includes(k))), para: only(p, PARA) } };
+    text: { run: Object.fromEntries(Object.entries(clone(run)).filter(([k]) => !["italic", "underline", "baseline"].includes(k))), para: only(p, PARA), body: only(it.text, BODY) } };
 }
 // colour: false: a tab with colours of its own keeps them
 export function wearTab(g, it, look, { colour = true } = {}) {
@@ -334,21 +340,23 @@ export function wearTab(g, it, look, { colour = true } = {}) {
   it.tab = { ...only(it.tab, ["side", "at", "n"]), ...(reads && reads !== "level" ? { reads } : {}), ...clone(look.tab) };
   if (look.tab.fill === "own" && (colour || !own)) it.fill = clone(look.fill ?? null);
   dress(g, it);
+  if (look.text?.body && it.text) for (const k of BODY) { if (look.text.body[k] !== undefined) it.text[k] = clone(look.text.body[k]); else if (k === "shift") delete it.text[k]; }
   for (const p of it.text?.paragraphs || []) {
     Object.assign(p, clone(look.text?.para || {}));
     p.runs = (p.runs || []).map((r) => ({ ...clone(look.text?.run || {}), t: r.t, ...Object.fromEntries(PLAIN.filter((k) => r[k]).map((k) => [k, r[k]])), ...(colour ? {} : only(r, ["color", "swatch"])) }));
   }
 }
-// The first tab's look, on a frame with this line: small round corners, joined to the frame with a line between, and
-// room for that line inside it
+// The first tab's look, on a frame with this line: small round corners, joined to the frame with a line between, room
+// for that line inside it, and its words in the middle by their capitals
 export function firstLook(line = {}, run = {}) {
-  const size = run.size || 6, reach = (line.stroke?.width || 0) / 2 + (line.outline ? line.outline.width ?? 1 : 0), tall = Math.max(PAD[1], reach + 0.2), up = LIFT * size;
-  return { tab: { r: RADIUS, pad: [PAD[0], tall - up, PAD[0], tall + up].map(round) }, text: { run: { font: "Helvetica", size, color: "#000000", ...run }, para: {} } };
+  const size = run.size || 6, reach = (line.stroke?.width || 0) / 2 + (line.outline ? line.outline.width ?? 1 : 0), tall = round(Math.max(PAD[1], reach + 0.2));
+  return { tab: { r: RADIUS, pad: [PAD[0], tall, PAD[0], tall] }, text: { run: { font: "Helvetica", size, color: "#000000", ...run }, para: {}, body: { anchor_by: "caps" } } };
 }
 export function newTab(look, { side = 0, at = 0.5, words = "Title" } = {}) {
+  upgradeLook(look);
   const run = { font: "Helvetica", size: 6, color: "#000000", ...clone(look.text?.run || {}) }, tab = { side, at, ...clone(look.tab) }, pad = tab.pad ||= firstLook({}, run).tab.pad;
   return { id: uid("it"), type: "shape", geom: "rect", name: "Title tab", frame: [0, 0, round(words.length * run.size * 0.5 + pad[0] + pad[2]), round(run.size * 1.21 + pad[1] + pad[3])], rot: 0, stroke: null, fill: clone(look.fill ?? null), tab,
-    text: { paragraphs: [{ align: "ctr", ...clone(look.text?.para || {}), runs: [{ ...run, t: words }] }], insets: [...pad], wrap: false, anchor: "ctr", autofit: "shape" } };
+    text: { paragraphs: [{ align: "ctr", ...clone(look.text?.para || {}), runs: [{ ...run, t: words }] }], insets: [...pad], wrap: false, anchor: "ctr", autofit: "shape", anchor_by: "caps", ...clone(look.text?.body || {}) } };
 }
 // A tab's box on the page, for one placed as s (setOut) says
 export function boxAt(e, s) {

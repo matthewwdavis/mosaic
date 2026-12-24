@@ -3,7 +3,9 @@
 // below (or above) the label's room, so that room must stay in step with the label and its size.
 // The line is `stroke`, as a line's (dashes, ends, corners, transparency); brackets made before
 // 2026-11-18 had color, line_width and swatch, and become stroke when a figure opens or they're
-// pasted (upgradeItems). The label takes the line's colour.
+// pasted (upgradeItems). The label takes the line's colour. Title tabs from before their words went
+// by their capitals are brought up to date there too (wordplace.upgradeWords).
+import { upgradeWords } from "./wordplace.js";
 
 export const STAR_LABELS = [["*", "*"], ["**", "**"], ["***", "***"], ["****", "****"], ["ns", "ns"]];
 
@@ -127,10 +129,12 @@ export function bracketStroke(it) {
   return it.stroke || { color: it.color ?? "#000000", width: it.line_width ?? 0.75, dash: "solid", cap: "round", join: "miter", opacity: 1,
     ...(it.swatch ? { swatch: it.swatch } : {}) };
 }
-// Brackets from before 2026-11-18 (color, line_width, swatch) get the stroke they were drawn with
+// Brackets from before 2026-11-18 (color, line_width, swatch) get the stroke they were drawn with; title tabs from
+// before 2026-12-24 have their words by their capitals
 export function upgradeItems(items) {
   for (const it of items || []) {
     if (it.type === "group") upgradeItems(it.items);
+    upgradeWords(it);
     if (it.type === "bracket" && !it.stroke) {
       it.stroke = bracketStroke(it);
       delete it.color;

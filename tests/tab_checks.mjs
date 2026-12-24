@@ -82,6 +82,7 @@ if (mode === "frames") {
 }
 
 if (mode === "checks") {
+  const J = (v) => JSON.stringify(v);
   const out = {}, check = (name, ok, detail = "") => { out[name] = ok ? true : `failed ${typeof detail === "string" ? detail : JSON.stringify(detail)}`; };
   const near = (a, b, tol = 1e-3) => Math.abs(a - b) <= tol, all = (a, b, tol) => a.length === b.length && a.every((v, i) => near(v, b[i], tol));
   const same = (a, b) => T.alike(a, b), page = (...list) => { const items = []; const g = tabbed(items, ...list); T.followTabs(items); return { items, g, base: util.tabBase(g), tabs: T.tabsOf(g) }; };
@@ -240,6 +241,63 @@ if (mode === "checks") {
     T.wearTab(g, b, T.tabLook(a));
     T.followTabs(items);
     check("one matched to another looks like it, with its own words, side and italics", b.tab.r === 2 && b.tab.fill === 0.5 && T.sideOf(b.tab) === 2 && b.text.paragraphs[0].runs.map((r) => r.t).join("|") === "Tw|o" && b.text.paragraphs[0].runs[1].italic && !b.text.paragraphs[0].runs[0].italic && b.text.paragraphs[0].runs.every((r) => r.size === 5 && r.color === "#000000"), b);
+  }
+  {   // its words in it (2026-12-24, wordplace.js): by their capitals, aligned in room to spare, shifted, carried with its look
+    const W = await beside("wordplace.js"), B = await beside("brackets.js");
+    const { items, g, tabs: [t, u] } = page(shape([0, 0, 160, 60]), [{ words: "Wildtype" }, { side: 2, words: "Clone" }]);
+    check("a new tab's words go by their capitals, with as much room above as below", t.text.anchor_by === "caps" && near(t.tab.pad[1], t.tab.pad[3], 1e-9) && near(T.insetsOf(t)[1], T.insetsOf(t)[3], 1e-9), [t.text, t.tab.pad]);
+    const size = t.frame.slice(2);
+    W.setShift(t.text, [0.6, -0.25]);
+    T.followTabs(items);
+    const once = JSON.stringify(items);
+    T.followTabs(items);
+    check("shifted, its words don't change its size, and following it again changes nothing", all(t.frame.slice(2), size, 1e-9) && JSON.stringify(items) === once && J(t.text.shift) === J([0.6, -0.25]), [t.frame, size]);
+    W.setShift(t.text, [0, 0]);
+    check("shifted back to nothing, it says nothing", t.text.shift === undefined, t.text);
+    const room = (x) => { const [l, a, r, b] = T.insetsOf(x), p = x.tab.pad; return [l - p[0], a - p[1], r - p[2], b - p[3]].map((v) => Math.round(v * 1e4) / 1e4); };
+    Object.assign(t.tab, { w: t.frame[2] + 10, h: t.frame[3] + 4 });
+    for (const [align, anchor, want] of [["l", "t", [0, 0, 10, 4]], ["ctr", "ctr", [5, 2, 5, 2]], ["r", "b", [10, 4, 0, 0]], ["l", "b", [0, 4, 10, 0]]]) {
+      t.text.paragraphs[0].align = align; t.text.anchor = anchor;
+      T.followTabs(items);
+      const first = JSON.stringify(items);
+      T.followTabs(items);
+      check(`wider and taller than its words, aligned ${align} ${anchor}, the room to spare is on the other side, and stays so`, all(room(t), want, 1e-3) && JSON.stringify(items) === first, room(t));
+    }
+    delete t.tab.w; delete t.tab.h; t.text.paragraphs[0].align = "ctr"; t.text.anchor = "ctr";
+    // Its look, for the next and for Match: where its words are goes with it, not its words
+    W.setBy(t.text, "ink", true); W.setShift(t.text, [0, -0.5]); t.text.anchor = "t"; t.text.paragraphs[0].align = "l";
+    T.wearTab(g, u, T.tabLook(t));
+    check("matched, another's words go by the same, shifted the same, aligned the same, keeping their own words", u.text.anchor_by === "ink" && J(u.text.shift) === J([0, -0.5]) && u.text.anchor === "t" && u.text.paragraphs[0].align === "l" && u.text.paragraphs[0].runs[0].t === "Clone", u.text);
+    const next = T.newTab(T.tabLook(t), { words: "Next" });
+    check("and the next tab", next.text.anchor_by === "ink" && J(next.text.shift) === J([0, -0.5]) && next.text.anchor === "t", next.text);
+    W.setShift(t.text, [0, 0]); T.wearTab(g, u, T.tabLook(t));
+    check("one with no shift takes another's off", u.text.shift === undefined, u.text);
+    W.setBy(t.text, "line", true);
+    check("by the line box, a tab says so", t.text.anchor_by === "line", t.text);
+    const plain = { text: { anchor_by: "caps" } };
+    W.setBy(plain.text, "line");
+    check("and an ordinary shape says nothing", plain.text.anchor_by === undefined, plain.text);
+    // Tabs from before: by their capitals, the room below that lifted their words the same as above, the box its size
+    const old = (pad, more = {}) => ({ id: "o", type: "shape", geom: "rect", frame: [10, 10, 40, 9.2], rot: 0, tab: { side: 0, at: 0.5, pad: [...pad] },
+      text: { paragraphs: [{ align: "ctr", runs: [{ t: "Old", font: "Helvetica", size: 6 }] }], insets: [...pad], wrap: false, anchor: "ctr", autofit: "shape" }, ...more });
+    const was = old([2.7, 0.56, 2.7, 1.04]), frame = [...was.frame];
+    B.upgradeItems([{ id: "g", type: "group", tabs: { away: [old([2.7, 0.56, 2.7, 1.04], { id: "away" })] }, items: [was] }]);
+    check("a tab from before goes by its capitals, as much room above as below, its box the size it was", was.text.anchor_by === "caps" && all(was.tab.pad, [2.7, 0.8, 2.7, 0.8], 1e-9) && all(was.text.insets, [2.7, 0.8, 2.7, 0.8], 1e-9) && all(was.frame, frame, 0), [was.tab, was.text]);
+    const asked = old([2.7, 0.5, 2.7, 3]);
+    B.upgradeItems([asked]);
+    check("one given much more room below keeps it", asked.text.anchor_by === "caps" && all(asked.tab.pad, [2.7, 0.5, 2.7, 3], 0), asked.tab);
+    const said = old([2.7, 0.56, 2.7, 1.04]); said.text.anchor_by = "line";
+    B.upgradeItems([said]);
+    check("one that says what it goes by is left as it is, and so is a shape that isn't a tab", said.text.anchor_by === "line" && all(said.tab.pad, [2.7, 0.56, 2.7, 1.04], 0), said);
+    const box = { id: "b", type: "shape", geom: "rect", frame: [0, 0, 10, 10], rot: 0, text: { paragraphs: [], insets: [7.2, 3.6, 7.2, 3.6], anchor: "ctr" } }, boxWas = J(box);
+    B.upgradeItems([box]);
+    check("a shape that isn't a tab isn't changed", J(box) === boxWas, box);
+    const away = [{ id: "g2", type: "group", tabs: { away: [old([2.7, 0.56, 2.7, 1.04], { id: "w" })] }, items: [] }];
+    B.upgradeItems(away);
+    check("nor is a tab waiting for its callout's frame left out", away[0].tabs.away[0].text.anchor_by === "caps" && near(away[0].tabs.away[0].tab.pad[1], 0.8, 1e-9), away[0].tabs.away[0]);
+    const look = W.upgradeLook({ tab: { r: 0.8, pad: [2.7, 0.56, 2.7, 1.04] }, text: { run: { size: 6 }, para: {} } });
+    check("a look remembered from before, too", look.text.body.anchor_by === "caps" && all(look.tab.pad, [2.7, 0.8, 2.7, 0.8], 1e-9), look);
+    check("in words", W.shiftWords([0.3, -0.1]) === "0.3 pt right, 0.1 pt up" && W.shiftWords([0, 0]) === "in their place" && J(W.asRead(90, 0, 1).map((v) => Math.round(v * 1e9) / 1e9)) === J([1, 0]), [W.shiftWords([0.3, -0.1]), W.asRead(90, 0, 1)]);
   }
   for (const [name, r] of [["a square frame", 0], ["a rounded one", 0.3]]) {   // where frame and tab are in a fused group, the tab is a closed shape
     const items = [], g = tabbed(items, shape([0, 0, 120, 60], { rounding: r }), [{ words: "Fused" }]), outer = { id: "f", type: "group", fuse: true, items: [g, shape([40, 30, 200, 10])] };

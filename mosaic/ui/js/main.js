@@ -3755,6 +3755,15 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+  // ⌘ (Ctrl) with them, a title tab in hand: its words in it, a tenth of a point (Shift a point). (Not Ctrl on a Mac:
+  // with the arrow keys it's the Mac's, for Spaces and Mission Control)
+  const tabInHand = arrows[e.key] && mod(e) && !e.altKey && canvas.pickedTab();
+  if (tabInHand && (onCanvas || e.target.closest?.(".items"))) {
+    e.preventDefault();
+    const [dx, dy] = arrows[e.key], k = e.shiftKey ? 1 : 0.1;
+    if (tabInHand.g.locked) announce("It’s locked"); else canvas.nudgeTabWords(tabInHand, dx * k, dy * k);
+    return;
+  }
   if (arrows[e.key] && store.selection.length && (onCanvas || e.target.closest?.(".items"))) {
     e.preventDefault();
     const [dx, dy] = arrows[e.key], step = app.nudgeStep().pt;   // Shift 10 steps, Option a tenth, Option+Shift resizes

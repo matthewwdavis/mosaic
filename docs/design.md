@@ -1050,7 +1050,8 @@ pre-export check says so.
   `canvas.followLinks`, before labels and callouts) places and draws them again after each change. A callout's tabs are in its own group, on its frame
   or its opened outline (`withTabs` in callout.js), and wait in its key (`away`) while it has no frame.
   *The defaults* are what twelve of his own look like: the middle of the top, standing on the edge, a line between tab and frame, corners of
-  0.8 pt, 2.7 pt beside the words, which sit 0.04 of their size above the middle, where they look centred.
+  0.8 pt, 2.7 pt beside the words, which sat 0.04 of their size above the middle, where they looked centred (by their capitals since
+  2026-12-24, below).
   *Geometry* (tabgeom.js, no page in it): a side of a box, turned or not, or of an ellipse, as a line to go along; a tab's feet are
   where its sides meet the outline, round corners included. One outline is built directly, once round the frame by way of each tab, not by merging areas: so it's
   a single closed path, its dashes run evenly, and Round joins is an arc that touches the edge and the tab's side. `tests/test_tabs.py` checks thousands of
@@ -1071,6 +1072,30 @@ pre-export check says so.
   and measured, and kept only where the box, its words and its look are where they were.
   *PowerPoint:* the shapes and words as they are. A double line or even dashes become a line each (`pptxwriter._apart`), an outline kept off the inside an area.
   *Combine* leaves out what follows from the frame, and has a tab's inherited colours in this figure's (`figurecombine._dressed`).
+- **Where words sit in their box (2026-12-24, the author's choices):** title tabs' words were in the middle of their line box, lifted 0.04
+  of their size, so words with y, g or p looked off. Two keys on any text (model.py): `anchor_by` (what top, middle and bottom go by:
+  `caps`, the first line's capitals' top to the last line's baseline; `ink`, the letters' outlines; absent or `line`, the line box as before)
+  and `shift` ([right, down] in points, as the words read). He chose both meanings as a choice, for every shape and text box, with title
+  tabs on Capitals and everything else on Line box so no figure moves.
+  *Applied by the engine, not baked into insets.* `textlayout.layout_text` lays out by the line box as before, then moves the words by the
+  band and the shift (`TextLayout.offset`), so the canvas (the engine's SVG), PDF, SVG and PNG agree, and sizes (`autofit_height/width`)
+  don't change: a shift never resizes a tab, and `followTabs` stays idempotent. Capitals use the font's cap height (the H's outline for a
+  font that doesn't say: `Face.caps`) at the size of each line's largest letters; Ink uses each glyph's outline, raised letters too.
+  Insets keep meaning what they did, so the panels, the editor and an older mosaic need nothing new; an older mosaic draws them by the line
+  box unshifted. Baking the offset into insets instead would have needed the engine's measurements fed back into the document on each change.
+  *PowerPoint* places by the line box, so `drawn_insets` gives the insets and anchor that put the words where mosaic draws them: the offset
+  taken from one inset to the opposite one (the room between, and a fitted box, unchanged), else only the inset that places them, else
+  another anchor; never below 0 vertically. Still editable text; GVML copy-out shares it. Tested by laying the words out again PowerPoint's way.
+  *The editor* moves the typing box by the offset the engine sends (`text_off`), in the box's own turn.
+  *Title tabs:* a new one has the same room above and below. Room beyond what the words need (a width, a height, a row all as wide) goes on
+  the side away from their alignment (`spareRoom`), so Left/Top/etc. matter. Its look (next tab, Match, Copy style) carries `anchor`,
+  `anchor_by`, `shift` and the paragraphs' align. ⌘ (Ctrl off the Mac) with the arrow keys nudges a tab in hand's words 0.1 pt (Shift 1 pt);
+  Ctrl with the arrow keys is the Mac's (Spaces, Mission Control) and plain ones move the tab. A dot on the words, shown when the tab is at
+  least 24 px tall on screen so the rest of it still drags the tab, drags them (snapping to no shift, ⌘ or Snap off not), double-click resets.
+  *Tabs from before* are brought over as brackets are, when a figure opens or is pasted, not counted as a change (`wordplace.upgradeWords`
+  from `brackets.upgradeItems`): `anchor_by: "caps"`, and the extra room below that lifted the words (up to twice the 0.04 lift) moved
+  above, in `pad` and insets alike, so the box keeps its size and only the words move. Compare against a checkpoint from before shows such
+  tabs restyled, which they are.
 - **Clicking through empty shapes (2026-11-03, the author's choices):** a shape with no fill, or a
   fully clear one, is picked only by its line (and its text: the author's choice), so a click inside it
   reaches what's underneath; a fill you can see catches clicks (the author's choice over faint fills too).

@@ -186,7 +186,7 @@ TAB_JS = """(() => {
     handle: () => onStage(c.tabHandles(c.pickedTab()).find((h) => h.part === "end" && h.end === 1).at),
     mid: () => mid(tab().frame),
     pivot: () => { s.select(["tabGroup"]); const r = c.stage.getBoundingClientRect(); for (let y = 0; y < r.height; y += 3) for (let x = 0; x < r.width; x += 3) if (c.handleAt([x, y])?.kind === "pivot") return onStage([x + 3, y + 3]); return null; },
-    state: () => ({ wide: window.__tabs.wide ?? 0, width: tab()?.frame[2] ?? 1e6, at: tab()?.tab.at ?? 0.5, editing: c.editing === tab()?.id || c.editing?.id === tab()?.id, pivot: find("tabGroup")?.pivot || null }),
+    state: () => ({ wide: window.__tabs.wide ?? 0, width: tab()?.frame[2] ?? 1e6, at: tab()?.tab.at ?? 0.5, editing: c.editing === tab()?.id || c.editing?.id === tab()?.id, pivot: find("tabGroup")?.pivot || null, shift: tab()?.text.shift || [0, 0], inHand: !!c.pickedTab() }),
   };
   window.__tabs.start();
   return true;
@@ -622,6 +622,10 @@ def run(window, ns_window) -> dict:
                    lambda s: s["width"] < s["wide"] - 10),
                   ("a title tab dragged moves along its side",
                    lambda: click(ns_window, spot("mid"), to=[spot("mid")[0] - 40, spot("mid")[1]]), lambda s: s["at"] < 0.45),
+                  # (⌘ with the arrow keys: its words in it, a tenth of a point; Ctrl with them is the Mac's, for Spaces)
+                  ("⌘→ on a title tab in hand moves its words in it, and ⌘⇧↑ a point up",
+                   lambda: (window.evaluate_js("document.activeElement?.blur?.(); true"), press(ns_window, "cmd+right"), press(ns_window, "cmd+shift+up")),
+                   lambda s: s["inHand"] and abs(s["shift"][0] - 0.1) < 1e-6 and abs(s["shift"][1] + 1) < 1e-6 and s["at"] < 0.45),
                   ("a double-click on a title tab opens its words", lambda: twice(spot("mid")), lambda s: s["editing"]),
                   ("a double-click on a moved pivot puts it back in the middle",
                    lambda: (window.evaluate_js("window.FA.canvas.commitEdit(); true"), twice(spot("pivot"))), lambda s: not s["pivot"]))

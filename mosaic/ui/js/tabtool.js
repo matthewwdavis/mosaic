@@ -2,7 +2,8 @@
 // selected, and `tabPick` says which of its tabs the keys, the panels and these handles are for. Dragged, a tab goes along
 // the frame's side and round its corners onto the next, past the others, or off the frame, where it's a text box. Its
 // handles: at its ends, the room beside its words; on its outer edge, how tall it is; on its inner one, how far it's
-// across the frame's edge; and on a corner, how round that is. Double-clicked, each goes back to what it was at first.
+// across the frame's edge; on a corner, how round that is; and on its words, where they are in it (their shift, as ⌘ or
+// Ctrl with the arrow keys moves them). Double-clicked, each goes back to what it was at first.
 import * as geo from "./calloutgeom.js";
 import * as tg from "./tabgeom.js";
 import { isCallout, listed, round, targetEnd } from "./callout.js";
@@ -10,11 +11,13 @@ import { endOf } from "./callout.js";
 import { APART, PAD, RADIUS, SIDES, cornersOf, dress, firstLook, frameLine, holderOf, insetsOf, isTabbed, nearSide, placeOn, plainTab, putTab, readsOf, rowKey, setOut, sideOf, tabsOf, upright, wordsSize } from "./tabs.js";
 import { rpc } from "./api.js";
 import { store } from "./store.js";
-import { announce, clone, fmt, itemCorners, itemLabel, pointInPoly, s, tabBase, uid } from "./util.js";
+import { announce, apply, clone, fmt, frameMatrix, itemCorners, itemLabel, pointInPoly, s, tabBase, uid } from "./util.js";
+import { asRead, setShift, shiftOf, shiftWords } from "./wordplace.js";
 
 const GAP = 6, GRAB = 8, SNAP = 6;       // its handles outside its edges, how near a press takes one, and how near a place pulls (px)
 const LET_GO = 28;                       // this far off the frame, a dragged tab comes off it (px)
 const ROOM = 26;                         // shorter than this on the screen, a tab has no handles on its long edges (px)
+const DEEP = 24, WORDS = 4;              // less tall than this on the screen, no dot on its words (zoomed in, it leaves room to drag it by); how near a press takes that (px)
 
 // The end (calloutgeom) a group's tabs are along: its frame, or its callout's
 export const frameEnd = (g) => (isTabbed(g) ? endOf(tabBase(g)) : isCallout(g) && g.callout.to.show !== false ? targetEnd(g.callout.to) : null);
@@ -156,12 +159,19 @@ export const tabTool = {
     const out = [{ kind: "tab", part: "end", end: 0, at: put(at.a0, y, -1, 0) }, { kind: "tab", part: "end", end: 1, at: put(at.a1, y, 1, 0) }];
     if ((at.a1 - at.a0) * this.k < ROOM) return out;
     const r = cornersOf(e, it.tab), first = at.side > 1 ? 1 : 0;   // (the corner at the left, or the top)
+    const spot = (at.hi - at.lo) * this.k >= DEEP ? this.wordsSpot(it) : null;
     return [...out, { kind: "tab", part: "height", at: put(mid, outer, 0, way) }, { kind: "tab", part: "depth", at: put(mid, inner, 0, -way) },
-      { kind: "tab", part: "corner", at: put(first ? at.a1 - Math.min(r, at.w / 3) : at.a0 + Math.min(r, at.w / 3), outer, 0, way) }];
+      { kind: "tab", part: "corner", at: put(first ? at.a1 - Math.min(r, at.w / 3) : at.a0 + Math.min(r, at.w / 3), outer, 0, way) },
+      ...(spot ? [{ kind: "tab", part: "words", at: spot }] : [])];
+  },
+  // The middle of a tab's words on the screen: of their letters as the engine drew them, moved on by any shift since
+  wordsSpot(it) {
+    const e = this.els.get(it.id), [, , w, h] = it.frame, [l, t, r, b] = e?.words || insetsOf(it), now = shiftOf(it.text), was = e?.words ? e.drawnShift || [0, 0] : [0, 0];
+    return this.toScreen(...apply(frameMatrix(it.frame, it.rot || 0), (l + w - r) / 2 + now[0] - was[0], (t + h - b) / 2 + now[1] - was[1]));
   },
   tabHandleAt(t, pt) {
-    const far = (hd) => Math.max(Math.abs(pt[0] - hd.at[0]), Math.abs(pt[1] - hd.at[1]));
-    return this.tabHandles(t).filter((hd) => far(hd) <= GRAB).sort((a, b) => far(a) - far(b))[0] || null;
+    const far = (hd) => Math.max(Math.abs(pt[0] - hd.at[0]), Math.abs(pt[1] - hd.at[1]));   // (the one on its words only close to it: the rest of the tab drags the tab)
+    return this.tabHandles(t).filter((hd) => far(hd) <= (hd.part === "words" ? WORDS : GRAB)).sort((a, b) => far(a) - far(b))[0] || null;
   },
   drawTabHandles(o, t) {
     const e = frameEnd(t.g);
@@ -170,8 +180,9 @@ export const tabTool = {
     if (this.op?.type === "tab") return this.drawTabMark(o, e, this.op.mark, t.it);
     for (const hd of this.tabHandles(t)) {
       const [x, y] = hd.at, d = 5;
-      o.append(hd.part === "corner" || hd.part === "depth" ? s("path", { class: `handle adjust tab-${hd.part}`, d: `M${x} ${y - d}L${x + d} ${y}L${x} ${y + d}L${x - d} ${y}Z` })
-        : s("rect", { class: `handle resize tab-${hd.part}`, x: x - 4, y: y - 4, width: 8, height: 8 }));
+      o.append(hd.part === "words" ? s("circle", { class: "handle mid tab-dot", cx: x, cy: y, r: 3 })
+        : hd.part === "corner" || hd.part === "depth" ? s("path", { class: `handle adjust tab-${hd.part}`, d: `M${x} ${y - d}L${x + d} ${y}L${x} ${y + d}L${x - d} ${y}Z` })
+          : s("rect", { class: `handle resize tab-${hd.part}`, x: x - 4, y: y - 4, width: 8, height: 8 }));
     }
     if (this.op?.type === "tabhandle" && this.op.says) this.drawTabLabel(o, t, this.op.says);
   },
@@ -188,11 +199,17 @@ export const tabTool = {
   },
   tabCursor(hd, t) {
     if (hd.part === "corner") return "pointer";
+    if (hd.part === "words") return "move";
     const side = tg.sideOf(frameEnd(t.g), sideOf(t.it.tab)), [x, y] = hd.part === "end" ? side.d : side.n;
     return Math.abs(x) > 0.9 ? "ew-resize" : Math.abs(y) > 0.9 ? "ns-resize" : x * y > 0 ? "nwse-resize" : "nesw-resize";
   },
   startTabHandle(hd, p) {
     const { g, it } = this.pickedTab(), e = frameEnd(g), at = setOut(e, tabsOf(g), g.tabs?.rows).get(it), q = tg.sideOf(e, at.side).to(p);
+    if (hd.part === "words") {   // (its words in it: dragged as they're seen, their shift as they read)
+      store.beginLive();
+      this.op = { type: "tabhandle", part: "words", g: g.id, id: it.id, orig: clone(g), at, from: shiftOf(it.text), start: p, moved: false, label: "Move title tab’s words" };
+      return;
+    }
     const edge = { end: hd.end ? at.a1 : at.a0, height: at.sit === "in" ? at.lo : at.hi, depth: at.sit === "in" ? at.hi : at.lo, corner: 0 }[hd.part];
     store.beginLive();
     this.op = { type: "tabhandle", part: hd.part, end: hd.end, g: g.id, id: it.id, orig: clone(g), at, grab: hd.part === "corner" ? 0 : q[hd.part === "end" ? 0 : 1] - edge, start: p, moved: false,
@@ -205,7 +222,13 @@ export const tabTool = {
     const it = g.items.find((x) => x.id === op.id), { at } = op, t = it.tab, e = frameEnd(g), q = tg.sideOf(e, at.side).to(p), snaps = this.snapEnabled(ev), near = (v, w) => snaps && Math.abs(v - w) * this.k <= SNAP / 1.5;
     const row = g.tabs?.rows?.[rowKey(t)], mates = row?.how || row?.same ? tabsOf(g).filter((x) => rowKey(x.tab) === rowKey(t)) : [it];   // (those of a row change as one)
     op.moved = true;
-    if (op.part === "end") {
+    if (op.part === "words") {
+      const [dx, dy] = asRead(it.rot, p[0] - op.start[0], p[1] - op.start[1]);
+      // (pulled back into their place near it, as other handles are pulled, with Snap on and ⌘ not held)
+      const to = [op.from[0] + dx, op.from[1] + dy].map((v) => (snaps && Math.abs(v) * this.k <= SNAP / 1.5 ? 0 : Math.round(v * 100) / 100));
+      setShift(it.text, to);
+      op.says = `Words ${shiftWords(to)}`;
+    } else if (op.part === "end") {
       const a = q[0] - op.grab, along = at.side > 1 ? at.long - a : a, second = (op.end === 1) !== at.side > 1, i = upright(t) ? 1 : 0, room = at.long - 2 * at.end, k = row?.how ? 0.5 : t.at ?? 0.5;
       // (as wide as puts that end under the pointer, where along its side it is staying; the other end may move too)
       let w = second ? (k < 0.95 ? (along - at.end - k * room) / (1 - k) : 2 * Math.abs(along - at.c)) : k > 0.05 ? room - (along - at.end) / k : 2 * Math.abs(along - at.c);
@@ -252,6 +275,11 @@ export const tabTool = {
   },
   // Double-clicked, back to what it was at first
   resetTabHandle({ g, it }, hd) {
+    if (hd.part === "words") {
+      store.update("Title tab’s words in their place", () => { delete it.text.shift; });
+      announce("Its words are in their place again");
+      return true;
+    }
     store.update("Title tab as at first", () => {
       const line = frameLine0(g), row = g.tabs?.rows?.[rowKey(it.tab)], first = (x) => firstLook(line, x.text?.paragraphs?.[0]?.runs?.[0]).tab, i = (hd.part === "end") === !upright(it.tab) ? 0 : 1;
       for (const x of row?.how || row?.same ? tabsOf(g).filter((y) => rowKey(y.tab) === rowKey(it.tab)) : [it]) {
@@ -279,6 +307,13 @@ export const tabTool = {
       });
     }
     announce(`Title tab ${tabName(it)}: ${where(g, it)}`);
+  },
+
+  // ⌘ (Ctrl) with the arrow keys: its words in it, as they're seen (dx, dy in points on the page)
+  nudgeTabWords({ it }, dx, dy) {
+    const [a, b] = asRead(it.rot, dx, dy), [x, y] = shiftOf(it.text), to = [x + a, y + b];
+    store.update("Move title tab’s words", () => setShift(it.text, to));
+    announce(`Words ${shiftWords(shiftOf(it.text))}`);
   },
 
   // Typing in one ---------------------------------------------------------------------------------

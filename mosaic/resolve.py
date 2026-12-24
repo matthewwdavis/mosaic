@@ -74,6 +74,7 @@ class Resolved:
     label_w: float | None = None                # a scale bar's label beside it: its letters' width
     text_box: list | None = None                # a bracket's label's box, in frame coordinates
     words: list | None = None                   # a shape's letters: how far in from its frame's left, top, right and bottom they start
+    text_off: list | None = None                # a shape's words: how far (right, down, as they read) from where the line box would put them
     fused: dict | None = None                   # a fused group's merged shape, as drawn (fuse.py)
 
 
@@ -919,6 +920,8 @@ class Resolver:
             tm = frame_matrix(item["frame"], item.get("rot", 0.0) + (180.0 if item.get("flip_v") else 0.0))
             if layout.runs:
                 r.prims.append(DrawText(layout.runs, tm @ Matrix.translate(tx0, ty0), meta={"item": item.get("id")}))
+                if any(abs(v) > 1e-6 for v in layout.offset):   # (by the capitals or the ink, or shifted)
+                    r.text_off = [round(v, 4) for v in layout.offset]
                 left, top, right, bottom = ink_box(layout)
                 r.words = [tx0 + left, ty0 + top, w - tx0 - right, h - ty0 - bottom]
                 if item.get("flip_v"):

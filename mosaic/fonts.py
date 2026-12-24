@@ -256,6 +256,7 @@ class Face:
         self.line_gap = hhea.lineGap / self.upm
         cap = getattr(os2, "sCapHeight", 0) if os2 is not None else 0
         self.cap_height = cap / self.upm if cap else self.ascent * 0.93
+        self._caps = cap / self.upm if cap else None   # (caps: from the font, else measured)
         self.fs_type = getattr(os2, "fsType", 0) if os2 is not None else 0
         head = tt["head"]
         self.bbox = (head.xMin / self.upm, head.yMin / self.upm, head.xMax / self.upm, head.yMax / self.upm)
@@ -275,6 +276,15 @@ class Face:
     @property
     def key(self) -> tuple[str, int]:
         return (self.ref.path, self.ref.index)
+
+    @property
+    def caps(self) -> float:
+        """How tall its capitals are (em): as the font says, or for a font that doesn't say, its H's
+        outline (else cap_height's guess). What words placed by their capitals go by (textlayout)."""
+        if self._caps is None:
+            ink = self.ink(self.gid("H")) if self.has("H") else None
+            self._caps = ink[3] if ink and ink[3] > 0 else self.cap_height
+        return self._caps
 
     def gid(self, ch: str) -> int:
         name = self.cmap.get(ord(ch))

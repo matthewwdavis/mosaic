@@ -65,6 +65,7 @@ export function scaleContent(it, sx, sy) {
   if (it.text) {
     for (const p of it.text.paragraphs || []) for (const r of p.runs || []) if (r.size) r.size *= k;
     if (it.text.insets) it.text.insets = it.text.insets.map((v, i) => v * (i % 2 ? sy : sx));
+    if (it.text.shift) it.text.shift = it.text.shift.map((v, i) => v * (i ? sy : sx));
   }
   if (it.type === "bracket") for (const key of ["size", "line_width", "tick", "gap"]) if (it[key]) it[key] *= k;
   if (it.type === "scalebar") for (const key of ["size", "thickness", "gap"]) if (it[key]) it[key] *= k;

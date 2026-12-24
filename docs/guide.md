@@ -661,6 +661,17 @@ height you drag at, with the label above. Drag upright instead for one with its 
   underline for the whole box, or while you type for the selected words, as the Home tab does
   (a blank box or "Mixed" means they differ), and alignment, vertical position,
   wrapping, **Resize the box to fit the text** and **Kerning**.
+- **Where the words sit** in a shape or text box, on its Text tab:
+  - **Line up by** says what top, middle and bottom go by. **Line box** (as before, and as PowerPoint places text)
+    goes by the whole line, room for letters that hang below included, so "Wildtype" and "Clone" sit at different
+    heights in the middle. **Capitals** goes from the top of the capitals to the baseline, leaving y, g and p hanging
+    below, so words of one size share a baseline and look centred. **Ink** goes by the letters as drawn. With several
+    lines, Capitals goes from the first line's capitals to the last line's baseline.
+  - **Shift right** and **Shift up** move the words from there, in points (0.1 pt steps; below 0 is left or down),
+    as the words read: on a box turned on its side, along its words. The box keeps its size.
+  - Shapes and text boxes start on **Line box** with no shift, so nothing made before moves; title tabs go by the
+    capitals. Copy style and Paste style carry both. PowerPoint export puts the words in the same place, as text you
+    can still edit: their margins are set to put them there.
 - **Kerning** sets letter pairs such as "To", "AV" and "Ty" closer, by as much as the font says
   (its own kerning table). New text is kerned, at every size; text made before mosaic kerned
   (November 2026) keeps its spacing until you tick **Kerning** on its Text tab. Text from a
@@ -1290,16 +1301,19 @@ keeps clear of other tabs and of a panel's letter. If you delete all its words, 
 | drag it off the frame | make it an ordinary text box |
 | hold **Option** (Alt) and drag it | make another one like it |
 | press the arrow keys | move it 1 pt along its side: with **Shift** 10 pt, with **Option** (Alt) 0.1 pt |
+| press **⌘** (Ctrl) and the arrow keys | move its words in it 0.1 pt, the way the arrow points: with **Shift** 1 pt |
+| zoomed in, drag the dot on its words | move its words in it. Double-click the dot to put them back |
 | double-click it, or press **Enter** | type in it. It grows and shrinks with its words. **Escape** finishes |
 | drag the squares at its ends, or on its outer edge | leave more or less room round its words |
 | drag the diamond on its inner edge | set how far it goes across the frame's edge, or the gap between them |
 | drag the diamond at its corner | make its corners rounder or sharper |
-| double-click a square or a diamond | put that back as it was at first |
+| double-click a square, a diamond or the dot | put that back as it was at first |
 | press **Delete** | delete that tab only |
 | press **Tab** | go to the frame's next tab |
 
 Hold **⌘** (Ctrl) as you drag to stop it snapping, or turn **Snap** off. **Escape** puts it back where it was. Each drag is
-one step to undo.
+one step to undo. The dot on its words shows when the tab is big enough on screen to leave room round it (about 200%
+zoom for 6 pt words); dragged near where the words would be with no shift, it snaps there.
 
 **The Tab panel** has the same settings and the rest:
 
@@ -1308,6 +1322,13 @@ one step to undo.
 - **Place:** the side; whether it sits outside, across the edge or inside; how far along; how far it keeps **clear of corners**;
   a gap; and on the left or right side, which way the words read.
 - **Size:** the room beside, above and below the words, and the corners, which can be **as the frame's**.
+- **Words in it:** **Left**, **Centre** or **Right**, and **Top**, **Middle** or **Bottom**: where the words go when the
+  tab is wider or taller than they need (a row **all as wide as the widest**, or room you've dragged). **Line up by**
+  is **Capitals** for tabs, so "Wildtype" and "Clone" share a baseline and look centred whatever hangs below; **Ink**
+  and **Line box** are there too (see [Text](#text-and-panel-labels)). **Shift right** and **Shift up** nudge the words
+  from there in points, without changing the tab's size. On a tab on the left or right side, right and up are as the
+  words read, so along the tab. Match tabs, Copy style and the next tab you make carry all of these, but not the
+  words.
 - **Look:** **One outline with the frame** is what joins them. Clear it for a tab that lies over the frame as a box of its own, with
   the frame's line or its own. **Line between** is the frame's edge drawn on under the tab: clear it and the tab opens into the
   frame. **Round joins** rounds the two corners where they meet. The **Fill** is the frame's, a tint of the frame's line, a
@@ -1330,6 +1351,11 @@ Everything goes by the frame itself: aligning, sizes and [grid layouts](#align-a
 leaves its gap between the tabs. A line's end attached to the frame stops at the tab if there's one there. In PowerPoint a
 frame with tabs is a group of shapes with its words as text. In a mosaic from before title tabs it's a group too: it looks the same, but
 the tabs don't follow the frame there.
+
+Tabs made before 24 December 2026 sat their words by the line box with a little lift. When their figure opens they go by
+the capitals instead, with the same room above as below; the tab keeps its size and only the words move, by a few
+hundredths of a point to about a quarter of a point. A mosaic from before then shows any words by the line box without
+their shift.
 
 ## Dashes
 

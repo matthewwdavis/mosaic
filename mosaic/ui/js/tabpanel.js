@@ -10,8 +10,10 @@ import { store } from "./store.js";
 import { linked } from "./swatches.js";
 import { RADIUS, SIDES, SITS, cornersOf, frameLine, insetsOf, isTabbed, putTab, readsOf, rowKey, setOut, sideOf, tabsOf, upright } from "./tabs.js";
 import { frameEnd, tabName, where, wordsIn } from "./tabtool.js";
-import { fmt, h, tabBase } from "./util.js";
+import { fmt, h, isMac, tabBase } from "./util.js";
+import { BY, BY_TIP, byOf, setBy, setShift, shiftOf } from "./wordplace.js";
 
+const MOD = isMac ? "⌘" : "Ctrl";
 const part = (title, ...kids) => h("fieldset", { class: "callout-part tab-part" }, h("legend", {}, title), ...kids);
 const hold = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 const ENDS = [["Left", "Middle", "Right"], ["Top", "Middle", "Bottom"]];
@@ -20,7 +22,8 @@ export const TAB_TIP = "A small tab with words on the edge of the frame, its out
 // What the fields that change with a drag show: {name: value}
 function values(g, it) {
   const e = frameEnd(g), at = setOut(e, tabsOf(g), g.tabs?.rows).get(it), t = it.tab, p = t.pad || insetsOf(it), r = g.tabs?.rows?.[rowKey(t)];
-  return { along: r?.how === "even" ? null : (r?.how ? r.at ?? 0.5 : t.at ?? 0.5) * 100, over: (t.over ?? 0.5) * 100, gap: at?.gap || 0, corners: cornersOf(e, t), beside: (p[0] + p[2]) / 2, above: p[1], below: p[3] };
+  const [right, down] = shiftOf(it.text);
+  return { along: r?.how === "even" ? null : (r?.how ? r.at ?? 0.5 : t.at ?? 0.5) * 100, over: (t.over ?? 0.5) * 100, gap: at?.gap || 0, corners: cornersOf(e, t), beside: (p[0] + p[2]) / 2, above: p[1], below: p[3], right, up: -down || 0 };
 }
 const FIX = { along: 1, over: 0 };
 const show = (key, v) => (v === null ? "" : fmt(v, FIX[key] ?? 2));
@@ -37,7 +40,7 @@ export function tabsSection(app) {
   if (!now) return null;
   const { g, tabs, it } = now, on = tabs.length > 0, kids = [tip(checkField(tabs.length > 1 ? "Title tabs" : "Title tab", on, (v) => (v ? app.titleTab() : app.tabsOff())), "Title tab", TAB_TIP)];
   if (on && it) {
-    kids.push(list(app, now), words(app, it), place(app, g, it), box(app, g, it), look(app, g, it));
+    kids.push(list(app, now), words(app, it), place(app, g, it), box(app, g, it), inTab(app, g, it), look(app, g, it));
     const mates = tabsOf(g).filter((x) => rowKey(x.tab) === rowKey(it.tab));
     if (mates.length > 1) kids.push(spacing(app, g, it, mates.length));
     if (g.tabs.on) kids.push(around(app, g));
@@ -112,6 +115,28 @@ function box(app, g, it) {
   return part("Size", row(field("beside", "Room beside", (x) => pad((p) => [x, p[1], x, p[3]]), `Left at each ${turned ? "side" : "end"} of the words. On the page, drag the squares at its ends`), corners),
     row(field("above", "Room above", (x) => pad((p) => [p[0], x, p[2], p[3]]), "Above the words, as they read"), field("below", "Room below", (x) => pad((p) => [p[0], p[1], p[2], x]), "Below the words, as they read")),
     tip(checkField("Corners as the frame’s", as, (x) => app.editTab(x ? "Corners as the frame’s" : "Corners of its own", (k) => { k.r = x ? "frame" : RADIUS; }, all)), "Corners as the frame’s", "As round as the frame’s corners, and rounder when those are"));
+}
+
+// Where its words are in it: aligned, what top, middle and bottom go by, and shifted from there. All as its words read,
+// which on a tab turned on its side is along it
+const ALIGNS = [[["l", "Left"], ["ctr", "Centre"], ["r", "Right"]], [["t", "Top"], ["ctr", "Middle"], ["b", "Bottom"]]];
+function inTab(app, g, it) {
+  const v = values(g, it), read = readsOf(it.tab) !== "level" ? ", as its words read" : "", al = it.text.paragraphs[0]?.align || "l", an = it.text.anchor || "t";
+  const set = (label, fn) => app.editTab(label, (k, x) => fn(x.text));
+  const toggles = (i, now, label, says, put) => h("div", { class: "button-row inline tab-align", role: "group", "aria-label": label }, ...ALIGNS[i].map(([value, name]) => {
+    const b = h("button", { type: "button", class: "btn small toggle", "aria-pressed": now === value ? "true" : "false" }, name);
+    b.addEventListener("click", () => put(value));
+    return tip(b, name, says(name.toLowerCase()));
+  }));
+  const field = (key, text, commit, says) => { const f = numField(text, v[key], "pt", commit, { step: 0.1 }); f.querySelector("input").dataset.tab = key; return tip(f, text, says); };
+  return part("Words in it",
+    toggles(0, al, "Its words across it", (name) => `Its words on the ${name}${read}. That shows where it’s wider than they need: given a width, or as wide as others in its row`,
+      (x) => set("Align title tab’s words", (t) => { for (const p of t.paragraphs) p.align = x; })),
+    toggles(1, an, "Its words up and down", (name) => `Its words at the ${name}${read}, by what Line up by says. Top and bottom show where it’s taller than they need`,
+      (x) => set("Title tab’s words up or down", (t) => { t.anchor = x; })),
+    tip(selectField("Line up by", byOf(it.text), BY, (x) => set("Line up title tab’s words by", (t) => setBy(t, x, true))), "Line up by", `${BY_TIP}. Title tabs go by the capitals`),
+    row(field("right", "Shift right", (x) => set("Shift title tab’s words", (t) => setShift(t, [x, shiftOf(t)[1]])), `From where they’d be: right${read}, left below 0. On the page, drag the dot on them, or ${MOD} and the arrow keys (Shift for a point)`),
+      field("up", "Shift up", (x) => set("Shift title tab’s words", (t) => setShift(t, [shiftOf(t)[0], -x])), `From where they’d be: up${read}, down below 0. The tab stays the size it is; double-click the dot on them to put them back`)));
 }
 
 const FILLS = [["frame", "As the frame is"], ["line", "The line’s colour"], ["own", "A colour of its own"], ["none", "None"]];

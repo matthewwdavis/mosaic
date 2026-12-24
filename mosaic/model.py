@@ -125,8 +125,18 @@ text_styles (on the document) [{id, name, font, size, bold, italic, underline, c
         style: id and its runs keep the format themselves (the editor updates them)
 text   {paragraphs: [{align: l|ctr|r, line_spacing {pct} | {pts}, space_before,
         space_after, end_size, runs: [{t, font, size, bold, italic, color, baseline,
-        underline}]}], insets [l, t, r, b], wrap, anchor: t|ctr|b, autofit: none|shape}
-meta   {title, created, modified, saved_by, autosave, document_id, ...}: document_id is the
+        underline}]}], insets [l, t, r, b], wrap, anchor: t|ctr|b, autofit: none|shape,
+        anchor_by: caps|ink|line, shift [right, down]}
+        anchor_by (2026-12-24): what top, middle and bottom go by: the capitals (from the first
+        line's capitals' top to the last line's baseline; letters hanging below left out), the ink
+        (the letters as drawn), or the line box; absent is "line", as before and as PowerPoint
+        places text. Title tabs are "caps" (one from before has it set when its figure opens, its
+        room below made the same as above: ui/js/wordplace.js), and say "line" when set so.
+        shift: points the words are moved from there, as they read (+ right, + down); absent [0, 0].
+        Neither changes insets or the box's size: the engine places the words (textlayout.py), and
+        PowerPoint gets insets that put them there. An older mosaic places them by the line box,
+        unshifted
+meta  {title, created, modified, saved_by, autosave, document_id, ...}: document_id is the
         figure's id in History (app/figurehistory.py), given when it's first saved with History
         on and kept by every save after; a copy saved under another name gets its own. An older
         mosaic keeps it as it keeps any meta it doesn't know, so no new FORMAT_VERSION

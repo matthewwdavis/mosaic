@@ -12,7 +12,7 @@ import { frameEnd } from "./tabtool.js";
 import { tabRandomChecks } from "./selftest_tabrandom.js";
 import { textRibbon } from "./textribbon.js";
 import { tipOf } from "../../labapp/tips.js";
-import { clone, itemBBox, tabBase } from "./util.js";
+import { clone, isMac, itemBBox, tabBase } from "./util.js";
 
 const stroke = (width = 1, extra = {}) => ({ color: "#000000", width, dash: "solid", cap: "flat", join: "round", opacity: 1, ...extra });
 const rect = (id, x, y, w, h, extra = {}) => ({ id, type: "shape", geom: "rect", frame: [x, y, w, h], rot: 0, flip_h: false, flip_v: false, fill: null, stroke: stroke(), ...extra });
@@ -153,6 +153,7 @@ export async function tabChecks(app, h) {
     check(near(tab().tab.r, first.r + 2.2, 0.15), "the diamond on its outer edge drags how round its corners are", J([first.r, tab().tab.r]));
     await double(screenAt(handle("corner")));
     check(near(tab().tab.r, 0.8), "double-clicked, as at first", tab().tab.r);
+    await wordsInTab();
 
     canvas.fit(); await settle();
 
@@ -298,6 +299,55 @@ export async function tabChecks(app, h) {
     canvas.tabPick = null;
   }
   function screenAt(hd) { const r = canvas.stage.getBoundingClientRect(); return [hd.at[0] + r.left, hd.at[1] + r.top]; }
+
+  // Its words in it (2026-12-24): by their capitals; the panel's Words in it; ⌘ (Ctrl) and the arrow keys; the dot on them
+  async function wordsInTab() {
+    const shift = () => tab().text.shift || [0, 0], size = tab().frame.slice(2), same = () => size.every((v, i) => near(v, tab().frame[2 + i], 1e-3)), off = () => canvas.els.get(tab().id)?.textOff || [0, 0];
+    const toggle = async (group, name) => { [...panel().querySelectorAll(`[aria-label="${group}"] button`)].find((b) => b.textContent === name).click(); await settle(); };
+    const mod = { metaKey: isMac, ctrlKey: !isMac }, px = 1 / canvas.k;
+    check(tab().text.anchor_by === "caps" && near(tab().tab.pad[1], tab().tab.pad[3], 1e-6) && off()[1] < 0, "a new tab's words are in its middle by their capitals: as much room above as below, and drawn higher than by the line box", J([tab().text, tab().tab.pad, off()]));
+    const off0 = off();
+    await set("Shift right", "0.5"); await set("Shift up", "0.3");
+    await until(() => near(off()[0], 0.5, 1e-3));
+    check(J(shift()) === J([0.5, -0.3]) && near(off()[0], off0[0] + 0.5, 1e-3) && near(off()[1], off0[1] - 0.3, 1e-3) && same(), "the panel's Shift right and Shift up move its words where they're drawn, the tab staying its size", J([shift(), off0, off(), tab().frame, size]));
+    // (wider and taller than its words: where they're aligned, the room to spare on the other side)
+    app.editTab("Wider and taller", (k, x) => { k.w = Math.round((x.frame[2] + 10) * 1e4) / 1e4; k.h = Math.round((x.frame[3] + 6) * 1e4) / 1e4; }); await settle(); await settle();
+    const room = () => { const [l, t, r, b] = tab().text.insets, p = tab().tab.pad; return [l - p[0], t - p[1], r - p[2], b - p[3]]; };
+    await toggle("Its words across it", "Left"); await toggle("Its words up and down", "Top");
+    { const [l, t, r, b] = room(); check(tab().text.paragraphs.every((q) => q.align === "l") && tab().text.anchor === "t" && near(l, 0, 0.01) && near(t, 0, 0.01) && near(r, 10, 0.05) && near(b, 6, 0.05), "given a width and height, Left and Top put its words in its top left, the room to spare on the right and below", J([room(), tab().frame])); }
+    await toggle("Its words across it", "Right"); await toggle("Its words up and down", "Bottom");
+    { const [l, t, r, b] = room(); check(near(l, 10, 0.05) && near(t, 6, 0.05) && near(r, 0, 0.01) && near(b, 0, 0.01), "Right and Bottom in its bottom right", J(room())); }
+    await toggle("Its words across it", "Centre"); await toggle("Its words up and down", "Middle");
+    { const [l, t, r, b] = room(); check(near(l, r, 0.01) && near(t, b, 0.01), "Centre and Middle in its middle", J(room())); }
+    app.editTab("Its own size", (k) => { delete k.w; delete k.h; }); await settle(); await settle();
+    for (const [by, name] of [["ink", "Ink"], ["line", "Line box"], ["caps", "Capitals"]]) { await set("Line up by", by); check(tab().text.anchor_by === by, `Line up by ${name}`, J(tab().text)); }
+    // ⌘ (Ctrl) and the arrow keys: its words, not the tab
+    { const [x0, y0] = shift(), at0 = J(tab().tab);
+      key("ArrowRight", mod); await settle(); const one = shift();
+      key("ArrowUp", { ...mod, shiftKey: true }); await settle();
+      check(near(one[0], x0 + 0.1, 1e-6) && near(shift()[1], y0 - 1, 1e-6) && J(tab().tab) === at0 && same(), `${isMac ? "⌘" : "Ctrl"} and the arrow keys move its words in it, a tenth of a point at a time (with Shift a point), and not the tab`, J([x0, y0, one, shift(), tab().tab])); }
+    // The dot on them: dragged as they're seen, double-clicked back, Escape, one undo, pulled into their place
+    check(!!handle("words") && document.querySelector(".tab-dot"), "zoomed in, there's a dot on its words", J(canvas.tabHandles(canvas.pickedTab()).map((x) => x.part)));
+    { const from = shift(), says = await pull(handle("words"), 1.5, -0.5, { metaKey: true }, () => document.querySelector(".snap-label")?.textContent);
+      check(near(shift()[0], from[0] + 1.5, 0.02) && near(shift()[1], from[1] - 0.5, 0.02) && /^Words /.test(says || "") && same(), "the dot drags its words in it, the tab staying its size", J([from, shift(), says]));
+      await undo();
+      check(near(shift()[0], from[0], 1e-6) && near(shift()[1], from[1], 1e-6), "one undo puts them back", J([from, shift()])); }
+    { const a = screenAt(handle("words")), was = J(store.items());
+      pointer("pointerdown", a); for (let i = 1; i < 6; i++) pointer("pointermove", [a[0] + i * 4, a[1]]); key("Escape"); pointer("pointerup", [a[0] + 20, a[1]]); await settle();
+      check(J(store.items()) === was, "Escape while it's dragged leaves them where they were", J(shift())); }
+    await double(screenAt(handle("words")));
+    check(!tab().text.shift && same(), "double-clicked, they're back in their place", J(tab().text));
+    await pull(handle("words"), 3.5 * px, 0);
+    check(!tab().text.shift, "dragged a little, they're pulled back into their place", J(tab().text.shift));
+    await pull(handle("words"), 3.5 * px, 0, { metaKey: true });
+    check(near(shift()[0], 3.5 * px, 0.01), "not with ⌘ held", J(shift()));
+    await double(screenAt(handle("words")));
+    app.prefs.snap = canvas.snap = false;
+    await pull(handle("words"), 3.5 * px, 0);
+    check(near(shift()[0], 3.5 * px, 0.01), "nor with Snap off", J(shift()));
+    app.prefs.snap = canvas.snap = snap !== false;
+    await double(screenAt(handle("words")));
+  }
 }
 
 // Frames of other kinds, frames that follow, tabs drawn by hand, and the document with them in
@@ -418,6 +468,18 @@ async function moreTabChecks(app, h, t) {
     check(g.grid && near(f("ga")[1], f("gb")[1]) && near(f("gc")[1], f("gd")[1]) && near(gap(), g.grid.gap[1], 0.01), "in a grid layout frames line up, and its gap is left between their title tabs", J([g.grid, gap()]));
     const g1 = gap(); store.update("Bigger words", () => { for (const r of tabsOf(g.items.find((x) => tabBase(x)?.id === "gc"))[0].text.paragraphs[0].runs) r.size = 14; }); await settle(); await settle(); await settle();
     check(tall() > 14 && near(gap(), g1, 0.01) && near(tabsOf(g.items.find((x) => tabBase(x)?.id === "gc"))[0].frame[1] + tall(), f("gc")[1], 0.01), "larger words in a tab, the row makes room", J([tall(), gap(), g1])); }
+  // Words in any shape or text box: the Text tab's Line up by and Shift, nothing set until changed
+  await start(text("wp", 60, 60, 80, 30, "Gypsy", { stroke: stroke() }));
+  store.select(["wp"]); await settle(); inspector.render();
+  { const pane = () => document.querySelector("#inspector #ipanel-text"), radios = () => [...pane().querySelectorAll("fieldset.radio-group")].find((f) => f.querySelector("legend")?.textContent === "Line up by");
+    const num = (name) => [...pane().querySelectorAll(".field")].find((f) => f.querySelector("label")?.textContent === name)?.querySelector("input");
+    check(radios()?.querySelector("input[value=line]")?.checked && +num("Shift right")?.value === 0 && it("wp").text.anchor_by === undefined && it("wp").text.shift === undefined, "a text box's words go by the line box, unshifted, as before", J(it("wp").text));
+    radios().querySelector("input[value=caps]").click(); await settle(); inspector.render();
+    { const el = num("Shift up"); el.value = "1.2"; el.dispatchEvent(new Event("change", { bubbles: true })); await settle(); }
+    check(it("wp").text.anchor_by === "caps" && J(it("wp").text.shift) === J([0, -1.2]) && J(it("wp").frame) === J([60, 60, 80, 30]), "the Text tab's Line up by and Shift up change where its words are, not its box", J([it("wp").text, it("wp").frame]));
+    radios().querySelector("input[value=line]").click(); await settle();
+    check(it("wp").text.anchor_by === undefined, "back to the line box, nothing's left set", J(it("wp").text));
+    { const hid = pane().hidden; pane().hidden = false; const r = num("Shift right")?.closest(".row"), fits = r && r.clientWidth > 0 && r.scrollWidth <= r.clientWidth + 1; check(fits, "the Shift fields fit their row", J([r?.scrollWidth, r?.clientWidth])); pane().hidden = hid; } }
   void panel; void screenOf; void pointer;
 }
 const boxGap = (e, x, s) => { const c = [x.frame[0] + x.frame[2] / 2, x.frame[1] + x.frame[3] / 2], side = sideOf(e, s.side), [a, y] = side.to(c); return Math.hypot(a - (s.a0 + s.a1) / 2, y - (s.lo + s.hi) / 2); };

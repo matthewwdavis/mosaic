@@ -27,6 +27,7 @@ import {
 } from "./util.js";
 import { sideOf as tabSide } from "./tabgeom.js";
 import { followTabs, isTabbed, mirrorTabs, remapTabs, scaleRows, scaleTab, setOut, tabsBehind, tabsOf } from "./tabs.js";
+import { shiftOf } from "./wordplace.js";
 import { frameEnd, tabTool } from "./tabtool.js";
 
 // The zoom's limits: 5% to 4000% (the top raised from 3200% on 27 Nov 2026)
@@ -719,6 +720,8 @@ export const canvas = {
     e.handles = r.handles || null;
     e.textBox = r.text_box || null;
     e.labelW = r.label_w ?? null;   // (a scale bar's label beside it: its letters' width as the engine measured them)
+    e.textOff = r.text_off || null;   // (its words by their capitals or ink, or shifted: how far from where the line box puts them)
+    e.drawnShift = shiftOf(it.text);   // (the shift they were drawn with: a title tab's handle on them goes on from there)
     if ((it.type === "scalebar" || it.type === "bracket") && e.labelGap !== (r.label_gap ?? null)) {
       e.labelGap = r.label_gap ?? null;
       if (store.selection.includes(it.id)) document.dispatchEvent(new CustomEvent("fa-labelgap"));   // (the Gap field shows it)
@@ -3476,12 +3479,14 @@ export const canvas = {
     const ed = this.editor;
     const sunk = anchor === "ctr" || anchor === "b";
     const fixed = sunk && it.text.autofit !== "shape";
+    const off = bracket ? null : this.els.get(it.id)?.textOff;
     ed.style.color = bracket ? bracketStroke(it).color : "";
     Object.assign(ed.style, {
       left: `${sx}px`, top: `${sy}px`, width: `${Math.max(w * k, 20)}px`,
       minHeight: fixed ? "" : `${hgt * k}px`, height: fixed ? `${hgt * k}px` : "",
       padding: `${ins[1] * k}px ${ins[2] * k}px ${(ins[3] + (sunk ? AUTOFIT_EXTRA : 0)) * k}px ${ins[0] * k}px`,
-      transform: `rotate(${it.rot || 0}deg)`, transformOrigin: `${(w * k) / 2}px ${(hgt * k) / 2}px`,
+      // (words by their capitals or ink, or shifted, where the engine drew them: textlayout.py)
+      transform: `rotate(${it.rot || 0}deg)${off ? ` translate(${off[0] * k}px, ${off[1] * k}px)` : ""}`, transformOrigin: `${(w * k) / 2}px ${(hgt * k) / 2}px`,
       fontSize: `${(it.text.paragraphs[0]?.runs?.[0]?.size || 6) * k}px`,
       whiteSpace: wrap === false ? "pre" : "pre-wrap",
     });
@@ -4130,6 +4135,7 @@ export function scaleLooks(it, k) {
       for (const r of p.runs || []) times(r, "size");
     }
     if (it.text.insets) it.text.insets = it.text.insets.map(by);
+    if (it.text.shift) it.text.shift = it.text.shift.map(by);
   }
   if (it.type === "bracket") for (const key of ["size", "line_width", "tick", "gap"]) times(it, key);
   if (it.type === "scalebar") for (const key of ["size", "thickness", "gap"]) times(it, key);

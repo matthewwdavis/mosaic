@@ -170,8 +170,9 @@ function liveTab(e, box, words, size, c, { line, fill, joined, corner, n }) {
     if (!alike(seen(box.fill) ? box.fill : null, seen(fill) ? fill : null)) t.fill = seen(box.fill) && plain ? box.fill.opacity ?? 1 : "own";
   }
   return { id: box.id, type: "shape", geom: "rect", name: box.name && !/^(rounded )?rectangle/i.test(box.name) ? box.name : "Title tab", frame: [0, 0, round(size[0] + t.pad[0] + t.pad[2]), round(size[1] + t.pad[1] + t.pad[3])], rot: 0, stroke: null, fill: seen(box.fill) ? clone(box.fill) : null, tab: { ...t, n },
-    text: { ...clone(words.text), insets: [...t.pad], wrap: false, anchor: "ctr", autofit: "shape" } };
+    text: { ...plainText(words.text), insets: [...t.pad], wrap: false, anchor: "ctr", autofit: "shape", anchor_by: "line" } };   // (its words where they were: by the line box, as they were measured)
 }
+const plainText = (text) => { const { shift, ...rest } = clone(text); void shift; return rest; };   // eslint-disable-line no-unused-vars
 // Whether a box's line is another's: on a solid line the kinds of outline that differ in its gaps look the same, and
 // round a shape with a fill, so do one outside it and one only outside it
 function sameLine(box, other) {

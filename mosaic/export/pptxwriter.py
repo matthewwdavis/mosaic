@@ -24,7 +24,7 @@ from ..fillreach import line_box
 from ..geometry import Matrix, Path, dash_pattern, smooth_path
 from ..regions import custom_path
 from ..resolve import DrawGroup, DrawPath, Resolved, Resolver, flat_prims, shape_to_custom, union_bbox
-from ..textlayout import clean_text
+from ..textlayout import clean_text, drawn_insets
 from .run import _on_page
 
 EMU = 12700   # per point
@@ -135,14 +135,17 @@ def _line_spacing(spacing) -> str:
     return f'<a:lnSpc><a:spcPct val="{int(round(float(spacing) * 100000))}"/></a:lnSpc>'
 
 
-def _text_body(item: dict) -> str:
+def _text_body(item: dict, fonts=None) -> str:
+    """A shape's words as PowerPoint's text, where mosaic draws them: placed by their capitals or ink, or
+    shifted (text anchor_by, shift), they're there by their insets (textlayout.drawn_insets)."""
     body = item.get("text") or {}
     paras = body.get("paragraphs") or []
     if not any(clean_text(r.get("t")) for p in paras for r in p.get("runs", [])):
         return ""
-    l, t, r, b = body.get("insets") or [7.2, 3.6, 7.2, 3.6]
+    x0, y0, x1, y1 = presets.text_rect(item.get("geom", "rect"), item["frame"][2], item["frame"][3], item.get("adj")) \
+        if item.get("frame") else (0.0, 0.0, 0.0, 0.0)
+    (l, t, r, b), anchor = drawn_insets(body, x1 - x0, y1 - y0, fonts)
     fit = "<a:spAutoFit/>" if body.get("autofit") == "shape" else "<a:noAutofit/>"
-    anchor = {"ctr": "ctr", "b": "b"}.get(body.get("anchor"), "t")
     out = [f'<p:txBody><a:bodyPr wrap="{"square" if body.get("wrap", True) else "none"}" lIns="{e(l)}" tIns="{e(t)}" '
            f'rIns="{e(r)}" bIns="{e(b)}" anchor="{anchor}" rtlCol="0">{fit}</a:bodyPr><a:lstStyle/>']
     for p in paras:
@@ -427,7 +430,7 @@ class PptxWriter:
         ln = _line(it.get("stroke"), it.get("arrow_start"), it.get("arrow_end"))
         box = ' txBox="1"' if it.get("textbox") else ""
         return (f'<p:sp {NS}><p:nvSpPr><p:cNvPr id="{self._next_id()}" name={self._name(it, "Shape")}/><p:cNvSpPr{box}/><p:nvPr/>'
-                f'</p:nvSpPr><p:spPr>{_xfrm(frame, rot, fh, fv)}{g}{_fill(it.get("fill"))}{ln}</p:spPr>{_text_body(it)}</p:sp>')
+                f'</p:nvSpPr><p:spPr>{_xfrm(frame, rot, fh, fv)}{g}{_fill(it.get("fill"))}{ln}</p:spPr>{_text_body(it, self.resolver.fonts)}</p:sp>')
 
     # Pictures ----------------------------------------------------------------------------
 
