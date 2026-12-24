@@ -31,6 +31,7 @@ import { tabsOf } from "./tabs.js";
 import { fuseChecks } from "./selftest_fuse.js";
 import { pivotChecks } from "./selftest_pivot.js";
 import { fusedEndChecks } from "./selftest_fusedends.js";
+import { borderChecks } from "./selftest_borders.js";
 import { lift, textAt } from "./liftedtext.js";
 
 const MMPT = 72 / 25.4;
@@ -9381,6 +9382,7 @@ export async function run(app, params) {
     if (params.get("only") === "zoomshapes") { await zoomShapeChecks(app); throw ONLY; }
     if (params.get("only") === "scalebars") { await scaleBarChecks(app, out); throw ONLY; }
     if (params.get("only") === "figurelooks") { await figureLookChecks(app); throw ONLY; }
+    if (params.get("only") === "borders") { await borderChecks(app, { check, until, settle, choose, fieldByLabel }); throw ONLY; }
     if (params.get("only") === "pvalues") { await pValueChecks(app); throw ONLY; }
     if (params.get("only") === "pasteboard") { await pasteboardChecks(app); throw ONLY; }
     if (params.get("only") === "offpage") { await offPageChecks(app); throw ONLY; }
@@ -10724,6 +10726,7 @@ export async function run(app, params) {
     await part("zoomshapes", zoomShapeChecks, app);
     await part("scalebars", scaleBarChecks, app, out);
     await part("figurelooks", figureLookChecks, app);
+    await part("borders", borderChecks, app, { check, until, settle, choose, fieldByLabel });
     await part("pvalues", pValueChecks, app);
     await part("pasteboard", pasteboardChecks, app);
     await part("offpage", offPageChecks, app);

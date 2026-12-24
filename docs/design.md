@@ -1311,7 +1311,14 @@ pre-export check says so.
   (store.setDoc) or is pasted (copyItems), and the engine still draws the old keys. The label
   takes the line's colour and transparency. Picture borders take a line's keys too (flat ends,
   sharp corners to start), edited through the same Line section, with an outline round the
-  border only. Scale bars get transparency (the whole bar, label and outline as one group).
+  border only. *(2026-12-24, reported as "the tick doesn't work":)* the editor drew a picture's
+  border itself as a plain SVG rect (colour and width only), so the outline, dashes and
+  transparency were kept and exported but never shown. It now draws the engine's drawing
+  (`resolve.picture_border`, the code `_picture` uses; `Api.picture_border` gives it in the
+  frame's own points, asked again only when the border, outline, frame size or crop shape
+  change), and the picture's transparency fades only the picture, as the exports always did.
+  A frame with title tabs was never affected: its line and outline are on its `edge` shape.
+  Scale bars get transparency (the whole bar, label and outline as one group).
   Scale bars and brackets get the Outline section with two switches, round the bar or lines and
   round the text: the text's is a halo, each glyph's outline (fontTools, cached per glyph)
   filled and drawn round at twice the thickness under everything, always outside. Bracket

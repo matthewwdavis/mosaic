@@ -410,6 +410,8 @@ warning that its text and curves are distorted. Its buttons:
   a line has: colour (swatches too), width, dashes or dots, ends, corners and transparency. Once it
   has a border, **Outline** puts a band of another colour round the border (Outside, Inside or
   Both sides of it), e.g. a dark edge that keeps a white border visible on a white page.
+  The page shows the border and its outline as every export draws them, as a rectangle's line and
+  outline are drawn; the picture's own **Transparency** fades the picture, not its border.
   An equation has the same Border, and so has an older figure's zoom inset.
 
 ### Cropping a picture
