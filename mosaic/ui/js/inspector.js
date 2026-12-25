@@ -23,7 +23,7 @@ import { applyToLabel, applyToParagraph, differs, labelDiffers } from "./textsty
 import { UNIT_CHOICES, anchorFor, convert, convertLength, keepBar as keepScaleBar, measuredText, niceLength, pxPerPt, scaleText, setLabelSide } from "./scalebar.js";
 import { DEFAULT_GAP } from "./gridlayout.js";
 import { COLOURS_TIP, DASHES_TIP, DASH_LAYOUTS, LAYOUT_TIP, FILL_TIP, FUSE_TIP, LINE_TIP, PERMANENT_TIP, ROUND_MAX, ROUND_SHAPE_TIP, ROUND_START, ROUND_TIP, asShape, dashesDiffer, fuseLook,
-  fuseMembers, fusePicks, fusedAround, givesFill, givesLine, isLine, roundOf } from "./fuse.js";
+  fuseMembers, fusePicks, fusedAround, givesFill, givesLine, isLine, lineOf, roundOf } from "./fuse.js";
 import { measureGaps } from "./gaps.js";
 import { copiesOf, scaleOf, symbolOf } from "./symbols.js";
 import { aspectWords, differs as looksDiffer, setsAll, takes } from "./objectstyles.js";
@@ -1830,7 +1830,9 @@ export const inspector = {
     const all = lookTargets(items);
     if (!all.length) return null;
     const plain = (o) => o.type === "shape" && !o.textbox && o.geom !== "region";
-    const lined = all.filter((o) => hasPart(o, "stroke")), filled = all.filter((o) => takes(o, "fill"));
+    // (pictures whose borders are in a fused outline: its Line and Outline go to their borders too, as they're part of it)
+    const borders = fusedBorders(items), asLine = borders.map((p) => ({ id: p.id, type: "line", stroke: lineOf(p), outline: p.outline }));
+    const lined = [...all.filter((o) => hasPart(o, "stroke")), ...asLine], filled = all.filter((o) => takes(o, "fill"));
     const headed = all.filter((o) => takes(o, "arrow_start")), shaped = all.filter(plain);
     // What the fields show: the first one's look, each part from the first that has it
     const first = shaped[0] || all.find((o) => o.type === "shape") || all[0];
@@ -1839,12 +1841,12 @@ export const inspector = {
       rep[key] = JSON.parse(JSON.stringify(list.find((o) => o[key])?.[key] ?? null));
     }
     rep.fill_reach = filled.find((o) => o.fill)?.fill_reach;
-    const via = (want) => {
+    const via = (want, around = null) => {
       const ctx = Object.create(this);
-      ctx.edit = (label, fn) => this.editLooks(label, fn, want, all);
+      ctx.edit = (label, fn) => this.editLooks(label, fn, want, all, around && borders.map((p) => p.id), around);
       return ctx;
     };
-    this.mixedLook = mixedLooks(lined, filled, headed, shaped, all);
+    this.mixedLook = mixedLooks(lined, filled, headed, shaped, [...all, ...asLine]);
     try {
       return ["style", "Style", [
         all.some((o) => o.type === "line" || o.type === "shape")
@@ -1853,17 +1855,19 @@ export const inspector = {
         filled.length ? this.fillSection.call(via((o, label) => takes(o, "fill")
           && (label === "Fill" || (/gradient/i.test(label) ? !!o.fill?.gradient : !!o.fill))), rep) : null,
         lined.length ? this.strokeSection.call(via((o, label) => hasPart(o, "stroke")
-          && (label === "Add line" || label === "Remove line" ? o.type !== "bracket" : !!o.stroke)),
+          && (label === "Add line" || label === "Remove line" ? o.type !== "bracket" : !!o.stroke), "border"),
         { ...rep, type: lined.every((o) => o.type === "line" || o.type === "bracket") ? "line" : "shape" }) : null,
         headed.length ? this.endsSection.call(via((o) => takes(o, "arrow_start")), rep) : null,
-        this.outlineSection.call(via((o, label) => hasPart(o, "outline") && (label === "Add outline" || label === "Remove outline" || !!o.outline)), rep),
+        this.outlineSection.call(via((o, label) => hasPart(o, "outline") && (label === "Add outline" || label === "Remove outline" || !!o.outline), "outline"), rep),
       ]];
     } finally {
       this.mixedLook = null;
     }
   },
   mx(path) { return !!this.mixedLook?.has(path); },
-  editLooks(label, fn, want, targets) {
+  // (borders: pictures in a fused outline, `around` what of theirs it changes: "border", their border as a line, as the
+  // Border panel edits it, not added or taken off; "outline", the outline round it)
+  editLooks(label, fn, want, targets, borders = null, around = null) {
     const ids = targets.map((o) => o.id);
     store.update(label, (doc) => {
       for (const id of ids) {
@@ -1872,6 +1876,19 @@ export const inspector = {
           upgradeItems([it]);   // (a bracket from before brackets had a line of their own)
           fn(it, doc);
         }
+      }
+      for (const id of borders || []) {
+        const p = findDeep(doc.pages[store.pageIndex].items, id);
+        if (!p?.border) continue;
+        if (around === "outline") {
+          if (label === "Add outline" || label === "Remove outline" || p.outline) fn(p, doc);
+          continue;
+        }
+        if (label === "Add line" || label === "Remove line") continue;
+        const { fade } = p.border, shim = { type: "line", stroke: lineOf(p) };
+        fn(shim, doc);
+        if (shim.stroke?.width > 0) p.border = fade ? { ...shim.stroke, fade } : shim.stroke;
+        else { delete p.border; delete p.outline; }
       }
     });
   },
@@ -1934,6 +1951,8 @@ export const inspector = {
 // Which tab opens first for each kind of object (until another is chosen)
 // The lines and shapes among objects, those inside groups too (not a clipping mask's shape, which
 // isn't drawn): what several objects' Style tab works on
+// The pictures among objects, those in groups too, whose borders are part of a fused outline (fuse.js)
+const fusedBorders = (items) => fuseMembers(items).filter((p) => p.type === "picture" && fusedAround(store.items(), p.id));
 function lookTargets(items) {
   const out = [];
   const walk = (list) => {

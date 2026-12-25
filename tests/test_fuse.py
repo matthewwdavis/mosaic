@@ -1167,6 +1167,23 @@ def test_kept_dashes_change_nothing_where_theyre_all_alike():
     assert bare(paths(group(*dashed, fuse_dashes=True))) == bare(paths(group(*dashed)))
 
 
+def test_kept_dashes_left_on_once_theyre_alike_again():
+    """The editor turns Keep each line's dashes on when one member's dashes are changed after fusing (fuse.js keepDashes) and
+    never turns it off again: with the members dashed alike once more, a picture's border among them, or Round joins, it
+    draws just as without it."""
+    doc = {"assets": {"a": {"size_pt": [120.0, 80.0]}}}
+    def bare(drawn):
+        return [re.sub(r" at 0x[0-9a-f]+", "", repr(p)) for p in drawn]
+    for kind in ("solid", "dash", "sysDot"):
+        photo = {"id": "p", "type": "picture", "asset": "a", "frame": [20, 20, 60, 40], "rot": 0, "crop": [0, 0, 0, 0],
+                 "border": {"color": "#000000", "width": 1, "dash": kind}}
+        items = [photo, box("b", 60, 40, 40, 30, fill=None, stroke=stroke(1, dash=kind)), line("l", (100, 55), (140, 55), width=1, stroke=stroke(1, dash=kind))]
+        assert bare(paths(group(*items, fuse_dashes=True), doc)) == bare(paths(group(*items), doc))
+        zoom = [{**it, "stroke": {**{k: v for k, v in it["stroke"].items() if k != "dash_spacing"}, "dash": kind}} for it in _dash_golden().zoom_callout()]
+        for how in ({}, {"fuse_round": 1.5}):
+            assert bare(paths(group(*zoom, fuse_dashes=True, **how))) == bare(paths(group(*zoom, **how)))
+
+
 def test_a_filled_box_and_a_dashed_frame_keep_their_own():
     g = group(box("b", 10, 10), box("f", 30, 25, fill=None, stroke=stroke(1, dash="dash")), fuse_dashes=True)
     drawn = paths(g)

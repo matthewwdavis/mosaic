@@ -1005,7 +1005,8 @@ pre-export check says so.
   round a dashed line (gaps filled for "both_filled"), and one band round the solid stretches and the lines. The
   dash pattern is the stretch's shape's (dash, spacing, even), at the fused line's width and ends. *Defaults:* a key
   absent (every group fused before) or false draws as before (`tests/data/fuse_dashes_golden.json`, from main); the
-  editor sets it true when it fuses objects dashed differently (`main.group(true)`, `fuseOutlines`), and unticking it
+  editor sets it true when it fuses objects dashed differently (`main.group(true)`, `fuseOutlines`), and when an edit
+  changes a member's dashes so they differ (`fuse.keepDashes`, run by `store.update` for every route), and unticking it
   stores false, so fusing them again later doesn't tick it again. Make permanent strips it with the other keys; Copy
   look (styles.js `fuse.dashes`) and a callout's kept join settings carry it; Compare and Combine see it as any key.
   PowerPoint and copy-out get the line as filled freeforms, as for outlined lines joining an outlined frame.

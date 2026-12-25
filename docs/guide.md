@@ -991,8 +991,9 @@ them all, with no edges where they cross or touch. A box with arrows running int
   outline. A dashed box joined to a solid frame by lines, as in a hand-made zoom callout, stays dashed all
   round while the frame and the lines stay solid, and the lines come out of it as a callout's do. An outline
   round the line goes round each dash, as it does round the dashed shape on its own, and on round the solid
-  parts and the lines as one. It's ticked to start when you fuse objects whose lines are dashed differently;
-  untick it and the whole outline has the dashes of the line round it, as fused groups made before it had.
+  parts and the lines as one. It's ticked by itself when you fuse objects whose lines are dashed differently,
+  or change the dashes of one of them once they're fused (that shape alone changes); untick it and the whole
+  outline has the dashes of the line round it, as fused groups made before it had, and it stays unticked.
   Lines and arrows keep their own dashes either way. **Dashes**, under it, says where they go:
   - **As they were** (to start): each dash just where it is when the shape is on its own. A line that meets
     the shape starts at its edge, whether it lands on a dash or between two.

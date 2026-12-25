@@ -194,6 +194,7 @@ export async function fuseChecks(app, h) {
   await roundShapeChecks(app, h);
   await pictureChecks(app, h);
   await dashChecks(app, h);
+  await dashChangeChecks(app, h);
 }
 
 // Keep each line's dashes: a dashed box joined to a solid frame by lines (a hand-made zoom callout) keeps its dashes
@@ -1058,4 +1059,160 @@ async function turnedChecks(app, h) {
     await settle();
     check(g().fuse === true && near(g().rot, 30, 0.01) && g().fuse_round === 2 && one().querySelector("path").getAttribute("d") === rounded, "saved and opened again, turned, its joins round, it's as it was", `${g().rot}`);
   }
+}
+
+// Dashes changed once fused (a report: one box in a fused group made dashed, and nothing changed on the page). The one
+// changed keeps its own dashes: Keep each line's dashes comes on by itself, in the same undo step, from whichever panel
+// or command changed them, unless it was unticked; with the whole group selected, every one takes them
+async function dashChangeChecks(app, h) {
+  const { until, settle, choose, fieldByLabel, picture } = h;
+  const check = (ok, name, detail = "") => h.check(ok, name, String(detail).replace(/"/g, "'"));
+  const J = JSON.stringify, it = (id) => findDeep(store.items(), id);
+  const st = (dash) => ({ ...stroke(1), dash });
+  const drawn = (gid = "fcG") => { const e = canvas.els.get(fusedId({ id: gid })); return `${e?.g.innerHTML || ""}|${e?.over?.innerHTML || ""}`; };
+  const islands = (gid = "fcG") => (drawn(gid).match(/M/g) || []).length;
+  const keep = () => { inspector.render(); return [...document.querySelectorAll("#inspector .fuse-section .field")].find((f) => f.textContent.includes("Keep each line's dashes"))?.querySelector("input"); };
+  const engine = async (gid = "fcG") => {
+    const res = (await rpc("resolve", {}, [canvas.fusedNow(it(gid))], [], []))[0], e = canvas.els.get(fusedId({ id: gid }));
+    return [...e.g.querySelectorAll("path")].every((p) => res.svg.includes(p.getAttribute("d"))) && [...(e.over?.querySelectorAll("path") || [])].every((p) => (res.over || "").includes(p.getAttribute("d")));
+  };
+  const boxes = (a, b, l) => [rect("fcA", 60, 60, 60, 40, { stroke: st(a) }), rect("fcB", 100, 80, 60, 40, { fill: { color: "#88ccee", opacity: 1 }, stroke: st(b) }),
+    line("fcL", [[160, 100], [230, 100]], 1, { stroke: st(l) })];
+  // A page with a fused group on it (gid), and anything else
+  // (fresh false: on the page as it is, in place of what's there, for a picture placed on it)
+  const make = async (items, how = {}, gid = "fcG", others = [], fresh = true) => {
+    if (fresh) store.setDoc(await rpc("new_document"));
+    canvas.fit();
+    store.setScope([]);
+    store.update("Objects", (doc) => doc.pages[store.pageIndex].items.splice(0, Infinity, { id: gid, type: "group", name: "", fuse: true, ...how, items }, ...others), { select: [gid] });
+    await until(() => canvas.els.get(fusedId({ id: gid }))?.g.firstChild, 4000);
+    await settle();
+  };
+  const inside = (id, path = ["fcG"]) => { store.setScope(path); store.select([id]); inspector.render(); };
+  const redrawn = async (before, gid = "fcG") => { await until(() => drawn(gid) !== before, 3000); await settle(); return drawn(gid) !== before; };
+
+  // 1. One box solid to dashed: it keeps them, the tick on and shown, the drawing the engine's; one undo takes both back
+  await make(boxes("solid", "solid", "solid"));
+  inside("fcA");
+  const offered = !!keep(), d0 = drawn(), m0 = islands(), n0 = store.history.length;
+  await choose("Dash", "dash");
+  const moved = await redrawn(d0);
+  check(!offered && it("fcA").stroke.dash === "dash" && it("fcG").fuse_dashes === true && keep()?.checked && moved && islands() > m0 && await engine(),
+    "one box in a fused group made dashed: its part of the outline is dashed, Keep each line's dashes on by itself and ticked in the Fuse panel",
+    J([offered, it("fcA").stroke.dash, it("fcG").fuse_dashes, !!keep()?.checked, moved, m0, islands()]));
+  check(store.history.length === n0 + 1, "as one undo step", store.history.length - n0);
+  store.undo();
+  await redrawn(drawn());
+  check(it("fcA").stroke.dash === "solid" && it("fcG").fuse_dashes === undefined && drawn() === d0, "undone once, the box is solid and the tick off again, drawn as before",
+    J([it("fcA").stroke.dash, it("fcG").fuse_dashes]));
+  // Its dash spacing, Paste style and an object style do it too
+  store.update("All dashed", (doc) => { for (const id of ["fcA", "fcB", "fcL"]) findDeep(doc.pages[store.pageIndex].items, id).stroke.dash = "dash"; });
+  await settle();
+  inside("fcA");
+  const spaced = it("fcG").fuse_dashes === undefined;   // (all dashed alike in one step: nothing to keep)
+  const gap = fieldByLabel("Dash spacing");
+  gap.value = "50";
+  gap.dispatchEvent(new Event("change", { bubbles: true }));
+  await settle();
+  check(spaced && it("fcA").stroke.dash_spacing === 0.5 && it("fcG").fuse_dashes === true, "the dash spacing of one, all dashed alike before, turns it on", J([spaced, it("fcA").stroke, it("fcG").fuse_dashes]));
+  await make(boxes("solid", "solid", "solid"), {}, "fcG", [rect("fcSrc", 60, 200, 40, 30, { stroke: st("sysDot") })]);
+  app.copyStyle(it("fcSrc"));
+  inside("fcA");
+  app.pasteStyle();
+  await settle();
+  check(it("fcA").stroke.dash === "sysDot" && it("fcG").fuse_dashes === true, "Paste style of a dotted box onto one turns it on", J([it("fcA").stroke.dash, it("fcG").fuse_dashes]));
+  store.undo();
+  store.update("Style", (doc) => { doc.object_styles = [...(doc.object_styles || []), { id: "fcOS", name: "Long dashes", stroke: st("lgDash") }]; });
+  inside("fcA");
+  app.useObjectStyle("fcOS");
+  await settle();
+  check(it("fcA").stroke.dash === "lgDash" && it("fcG").fuse_dashes === true, "an object style with long dashes on one turns it on", J([it("fcA").stroke.dash, it("fcG").fuse_dashes]));
+
+  // 2. One box of an all-dashed group made solid (the one whose line went round them all): only its part is solid
+  await make(boxes("dash", "dash", "dash"));
+  check(it("fcG").fuse_dashes === undefined, "fused all dashed alike, it isn't on to start");
+  inside("fcB");
+  const d2 = drawn();
+  await choose("Dash", "solid");
+  const moved2 = await redrawn(d2);
+  check(it("fcB").stroke.dash === "solid" && it("fcG").fuse_dashes === true && moved2 && islands() > 4 && await engine(),
+    "one box of an all-dashed group made solid: its part is solid, the other box's still dashed", J([it("fcG").fuse_dashes, moved2, islands()]));
+
+  // 3. Unticked, it stays off: the outline keeps the one line's dashes
+  await make(boxes("solid", "solid", "solid"), { fuse_dashes: false });
+  inside("fcA");
+  const d3 = drawn();
+  await choose("Dash", "dash");
+  await settle();
+  check(it("fcA").stroke.dash === "dash" && it("fcG").fuse_dashes === false && drawn() === d3 && keep() && !keep().checked,
+    "where it was unticked it stays off, the tick offered but not ticked", J([it("fcG").fuse_dashes, drawn() === d3, !!keep()]));
+
+  // 4. The whole group selected: every one takes the dashes, so the whole outline and the lines are dashed alike
+  await make(boxes("solid", "solid", "solid"));
+  store.setScope([]);
+  store.select(["fcG"]);
+  const d4 = drawn(), m4 = islands(), n4 = store.history.length;
+  await choose("Dash", "dash");
+  const moved4 = await redrawn(d4);
+  check(["fcA", "fcB", "fcL"].every((id) => it(id).stroke.dash === "dash") && it("fcG").fuse_dashes === undefined && moved4 && islands() > m4 && await engine() && store.history.length === n4 + 1,
+    "the whole group selected, every one is dashed, in one step, and the whole outline drawn dashed", J([["fcA", "fcB", "fcL"].map((id) => it(id).stroke.dash), it("fcG").fuse_dashes, moved4, m4, islands()]));
+  await make(boxes("dash", "solid", "solid"), { fuse_dashes: true });
+  store.setScope([]);
+  store.select(["fcG"]);
+  await choose("Dash", "sysDot");
+  await settle();
+  check(["fcA", "fcB", "fcL"].every((id) => it(id).stroke.dash === "sysDot") && it("fcG").fuse_dashes === true && await engine(), "dashed differently and kept, the whole group's Dash dots them all",
+    J(["fcA", "fcB", "fcL"].map((id) => it(id).stroke.dash)));
+
+  // 5. A picture with a border among them: its border's dashes turn it on; the whole group's Line reaches its border too
+  if (picture) {
+    store.setDoc(await rpc("new_document"));
+    canvas.fit();
+    await app.placeFiles([picture], [60, 60], false);
+    await settle();
+    const pic = JSON.parse(J(store.items().find((x) => x.type === "picture")));
+    for (const top of [false, true]) {
+      const framed = { ...pic, frame: [40, 40, 80, 60], border: { color: "#000000", width: 2 } }, two = boxes("solid", "solid", "solid").slice(0, 2);
+      await make(top ? [...two, framed] : [framed, ...two], {}, "fcG", [], false);
+      inside(pic.id);
+      const d5 = drawn();
+      await choose("Dash", "dash");
+      const moved5 = await redrawn(d5);
+      check(it(pic.id).border.dash === "dash" && it("fcG").fuse_dashes === true && moved5 && await engine(), `a fused picture's border dashed turns it on${top ? ", the picture on top" : ""}`,
+        J([it(pic.id).border, it("fcG").fuse_dashes, moved5]));
+      store.undo();
+      await settle();
+      store.setScope([]);
+      store.select(["fcG"]);
+      await choose("Dash", "sysDash");
+      await settle();
+      check(it(pic.id).border.dash === "sysDash" && ["fcA", "fcB"].every((id) => it(id).stroke.dash === "sysDash") && it("fcG").fuse_dashes === undefined && await engine(),
+        `the whole group's Dash goes to the picture's border too${top ? ", the picture on top" : ""}`, J([it(pic.id).border, it("fcA").stroke.dash]));
+      store.undo();
+      await settle();
+      // (a report: the whole group's Line colour did nothing where the line round them is a picture's border)
+      const d6 = drawn();
+      inspector.render();
+      const f = fieldByLabel("Line colour"), code = f && document.getElementById(`${f.id}-hex`);
+      code.value = "#D55E00";
+      code.dispatchEvent(new Event("change", { bubbles: true }));
+      const moved6 = await redrawn(d6);
+      check(it(pic.id).border.color === "#d55e00" && it(pic.id).border.width === 2 && moved6 && /#d55e00/i.test(drawn()) && await engine(),
+        `the whole group's Line colour goes to the picture's border too, and is drawn${top ? ": the picture on top gives the line round them" : ""}`, J([it(pic.id).border, moved6]));
+    }
+  } else check(false, "a picture is given for the fused border dash checks");
+
+  // 6. In a group inside the fused group, or in a fused group inside it: the group whose outline it's part of turns it on
+  for (const nested of [false, true]) {
+    const [a, b, l] = boxes("solid", "solid", "solid");
+    await make([{ id: "fcIn", type: "group", name: "", ...(nested ? { fuse: true } : {}), items: [a, b] }, l], {}, "fcO");
+    inside("fcA", ["fcO", "fcIn"]);
+    const d7 = drawn("fcO");
+    await choose("Dash", "dash");
+    const moved7 = await redrawn(d7, "fcO");
+    check(it("fcO").fuse_dashes === true && it("fcIn").fuse_dashes === undefined && moved7 && await engine("fcO"),
+      `a box in a ${nested ? "fused " : ""}group inside a fused group dashed: the outer group, whose outline it's part of, keeps its dashes`, J([it("fcO").fuse_dashes, it("fcIn").fuse_dashes, moved7]));
+  }
+  store.setScope([]);
+  store.select([]);
 }

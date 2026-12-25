@@ -195,7 +195,8 @@ export const FILL_TIP = "The object whose fill is inside the outline. Automatic:
 export const COLOURS_TIP = "Lines and arrows keep their own colours, meeting the shapes at the shapes' edges. The outline stays the same. "
   + "Off, they take the colour of what they join";
 export const DASHES_TIP = "Each shape and picture border keeps its own dashes along its part of the outline, and lines that meet it start at its "
-  + "edge. Lines keep their own dashes either way. On to start when they're dashed differently";
+  + "edge. Lines keep their own dashes either way. It comes on by itself when they're dashed differently, fused so or changed after, "
+  + "unless you've switched it off";
 // How the dashes kept go (the group's fuse_dashes: true or "joins", fuselines.py)
 export const DASH_LAYOUTS = [["true", "As they were"], ["joins", "Spaced to the joins"]];
 export const LAYOUT_TIP = "As they were: each dashed shape's dashes just where they are when it's on its own. Spaced to the joins: laid out "
@@ -207,6 +208,35 @@ const dashOf = (it) => {
 };
 // Whether the objects' lines are dashed differently: then Keep each line's dashes is offered, and on for a new fuse
 export const dashesDiffer = (parts) => new Set(parts.filter((it) => lineOf(it)).map(dashOf)).size > 1;
+// Each group drawn as one merged outline in a document, with what's in it (fusedIn), on every page: as the canvas
+// draws them, a fused group inside another being part of that one's outline (but not inside a clipping mask)
+function eachFused(doc, fn) {
+  const visit = (items, within) => {
+    for (const it of items) {
+      if (it.type !== "group") continue;
+      const parts = within && !it.clip ? null : fusedIn(it);
+      if (parts) fn(it, parts);
+      visit(it.items, parts ? true : it.clip ? false : within);
+    }
+  };
+  for (const page of doc?.pages || []) visit(page.items || [], false);
+}
+// Before a change (store.update): each fused group's objects' dashes, by id, for keepDashes to compare with
+export function fusedDashes(doc) {
+  const out = new Map();
+  eachFused(doc, (g, parts) => out.set(g.id, new Map(parts.map((p) => [p.id, dashOf(p)]))));
+  return out;
+}
+// After it: where an object's dashes were changed (from any panel, a pasted style, an object style…) and the group's
+// objects are dashed differently now, Keep each line's dashes goes on, as for a new fuse, in the same undo step. Not
+// where it was unticked (false), and never off again on its own (with them all dashed alike it changes nothing)
+export function keepDashes(was, doc) {
+  eachFused(doc, (g, parts) => {
+    const before = was.get(g.id);
+    if (!before || g.fuse_dashes != null || !parts.some((p) => before.has(p.id) && before.get(p.id) !== dashOf(p))) return;
+    if (dashesDiffer(parts)) g.fuse_dashes = true;
+  });
+}
 export const PERMANENT_TIP = "Replaces the group with ordinary objects that look just the same: one freeform shape, or a few in a group "
   + "when it needs more. Undo brings the live group back";
 
