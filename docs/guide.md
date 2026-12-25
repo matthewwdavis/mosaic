@@ -998,6 +998,7 @@ them all, with no edges where they cross or touch. A box with arrows running int
     the shape starts at its edge, whether it lands on a dash or between two.
   - **Spaced to the joins:** laid out again, with a dash centred where each line leaves the shape and the
     rest even between.
+  A dashed shape stays whole beside an area fill in the group, the fill under its line, as when it isn't fused.
 - **Leave out lines:** any part of the line round them can be left out, as for a callout's outlines. Each shape
   (and bordered picture) in the group is listed, with:
   - **Sides drawn:** a button for each side, as it is on the page (a turned shape's sides are the ones you

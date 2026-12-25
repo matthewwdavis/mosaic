@@ -1394,6 +1394,87 @@ def test_a_zoom_callouts_small_box_keeps_its_right_side_with_one_or_both_connect
                 assert same_ink(alone, got), (ids, how)
 
 
+def zoom_with_fill(**how):
+    """A hand-built zoom callout with an area fill between its parts, as a group of them was saved: the fill first (the
+    wedge between the small dashed box's right side, the two connectors and the big box's left side; no line, a grey
+    gradient), the big box, the small box, and the connectors linked to the small box's corners (sites c2, c1), each
+    white 0.75 pt with a black 0.5 pt outline."""
+    white = {"color": "#ffffff", "width": 0.75, "dash": "solid", "cap": "round", "join": "miter", "opacity": 1}
+    edge = {"color": "#000000", "width": 0.5, "opacity": 1}
+    def rr(id_, frame, adj, **kw):
+        return {"id": id_, "type": "shape", "geom": "roundRect", "frame": frame, "rot": 0, "flip_h": False, "flip_v": False,
+                "stroke": dict(white), "fill": None, "arrow_start": None, "arrow_end": None, "adj": {"adj": adj},
+                "outline": dict(edge), **kw}
+    grey = {"color": "#d1d1d1", "opacity": 1, "gradient": {"type": "linear", "angle": 0, "scaled": False,
+                                                            "stops": [{"pos": 0.2, "color": "#d1d1d1", "opacity": 0.75},
+                                                                      {"pos": 1, "color": "#ffffff", "opacity": 1}]}}
+    fill = {"id": "zwF", "type": "shape", "geom": "region", "region": {"items": ["zwS", "zwB", "zwC1", "zwC2"],
+                                                                        "seed": [0.107128827, 0.528429664]},
+            "frame": [166.7987, 5.232, 9.2111, 49.5315], "rot": 0, "stroke": None, "fill": grey}
+    big = rr("zwB", [175.71150611839147, 2.663307086614175, 93.98273117480184, 54.71464774572415], 0.075)
+    small = rr("zwS", [159.62075718613787, 27.986315501435488, 7.493364447440438, 7.179668991988846], 0.15,
+               stroke={**white, "dash": "dash", "dash_spacing": 0.7})
+    low = line("zwC2", (166.7986901794165, 34.85055303926252), (176.00905739894165, 54.7996527946858), stroke=dict(white),
+               outline=dict(edge), start_link={"item": "zwS", "site": "c2"})
+    high = line("zwC1", (166.7986901794165, 28.3017469555973), (176.00844801236852, 5.232014809959548), stroke=dict(white),
+                outline=dict(edge), start_link={"item": "zwS", "site": "c1"})
+    return group(fill, big, small, low, high, **how)
+
+
+def test_an_area_fill_in_a_fused_zoom_callout_leaves_the_dashed_box_whole():
+    """Fused with each line's dashes kept, as they were or spaced to the joins, the small dashed box is drawn all round
+    (its right side too, along the area fill), each dash in its black outline all round, as on its own; the fill is
+    under it, from that side. Without kept dashes it's drawn as it was; the big box's solid left side between the
+    connectors is left out as before (the fill counts as inside them)."""
+    x = 159.62075718613787 + 7.493364447440438    # (the small box's right side)
+    def white(drawn):
+        return ink([p for p in drawn if isinstance(p, DrawPath) and ((p.fill and p.fill.color == "#ffffff") or (p.stroke and p.stroke.color == "#ffffff"))])
+    def grey(drawn):
+        return ink([p for p in drawn if isinstance(p, DrawPath) and p.fill and p.fill.gradient])
+    def paths(it):   # (on a page: the area fill is made from the lines round it there)
+        def flat(prims):
+            return [q for p in prims for q in (flat(p.prims) if isinstance(p, DrawGroup) else [p])]
+        resolver = Resolver({"assets": {}})
+        resolver.use_page([it])
+        return flat(resolver.resolve(it).prims)
+    g = zoom_with_fill()
+    alone = paths({**g, "fuse": False})
+    assert grey(alone).area > 100
+    side = shapely_box(x - 0.6, 28.9, x + 0.6, 34.2)   # (between where the connectors leave it)
+    near = shapely_box(158, 26, x + 0.6, 37).difference(unary_union([ink(paths(it)) for it in g["items"][3:]]).buffer(0.8))
+    before = white(paths(g))
+    for how in ({"fuse_dashes": True}, {"fuse_dashes": "joins"}):
+        drawn = paths({**g, **how})
+        got, dark = white(drawn), black(drawn)
+        on = got.intersection(side)
+        assert len(getattr(on, "geoms", [on])) >= 2 and on.area > 0.4 * side.area * 0.75 / 1.2, how
+        # Each dash on that side in its black outline, on the fill's side as well
+        for dash in getattr(on, "geoms", [on]):
+            assert dash.buffer(0.45).difference(dash.buffer(0.05)).difference(dark).area < 0.02, how
+        # As on its own, away from the connectors
+        if how["fuse_dashes"] is True:
+            assert same_ink(white(alone).intersection(near), got.intersection(near)), how
+            assert same_ink(dark.intersection(near), black(alone).intersection(near).union(dark.intersection(near))), how
+        # The fill: drawn first, under the lines, from the box's right side
+        assert isinstance(drawn[0], DrawPath) and drawn[0].fill and drawn[0].fill.gradient, how
+        assert grey(drawn).distance(Point(x + 0.05, 31.5)) < 1e-3 and not grey(drawn).contains(Point(x - 0.2, 31.5)), how
+        # The big box's left side between the connectors: left out, as it was
+        assert got.distance(Point(175.7115, 30.0)) > 0.4, how
+    # All of the lines dashed alike, as they were: still all round
+    dashed = copy.deepcopy(g)
+    for it in dashed["items"][1:]:
+        it["stroke"] = {**it["stroke"], "dash": "dash", "dash_spacing": 0.7}
+    on = white(paths({**dashed, "fuse_dashes": True})).intersection(side)
+    assert len(getattr(on, "geoms", [on])) >= 2, "dashed alike"
+    # A shape over a corner of it: what's inside that is left out, as ever, the rest still whole
+    over = copy.deepcopy(g)
+    over["items"].append(box("zwO", 157.5, 26.0, 4.0, 5.0, fill=None, stroke=stroke(0.75, "#ffffff"), outline={"color": "#000000", "width": 0.5}))
+    got = white(paths({**over, "fuse_dashes": True}))
+    assert got.intersection(shapely_box(158.0, 26.5, 161.0, 30.5)).area < 1e-3 and got.intersection(side).area > 0.4 * side.area * 0.75 / 1.2
+    # Not kept: as before (the fill's part of the inside, the box's right side with it)
+    assert before.intersection(side).area < 1e-3
+
+
 def test_a_photo_a_dashed_bracket_and_dashed_connectors_each_keep_their_dashes():
     """A white-bordered photo, a dashed right bracket beside it and two dashed connectors from its corners to the
     bracket's ends: fused, the bracket and the connectors are each as dashed as on their own."""

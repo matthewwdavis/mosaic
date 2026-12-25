@@ -275,7 +275,55 @@ async function rightSideChecks(app, h) {
     seen.push([ids.length - 1, g.fuse_dashes, Math.round((100 * on) / n) / 100]);
   }
   check(seen.every(([, kept, part]) => kept === true && part > 0.5 && part < 0.9), "a zoom callout's small dashed box fused with one connector or both: its right side's dashes are all drawn", JSON.stringify(seen));
+  await fillChecks(app, h);
   await flareChecks(app, h);
+}
+
+// The same zoom callout as a group of it was saved, with an area fill first (the wedge between the small box's right
+// side, the connectors and the big box's left side), the connectors linked to the small box's corners: fused with each
+// line's dashes kept, as they were or spaced to the joins, the canvas draws the small box's right side, each dash in
+// its black outline on both sides, over the fill (a report of that side and its corners going where the fill starts)
+async function fillChecks(app, h) {
+  const { until, settle } = h;
+  const check = (ok, name, detail = "") => h.check(ok, name, String(detail).replace(/"/g, "'"));
+  const white = { color: "#ffffff", width: 0.75, dash: "solid", cap: "round", join: "miter", opacity: 1 }, edge = { color: "#000000", width: 0.5, opacity: 1 };
+  const rr = (id, frame, adj, extra = {}) => rect(id, ...frame, { geom: "roundRect", adj: { adj }, fill: null, stroke: white, outline: edge, ...extra });
+  const grey = { color: "#d1d1d1", opacity: 1, gradient: { type: "linear", angle: 0, scaled: false,
+    stops: [{ pos: 0.2, color: "#d1d1d1", opacity: 0.75 }, { pos: 1, color: "#ffffff", opacity: 1 }] } };
+  const x = 159.62075718613787 + 7.493364447440438, seen = [];
+  const paint = (p) => ((p.getAttribute("fill") || "") + " " + (p.getAttribute("style") || "")).toLowerCase();
+  for (const kept of ["joins", true]) {
+    store.setDoc(await rpc("new_document"));
+    canvas.fit();
+    const items = [
+      { id: "zfF", type: "shape", geom: "region", region: { items: ["zfS", "zfB", "zfC1", "zfC2"], seed: [0.107128827, 0.528429664] },
+        frame: [166.7987, 5.232, 9.2111, 49.5315], rot: 0, stroke: null, fill: grey },
+      rr("zfB", [175.71150611839147, 2.663307086614175, 93.98273117480184, 54.71464774572415], 0.075),
+      rr("zfS", [159.62075718613787, 27.986315501435488, 7.493364447440438, 7.179668991988846], 0.15, { stroke: { ...white, dash: "dash", dash_spacing: 0.7 } }),
+      line("zfC2", [[166.7986901794165, 34.85055303926252], [176.00905739894165, 54.7996527946858]], 0.75, { stroke: white, outline: edge, start_link: { item: "zfS", site: "c2" } }),
+      line("zfC1", [[166.7986901794165, 28.3017469555973], [176.00844801236852, 5.232014809959548]], 0.75, { stroke: white, outline: edge, start_link: { item: "zfS", site: "c1" } })];
+    store.update("Zoom", (doc) => doc.pages[store.pageIndex].items.push({ id: "zfG", type: "group", name: "", fuse: true, fuse_dashes: kept, items }), { select: ["zfG"] });
+    await settle();
+    const g = findDeep(store.items(), "zfG"), drawing = () => canvas.els.get(fusedId(g))?.g;
+    await until(() => drawing()?.querySelector("path"));
+    await settle();
+    const all = [...drawing().querySelectorAll("path")], whites = all.filter((p) => /#ffffff/.test(paint(p))), blacks = all.filter((p) => /#000000/.test(paint(p)));
+    const fill = all.findIndex((p) => /url\(/.test(paint(p)));
+    const at = (list, px, py) => list.some((p) => p.isPointInFill(new DOMPoint(px, py)));
+    let on = 0, n = 0, banded = 0;
+    for (let y = 28.9; y <= 34.2 + 1e-9; y += 0.05, n++) {
+      if (!at(whites, x, y)) continue;
+      on++;
+      if (at(blacks, x - 0.62, y) && at(blacks, x + 0.62, y)) banded++;
+    }
+    const svg = (await rpc("resolve", {}, [canvas.fusedNow(g)], [], []))[0].svg;
+    seen.push({ kept, part: Math.round((100 * on) / n) / 100, banded: on ? Math.round((100 * banded) / on) / 100 : 0, fill,
+      under: fill >= 0 && fill < all.indexOf(whites[0]), filled: fill >= 0 && all[fill].isPointInFill(new DOMPoint(x + 2, 31.5)),
+      engine: all.every((p) => svg.includes(p.getAttribute("d"))) });
+  }
+  check(seen.every((v) => v.part > 0.4 && v.part < 0.95 && v.banded === 1 && v.under && v.filled && v.engine),
+    "a zoom callout with an area fill between its parts, fused with each line's dashes kept as they were or spaced to the joins: the small box's right side is drawn, each dash in its black outline, over the fill",
+    JSON.stringify(seen));
 }
 
 // A hand-built flare callout: a fused group of a fused group of four lines (two ticks, two lines flaring out to the box's

@@ -1045,6 +1045,16 @@ pre-export check says so.
   above the box loses the underside of its outline. A report that the small dashed box's right side went when both
   connectors were fused wasn't reproduced, in the engine or in the editor's drawing, on main or here, in any mix of
   members, order, dashes, colours or round joins tried; `tests/test_fuse.py` and the fuse self-test now hold it.
+  *An area fill among them (2026-12-24, "I want the entire dashed box here"):* that report was his group's first
+  member, which none of those copies had: an area fill (geom region) in the wedge between the small box's right side,
+  the connectors and the big box's left side. A fill counts as inside the fused outline, so the edges it runs along
+  were inside too, and went: the small box's right side, the dashes at its right corners cut off where the fill
+  starts, and the big box's left side between the connectors. With kept dashes (either layout) a member with dashes
+  of its own that an area fill touches is now drawn whole along its own outline (`fuselines._beside_fills`/`_whole`:
+  its runs of the fused outline hidden, its own outline added as runs with its own dashes and `fuse_hide`), its band
+  kept by the strip cut, over the fill, as unfused; true counts as in use for it even where every member is dashed
+  alike. Solid members and groups without kept dashes draw as before (the big box stays open there, a look he may
+  rely on; Open between the lines makes it on purpose). Whether a fill should take away any line round it is open.
 - **Callouts (2026-12-22, the author's choices):** lines from a detail to a frame round the panels that show it. A
   callout is a group with a `callout` key: the key holds where it goes, its objects how it looks (model.py). After every
   change `followCallouts` (callout.js, from `canvas.followLinks`) draws the objects again from the key and from where what
