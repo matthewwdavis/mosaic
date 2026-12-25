@@ -999,6 +999,17 @@ them all, with no edges where they cross or touch. A box with arrows running int
     the shape starts at its edge, whether it lands on a dash or between two.
   - **Spaced to the joins:** laid out again, with a dash centred where each line leaves the shape and the
     rest even between.
+- **Keep each shape's line:** each shape (or picture's border) keeps its own line colour, transparency and
+  width along its part of the outline, so you can give one box a different line once they're fused. Where
+  two parts meet, the one in front goes over; a shape with no line has the outline's line there. An outline
+  round the line goes round each part as wide as it is. Lines and arrows join it as before (**Keep each
+  line's colour** keeps theirs).
+- **Keep each shape's fill:** each shape keeps its own fill inside the outline; where shapes overlap, the one
+  in front shows, as when they're apart, and an empty one stays open.
+  Both are ticked by themselves when you change one shape's line colour, width or transparency (or its
+  fill) once they're fused, and they differ; untick one and the outline has one object's line (or fill)
+  again, and it stays unticked. Selecting the whole group and changing its line or fill gives every shape
+  that look, so they all match again.
 - **Leave out lines:** any part of the line round them can be left out, as for a callout's outlines. Each shape
   (and bordered picture) in the group is listed, with:
   - **Sides drawn:** a button for each side, as it is on the page (a turned shape's sides are the ones you

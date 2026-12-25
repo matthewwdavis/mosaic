@@ -2397,6 +2397,17 @@ const app = {
     });
     announce(on ? "Each shape keeps its own dashes" : "The outline has the dashes of the line round it");
   },
+  // Keep each shape's line, or fill (key fuse_lines, fuse_fills): kept as false when it's unticked, so a change to one
+  // shape's line or fill doesn't tick it again (fuse.keepOwn)
+  fuseOwn(key, on) {
+    const now = this.fuseNow();
+    if (!now?.on) return;
+    const ids = now.groups.map((g) => g.id), line = key === "fuse_lines";
+    store.update(on ? `Keep each shape’s ${line ? "line" : "fill"}` : `One ${line ? "line" : "fill"} for all`, (doc) => {
+      for (const id of ids) findDeep(doc.pages[store.pageIndex].items, id)[key] = !!on;
+    });
+    announce(on ? `Each shape keeps its own ${line ? "line colour and width" : "fill"}` : `The outline has the ${line ? "line" : "fill"} of one object`);
+  },
   // How the dashes kept go: as each shape has them on its own, or spaced to where lines join it
   fuseDashLayout(mode) {
     const now = this.fuseNow();

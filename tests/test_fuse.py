@@ -1234,6 +1234,110 @@ def test_kept_dashes_in_every_export(cache, tmp_path):
     assert slide.count("<a:custGeom") >= 2
 
 
+# Keep each shape's line and fill (fuse_lines, fuse_fills) ---------------------------------------------------
+
+def _own_golden():
+    import sys
+    import os
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import fuse_own_golden
+    return fuse_own_golden
+
+
+@pytest.mark.parametrize("name", sorted(_own_golden().cases()))
+def test_groups_lined_and_filled_differently_draw_as_before_without_them(name):
+    """Made before Keep each shape's line and fill (no keys), or with them off, a group draws as main drew it; with them on,
+    as it was first drawn so."""
+    g = _own_golden()
+    import fuse_pictures_golden as base
+    items, how = g.cases()[name]
+    data = json.load(open(g.GOLDEN))
+    assert base.drawn(items, **how) == data["before"][name]
+    assert base.drawn(items, **how, fuse_lines=False, fuse_fills=False) == data["before"][name]
+    assert base.drawn(items, **how, fuse_lines=True, fuse_fills=True) == data["own"][name]
+
+
+def _two_boxes(**how):
+    return group(box("a", 10, 10, 50, 40, stroke=stroke(1)), box("b", 40, 30, 50, 40, fill={"color": "#88ccee"}, stroke=stroke(3, "#d55e00")), **how)
+
+
+def _inked(drawn, color):
+    return ink([p for p in drawn if isinstance(p, DrawPath) and p.fill and str(p.fill.color).lower() == color])
+
+
+def test_own_lines_and_fills_change_nothing_where_theyre_alike():
+    def bare(drawn):
+        return [re.sub(r" at 0x[0-9a-f]+", "", repr(p)) for p in drawn]
+    for items in (mix(), [box("a", 10, 10), box("b", 30, 20)], _dash_golden().zoom_callout()):
+        for how in ({}, {"fuse_round": 1.5}, {"fuse_dashes": True}):
+            assert bare(paths(group(*items, fuse_lines=True, fuse_fills=True, **how))) == bare(paths(group(*items, **how)))
+
+
+def test_each_shape_keeps_its_own_line():
+    drawn = paths(_two_boxes(fuse_lines=True))
+    black, orange = _inked(drawn, "#000000"), _inked(drawn, "#d55e00")
+    # The bottom box's own thin black line along its own part, the top box's thick orange one along its
+    assert black.buffer(0.01).contains(LineString([(10, 15), (10, 45)])) and black.buffer(0.01).contains(LineString([(15, 10), (55, 10)]))
+    assert orange.buffer(0.01).contains(LineString([(90, 35), (90, 65)])) and orange.buffer(0.01).contains(LineString([(45, 70), (85, 70)]))
+    assert not black.intersects(Point(90, 50)) and not orange.intersects(Point(10, 30))
+    assert black.contains(Point(10.4, 30)) and not black.contains(Point(10.6, 30))     # (1 pt wide)
+    assert orange.contains(Point(91.4, 50)) and not orange.contains(Point(91.6, 50))   # (3 pt wide)
+    # Inside, where they overlap, no line; the fill is the top one's, as without it
+    assert not (black | orange).intersects(Point(50, 40)) and _inked(drawn, "#88ccee").contains(Point(20, 20))
+    # Without it, the top box's line all round
+    one = [p for p in paths(_two_boxes()) if isinstance(p, DrawPath) and p.stroke]
+    assert [(p.stroke.color, p.stroke.width) for p in one] == [("#d55e00", 3)]
+
+
+def test_each_shape_keeps_its_own_fill():
+    drawn = paths(_two_boxes(fuse_fills=True))
+    yellow, blue = _inked(drawn, "#ffd700"), _inked(drawn, "#88ccee")
+    assert yellow.contains(Point(20, 20)) and blue.contains(Point(80, 60))
+    # (where they overlap, the top one's: the yellow runs on under the blue, opaque, so no seam shows)
+    order = [str(p.fill.color).lower() for p in drawn if isinstance(p, DrawPath) and p.fill]
+    assert blue.contains(Point(50, 40)) and order.index("#88ccee") > order.index("#ffd700")
+    assert [(p.stroke.color, p.stroke.width) for p in drawn if isinstance(p, DrawPath) and p.stroke] == [("#d55e00", 3)]   # (one line, without fuse_lines)
+    # An empty box among them stays open, as without it
+    open_ = paths(group(box("a", 10, 10, 50, 40, fill=None, stroke=stroke(1)), box("b", 40, 30, 50, 40, fill={"color": "#88ccee"}, stroke=stroke(3, "#d55e00")),
+                        box("c", 100, 30, 20, 20, fill={"color": "#ffd700"}, stroke=stroke(1)), fuse_fills=True, fuse_lines=True))
+    assert not ink([p for p in open_ if isinstance(p, DrawPath) and p.fill]).contains(Point(20, 20))
+
+
+def test_own_lines_with_a_photo_dashes_and_round_joins():
+    doc = {"assets": {"a": {"size_pt": [120.0, 80.0]}}}
+    photo = {"id": "p", "type": "picture", "asset": "a", "frame": [10, 10, 50, 40], "rot": 0, "crop": [0, 0, 0, 0], "border": {"color": "#009e73", "width": 2}}
+    b = box("b", 40, 30, 50, 40, fill={"color": "#88ccee"}, stroke=stroke(3, "#d55e00"))
+    drawn = paths(group(photo, b, fuse_lines=True), doc)
+    assert _inked(drawn, "#009e73").buffer(0.01).contains(LineString([(10, 15), (10, 45)])) and _inked(drawn, "#d55e00").contains(Point(91.4, 50))
+    # A dashed box keeps its dashes in its own colour; the other's stays solid in its
+    dashed = paths(group(box("a", 10, 10, 50, 40, stroke=stroke(1, "#0072b2", dash="dash")), b, fuse_lines=True, fuse_dashes=True))
+    left = _inked(dashed, "#0072b2").intersection(shapely_box(9, 12, 11, 48))
+    assert len(getattr(left, "geoms", [left])) >= 3 and _inked(dashed, "#d55e00").buffer(0.01).contains(LineString([(90, 35), (90, 65)]))
+    for how in ({"fuse_round": 2}, {"fuse_dashes": "joins"}):
+        drawn = paths(_two_boxes(fuse_lines=True, fuse_fills=True, **how))
+        assert _inked(drawn, "#000000").contains(Point(10.4, 30)) and _inked(drawn, "#d55e00").contains(Point(91.4, 50))
+
+
+def test_own_lines_and_fills_made_permanent_and_in_every_export(cache, tmp_path):
+    g = _two_boxes(fuse_lines=True, fuse_fills=True, name="Pair")
+    plain = fuse.permanent(g)
+    assert '"fuse' not in json.dumps(plain) and re.sub(" at 0x[0-9a-f]+", "", repr(paths(plain))) == re.sub(" at 0x[0-9a-f]+", "", repr(paths(g)))
+    doc = page_with(g)
+    res = export_document(doc, str(tmp_path / "out"), formats=("svg", "pdf", "png", "pptx"), dpi=288, transparent=False, cache=cache)
+    assert not res.get("errors")
+    with Image.open(tmp_path / "out.png") as im:
+        rgb = im.convert("RGB")
+
+    def at(x, y):
+        return rgb.getpixel((round(x * 4), round(y * 4)))
+    assert at(10, 30) == (0, 0, 0) and at(90.5, 50) == (213, 94, 0) and at(20, 20) == (255, 215, 0) and at(50, 40) == (136, 204, 238)
+    svg = (tmp_path / "out.svg").read_text()
+    assert "#d55e00" in svg.lower() and "#ffd700" in svg.lower()
+    with zipfile.ZipFile(tmp_path / "out.pptx") as z:
+        slide = z.read("ppt/slides/slide1.xml").decode()
+    assert slide.count("<a:custGeom") >= 3 and "D55E00" in slide.upper()
+
+
 # Kept dashes laid out two ways, and parts of the line left out (fuse_dashes, fuse_hide: fuselines.py) --------
 
 def dashed_box_and_lines(**how):

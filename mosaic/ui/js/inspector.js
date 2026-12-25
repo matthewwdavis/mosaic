@@ -22,8 +22,8 @@ import { colourTools, propOf } from "./colourtools.js";
 import { applyToLabel, applyToParagraph, differs, labelDiffers } from "./textstyles.js";
 import { UNIT_CHOICES, anchorFor, convert, convertLength, keepBar as keepScaleBar, measuredText, niceLength, pxPerPt, scaleText, setLabelSide } from "./scalebar.js";
 import { DEFAULT_GAP } from "./gridlayout.js";
-import { COLOURS_TIP, DASHES_TIP, DASH_LAYOUTS, LAYOUT_TIP, FILL_TIP, FUSE_TIP, LINE_TIP, PERMANENT_TIP, ROUND_MAX, ROUND_SHAPE_TIP, ROUND_START, ROUND_TIP, asShape, dashesDiffer, fuseLook,
-  fuseMembers, fusePicks, fusedAround, givesFill, givesLine, isLine, lineOf, roundOf } from "./fuse.js";
+import { COLOURS_TIP, DASHES_TIP, DASH_LAYOUTS, LAYOUT_TIP, FILL_TIP, FILLS_TIP, FUSE_TIP, LINE_TIP, LINES_TIP, PERMANENT_TIP, ROUND_MAX, ROUND_SHAPE_TIP, ROUND_START, ROUND_TIP,
+  asShape, dashesDiffer, fillsDiffer, fuseLook, fuseMembers, fusePicks, fusedAround, givesFill, givesLine, isLine, lineOf, linesDiffer, roundOf } from "./fuse.js";
 import { measureGaps } from "./gaps.js";
 import { copiesOf, scaleOf, symbolOf } from "./symbols.js";
 import { aspectWords, differs as looksDiffer, setsAll, takes } from "./objectstyles.js";
@@ -275,6 +275,11 @@ export const inspector = {
         const modes = new Set(groups.filter((g) => g.fuse_dashes).map((g) => (g.fuse_dashes === "joins" ? "joins" : "true")));
         kids.push(tip(selectField("Dashes", [...modes][0], DASH_LAYOUTS, (v) => app.fuseDashLayout(v), { mixed: modes.size > 1 }), "Dashes", LAYOUT_TIP));
       }
+    }
+    // Each shape's own line and fill: for shapes whose lines, or fills, differ (or a group that has it)
+    for (const [key, text, differ, desc] of [["fuse_lines", "Keep each shape's line", linesDiffer, LINES_TIP], ["fuse_fills", "Keep each shape's fill", fillsDiffer, FILLS_TIP]]) {
+      const on = groups.map((g) => !!g[key]), all = on.every(Boolean);
+      if (groups.some((g) => g[key] || differ(fuseMembers(g.items)))) kids.push(tip(checkField(text, all, (v) => app.fuseOwn(key, v), { mixed: !all && on.some(Boolean) }), text, desc));
     }
     // The corners where they meet, sharp unless this is ticked, with its radius beside it
     kids.push(this.roundField(groups.map(roundOf), (on, r) => app.roundJoins(on, r), ROUND_TIP));

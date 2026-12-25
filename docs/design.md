@@ -1010,6 +1010,21 @@ pre-export check says so.
   stores false, so fusing them again later doesn't tick it again. Make permanent strips it with the other keys; Copy
   look (styles.js `fuse.dashes`) and a callout's kept join settings carry it; Compare and Combine see it as any key.
   PowerPoint and copy-out get the line as filled freeforms, as for outlined lines joining an outlined frame.
+  *Each shape's own line and fill (2026-12-24, asked for after one box in a fused group was given another line
+  colour and nothing changed):* `fuse_lines` true: each closed member's runs of the line round them (the same runs
+  kept dashes use, `fuselines.kept`, a run's owner the top member whose edge it lies on) have that member's colour,
+  opacity and width (`Run.stroke`); `bands_by_look` paints them grouped by look, each run joined to the next by half
+  the narrower's width past where they meet, and `_banded` layers them over the lines that join (`_layers`: the top
+  member's over where two meet). A member with no line, and a stretch along no member's edge, has the fused line.
+  The outline round it grows from each run's own width. `fuse_fills` true: `_fills` gives each filled shape's own
+  area its fill, bottom to top, so the top one's shows where they overlap (an opaque fill runs on under, no seam);
+  lines inside keep the fill they'd have (their own colours with `fuse_colors`). Where all are alike (with the
+  fused line's look, or its fill) either key changes nothing, and a group without them draws as before
+  (`tests/data/fuse_own_golden.json` "before", from main; "own", the new drawing). The editor sets each true when
+  an edit changes a member's line look or fill and they then differ (`fuse.keepOwn`, with the dashes, in
+  `store.update`), never at fusing; unticking stores false. Copy look carries them (styles.js `ownLines`,
+  `ownFills`), as do a callout's kept join keys; Make permanent strips them. PowerPoint and copy-out get filled
+  freeforms, one per colour, as for kept dashes.
   *Kept dashes laid out two ways, and parts left out (2026-12-24, after trying it on the same zoom callout):* the
   per-stretch layout above made the small box's dashes start again at every join and drew it solid under each
   connector; he wanted the whole dashed box to stay as it was with the connectors coming out of it like a callout's,

@@ -195,6 +195,7 @@ export async function fuseChecks(app, h) {
   await pictureChecks(app, h);
   await dashChecks(app, h);
   await dashChangeChecks(app, h);
+  await ownLookChecks(app, h);
 }
 
 // Keep each line's dashes: a dashed box joined to a solid frame by lines (a hand-made zoom callout) keeps its dashes
@@ -1214,5 +1215,98 @@ async function dashChangeChecks(app, h) {
       `a box in a ${nested ? "fused " : ""}group inside a fused group dashed: the outer group, whose outline it's part of, keeps its dashes`, J([it("fcO").fuse_dashes, it("fcIn").fuse_dashes, moved7]));
   }
   store.setScope([]);
+  store.select([]);
+}
+
+// Keep each shape's line and fill: one box in a fused group given another line colour, width or fill (a report: nothing
+// changed on the page) has it on its own part, the tick for it coming on by itself in the same undo step, unless it was
+// unticked; the whole group's change goes to every one; the ticks in the Fuse panel, and carried by Copy and Paste style
+async function ownLookChecks(app, h) {
+  const { until, settle, choose, fieldByLabel } = h;
+  const check = (ok, name, detail = "") => h.check(ok, name, String(detail).replace(/"/g, "'"));
+  const J = JSON.stringify, it = (id) => findDeep(store.items(), id);
+  const drawn = (gid = "foG") => { const e = canvas.els.get(fusedId({ id: gid })); return `${e?.g.innerHTML || ""}|${e?.over?.innerHTML || ""}`; };
+  const engine = async (gid = "foG") => {
+    const res = (await rpc("resolve", {}, [canvas.fusedNow(it(gid))], [], []))[0], e = canvas.els.get(fusedId({ id: gid }));
+    return [...e.g.querySelectorAll("path")].every((p) => res.svg.includes(p.getAttribute("d")));
+  };
+  const tickOf = (text) => { inspector.render(); return [...document.querySelectorAll("#inspector .fuse-section .field")].find((f) => f.textContent.includes(text))?.querySelector("input"); };
+  const boxes = () => [rect("foA", 60, 60, 60, 40, { stroke: stroke(1) }), rect("foB", 100, 80, 60, 40, { fill: { color: "#88ccee", opacity: 1 }, stroke: stroke(1) })];
+  const make = async (how = {}, gid = "foG", others = []) => {
+    store.setDoc(await rpc("new_document"));
+    canvas.fit();
+    store.setScope([]);
+    store.update("Objects", (doc) => doc.pages[store.pageIndex].items.push({ id: gid, type: "group", name: "", fuse: true, ...how, items: boxes() }, ...others), { select: [gid] });
+    await until(() => canvas.els.get(fusedId({ id: gid }))?.g.firstChild, 4000);
+    await settle();
+  };
+  const inside = (id) => { store.setScope(["foG"]); store.select([id]); inspector.render(); };
+  const redrawn = async (before, gid = "foG") => { await until(() => drawn(gid) !== before, 3000); await settle(); return drawn(gid) !== before; };
+  const hex = async (label, v) => { inspector.render(); const f = fieldByLabel(label), code = f && document.getElementById(`${f.id}-hex`); if (!code) return false; code.value = v; code.dispatchEvent(new Event("change", { bubbles: true })); await settle(); return true; };
+  const typeIn = async (label, v) => { const f = fieldByLabel(label); if (!f) return false; f.value = v; f.dispatchEvent(new Event("change", { bubbles: true })); await settle(); return true; };
+
+  // 1. One box's line colour: its part of the outline in it, Keep each shape's line on and ticked; one undo takes both back
+  await make();
+  inside("foA");
+  const offered = !!tickOf("Keep each shape's line"), d0 = drawn(), n0 = store.history.length;
+  await hex("Line colour", "#D55E00");
+  const moved = await redrawn(d0);
+  check(!offered && it("foA").stroke.color === "#d55e00" && it("foG").fuse_lines === true && it("foG").fuse_fills === undefined && moved && /#d55e00/i.test(drawn())
+    && /#000000/i.test(drawn()) && tickOf("Keep each shape's line")?.checked && await engine() && store.history.length === n0 + 1,
+  "one box's line colour changed in a fused group: its part of the outline takes it, the other keeps its own, Keep each shape's line on by itself and ticked, in one step",
+  J([offered, it("foA").stroke.color, it("foG").fuse_lines, moved, store.history.length - n0]));
+  store.undo();
+  await redrawn(drawn());
+  check(it("foA").stroke.color === "#000000" && it("foG").fuse_lines === undefined && drawn() === d0, "undone once, the colour and the tick go back, drawn as before", J([it("foG").fuse_lines]));
+  // Its width, and its fill
+  inside("foA");
+  await typeIn("Line width", "3");
+  await settle();
+  check(it("foA").stroke.width === 3 && it("foG").fuse_lines === true && await engine(), "its line width turns it on too", J([it("foA").stroke.width, it("foG").fuse_lines]));
+  store.undo();
+  await settle();
+  inside("foA");
+  const d1 = drawn();
+  await hex("Fill colour", "#CC79A7");
+  const moved1 = await redrawn(d1);
+  check(it("foA").fill.color === "#cc79a7" && it("foG").fuse_fills === true && it("foG").fuse_lines === undefined && moved1 && /#cc79a7/i.test(drawn()) && /#88ccee/i.test(drawn())
+    && tickOf("Keep each shape's fill")?.checked && await engine(), "one box's fill changed: its own area takes it, the other's keeps its own, Keep each shape's fill on by itself",
+  J([it("foA").fill, it("foG").fuse_fills, moved1]));
+
+  // 2. Unticked, they stay off; ticked and unticked by hand
+  await make({ fuse_lines: false, fuse_fills: false });
+  inside("foA");
+  const d2 = drawn();
+  await hex("Line colour", "#009E73");
+  await hex("Fill colour", "#CC79A7");
+  check(it("foG").fuse_lines === false && it("foG").fuse_fills === false && drawn() === d2 && tickOf("Keep each shape's line") && !tickOf("Keep each shape's line").checked,
+    "where they were unticked they stay off, the outline as it was", J([it("foG").fuse_lines, it("foG").fuse_fills]));
+  tickOf("Keep each shape's line").click();
+  await until(() => it("foG").fuse_lines === true);
+  const moved2 = await redrawn(d2);
+  check(it("foG").fuse_lines === true && moved2 && /#009e73/i.test(drawn()) && await engine(), "ticked by hand, each shape's line is its own", J([it("foG").fuse_lines, moved2]));
+  tickOf("Keep each shape's line").click();
+  await until(() => it("foG").fuse_lines === false);
+  check(it("foG").fuse_lines === false, "and unticked, kept as false");
+
+  // 3. The whole group: every one takes the line colour and the fill, so it's all alike and nothing's turned on
+  await make();
+  store.setScope([]);
+  store.select(["foG"]);
+  const d3 = drawn();
+  await hex("Line colour", "#0072B2");
+  await hex("Fill colour", "#F0E442");
+  const moved3 = await redrawn(d3);
+  check(["foA", "foB"].every((id) => it(id).stroke.color === "#0072b2" && it(id).fill.color === "#f0e442") && it("foG").fuse_lines === undefined && it("foG").fuse_fills === undefined
+    && moved3 && /#0072b2/i.test(drawn()) && !/#88ccee/i.test(drawn()) && await engine(), "the whole group selected, every one takes the line colour and the fill, all alike",
+  J([it("foA").stroke.color, it("foB").fill.color, it("foG").fuse_lines, moved3]));
+
+  // 4. Copy style from a group that keeps each shape's line and fill, Paste style onto another: it does too
+  await make({ fuse_lines: true, fuse_fills: true }, "foG", [{ id: "foH", type: "group", name: "", fuse: true, items: [rect("foC", 60, 220, 40, 30), rect("foD", 90, 235, 40, 30)] }]);
+  store.setScope([]);
+  app.copyStyle(it("foG"));
+  app.pasteStyle(["foH"]);
+  await settle();
+  check(it("foH").fuse_lines === true && it("foH").fuse_fills === true, "Copy style and Paste style carry Keep each shape's line and fill", J([it("foH").fuse_lines, it("foH").fuse_fills]));
   store.select([]);
 }

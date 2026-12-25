@@ -197,6 +197,12 @@ export const COLOURS_TIP = "Lines and arrows keep their own colours, meeting the
 export const DASHES_TIP = "Each shape and picture border keeps its own dashes along its part of the outline, and lines that meet it start at its "
   + "edge. Lines keep their own dashes either way. It comes on by itself when they're dashed differently, fused so or changed after, "
   + "unless you've switched it off";
+export const LINES_TIP = "Each shape and picture border keeps its own line colour, transparency and width along its part of the outline; "
+  + "lines and arrows join it as before, and where two parts meet the one on top goes over. It comes on by itself when you change one "
+  + "shape's line once they're fused, unless you've switched it off. Off, the outline has one object's line all round";
+export const FILLS_TIP = "Each shape keeps its own fill inside the outline; where shapes overlap, the one on top shows, as it does unfused. "
+  + "It comes on by itself when you change one shape's fill once they're fused, unless you've switched it off. Off, one object's fill "
+  + "fills it all";
 // How the dashes kept go (the group's fuse_dashes: true or "joins", fuselines.py)
 export const DASH_LAYOUTS = [["true", "As they were"], ["joins", "Spaced to the joins"]];
 export const LAYOUT_TIP = "As they were: each dashed shape's dashes just where they are when it's on its own. Spaced to the joins: laid out "
@@ -208,6 +214,17 @@ const dashOf = (it) => {
 };
 // Whether the objects' lines are dashed differently: then Keep each line's dashes is offered, and on for a new fuse
 export const dashesDiffer = (parts) => new Set(parts.filter((it) => lineOf(it)).map(dashOf)).size > 1;
+// A shape's (or picture's border's) line as Keep each shape's line tells them apart: its colour, how see-through, its width
+// ("" for a line or arrow, or one with no line: fuselines._look_key)
+const lookOf = (it) => {
+  const l = !isLine(it) && lineOf(it);
+  return l ? `${String(l.color || "#000000").toLowerCase()} ${l.opacity ?? 1} ${l.width ?? 1}` : "";
+};
+// A shape's fill as Keep each shape's fill tells them apart ("" for none: fuse._fill_key)
+const fillOf = (it) => (givesFill(it) ? JSON.stringify([String(it.fill.color || "").toLowerCase(), it.fill.opacity ?? 1, it.fill.gradient ?? null]) : "");
+// Whether the shapes' lines, or their fills, differ: then Keep each shape's line, or fill, is offered
+export const linesDiffer = (parts) => new Set(parts.map(lookOf).filter(Boolean)).size > 1;
+export const fillsDiffer = (parts) => new Set(parts.map(fillOf).filter(Boolean)).size > 1;
 // Each group drawn as one merged outline in a document, with what's in it (fusedIn), on every page: as the canvas
 // draws them, a fused group inside another being part of that one's outline (but not inside a clipping mask)
 function eachFused(doc, fn) {
@@ -221,20 +238,27 @@ function eachFused(doc, fn) {
   };
   for (const page of doc?.pages || []) visit(page.items || [], false);
 }
-// Before a change (store.update): each fused group's objects' dashes, by id, for keepDashes to compare with
-export function fusedDashes(doc) {
+// What of each object's look a group can keep as its own (Keep each line's dashes, each shape's line, each shape's fill):
+// [the group's key, what the object has of it, or "" for nothing to keep]
+const OWN = [["fuse_dashes", (it) => (lineOf(it) ? dashOf(it) : "")], ["fuse_lines", (it) => lookOf(it)], ["fuse_fills", (it) => fillOf(it)]];
+// Before a change (store.update): each fused group's objects' looks, by id, for keepOwn to compare with
+export function fusedLooks(doc) {
   const out = new Map();
-  eachFused(doc, (g, parts) => out.set(g.id, new Map(parts.map((p) => [p.id, dashOf(p)]))));
+  eachFused(doc, (g, parts) => out.set(g.id, new Map(parts.map((p) => [p.id, OWN.map(([, of]) => of(p))]))));
   return out;
 }
-// After it: where an object's dashes were changed (from any panel, a pasted style, an object style…) and the group's
-// objects are dashed differently now, Keep each line's dashes goes on, as for a new fuse, in the same undo step. Not
-// where it was unticked (false), and never off again on its own (with them all dashed alike it changes nothing)
-export function keepDashes(was, doc) {
+// After it: where an object's dashes, a shape's line colour or width, or its fill were changed (from any panel, a pasted
+// style, an object style…) and the group's objects differ in that now, the group keeps each one's own: the tick for it
+// goes on, as Keep each line's dashes does for a new fuse, in the same undo step. Not where it was unticked (false), and
+// never off again on its own (with them all alike it changes nothing)
+export function keepOwn(was, doc) {
   eachFused(doc, (g, parts) => {
     const before = was.get(g.id);
-    if (!before || g.fuse_dashes != null || !parts.some((p) => before.has(p.id) && before.get(p.id) !== dashOf(p))) return;
-    if (dashesDiffer(parts)) g.fuse_dashes = true;
+    if (!before) return;
+    OWN.forEach(([key, of], k) => {
+      if (g[key] != null || !parts.some((p) => before.has(p.id) && before.get(p.id)[k] !== of(p))) return;
+      if (new Set(parts.map(of).filter(Boolean)).size > 1) g[key] = true;
+    });
   });
 }
 export const PERMANENT_TIP = "Replaces the group with ordinary objects that look just the same: one freeform shape, or a few in a group "
@@ -256,6 +280,7 @@ export function fusedDrawing(g, find, parts = fusedIn(g)) {
   return { id: fusedId(g), type: "group", fuse: true, ...(roundOf(g) ? { fuse_round: g.fuse_round } : {}),
     ...(line ? { fuse_line: line.id } : {}), ...(fill ? { fuse_fill: fill.id } : {}), ...(g.fuse_colors ? { fuse_colors: true } : {}),
     ...(g.fuse_dashes ? { fuse_dashes: g.fuse_dashes === "joins" ? "joins" : true } : {}), ...(g.fuse_hide?.length ? { fuse_hide: g.fuse_hide } : {}),
+    ...(g.fuse_lines ? { fuse_lines: true } : {}), ...(g.fuse_fills ? { fuse_fills: true } : {}),
     fused: true, group: g.id,
     items: [...areas, ...parts.map((p) => ({ id: p.id, ...Object.fromEntries(LOOK.filter((k) => p[k] != null).map((k) => [k, p[k]])),
       ...(edges.has(p.id) ? { picture_edge: true } : {}) }))],
@@ -272,7 +297,8 @@ export function fusedKey(drawing) {
     ...(p.items ? { items: p.items.map(moved) } : {}) });
   // (an area fill's frame and seed follow from its lines, so they don't count)
   const items = drawing.items.map((p) => (p.geom === "region" ? { ...p, frame: undefined, name: undefined, region: { items: p.region.items } } : moved(p)));
-  const how = [drawing.fuse_round, drawing.fuse_line, drawing.fuse_fill, drawing.fuse_colors, drawing.fuse_dashes, drawing.fuse_hide && JSON.stringify(drawing.fuse_hide)]
+  const how = [drawing.fuse_round, drawing.fuse_line, drawing.fuse_fill, drawing.fuse_colors, drawing.fuse_dashes, drawing.fuse_hide && JSON.stringify(drawing.fuse_hide),
+    drawing.fuse_lines && "lines", drawing.fuse_fills && "fills"]
     .map((v) => v || "").join(" ");
   return [how + JSON.stringify([items, (drawing.around || []).map(moved)]), [ox, oy]];
 }

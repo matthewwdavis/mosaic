@@ -64,7 +64,7 @@ Every item has an `id` and a `type`:
             whole label's font, size, bold and italic (label is then its letters); a quick-set
             p-value keeps pset {v: "0.05", sig} while it's as set, and is re-lettered as each
             page's journal writes P values (house_style.p), or as meta.p_letter (p or P) says
-- group    {items: [...], clip, rot, pivot, fuse, fuse_round, fuse_line, fuse_fill, fuse_colors, fuse_dashes, fuse_hide}   children keep page coordinates; with clip true it's a clipping
+- group    {items: [...], clip, rot, pivot, fuse, fuse_round, fuse_line, fuse_fill, fuse_colors, fuse_dashes, fuse_hide, fuse_lines, fuse_fills}   children keep page coordinates; with clip true it's a clipping
             mask: its last item, a shape, clips the others and isn't drawn. rot: how far the group
             has turned as a whole since it was made (degrees clockwise), for the editor only: its
             Rotation field, and its outline, handles and size along its own sides
@@ -84,7 +84,12 @@ Every item has an `id` and a `type`:
             out again with a dash centred where each line leaves it; absent or false, the line round
             them has one line's dashes, as before it existed. fuse_hide: [[id, from, to], ...],
             parts of the line round closed members left out, from one place on the member's own
-            outline clockwise to another: k + f along its stretches, or a line's id (fuselines.py). callout: {kind, from, to, lines, area, side, kept}, a callout: where it
+            outline clockwise to another: k + f along its stretches, or a line's id (fuselines.py).
+            fuse_lines true: each shape (or picture's border) keeps its own line colour, transparency
+            and width along its part of the line round them; fuse_fills true: each filled shape keeps
+            its own fill in its own area, the top one's where they overlap; absent or false, one
+            object's line and fill, as before they existed (the editor sets them when one shape's line
+            or fill is changed once fused, and false when they're unticked). callout: {kind, from, to, lines, area, side, kept}, a callout: where it
             starts, what its frame goes round and how its lines run, which the editor draws its items
             from again when what it joins moves (ui/js/callout.js has the keys); its items are
             as they were last drawn, so nothing else needs it. tabs: {rows, on, margin, r, hand, at, seen, lent, away}: a

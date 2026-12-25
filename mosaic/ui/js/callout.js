@@ -484,7 +484,7 @@ function drawLeader(g, find, words) {
   for (const [name, it] of parts) if (!used.has(name) && !["join", "open", "copy", "label"].includes(name)) kept[name] = looks(it);
   // (an outline and the line to it are one where they meet)
   const was = parts.get("join"), join = joined.length > 1 ? { ...(was || { id: `${g.id}-join`, type: "group", part: "join", name: "Line and mark", fuse: true, ...clone(kept.join || {}) }), items: joined } : null;
-  if (join) delete kept.join; else if (was) kept.join = Object.fromEntries(["fuse", "fuse_round", "fuse_colors", "fuse_dashes", "fuse_hide"].filter((k) => was[k] !== undefined).map((k) => [k, was[k]]));
+  if (join) delete kept.join; else if (was) kept.join = Object.fromEntries(["fuse", "fuse_round", "fuse_colors", "fuse_dashes", "fuse_hide", "fuse_lines", "fuse_fills"].filter((k) => was[k] !== undefined).map((k) => [k, was[k]]));
   if (!Object.keys(kept).length) delete c.kept;
   const extra = [...g.items.filter((it) => !it.part), ...(was?.items || []).filter((it) => !it.part)];
   g.items = [...(join ? [join] : joined), ...(own ? [own] : []), ...extra];
@@ -619,7 +619,7 @@ function draw(g, find, beside, words) {
   // (anything the user put in the callout stays, on top)
   const extra = g.items.filter((it) => !it.part && !it.tab && it !== join), inside = join.items.filter((it) => !it.part);
   join.items = [...joined, ...inside];
-  if (!join.items.length) kept.join = Object.fromEntries(["fuse", "fuse_round", "fuse_colors", "fuse_dashes", "fuse_hide"].filter((k) => join[k] !== undefined).map((k) => [k, join[k]]));
+  if (!join.items.length) kept.join = Object.fromEntries(["fuse", "fuse_round", "fuse_colors", "fuse_dashes", "fuse_hide", "fuse_lines", "fuse_fills"].filter((k) => join[k] !== undefined).map((k) => [k, join[k]]));
   if (!Object.keys(kept).length) delete c.kept;
   const label = braces ? braces.label(words) : null;
   if (label) delete kept.label;

@@ -50,6 +50,7 @@ export function styleOf(it) {
     return { object_style: null, stroke: clone(lineOf(edge) ?? null), outline: clone(edge?.outline ?? null), fill: clone(fill?.fill ?? null),
       ...(words ? { text: words.text } : {}),
       fuse: { on: true, round: roundOf(it), colors: !!it.fuse_colors, dashes: it.fuse_dashes === "joins" ? "joins" : !!it.fuse_dashes,
+        ownLines: !!it.fuse_lines, ownFills: !!it.fuse_fills,
         hide: byIndex(it.fuse_hide, parts), lines: line ? { stroke: pick(line.stroke, LINE_KEYS), outline: clone(line.outline ?? null) } : null } };
   }
   if (it.type === "scalebar") {
@@ -198,11 +199,12 @@ function fromIndex(hide, parts) {
   return out.length ? out : null;
 }
 function fuseLike(g, st) {
-  const { round, colors, dashes, hide, lines } = st.fuse;
+  const { round, colors, dashes, hide, lines, ownLines, ownFills } = st.fuse;
   g.fuse = true;
   put(g, "fuse_round", round || null);
   put(g, "fuse_colors", colors || null);
   if (dashes) g.fuse_dashes = dashes === "joins" ? "joins" : true; else if (g.fuse_dashes) g.fuse_dashes = false;   // (unticked, it stays so: main.fuseDashes)
+  for (const [key, on] of [["fuse_lines", ownLines], ["fuse_fills", ownFills]]) if (on) g[key] = true; else if (g[key]) g[key] = false;   // (and main.fuseOwn)
   delete g.fuse_line;
   delete g.fuse_fill;
   const parts = fuseMembers(g.items), shapes = parts.filter((it) => !isLine(it)), before = lineOf(fuseLook(parts).edge)?.color;

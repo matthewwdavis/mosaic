@@ -28,6 +28,7 @@ none of it.
 """
 from __future__ import annotations
 
+import json
 import math
 from dataclasses import dataclass, field
 
@@ -490,6 +491,8 @@ class Run:
     solid: bool = True
     on: list = field(default_factory=list)
     cap: str | None = None   # (its dashes' ends, a member's own: else the line's)
+    stroke: dict | None = None   # (its colour and width, a member's own: else the line's; Keep each shape's line)
+    owner: int = -1              # (whose that is, counted from the bottom)
 
 
 @dataclass
@@ -498,6 +501,12 @@ class Kept:
     of the lines that join it as lines, from, to) for lines carried on to an opening."""
     subs: list
     bridges: list
+
+
+def _look_key(stroke: dict | None) -> tuple:
+    """What a line looks like but for its dashes: its colour, how see-through, its width."""
+    s = stroke or {}
+    return (str(s.get("color", "#000000")).lower(), float(s.get("opacity", 1.0)), float(s.get("width", 1.0)))
 
 
 def _dash_key(stroke: dict | None) -> tuple:
@@ -584,10 +593,11 @@ class _Owner:
 
 
 def kept(each: list, bands: list, edge: dict | None, look: dict, outline: Path, back: Matrix, dashes, hide: list,
-         fusing: list) -> Kept | None:
+         fusing: list, own_lines: bool = False) -> Kept | None:
     """The line round the shapes in runs (Kept): where each member's own dashes go (dashes: fuse_dashes),
-    and what's left out (hide: fuse_hide). None where that changes nothing: then it's drawn as ever.
-    each: [(member, its areas)] as fuse._fused has them; back: from the page to where those are."""
+    each member's own colour and width (own_lines: fuse_lines), and what's left out (hide: fuse_hide). None
+    where that changes nothing: then it's drawn as ever. each: [(member, its areas)] as fuse._fused has
+    them; back: from the page to where those are."""
     from .fuse import is_line
     from .resolve import make_stroke
     line = look.get("stroke") if edge is not None and edge.get("stroke") else None
@@ -610,7 +620,9 @@ def kept(each: list, bands: list, edge: dict | None, look: dict, outline: Path, 
     base = _dash_key(line)
     # (as they were, where they're all dashed alike, is as without it; spaced to the joins never is)
     active = bool(dashes) and (dashes == "joins" or len({w.key for w in owners if w.item.get("stroke")} | {base}) > 1)
-    if not active and not any(w.hidden for w in owners):
+    # (each shape's own colour and width, where they aren't all the line's)
+    looks = bool(own_lines) and len({_look_key(w.item["stroke"]) for w in owners if w.item.get("stroke")} | {_look_key(line)}) > 1
+    if not active and not looks and not any(w.hidden for w in owners):
         return None
     if active:
         for w in owners:
@@ -619,7 +631,7 @@ def kept(each: list, bands: list, edge: dict | None, look: dict, outline: Path, 
     line_stroke = make_stroke(line)
     page = back.inverse()
     width = float(line.get("width", 1.0))
-    if active:   # (the members with a line of their own have its dashes; the rest the line's)
+    if active or looks:   # (the members with a line of their own have its dashes, or look; the rest the line's)
         for i, w in enumerate(owners):
             w.src = i if w.item.get("stroke") else -1
     subs, differs = [], False
@@ -639,13 +651,15 @@ def kept(each: list, bands: list, edge: dict | None, look: dict, outline: Path, 
             out = []
             for r, src in runs:
                 differs = differs or r.hidden or src >= 0
-                if src >= 0:
+                if src >= 0 and active:
                     if owners[src].dashes is not None:
                         meas = meas or _Measure(sub)
                         r.solid, r.on = False, _mapped(owners[src].dashes, back, meas, r.a, r.b)
                         r.cap = (owners[src].item.get("stroke") or {}).get("cap", "flat")
                 elif own is not None:
                     r.solid, r.on = False, _clipped(own, sub.length, r.a, r.b, closed)
+                if src >= 0 and looks:
+                    r.stroke, r.owner = owners[src].item["stroke"], src
                 out.append(r)
             subs.append((sub, out))
     if not differs:
@@ -766,20 +780,38 @@ def band(k: Kept, line: dict, by: float, kind: str, outline: Path) -> list:
     outline round it): each run's dashes, or all of it, with the line's ends where it starts or stops
     and joined where two runs meet; with an outline that runs on through the gaps (both_filled) all of
     each run that's drawn; for one on one side only (inside, outside_only), a band along the edge too."""
+    return [a for _look, areas in bands_by_look(k, line, by, kind, outline) for a in areas]
+
+
+def bands_by_look(k: Kept, line: dict, by: float, kind: str, outline: Path) -> list:
+    """band's areas by whose colour and width each run has: [(that line, its areas)], the line's own first,
+    then each member's from the bottom up (Keep each shape's line: a run of a member's is its width; where
+    two of different widths meet, each goes on half its own width past the place they meet, as joined runs
+    do, the one over the other on top)."""
     from .fuse import _covered
     from .resolve import make_stroke
-    w = float(line.get("width", 1.0))
-    W, line_cap = w + 2 * by, line.get("cap", "flat")
-    solid = make_stroke({**line, "dash": "solid", "width": W})
+    line_cap = line.get("cap", "flat")
     gaps = by > 0 and kind == "both_filled"
-    out, edges, dashed_any = [], [], False
+    groups, edges, dashed_any = {}, [], False
+
+    def look_of(r: Run) -> dict:
+        return {**line, **{key: r.stroke[key] for key in ("color", "opacity", "width", "swatch") if key in r.stroke}} if r.stroke else line
+
+    def at(r: Run) -> list:
+        look = look_of(r)
+        key = json.dumps(_look_key(look)) if r.stroke else ""
+        return groups.setdefault(key, (look, [], r.owner))[1]
 
     def on_of(r: Run) -> list:
         return [(r.a, r.b)] if r.solid or gaps else r.on
 
-    def piece(sub: _Sub, u0: float, u1: float, j0: bool, j1: bool, cap: str) -> None:
+    def piece(sub: _Sub, u0: float, u1: float, j0, j1, cap: str, look: dict, out: list) -> None:   # (j0, j1: the run it joins there, or None)
+        w = float(look.get("width", 1.0))
+        W = w + 2 * by
+        solid = make_stroke({**look, "dash": "solid", "width": W})
         ext = {"round": 0.0, "square": w / 2 + by}.get(cap, by)   # (an end grown by `by`: _contours)
-        e0, e1 = (W / 2 if j0 else ext), (W / 2 if j1 else ext)
+        # (joined: on past the place they meet by half the narrower's width, so a wider one doesn't stick out past a narrower one's side)
+        e0, e1 = (min(W, float(look_of(j).get("width", 1.0)) + 2 * by) / 2 if j else ext for j in (j0, j1))
         p = Path()
         sub.emit(u0 - e0, u1 + e1, p)
         r0, r1 = cap == "round" and not j0, cap == "round" and not j1
@@ -789,12 +821,13 @@ def band(k: Kept, line: dict, by: float, kind: str, outline: Path) -> list:
                 d = Path()
                 sub.emit(u, u, d)
                 out.extend(_covered(d, Stroke(width=W, cap="round", join="round")))
+    groups[""] = (line, [], -1)
     for sub, runs in k.subs:
         L, n = sub.length, len(runs)
-        if all(not r.hidden for r in runs) and all(r.solid or gaps for r in runs) and sub.closed:
+        if all(not r.hidden for r in runs) and all(r.solid or gaps for r in runs) and sub.closed and len({json.dumps(_look_key(look_of(r))) for r in runs}) == 1:
             whole = Path()
             sub.emit(0.0, L, whole)
-            out += _covered(whole, solid)
+            at(runs[0]).extend(_covered(whole, make_stroke({**look_of(runs[0]), "dash": "solid", "width": float(look_of(runs[0]).get("width", 1.0)) + 2 * by})))
             continue
         for i, r in enumerate(runs):
             if r.hidden:
@@ -809,11 +842,11 @@ def band(k: Kept, line: dict, by: float, kind: str, outline: Path) -> list:
             for u0, u1 in ivs:
                 j0 = abs(u0 - r.a) < SAME and prev is not None and not prev.hidden and bool(on_of(prev)) and abs(on_of(prev)[-1][1] - prev.b) < SAME
                 j1 = abs(u1 - r.b) < SAME and nxt is not None and not nxt.hidden and bool(on_of(nxt)) and abs(on_of(nxt)[0][0] - nxt.a) < SAME
-                piece(sub, u0, u1, j0, j1, r.cap if r.cap and not (r.solid or gaps) else line_cap)
+                piece(sub, u0, u1, prev if j0 else None, nxt if j1 else None, r.cap if r.cap and not (r.solid or gaps) else line_cap, look_of(r), at(r))
     if by > 0 and dashed_any and kind in ("inside", "outside_only"):
         for p in edges:
-            out += _covered(p, Stroke(width=2 * by, cap="round", join="round"))
-    return out
+            groups[""][1].extend(_covered(p, Stroke(width=2 * by, cap="round", join="round")))
+    return [(look, areas) for look, areas, _o in sorted(groups.values(), key=lambda g: g[2]) if areas]
 
 
 def strip(k: Kept, half: float) -> list:

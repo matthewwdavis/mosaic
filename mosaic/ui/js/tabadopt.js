@@ -124,7 +124,7 @@ function takeIn(items, f, sizeOf, neat) {
         frame.part = "base";
       }
       if (edge?.outline) frame.outline = clone(edge.outline); else if (edge !== frame) delete frame.outline;
-      for (const k of ["fuse", "fuse_round", "fuse_colors", "fuse_dashes", "fuse_hide", "fuse_line", "fuse_fill"]) delete g[k];
+      for (const k of ["fuse", "fuse_round", "fuse_colors", "fuse_dashes", "fuse_hide", "fuse_lines", "fuse_fills", "fuse_line", "fuse_fill"]) delete g[k];
       Object.assign(g, { tabs: {}, items: [frame], name: g.name || frame.name || "Frame with title tabs" });
     } else g = wrap(listOf(items, frame), frame);
     for (const [it] of listed(items)) if (it.attach?.to === frame.id) it.attach.to = g.id;   // (a label on the frame is on the frame and its tabs)

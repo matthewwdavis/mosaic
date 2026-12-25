@@ -4,7 +4,7 @@
 import { clone } from "./util.js";
 import { upgradeDoc } from "./brackets.js";
 import { pruneReloads } from "./reloadreset.js";
-import { fusedDashes, keepDashes } from "./fuse.js";
+import { fusedLooks, keepOwn } from "./fuse.js";
 
 const MAX_HISTORY = 200;
 
@@ -124,11 +124,11 @@ export const store = {
     this.version += 1;
   },
   update(label, fn, { select } = {}) {
-    const snap = this.snapshot(), dashes = fusedDashes(this.doc);
+    const snap = this.snapshot(), looks = fusedLooks(this.doc);
     const result = fn(this.doc);
     this.afterChange?.(this.doc);
     pruneReloads(this.doc);   // (a picture resized or cropped by hand: its reload's old adjustments go, reloadreset.js)
-    keepDashes(dashes, this.doc);   // (one of a fused group's objects dashed differently now: it keeps its own, fuse.js)
+    keepOwn(looks, this.doc);   // (one of a fused group's objects dashed, lined or filled differently now: it keeps its own, fuse.js)
     this.record(snap, label);
     if (select) this.selection = select;
     this.emit("doc", { label });
@@ -136,12 +136,12 @@ export const store = {
     return result;
   },
   // Live changes during a drag: one undo step when finished
-  beginLive() { this._live = this.snapshot(); this._liveDashes = fusedDashes(this.doc); },
+  beginLive() { this._live = this.snapshot(); this._liveLooks = fusedLooks(this.doc); },
   live() { this.afterChange?.(this.doc); this.emit("doc", { live: true }); },
   endLive(label) {
     if (!this._live) return;
     pruneReloads(this.doc);
-    keepDashes(this._liveDashes, this.doc);
+    keepOwn(this._liveLooks, this.doc);
     this.record(this._live, label);
     this._live = null;
     this.emit("doc", { label });
