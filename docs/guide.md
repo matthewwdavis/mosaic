@@ -998,7 +998,6 @@ them all, with no edges where they cross or touch. A box with arrows running int
     the shape starts at its edge, whether it lands on a dash or between two.
   - **Spaced to the joins:** laid out again, with a dash centred where each line leaves the shape and the
     rest even between.
-  A dashed shape stays whole beside an area fill in the group, the fill under its line, as when it isn't fused.
 - **Leave out lines:** any part of the line round them can be left out, as for a callout's outlines. Each shape
   (and bordered picture) in the group is listed, with:
   - **Sides drawn:** a button for each side, as it is on the page (a turned shape's sides are the ones you
@@ -1016,7 +1015,9 @@ them all, with no edges where they cross or touch. A box with arrows running int
   on into a line that joins there. A line that runs along the part left out keeps its whole outline. Fills stay as they are. What's left out stays left out as the objects move,
   turn and change size, and it's the same in every export. A line attached to the fused outline stays where it
   is, a part left out included.
-- **Shapes with no fill stay open.** Fuse an empty frame with a filled box and only the box is filled.
+- **Shapes with no fill stay open.** Fuse an empty frame with a filled box and only the box is filled. Lines
+  and shapes inside an empty one are drawn whole, with their own dashes; only a filled shape or a picture hides
+  what's inside it.
 - **A picture with a border** fuses as a shape with no fill would: its frame (or the shape it's cropped to)
   with its border as its line, and the border's outline as its outline. One line runs round the photo and
   what it's fused with, with no border line where they meet, and it goes over the photo, as the border did.
@@ -1026,13 +1027,14 @@ them all, with no edges where they cross or touch. A box with arrows running int
   the top shape with a line). Title tabs on the picture go with its border. A picture with no border is
   drawn as it is, as before, and unticking Fuse outlines gives the picture its own border back.
 - **Lines stay solid when no shape has a fill.** An arrow fused with an empty box runs into the box's
-  line. It takes that line's colour (unless lines keep their own), and keeps its own thickness, dashes and head. Its part inside the
-  box goes. With a filled box, the arrow becomes part of its inside instead, filled and outlined like it.
+  line. It takes that line's colour (unless lines keep their own), and keeps its own thickness, dashes and head. If it
+  runs on inside the box, that part is drawn too. With a filled box, the arrow becomes part of its inside instead, filled and outlined like it.
 - **Lines with an outline** join a shape whose line has an outline too as lines, filled or not: the callout
   lines of an inset run into its frame, with one outline round them all. (If the shape has a fill, a line
   in that colour, or a plain one, runs into its inside instead, unless it's the colour of the shape's line.)
-- **An area fill** between lines you fuse comes into the group with them. It keeps its own colour, and the
-  outline runs round it, so the frame opens onto it.
+- **An area fill** between lines you fuse comes into the group with them. It keeps its own colour, under the
+  lines, and takes no line away: every line round it is drawn. To open a frame onto it, leave out that part with
+  **Leave out lines** (Open between the lines, a side, or Choose on the page); the fill still fills the same area.
 - **Fuse a fused group again** with more objects and you get what you'd get by fusing them all at once.
   Untick it and the groups you had are fused as before.
 - **Round joins** rounds the inward corners where the objects meet, by the radius

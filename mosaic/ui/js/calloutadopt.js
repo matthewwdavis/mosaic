@@ -236,11 +236,13 @@ function flareTo(f, lines, chosen, all, items, others) {
     }
   }
 
-  // White shapes hiding the side the lines come to, and a fused group that opens into the fill between
+  // White shapes hiding the side the lines come to, and a fused group that opens into the fill between (leaving out
+  // part of the frame's line, as Open between the lines does: an area fill takes no line away)
   const [x0, y0, x1, y1] = itemBBox(frame), within = (q, pad) => q[0] >= x0 - pad && q[1] >= y0 - pad && q[2] <= x1 + pad && q[3] <= y1 + pad;
   const covers = chosen.filter(({ it }) => it.type === "shape" && !it.stroke && !it.textbox && !words(it) && it.geom !== "region" && white(it) && within(itemBBox(it), 5));
   const between1 = areasBetween(chosen, new Set(covers.map(({ it }) => it.id)), uses, starts, lands), areas = chosen.filter(({ it }) => between1.includes(it));
-  const fused = [...f.groups].reverse().find((g) => g.fuse), opens = fused && filled && areas.some(({ it, groups }) => it.geom === "region" && seen(it) && groups.includes(fused));
+  const fused = [...f.groups].reverse().find((g) => g.fuse), cutOut = (fused?.fuse_hide || []).some((h) => Array.isArray(h) && h[0] === frame.id);
+  const opens = fused && filled && cutOut && areas.some(({ it, groups }) => it.geom === "region" && seen(it) && groups.includes(fused));
   const hidden = side !== null && covers.length > 0 && hides(covers.map(({ it }) => itemBBox(it)), end, side);
   const open = trimmed || !!opens || hidden;
   if (open) covers.forEach(({ it }) => uses.add(it.id));

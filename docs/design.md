@@ -905,8 +905,8 @@ pre-export check says so.
   hollow before), whatever that line's dashes or outline. It takes the colour of the shapes' line, since one
   outline in two colours would show a seam where they join, and keeps its own width and dashes. A shape with
   nothing to see (a clear fill, no line) has no part in it. An area fill whose lines are being fused comes along
-  (`fuse.js areasWith`): it's drawn under the line in its own colour and counts as inside, so the frame opens onto
-  it. The group goes to the place in the stack where it swaps the fewest overlapping objects
+  (`fuse.js areasWith`): it's drawn under the line in its own colour. It was counted as inside, so the frame opened
+  onto it; since 2026-12-24 it takes no line away (below). The group goes to the place in the stack where it swaps the fewest overlapping objects
   (`fusePlace`), rather than the top one's. Shapes that touch by less than the line's width (two
   circles at a point) keep their own outlines there: joined, the opening would be a slit across the line.
   A mitred line's sharp corners where objects meet are cut off by a few hundredths of a point
@@ -1053,8 +1053,29 @@ pre-export check says so.
   of its own that an area fill touches is now drawn whole along its own outline (`fuselines._beside_fills`/`_whole`:
   its runs of the fused outline hidden, its own outline added as runs with its own dashes and `fuse_hide`), its band
   kept by the strip cut, over the fill, as unfused; true counts as in use for it even where every member is dashed
-  alike. Solid members and groups without kept dashes draw as before (the big box stays open there, a look he may
-  rely on; Open between the lines makes it on purpose). Whether a fill should take away any line round it is open.
+  alike. Solid members and groups without kept dashes drew as before (the big box stayed open there).
+  *An area fill takes no line away (2026-12-24, the author's choice, "the fusing on the circle callout I made in
+  overview makes the left of the circle disappear and I would like it to stay"):* his circle callout (two circles,
+  two lines, the wedge between them filled) lost the big circle's arc facing the small one, solid lines, no dashes:
+  the same fill rule. So a fill no longer counts as inside, in any look (`fuse._fused` leaves area fills out of
+  `each`, and `outline` out of what it unites): every line round it is drawn, the fill under them where it was, in
+  its own colour; the special case above is gone (`fuselines` as before it). A line beside a fill that should go is
+  left out on purpose, by Sides, Open between the lines or Choose on the page, as for any member, ovals included;
+  the fill fills the same wedge, as it takes its shape from its lines drawn or not. The figure-2 zoom callout's big
+  box gets its left side back; Open between the lines on it gives the old look. Fused groups with no area fill draw
+  byte for byte as before this change (844 groups: the test corpus, flare and dash cases, and random mixes).
+  *Lines inside an empty shape are drawn (2026-12-24, "I am having trouble fusing the dashed lines in the inner box
+  in figure 3"):* his hand-built callout opens a dashed box's left end into a bracket inside it: two dashed
+  connectors from the box's top and bottom sides in to a solid bracket. Fused, the connectors and the bracket went,
+  kept dashes or not: `_banded` cut every band away inside the shapes, as their line covers the edge where a band
+  pokes in. Now only a filled shape or a picture hides what's inside it (`_inside_cuts`): inside an empty one only
+  what pokes in past its edge goes (a band's parts inside it whose every point is within a band's half width, the
+  outline and the round joins of its edge), and a line that runs on inside it is drawn whole, its dashes kept. Of the
+  844 groups 89 change, each by a line drawn on inside an empty shape (one golden case, `dashed_line_into_a_box`,
+  written again; the arrow on an empty box's test now draws its part inside). The rule of 2026-12-22, empty shapes
+  stay open, now holds for lines too. Open between the lines takes the part of a member's line between the joins on
+  the side the lines go to (`openings`, by mean distance to what they go to), which for his box is its left end, the
+  short way round; nested in a fused group of their own as saved, it draws as the flat group.
 - **Callouts (2026-12-22, the author's choices):** lines from a detail to a frame round the panels that show it. A
   callout is a group with a `callout` key: the key holds where it goes, its objects how it looks (model.py). After every
   change `followCallouts` (callout.js, from `canvas.followLinks`) draws the objects again from the key and from where what
@@ -1077,7 +1098,9 @@ pre-export check says so.
   alike). Moved or resized by hand it stays (`hand`), unless its panels moved with it.
   *Taking over one drawn by hand* (calloutadopt.js, only when asked): lines that reach a frame, or two objects, in pairs; ticks, a
   bracket or a photo they start from stay as they are and are followed; frames drawn twice, white shapes over a side, blank helper
-  lines and the fill between are recognised, and become settings. Where it can't tell, it takes nothing.
+  lines and the fill between are recognised, and become settings. Where it can't tell, it takes nothing. A fused group
+  with the fill between opens the frame only where it leaves part of the frame's line out (`fuse_hide`): since
+  2026-12-24 an area fill takes no line away, so without that the frame is drawn whole, and so is the callout made of it.
   *PowerPoint:* closed, it's shapes through the fuse. An opened frame with a double line or even dashes, which PowerPoint has no
   line for, goes in as what it paints (`fuse.fused` on the one path): filled shapes, not a picture.
   *Combine:* where a callout's objects are isn't a change of its own (`figurecombine._settled`), so a panel moved on each

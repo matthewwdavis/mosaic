@@ -3,6 +3,9 @@
 key, draws as it did. Write that file again only from the code before the change:
 
     MOSAIC_CODE=<a copy of that code> python tests/fuse_dashes_golden.py
+
+One case changed since on purpose: dashed_line_into_a_box (2026-12-24, a line drawn on inside an empty shape, as
+unfused), its entry written by the code with that change, the others as they were.
 """
 from __future__ import annotations
 

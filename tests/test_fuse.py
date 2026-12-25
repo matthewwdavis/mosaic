@@ -17,7 +17,7 @@ from shapely import make_valid, unary_union
 from shapely.geometry import LineString, Point, Polygon
 from shapely.geometry import box as shapely_box
 
-from mosaic import docfile, fuse, model
+from mosaic import docfile, fuse, fuselines, model
 from mosaic.app.api import Api
 from mosaic.connect import line_sites
 from mosaic.export.gvmlwriter import write_gvml
@@ -521,14 +521,15 @@ NO_FILL = [None, {"color": "#ffd700", "opacity": 0}]
 @pytest.mark.parametrize("fill", NO_FILL)
 @pytest.mark.parametrize("color, width", [("#000000", 4), ("#cc0000", 4), ("#cc0000", 0.25)])
 def test_a_line_stays_solid_where_nothing_is_filled(fill, color, width):
-    # An arrow on an empty box: a solid line that joins the box's, in its colour, as thick as it was
+    # An arrow on an empty box: a solid line that joins the box's, in its colour, as thick as it was; what runs on
+    # inside the empty box is drawn, as unfused (2026-12-24: only a filled shape hides what's inside it)
     frame, arrow = box("b", 50, 45, fill=fill), line("a", (20, 60), (60, 60), stroke=stroke(width, color))
     out = line("o", (80, 60), (150, 60), arrow_end=HEAD, stroke=stroke(width, color))
     for items in ([frame, arrow, out], [arrow, out, frame], [frame, pair("p", [arrow, out])], [pair("p", [frame, arrow]), out]):
         drawn = paths(group(*items))
         assert colours(drawn) == ["#000000"] and drawn[0].stroke is None
         inside = Polygon([(50, 45), (90, 45), (90, 75), (50, 75)])
-        want = unary_union([inside.exterior.buffer(0.25, join_style="mitre"), ink(paths(arrow)).difference(inside), ink(paths(out)).difference(inside)])
+        want = unary_union([inside.exterior.buffer(0.25, join_style="mitre"), ink(paths(arrow)), ink(paths(out))])
         assert ink(drawn).symmetric_difference(want).area < 0.02
     # Its corners where they meet, rounded
     soft = ink(paths(group(frame, arrow, out, fuse_round=2)))
@@ -628,26 +629,33 @@ def test_outlined_on_the_outside_only():
     assert ink([drawn[0]]).intersection(ink([drawn[1]])).area < 0.01
 
 
-def test_an_area_fill_between_them_is_inside_the_outline():
+def test_an_area_fill_between_them_takes_no_line_away():
+    """An area fill has no line of its own: fused, every line round it, and any across it, is drawn, as unfused, the fill
+    in its own colour under them (here the box's left side, across the fill, which once went)."""
     frame, up, down = callout()
     whole, page = group(frame, AREA, pair("U", up), pair("D", down)), [COVER]
     doc = page_with(whole, *page)
     drawn = [p for p in (q for r in Resolver(doc).resolve_page(doc["pages"][0]) for q in r.prims) if isinstance(p, DrawPath)][:4]
-    # Its own colour, over the box's fill, under the line; the box's edge doesn't cross it
-    assert colours(drawn) == ["#ffffff", "#88ccee", "#000000", "#cccccc"]
-    assert not ink(drawn[2:]).intersects(LineString([(55, 60), (100, 60)])) and ink([drawn[1]]).intersects(Point(50, 60))
-    assert len(fuse._rings(drawn[3].path)) == 2
+    # Its own colour, over the box's fill, under the line; the box's edge crosses it, in its outline
+    assert colours(drawn) == ["#ffffff", "#88ccee", "#000000", "#cccccc"] and ink([drawn[1]]).intersects(Point(50, 60))
+    across = LineString([(55, 60), (100, 60)])
+    assert ink([drawn[3]]).intersection(across).bounds == pytest.approx((59.625, 60, 60.375, 60), abs=0.01)
+    assert ink([drawn[2]]).intersection(across).bounds == pytest.approx((58.875, 60, 61.125, 60), abs=0.01)
     # The lines keep all their width, on the area's side too
     cut = ink([drawn[3]]).intersection(LineString([(40, 40), (40, 60)]))
     assert cut.length == pytest.approx(0.75 / math.cos(math.atan(9 / 20)), abs=0.02)
-    # Without its lines it's only an area fill; in a plain line's look, the line is over it, and only round the outside
+    # Just as the same group without it draws them
+    bare = page_with({**whole, "items": [frame, pair("U", up), pair("D", down)]}, *page)
+    lines = [p for p in (q for r in Resolver(bare).resolve_page(bare["pages"][0]) for q in r.prims) if isinstance(p, DrawPath)][1:3]
+    assert [(p.path.to_svg(3), p.fill) for p in drawn[2:4]] == [(p.path.to_svg(3), p.fill) for p in lines]
+    # Without its lines it's only an area fill; in a plain line's look, the line is over it
     alone = Resolver(doc)
     alone.use_page([whole, *page])
     apart = {**whole, "items": [frame, AREA, box("b", 100, 90)]}
     assert colours([p for p in alone.resolve(apart).prims if isinstance(p, DrawPath)]).count("#88ccee") == 1
     plain = {**whole, "items": [{**frame, "outline": None, "stroke": stroke(1)}, *(AREA, *up, *down)]}
     look = [p for p in alone.resolve(plain).prims if isinstance(p, DrawPath)]
-    assert colours(look) == ["#ffffff", "#88ccee", "line #000000"] and not ink([look[2]]).intersects(LineString([(55, 60), (100, 60)]))
+    assert colours(look) == ["#ffffff", "#88ccee", "line #000000"] and ink([look[2]]).intersects(across)
 
 
 def test_a_callout_in_every_export(cache, tmp_path):
@@ -1421,30 +1429,40 @@ def zoom_with_fill(**how):
     return group(fill, big, small, low, high, **how)
 
 
-def test_an_area_fill_in_a_fused_zoom_callout_leaves_the_dashed_box_whole():
-    """Fused with each line's dashes kept, as they were or spaced to the joins, the small dashed box is drawn all round
-    (its right side too, along the area fill), each dash in its black outline all round, as on its own; the fill is
-    under it, from that side. Without kept dashes it's drawn as it was; the big box's solid left side between the
-    connectors is left out as before (the fill counts as inside them)."""
+def on_page(it):
+    """What an item draws on a page of its own, its groups opened up (an area fill is made from the lines round it there)."""
+    def flat(prims):
+        return [q for p in prims for q in (flat(p.prims) if isinstance(p, DrawGroup) else [p])]
+    resolver = Resolver({"assets": {}})
+    resolver.use_page([it])
+    return flat(resolver.resolve(it).prims)
+
+
+def white(drawn):
+    return ink([p for p in drawn if isinstance(p, DrawPath) and ((p.fill and p.fill.color == "#ffffff") or (p.stroke and p.stroke.color == "#ffffff"))])
+
+
+def grey(drawn):
+    """What gradient fills (the area fills here) paint."""
+    return ink([p for p in drawn if isinstance(p, DrawPath) and p.fill and p.fill.gradient])
+
+
+def test_an_area_fill_in_a_fused_zoom_callout_takes_no_line_away():
+    """An area fill has no line of its own and takes none away. Fused, kept dashes or not, the small dashed box is drawn
+    all round (its right side too, along the fill), each dash in its black outline all round; the big box's left side
+    between the connectors is drawn too; the lines are those of the group without the fill, the fill under them from the
+    small box's side. Open between the lines on the big box makes the look it had when the fill took that side: open,
+    the connectors running into the box, the fill as it was."""
     x = 159.62075718613787 + 7.493364447440438    # (the small box's right side)
-    def white(drawn):
-        return ink([p for p in drawn if isinstance(p, DrawPath) and ((p.fill and p.fill.color == "#ffffff") or (p.stroke and p.stroke.color == "#ffffff"))])
-    def grey(drawn):
-        return ink([p for p in drawn if isinstance(p, DrawPath) and p.fill and p.fill.gradient])
-    def paths(it):   # (on a page: the area fill is made from the lines round it there)
-        def flat(prims):
-            return [q for p in prims for q in (flat(p.prims) if isinstance(p, DrawGroup) else [p])]
-        resolver = Resolver({"assets": {}})
-        resolver.use_page([it])
-        return flat(resolver.resolve(it).prims)
     g = zoom_with_fill()
-    alone = paths({**g, "fuse": False})
+    alone = on_page({**g, "fuse": False})
     assert grey(alone).area > 100
     side = shapely_box(x - 0.6, 28.9, x + 0.6, 34.2)   # (between where the connectors leave it)
-    near = shapely_box(158, 26, x + 0.6, 37).difference(unary_union([ink(paths(it)) for it in g["items"][3:]]).buffer(0.8))
-    before = white(paths(g))
-    for how in ({"fuse_dashes": True}, {"fuse_dashes": "joins"}):
-        drawn = paths({**g, **how})
+    left = Point(175.7115, 30.0)                       # (the big box's left side, between the connectors)
+    near = shapely_box(158, 26, x + 0.6, 37).difference(unary_union([ink(on_page(it)) for it in g["items"][3:]]).buffer(0.8))
+    bare = {**g, "items": g["items"][1:]}
+    for how in ({"fuse_dashes": True}, {"fuse_dashes": "joins"}, {}):
+        drawn = on_page({**g, **how})
         got, dark = white(drawn), black(drawn)
         on = got.intersection(side)
         assert len(getattr(on, "geoms", [on])) >= 2 and on.area > 0.4 * side.area * 0.75 / 1.2, how
@@ -1452,27 +1470,193 @@ def test_an_area_fill_in_a_fused_zoom_callout_leaves_the_dashed_box_whole():
         for dash in getattr(on, "geoms", [on]):
             assert dash.buffer(0.45).difference(dash.buffer(0.05)).difference(dark).area < 0.02, how
         # As on its own, away from the connectors
-        if how["fuse_dashes"] is True:
+        if how.get("fuse_dashes") is True:
             assert same_ink(white(alone).intersection(near), got.intersection(near)), how
             assert same_ink(dark.intersection(near), black(alone).intersection(near).union(dark.intersection(near))), how
-        # The fill: drawn first, under the lines, from the box's right side
+        # The fill: drawn first, under the lines, from the box's right side; the lines as without it
         assert isinstance(drawn[0], DrawPath) and drawn[0].fill and drawn[0].fill.gradient, how
         assert grey(drawn).distance(Point(x + 0.05, 31.5)) < 1e-3 and not grey(drawn).contains(Point(x - 0.2, 31.5)), how
-        # The big box's left side between the connectors: left out, as it was
-        assert got.distance(Point(175.7115, 30.0)) > 0.4, how
+        assert [p.path.to_svg(3) for p in drawn[1:]] == [p.path.to_svg(3) for p in on_page({**bare, **how})], how
+        # The big box's left side between the connectors is drawn
+        assert got.contains(left) and dark.contains(Point(left.x - 0.6, left.y)) and dark.contains(Point(left.x + 0.6, left.y)), how
+        # Open between the lines on the big box: open there, as when the fill took it; the rest, and the fill, as they were
+        opened = {**g, **how, "fuse_hide": fuselines.edit({**g, **how}, {"open": ["zwB", True]})}
+        assert opened["fuse_hide"] == [["zwB", "zwC2", "zwC1"]], how
+        shut = on_page(opened)
+        lit, rim = white(shut), black(shut)
+        assert lit.distance(left) > 0.4 and rim.distance(left) > 0.4 and lit.contains(Point(222.7, 2.66)) and lit.contains(Point(222.7, 57.38)), how
+        assert lit.intersection(side).area == pytest.approx(on.area, abs=1e-6), how
+        assert grey(shut).symmetric_difference(grey(drawn)).area < 1e-6, how
+        # (the connectors run on into the box's rounded corners: no gap between them)
+        for end in ((176.00844801236852, 5.232014809959548), (176.00905739894165, 54.7996527946858)) if how else ():
+            assert lit.buffer(0.01).contains(Point(end).buffer(0.3)), (how, end)
     # All of the lines dashed alike, as they were: still all round
     dashed = copy.deepcopy(g)
     for it in dashed["items"][1:]:
         it["stroke"] = {**it["stroke"], "dash": "dash", "dash_spacing": 0.7}
-    on = white(paths({**dashed, "fuse_dashes": True})).intersection(side)
+    on = white(on_page({**dashed, "fuse_dashes": True})).intersection(side)
     assert len(getattr(on, "geoms", [on])) >= 2, "dashed alike"
     # A shape over a corner of it: what's inside that is left out, as ever, the rest still whole
     over = copy.deepcopy(g)
     over["items"].append(box("zwO", 157.5, 26.0, 4.0, 5.0, fill=None, stroke=stroke(0.75, "#ffffff"), outline={"color": "#000000", "width": 0.5}))
-    got = white(paths({**over, "fuse_dashes": True}))
+    got = white(on_page({**over, "fuse_dashes": True}))
     assert got.intersection(shapely_box(158.0, 26.5, 161.0, 30.5)).area < 1e-3 and got.intersection(side).area > 0.4 * side.area * 0.75 / 1.2
-    # Not kept: as before (the fill's part of the inside, the box's right side with it)
-    assert before.intersection(side).area < 1e-3
+
+
+def circle_with_fill(**how):
+    """A hand-built circle zoom callout with an area fill, as a group of it was saved: the fill first (between the small
+    circle, the big circle and two lines; a grey gradient), the small circle (turned), the big circle, a line from the
+    small circle's p6 site and one from its p2 site, each ending on the big circle (not linked); black 0.75 pt lines, round
+    caps and joins, no outline."""
+    black_ = {"color": "#000000", "width": 0.75, "dash": "solid", "cap": "round", "join": "round", "opacity": 1}
+    grey_ = {"color": "#d1d1d1", "opacity": 1, "gradient": {"type": "linear", "angle": 0, "scaled": False,
+                                                             "stops": [{"pos": 0.2, "color": "#d1d1d1", "opacity": 0.75},
+                                                                       {"pos": 1, "color": "#ffffff", "opacity": 1}]}}
+    def oval(id_, frame, rot=0.0):
+        return {"id": id_, "type": "shape", "geom": "ellipse", "frame": frame, "rot": rot, "flip_h": False, "flip_v": False,
+                "stroke": dict(black_), "fill": None, "arrow_start": None, "arrow_end": None}
+    fill = {"id": "cwF", "type": "shape", "geom": "region", "region": {"items": ["cwS", "cwB", "cwL1", "cwL2"], "seed": [0.307595381, 0.261219348]},
+            "frame": [54.5059, 171.3962, 25.9171, 28.4497], "rot": 0, "stroke": None, "fill": grey_}
+    small = oval("cwS", [52.81764318082796, 170.76302749713514, 7.567191860869684, 7.567191860869697], 33.62712752892514)
+    big = oval("cwB", [61.323213228742716, 182.88267669265815, 26.467034159328712, 26.46703415932875])
+    one = line("cwL1", (58.69654098454147, 171.39617770916155), (80.42297441177865, 184.24037342756995), stroke=dict(black_),
+               start_link={"item": "cwS", "site": "p6"})
+    two = line("cwL2", (54.50593723798411, 177.6970691459784), (61.84698670294978, 199.8458623209381), stroke=dict(black_),
+               start_link={"item": "cwS", "site": "p2"})
+    return group(fill, small, big, one, two, **how)
+
+
+def test_a_circle_callouts_area_fill_leaves_the_big_circle_whole():
+    """Fused, the circle callout's big circle keeps its arc facing the fill (between where the two lines meet it), as
+    unfused: the lines are those of the group without the fill, sharp or with round joins, the fill under them. Open
+    between the lines on the big circle leaves out just that arc, Sides and the pieces on the page are its own, and
+    the fill fills the same wedge whatever is left out."""
+    g = circle_with_fill()
+    middle, r = (61.323213228742716 + 13.233517, 182.88267669265815 + 13.233517), 13.233517
+    toward = (56.601238 - middle[0], 174.546623 - middle[1])   # (the small circle's middle)
+    n = math.hypot(*toward)
+    facing = Point(middle[0] + r * toward[0] / n, middle[1] + r * toward[1] / n)
+    far = Point(middle[0] - r * toward[0] / n, middle[1] - r * toward[1] / n)
+    alone = on_page({**g, "fuse": False})
+    bare = {**g, "items": g["items"][1:]}
+    for how in ({}, {"fuse_round": 1}):
+        drawn = on_page({**g, **how})
+        assert isinstance(drawn[0], DrawPath) and drawn[0].fill and drawn[0].fill.gradient
+        assert grey(drawn).symmetric_difference(grey(alone)).area < 1e-6
+        assert [p.path.to_svg(3) for p in drawn[1:]] == [p.path.to_svg(3) for p in on_page({**bare, **how})], how
+        assert black(drawn).buffer(0.01).contains(facing.buffer(0.3)) and black(drawn).buffer(0.01).contains(far.buffer(0.3)), how
+    # Sharp, where each line meets the big circle the join is clean: nothing beyond what they paint unfused
+    drawn = black(on_page(g))
+    assert drawn.difference(black(alone).buffer(0.02)).area < 1e-3
+    # Open between the lines: the arc facing the small circle, from the one line's end to the other's
+    assert fuselines.openings(g) == [["cwS", "cwL1", "cwL2"], ["cwB", "cwL2", "cwL1"]]
+    m = {x["id"]: x for x in fuselines.choices(g)["members"]}
+    assert m["cwB"]["open"] == "off" and [x["side"] for x in m["cwB"]["sides"]] == ["Top", "Right", "Bottom", "Left"]
+    hide = fuselines.edit(g, {"open": ["cwB", True]})
+    assert hide == [["cwB", "cwL2", "cwL1"]]
+    shut = on_page({**g, "fuse_hide": hide})
+    ink_ = black(shut)
+    assert ink_.distance(facing) > 0.4 and ink_.buffer(0.01).contains(far.buffer(0.3))
+    assert grey(shut).symmetric_difference(grey(alone)).area < 1e-6
+    # (the lines run on to the circle: no gap where they end)
+    for end in ((80.42297441177865, 184.24037342756995), (61.84698670294978, 199.8458623209381)):
+        assert ink_.buffer(0.01).contains(Point(end).buffer(0.3)), end
+    assert {x["id"]: x["open"] for x in fuselines.choices({**g, "fuse_hide": hide})["members"]}["cwB"] == "on"
+    # Its Left side, and a piece chosen on the page: left out, and the fill as it was
+    left = next(x["own"] for x in m["cwB"]["sides"] if x["side"] == "Left")
+    hide = fuselines.edit(g, {"side": ["cwB", left, True]})
+    shut = on_page({**g, "fuse_hide": hide})
+    low_left = Point(middle[0] - r * math.cos(math.radians(30)), middle[1] + r * math.sin(math.radians(30)))   # (clear of the line)
+    assert black(shut).distance(low_left) > 0.4 and grey(shut).symmetric_difference(grey(alone)).area < 1e-6
+    piece = next(p for p in fuselines.choices(g)["pieces"] if p["id"] == "cwB" and p["from"] == "cwL2")
+    assert piece["name"] == "Part of the left side of Oval 2" and piece["to"] == 1
+    hide = fuselines.edit(g, {"piece": ["cwB", piece["from"], piece["to"]]})
+    shut = black(on_page({**g, "fuse_hide": hide}))
+    mid = piece["pts"][len(piece["pts"]) // 2]
+    assert shut.distance(Point(mid)) > 0.4 and shut.buffer(0.01).contains(far.buffer(0.3))
+
+
+def inner_box(nested=False, **how):
+    """A hand-built callout opening a box's left end into a bracket, as a group of it was saved: an empty rounded box
+    (white dashed line, black outline), a dashed connector from its top side and one from its bottom side (17% along,
+    linked there) in to a solid right bracket that stands inside the box's left end. nested: the connectors and the
+    bracket in a fused group of their own, as they were saved."""
+    white = {"color": "#ffffff", "width": 0.75, "dash": "dash", "cap": "round", "join": "miter", "opacity": 1}
+    edge = {"color": "#000000", "width": 0.5, "opacity": 1}
+    frame = box("ibx", 319.4696850393701, 294.75, 187.0972440944882, 110.82700787401575, geom="roundRect", adj={"adj": 0.05239},
+                fill=None, stroke=dict(white), outline=dict(edge))
+    top = line("ic1", (351.2553670841988, 294.75), (329.67952755905515, 319.616062992126), stroke=dict(white), outline=dict(edge),
+               start_link={"item": "ibx", "site": "d5s", "at": [0.169889, 0]})
+    low = line("ic2", (351.25536709634025, 405.57700787401575), (329.42952755905515, 379.5111023622048), stroke=dict(white),
+               outline=dict(edge), start_link={"item": "ibx", "site": "d84e", "at": [0.169889, 1]})
+    bracket = box("ibk", 327.0195275590552, 319.616062992126, 2.16, 59.64503937007874, geom="rightBracket", fill=None,
+                  stroke={**white, "dash": "solid"}, outline=dict(edge))
+    if nested:
+        return group(frame, {**group(top, low, bracket), "id": "ign", "fuse_dashes": True}, **how)
+    return group(frame, top, low, bracket, **how)
+
+
+def test_lines_inside_an_empty_box_are_drawn_and_it_opens_into_them():
+    """Only a filled shape hides what's inside it: the connectors and the bracket inside the empty box's left end are
+    drawn whole, fused or not, with each line's dashes kept or not (the connectors dashed, the bracket solid). Open
+    between the lines on the box leaves out its left end the short way round, between the two joins, and the box's
+    dashes stop there with the connectors running on from them, one band; nested, it's the same."""
+    def along(it, f):
+        (x0, y0), (x1, y1) = it["points"]
+        return Point(x0 + (x1 - x0) * f, y0 + (y1 - y0) * f)
+    g = inner_box()
+    top, low = g["items"][1], g["items"][2]
+    spine = LineString([(329.18, 321.5), (329.18, 377.5)])   # (the bracket's straight part)
+    for how in ({}, {"fuse_dashes": True}, {"fuse_dashes": "joins"}):
+        drawn = paths({**g, **how})
+        lit = white(drawn)
+        for it in (top, low):
+            pieces = lit.intersection(LineString(it["points"]).buffer(0.2))
+            assert len(getattr(pieces, "geoms", [pieces])) >= 4, (how, it["id"])   # (dashed)
+        assert lit.buffer(0.01).contains(spine), how
+        # Its left end, the short way round: about a sixth of the top, the left side and a sixth of the bottom
+        hide = fuselines.edit({**g, **how}, {"open": ["ibx", True]})
+        assert hide == [["ibx", "ic2", "ic1"]], how
+        o = fuselines.Outline(g["items"][0])
+        (a, b), = fuselines.intervals(o, hide, {it["id"]: it for it in (top, low)})
+        assert 0.25 < (b - a) / o.L < 0.33, how
+        shut = paths({**g, **how, "fuse_hide": hide})
+        ink_ = ink(shut)
+        assert ink_.distance(Point(319.47, 350.2)) > 0.4 and ink_.distance(Point(330, 294.75)) > 0.4 and ink_.distance(Point(330, 405.58)) > 0.4, how
+        assert white(shut).buffer(0.01).contains(spine), how
+        for it in (top, low):
+            pieces = white(shut).intersection(LineString(it["points"]).buffer(0.2))
+            assert len(getattr(pieces, "geoms", [pieces])) >= 4, (how, it["id"])
+        # The box's line goes on to the right of each join; where the connector leaves it, one band
+        for it, y in ((top, 294.75), (low, 405.57700787401575)):
+            assert ink_.intersection(LineString([(353, y), (380, y)])).length > 10, (how, it["id"])
+            if how:
+                join = Point(it["points"][0]).buffer(1.2)
+                assert ink_.intersection(join).geom_type == "Polygon", (how, it["id"])
+        # Nested in a fused group of their own, as saved: the same
+        assert repr(paths(inner_box(True, **how))) == repr(drawn), how
+        assert repr(paths(inner_box(True, **how, fuse_hide=hide))) == repr(shut), how
+    # Inside a filled box they go, as ever
+    full = copy.deepcopy(g)
+    full["items"][0]["fill"] = {"color": "#ffd700"}
+    assert white(paths({**full, "fuse_dashes": True})).distance(along(top, 0.5)) > 0.3
+
+
+def test_open_between_the_lines_takes_the_part_the_lines_go_to():
+    """Two lines that join one side, and two that join opposite sides, going off to a bracket: Open between the lines
+    takes the part of the box's line between them on the side they go to."""
+    dash = stroke(0.75, dash="dash")
+    def bracket(i, f):
+        return box(i, *f, geom="rightBracket", rot=90, fill=None, stroke=stroke(0.75))
+    same = group(box("b", 0, 0, 100, 60, fill=None, stroke=dash), line("l1", (30, 0), (20, -20), width=0.75),
+                 line("l2", (70, 0), (80, -20), width=0.75), bracket("k", (20, -52, 60, 2)), fuse_dashes=True)
+    across = group(box("b", 0, 0, 100, 60, fill=None, stroke=dash), line("l1", (0, 30), (-10, 100), width=0.75),
+                   line("l2", (100, 30), (110, 100), width=0.75), bracket("k", (-10, 40, 120, 2)), fuse_dashes=True)
+    for g, want in ((same, (50, 0)), (across, (50, 60))):
+        hide = fuselines.edit(g, {"open": ["b", True]})
+        o = fuselines.Outline(g["items"][0])
+        (a, b), = fuselines.intervals(o, hide, {it["id"]: it for it in g["items"] if it["type"] == "line"})
+        assert Point(o.on_page((a + b) / 2)).distance(Point(want)) < 0.5, hide
 
 
 def test_a_photo_a_dashed_bracket_and_dashed_connectors_each_keep_their_dashes():

@@ -282,7 +282,9 @@ async function rightSideChecks(app, h) {
 // The same zoom callout as a group of it was saved, with an area fill first (the wedge between the small box's right
 // side, the connectors and the big box's left side), the connectors linked to the small box's corners: fused with each
 // line's dashes kept, as they were or spaced to the joins, the canvas draws the small box's right side, each dash in
-// its black outline on both sides, over the fill (a report of that side and its corners going where the fill starts)
+// its black outline on both sides, over the fill (a report of that side and its corners going where the fill starts),
+// and the big box's left side between the connectors: an area fill takes no line away. Open between the lines on the
+// big box leaves that out, the fill as it was
 async function fillChecks(app, h) {
   const { until, settle } = h;
   const check = (ok, name, detail = "") => h.check(ok, name, String(detail).replace(/"/g, "'"));
@@ -317,13 +319,121 @@ async function fillChecks(app, h) {
       if (at(blacks, x - 0.62, y) && at(blacks, x + 0.62, y)) banded++;
     }
     const svg = (await rpc("resolve", {}, [canvas.fusedNow(g)], [], []))[0].svg;
-    seen.push({ kept, part: Math.round((100 * on) / n) / 100, banded: on ? Math.round((100 * banded) / on) / 100 : 0, fill,
+    const left = at(whites, 175.7115, 30), area = all[fill]?.getAttribute("d");
+    const base = { kept, part: Math.round((100 * on) / n) / 100, banded: on ? Math.round((100 * banded) / on) / 100 : 0, fill,
       under: fill >= 0 && fill < all.indexOf(whites[0]), filled: fill >= 0 && all[fill].isPointInFill(new DOMPoint(x + 2, 31.5)),
-      engine: all.every((p) => svg.includes(p.getAttribute("d"))) });
+      engine: all.every((p) => svg.includes(p.getAttribute("d"))), left };
+    // Open between the lines on the big box, from the panel
+    const opener = openerOf("zfB");
+    await until(() => opener());
+    opener()?.click();
+    await until(() => findDeep(store.items(), "zfG").fuse_hide);
+    await settle();
+    const now = [...drawing().querySelectorAll("path")], lit = now.filter((p) => /#ffffff/.test(paint(p)));
+    const opened = { hide: JSON.stringify(findDeep(store.items(), "zfG").fuse_hide), left: lit.some((p) => p.isPointInFill(new DOMPoint(175.7115, 30))),
+      area: now.find((p) => /url\(/.test(paint(p)))?.getAttribute("d") === area };
+    seen.push({ ...base, opened });
   }
-  check(seen.every((v) => v.part > 0.4 && v.part < 0.95 && v.banded === 1 && v.under && v.filled && v.engine),
-    "a zoom callout with an area fill between its parts, fused with each line's dashes kept as they were or spaced to the joins: the small box's right side is drawn, each dash in its black outline, over the fill",
+  check(seen.every((v) => v.part > 0.4 && v.part < 0.95 && v.banded === 1 && v.under && v.filled && v.engine && v.left),
+    "a zoom callout with an area fill between its parts, fused with each line's dashes kept as they were or spaced to the joins: the small box's right side is drawn, each dash in its black outline, and the big box's left side, over the fill",
     JSON.stringify(seen));
+  check(seen.every((v) => v.opened.hide === JSON.stringify([["zfB", "zfC2", "zfC1"]]) && !v.opened.left && v.opened.area),
+    "Open between the lines on its big box leaves out its left side between the connectors, the fill as it was", JSON.stringify(seen.map((v) => v.opened)));
+  await circleChecks(app, h);
+  await innerChecks(app, h);
+}
+
+// The fuse panel's Open between the lines tick for a member (the members come once the engine has said what can go)
+function openerOf(id) {
+  return () => {
+    inspector.render();
+    const member = document.querySelector(`#inspector .fuse-section .fuse-member[data-member="${id}"]`);
+    return [...(member?.querySelectorAll(".field") || [])].find((f) => f.textContent.includes("Open between the lines"))?.querySelector("input");
+  };
+}
+
+// A hand-built circle zoom callout with an area fill between its two circles and two lines: fused, the canvas draws the
+// big circle's arc facing the fill (a report of it going); Open between the lines on the big circle leaves out that
+// arc, and so does a click on it on the page
+async function circleChecks(app, h) {
+  const { until, settle, pointer } = h;
+  const check = (ok, name, detail = "") => h.check(ok, name, String(detail).replace(/"/g, "'"));
+  const J = JSON.stringify, black = { color: "#000000", width: 0.75, dash: "solid", cap: "round", join: "round", opacity: 1 };
+  const grey = { color: "#d1d1d1", opacity: 1, gradient: { type: "linear", angle: 0, scaled: false,
+    stops: [{ pos: 0.2, color: "#d1d1d1", opacity: 0.75 }, { pos: 1, color: "#ffffff", opacity: 1 }] } };
+  const oval = (id, frame, rot = 0) => rect(id, ...frame, { geom: "ellipse", rot, fill: null, stroke: black });
+  const paint = (p) => ((p.getAttribute("fill") || "") + " " + (p.getAttribute("style") || "")).toLowerCase();
+  store.setDoc(await rpc("new_document"));
+  canvas.fit();
+  const items = [
+    { id: "cfF", type: "shape", geom: "region", region: { items: ["cfS", "cfB", "cfL1", "cfL2"], seed: [0.307595381, 0.261219348] },
+      frame: [54.5059, 171.3962, 25.9171, 28.4497], rot: 0, stroke: null, fill: grey },
+    oval("cfS", [52.81764318082796, 170.76302749713514, 7.567191860869684, 7.567191860869697], 33.62712752892514),
+    oval("cfB", [61.323213228742716, 182.88267669265815, 26.467034159328712, 26.46703415932875]),
+    line("cfL1", [[58.69654098454147, 171.39617770916155], [80.42297441177865, 184.24037342756995]], 0.75, { stroke: black, start_link: { item: "cfS", site: "p6" } }),
+    line("cfL2", [[54.50593723798411, 177.6970691459784], [61.84698670294978, 199.8458623209381]], 0.75, { stroke: black, start_link: { item: "cfS", site: "p2" } })];
+  store.update("Circle", (doc) => doc.pages[store.pageIndex].items.push({ id: "cfG", type: "group", name: "", fuse: true, items }), { select: ["cfG"] });
+  await settle();
+  const g = () => findDeep(store.items(), "cfG"), drawing = () => canvas.els.get(fusedId(g()))?.g;
+  await until(() => drawing()?.querySelector("path"));
+  await settle();
+  // (the big circle's arc facing the small one, midway between where the lines meet it)
+  const facing = [74.55673 - 13.233517 * 0.639718, 196.116194 - 13.233517 * 0.768600];
+  const inked = () => [...drawing().querySelectorAll("path")].filter((p) => /#000000/.test(paint(p))).some((p) => p.isPointInFill(new DOMPoint(...facing)));
+  const area = () => [...drawing().querySelectorAll("path")].find((p) => /url\(/.test(paint(p)))?.getAttribute("d");
+  const was = area();
+  check(inked() && !!was, "a circle callout with an area fill, fused: the big circle's arc facing the fill is drawn, the fill under it", J(facing));
+  const opener = openerOf("cfB");
+  await until(() => opener());
+  opener()?.click();
+  await until(() => g().fuse_hide);
+  await settle();
+  check(J(g().fuse_hide) === J([["cfB", "cfL2", "cfL1"]]) && !inked() && area() === was,
+    "Open between the lines on the big circle leaves out that arc, between the two lines; the fill fills what it did", J(g().fuse_hide));
+  store.undo();
+  await settle();
+  app.fuseCut();
+  await until(() => canvas.overlay.querySelectorAll(".fuse-cut").length);
+  const piece = canvas.fuseCutParts().find((p) => p.id === "cfB" && /^Part of the left side/.test(p.name));
+  const pt = piece?.scr[Math.floor(piece.scr.length / 2)], r = canvas.stage.getBoundingClientRect();
+  if (pt) { pointer("pointerdown", [pt[0] + r.left, pt[1] + r.top]); pointer("pointerup", [pt[0] + r.left, pt[1] + r.top]); }
+  await until(() => g().fuse_hide);
+  check(piece && g().fuse_hide?.length === 1 && g().fuse_hide[0][0] === "cfB", "and a click on its arc on the page leaves that piece out", J([piece?.name, g().fuse_hide]));
+  canvas.endFuseCut();
+  await settle();
+}
+
+// A hand-built callout opening a box's left end into a bracket: an empty dashed box, two dashed connectors from its top
+// and bottom sides in to a solid bracket inside its left end. Fused, the canvas draws the connectors and the bracket (a
+// report of them going); Open between the lines on the box leaves out its left end, the connectors still drawn
+async function innerChecks(app, h) {
+  const { until, settle } = h;
+  const check = (ok, name, detail = "") => h.check(ok, name, String(detail).replace(/"/g, "'"));
+  const J = JSON.stringify, white = { color: "#ffffff", width: 0.75, dash: "dash", cap: "round", join: "miter", opacity: 1 }, edge = { color: "#000000", width: 0.5, opacity: 1 };
+  const paint = (p) => ((p.getAttribute("fill") || "") + " " + (p.getAttribute("style") || "")).toLowerCase();
+  store.setDoc(await rpc("new_document"));
+  canvas.fit();
+  const items = [
+    rect("ibB", 319.4696850393701, 294.75, 187.0972440944882, 110.82700787401575, { geom: "roundRect", adj: { adj: 0.05239 }, fill: null, stroke: white, outline: edge }),
+    line("ibC1", [[351.2553670841988, 294.75], [329.67952755905515, 319.616062992126]], 0.75, { stroke: white, outline: edge, start_link: { item: "ibB", site: "d5s", at: [0.169889, 0] } }),
+    line("ibC2", [[351.25536709634025, 405.57700787401575], [329.42952755905515, 379.5111023622048]], 0.75, { stroke: white, outline: edge, start_link: { item: "ibB", site: "d84e", at: [0.169889, 1] } }),
+    rect("ibK", 327.0195275590552, 319.616062992126, 2.16, 59.64503937007874, { geom: "rightBracket", fill: null, stroke: { ...white, dash: "solid" }, outline: edge })];
+  store.update("Inner", (doc) => doc.pages[store.pageIndex].items.push({ id: "ibG", type: "group", name: "", fuse: true, fuse_dashes: true, items }), { select: ["ibG"] });
+  await settle();
+  const g = () => findDeep(store.items(), "ibG"), drawing = () => canvas.els.get(fusedId(g()))?.g;
+  await until(() => drawing()?.querySelector("path"));
+  await settle();
+  const lit = (x, y) => [...drawing().querySelectorAll("path")].filter((p) => /#ffffff/.test(paint(p))).some((p) => p.isPointInFill(new DOMPoint(x, y)));
+  const spine = () => [330, 340, 350, 360, 370].every((y) => lit(329.18, y));
+  const dashes = () => { let on = 0; for (let f = 0.05; f < 0.95; f += 0.02) if (lit(351.2554 - 21.5758 * f, 294.75 + 24.8661 * f)) on++; return on; };
+  check(spine() && dashes() > 8 && dashes() < 44, "an empty box fused with dashed connectors and a bracket inside it: the connectors (dashed) and the bracket are drawn", J([spine(), dashes()]));
+  const opener = openerOf("ibB");
+  await until(() => opener());
+  opener()?.click();
+  await until(() => g().fuse_hide);
+  await settle();
+  check(J(g().fuse_hide) === J([["ibB", "ibC2", "ibC1"]]) && !lit(319.47, 350.2) && spine() && dashes() > 8,
+    "Open between the lines on the box leaves out its left end; the connectors and the bracket stay", J([g().fuse_hide, lit(319.47, 350.2), spine(), dashes()]));
 }
 
 // A hand-built flare callout: a fused group of a fused group of four lines (two ticks, two lines flaring out to the box's
@@ -753,7 +863,8 @@ async function calloutChecks(app, h) {
   check(colours(g()) === "#ffffff,#88ccee,#000000,#cccccc", "the box keeps its own fill, the area its colour, and the lines are one line with it, outlined",
     colours(g()));
   const core = [...one(g()).querySelectorAll("path")].at(-1);
-  check((core.getAttribute("d").match(/M/g) || []).length === 2, "the box opens into the area: one line goes round them both", core.getAttribute("d").slice(0, 200));
+  check(core.isPointInFill(new DOMPoint(150, 140)) && core.isPointInFill(new DOMPoint(115, 129.5)),
+    "an area fill takes no line away: the box's left side is drawn across it, with the lines round it", core.getAttribute("d").slice(0, 200));
   check(["coBox", "coU1", "coD2", "coArea"].every((id) => ![...canvas.els.get(id).g.children].some((c) => getComputedStyle(c).display !== "none")),
     "their own drawings are hidden");
   box();   // (the panel as it is now: a hidden window's waits to be drawn again)

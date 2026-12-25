@@ -283,12 +283,19 @@ if (mode === "drawn") {
       made: made.map((g) => ({ from: g.callout.from, to: g.callout.to, lines: g.callout.lines, parts: g.items.flatMap((it) => [it.part, ...(it.items || []).map((k) => k.part)]) })) });
   };
   const edge = { outline: { color: "#8899aa", width: 0.75, opacity: 1, type: "both_filled" } }, cased = { outline: { color: "#8899aa", width: 0.75, opacity: 1 } };
-  // From a point, bent, open into a fused frame whose near side a white shape hides
+  // From a point, bent, open into a fused frame whose near side a white shape hides (opened between the lines: an area
+  // fill takes no line away)
   take("a bent flare into a frame opened with a white shape", [panel("photo", 10, 60, 90, 90),
     group("g", [shape("frame", "roundRect", [130, 10, 200, 180], { adj: { adj: 0.02 }, stroke: stroke(), fill: plain("#ffffff"), ...edge }),
       shape("fill", "region", [101, 11, 30, 178], { fill: fade(0, [0, "#cccccc"], [1, "#ffffff"]), region: { items: ["cover", "a2", "b2", "a1", "b1"], seed: [0.6, 0.5] } }),
-      group("inner", [line("a1", [[126, 112], [130, 188]], cased), line("a2", [[100, 105], [126, 112]], cased), line("b2", [[130, 12], [126, 98]], cased), line("b1", [[100, 105], [126, 98]], cased)], { fuse: true })], { fuse: true }),
+      group("inner", [line("a1", [[126, 112], [130, 188]], cased), line("a2", [[100, 105], [126, 112]], cased), line("b2", [[130, 12], [126, 98]], cased), line("b1", [[100, 105], [126, 98]], cased)], { fuse: true })], { fuse: true, fuse_hide: [["frame", "a1", "b2"]] }),
     shape("cover", "rect", [131.6, 12, 8, 176], { fill: plain("#ffffff") }), panel("p1", 145, 20, 170, 70), panel("p2", 145, 100, 170, 80)], ["g", "cover"]);
+  // The same with nothing of the frame left out: it's drawn whole, the fill under it, and so is the callout made of it
+  take("a bent flare to a fused frame with a fill between, not opened", [panel("photo", 10, 60, 90, 90),
+    group("g", [shape("frame", "roundRect", [130, 10, 200, 180], { adj: { adj: 0.02 }, stroke: stroke(), fill: plain("#ffffff"), ...edge }),
+      shape("fill", "region", [101, 11, 30, 178], { fill: fade(0, [0, "#cccccc"], [1, "#ffffff"]), region: { items: ["frame", "a2", "b2", "a1", "b1"], seed: [0.6, 0.5] } }),
+      group("inner", [line("a1", [[126, 112], [130, 188]], cased), line("a2", [[100, 105], [126, 112]], cased), line("b2", [[130, 12], [126, 98]], cased), line("b1", [[100, 105], [126, 98]], cased)], { fuse: true })], { fuse: true }),
+    panel("p1", 145, 20, 170, 70), panel("p2", 145, 100, 170, 80)], ["g"]);
   // From two ticks, to a frame drawn twice, with a grey fade under
   take("a flare from two ticks to a frame drawn twice", [shape("grey", "custom", [40, 60, 270, 20], { fill: fade(90, [0, "#ffffff"], [0.9, "#cccccc"]),
     path: { subpaths: [{ w: 270, h: 20, cmds: [["M", 95, 0], ["L", 155, 0], ["L", 155, 8], ["L", 268, 20], ["L", 2, 20], ["L", 95, 8], ["Z"]], fill: true, stroke: false }] } }),

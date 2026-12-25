@@ -415,6 +415,9 @@ def test_make_callout_takes_over_callouts_drawn_by_hand(tmp_path):
     [m] = c["made"]
     assert m["from"]["on"] == [] and m["from"]["seen"]["k"] == "point" and m["to"]["on"] == ["p1", "p2"] and m["to"]["open"] and m["lines"]["shape"] == "bent"
     assert m["parts"] == ["fill", "area", "join", "open"] and {"cover", "fill", "frame", "a1", "a2", "b1", "b2"} == set(c["gone"])
+    # (an area fill takes no line away: with nothing of the frame left out, it's drawn whole, and so is the callout's)
+    [m] = by["a bent flare to a fused frame with a fill between, not opened"]["made"]
+    assert not m["to"].get("open") and "frame" in m["parts"] and "open" not in m["parts"]
     [m] = by["a flare from two ticks to a frame drawn twice"]["made"]
     assert m["from"]["on"] == ["t1", "t2"] and m["to"]["on"] == ["p1"] and m["to"]["margin"] == [10, 10, 10, 10]
     [m] = by["a flare from a bracket into a dashed frame with its end hidden"]["made"]

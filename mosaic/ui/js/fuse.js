@@ -120,8 +120,8 @@ export function fusedAreas(g, parts = fusedIn(g)) {
   return flat(inside(g)).filter((it) => it.geom === "region" && !it.hidden && filled(it) && (it.region?.items || []).some((id) => ids.has(id)));
 }
 // The area fills that go with objects being fused, of the same group or page (`items`): with a fill,
-// and every line round them among those (`find`: an object by id). Left out, a shape's edge that such
-// a fill covered would show again across it
+// and every line round them among those (`find`: an object by id). They go into the group with them, to
+// stay under their lines; a fill takes no line away (a line beside it is left out on purpose: fuse_hide)
 export function areasWith(items, sel, find) {
   const parts = fuseMembers(sel), ids = new Set(parts.map((p) => p.id));
   if (parts.every(isLine)) return [];

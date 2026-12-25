@@ -608,21 +608,17 @@ def kept(each: list, bands: list, edge: dict | None, look: dict, outline: Path, 
     if not owners:
         return None
     base = _dash_key(line)
-    width = float(line.get("width", 1.0))
-    alone = _beside_fills(each, owners, width) if dashes else set()
-    # (as they were, where they're all dashed alike, is as without it, but next to an area fill; spaced to the
-    # joins never is)
-    active = bool(dashes) and (dashes == "joins" or len({w.key for w in owners if w.item.get("stroke")} | {base}) > 1
-                               or bool(alone))
+    # (as they were, where they're all dashed alike, is as without it; spaced to the joins never is)
+    active = bool(dashes) and (dashes == "joins" or len({w.key for w in owners if w.item.get("stroke")} | {base}) > 1)
     if not active and not any(w.hidden for w in owners):
         return None
     if active:
         for w in owners:
             if w.item.get("stroke"):
                 w.dashes = _member_dashes(w.item, w.o, every, dashes)
-    alone = {i for i in alone if owners[i].dashes is not None}
     line_stroke = make_stroke(line)
     page = back.inverse()
+    width = float(line.get("width", 1.0))
     if active:   # (the members with a line of their own have its dashes; the rest the line's)
         for i, w in enumerate(owners):
             w.src = i if w.item.get("stroke") else -1
@@ -643,10 +639,6 @@ def kept(each: list, bands: list, edge: dict | None, look: dict, outline: Path, 
             out = []
             for r, src in runs:
                 differs = differs or r.hidden or src >= 0
-                if src in alone:   # (drawn whole along its own outline, below)
-                    r.hidden, r.on = True, []
-                    out.append(r)
-                    continue
                 if src >= 0:
                     if owners[src].dashes is not None:
                         meas = meas or _Measure(sub)
@@ -656,70 +648,9 @@ def kept(each: list, bands: list, edge: dict | None, look: dict, outline: Path, 
                     r.solid, r.on = False, _clipped(own, sub.length, r.a, r.b, closed)
                 out.append(r)
             subs.append((sub, out))
-    for i in sorted(alone):
-        subs += _whole(owners[i], back, _inside_others(each, owners, i))
     if not differs:
         return None
     return Kept(subs, _bridges(owners, bands, hide or [], lines, back))
-
-
-def _beside_fills(each: list, owners: list, width: float) -> set:
-    """The members with dashes of their own next to an area fill among them. The fill counts as inside the outline
-    round them all, so their edges along it are inside too and would go, cut off where it starts; but an area fill
-    is made from the lines round it and has no line of its own to cover their edge with. So each of these is drawn
-    whole along its own outline, with its own dashes, over the fill as it is when they're not fused."""
-    from .fuse import _polygon
-    fills = [_polygon(a) for it, areas in each if it.get("area") for a in areas]
-    if not fills:
-        return set()
-    fill = shapely.unary_union(fills)
-    return {i for i, w in enumerate(owners) if w.key != ("solid",) and w.item.get("stroke") and w.top.line.distance(fill) <= width}
-
-
-def _inside_others(each: list, owners: list, i: int):
-    """What the other shapes among them cover, but their edges: a member's line inside any of them goes, as ever."""
-    from .fuse import _polygon
-    other = {id(w.item) for j, w in enumerate(owners) if j != i}
-    polys = [_polygon(a) for it, areas in each if id(it) in other for a in areas]
-    return shapely.unary_union(polys).buffer(-ON_EDGE) if polys else None
-
-
-def _whole(w: _Owner, back: Matrix, others=None) -> list:
-    """A member's own outline as curves of the line round them ([(sub, [Run])], where the outline is): its own
-    dashes all round, but what's left out of it and what's inside the other shapes (others)."""
-    path = Path()
-    w.o.sub.emit(0.0, w.o.L, path)
-    cap = (w.item.get("stroke") or {}).get("cap", "flat")
-    out = []
-    for pieces, closed in _subpaths(path.transformed(back @ w.o.m)):
-        sub = _Sub(pieces, closed)
-        if sub.length <= 1e-6:
-            continue
-        meas, L = _Measure(sub), sub.length
-        under = []
-        if others is not None and not others.is_empty:
-            cut = meas.line.intersection(others)
-            for piece in getattr(cut, "geoms", [cut]):
-                if piece.geom_type != "LineString" or piece.length <= SAME:
-                    continue
-                if piece.is_closed:   # (all of it)
-                    under.append((0.0, L))
-                    continue
-                # (from where it starts on, past the curve's start if it runs on round it: a closed curve's pieces can)
-                a, b = (float(u) for u in meas.at([piece.coords[0], piece.coords[-1]]))
-                if abs((b - a) % L - piece.length) > abs((a - b) % L - piece.length):
-                    a, b = b, a
-                under.append((a, a + (b - a) % L))
-        cuts = sorted({0.0, L, *(v % L for a, b in [*w.hidden, *under] for v in (a, b) if 0 < v % L < L)})
-        runs = []
-        for a, b in zip(cuts, cuts[1:]):
-            if b - a <= SAME:
-                continue
-            mid = (a + b) / 2
-            hid = (_inside(mid, w.hidden, w.o.L) if w.hidden else False) or any(x <= m <= y for x, y in under for m in (mid, mid + L))
-            runs.append(Run(a, b, hidden=hid, solid=False, on=[] if hid else _mapped(w.dashes, back, meas, a, b), cap=cap))
-        out.append((sub, runs))
-    return out
 
 
 def _runs(sub: _Sub, owners: list, active: bool, page: Matrix, width: float) -> list[tuple[Run, int]]:
