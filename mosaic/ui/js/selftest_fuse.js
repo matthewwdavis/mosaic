@@ -229,8 +229,156 @@ async function dashChecks(app, h) {
   store.undo();
   await settle();
   check(it(g.id).fuse_dashes === true, "undone, it keeps them again");
+  // How they're laid out: as they were, or spaced to where the lines join
+  inspector.render();
+  const layout = () => [...document.querySelectorAll("#inspector .fuse-section .field")].find((f) => f.querySelector("label")?.textContent === "Dashes")?.querySelector("select");
+  check(layout()?.value === "true" && [...layout().options].map((o) => o.textContent).join() === "As they were,Spaced to the joins", "Dashes: As they were, to start", J([layout()?.value]));
+  layout().value = "joins";
+  layout().dispatchEvent(new Event("change"));
+  await until(() => it(g.id).fuse_dashes === "joins");
+  await settle();
+  const spaced = await res();
+  check(it(g.id).fuse_dashes === "joins" && spaced !== kept && [...drawing().querySelectorAll("path")].every((p) => spaced.includes(p.getAttribute("d"))),
+    "Spaced to the joins lays the small box's dashes out again, as the engine draws them", it(g.id).fuse_dashes);
+  store.undo();
+  await settle();
+  check(it(g.id).fuse_dashes === true, "undone, they're as they were");
+  await leaveOutChecks(app, h, g, res);
+  await rightSideChecks(app, h);
   store.select([]);
   function it(id) { return findDeep(store.items(), id); }
+}
+
+// A hand-built zoom callout's small dashed box fused, as on the page, with one of its connectors and with both: the
+// canvas draws all its right side's dashes, between where the connectors leave it (a report of that side going)
+async function rightSideChecks(app, h) {
+  const { until, settle } = h;
+  const check = (ok, name, detail = "") => h.check(ok, name, String(detail).replace(/"/g, "'"));
+  const white = { color: "#ffffff", width: 0.75, dash: "solid", cap: "round", join: "miter", opacity: 1 }, edge = { color: "#000000", width: 0.5 };
+  const seen = [];
+  for (const ids of [["zsS", "zsA"], ["zsS", "zsA", "zsB"]]) {
+    store.setDoc(await rpc("new_document"));
+    canvas.fit();
+    store.update("Objects", (doc) => doc.pages[store.pageIndex].items.push(
+      rect("zsS", 159.62, 27.99, 7.49, 7.18, { geom: "roundRect", fill: null, stroke: { ...white, dash: "dash", dash_spacing: 0.7 }, outline: edge }),
+      rect("zsF", 175.71, 2.66, 93.98, 54.71, { geom: "roundRect", fill: null, stroke: white, outline: edge }),
+      line("zsA", [[167.11, 27.99], [176.01, 5.23]], 0.75, { stroke: white, outline: edge }), line("zsB", [[167.11, 35.66], [176.18, 55.22]], 0.75, { stroke: white, outline: edge })),
+    { select: ids });
+    await settle();
+    app.fuseOutlines(true);
+    const g = store.selected()[0], drawing = () => canvas.els.get(fusedId(g))?.g;
+    await until(() => drawing()?.querySelector("path"));
+    await settle();
+    const fills = [...drawing().querySelectorAll("path")].filter((p) => /fill:\s*#ffffff/i.test(p.getAttribute("style") || "") || (p.getAttribute("fill") || "").toLowerCase() === "#ffffff");
+    let on = 0, n = 0;
+    for (let y = 28.6; y <= 34.6 + 1e-9; y += 0.1, n++) if (fills.some((p) => p.isPointInFill(new DOMPoint(167.11, y)))) on++;
+    seen.push([ids.length - 1, g.fuse_dashes, Math.round((100 * on) / n) / 100]);
+  }
+  check(seen.every(([, kept, part]) => kept === true && part > 0.5 && part < 0.9), "a zoom callout's small dashed box fused with one connector or both: its right side's dashes are all drawn", JSON.stringify(seen));
+  await flareChecks(app, h);
+}
+
+// A hand-built flare callout: a fused group of a fused group of four lines (two ticks, two lines flaring out to the box's
+// top corners) and a rounded box with words. The box's top can be left out by its Top button, by Open between the lines
+// (the two flaring lines, from the nested group) and by a click on the page; its words stay as they were
+async function flareChecks(app, h) {
+  const { until, settle, pointer } = h;
+  const check = (ok, name, detail = "") => h.check(ok, name, String(detail).replace(/"/g, "'"));
+  const J = JSON.stringify, white = { color: "#ffffff", width: 0.75, dash: "solid", cap: "round", join: "miter", opacity: 1 }, edge = { color: "#000000", width: 0.5 };
+  const ln = (id, points) => line(id, points, 0.75, { stroke: white, outline: edge });
+  store.setDoc(await rpc("new_document"));
+  canvas.fit();
+  const inner = { id: "flIn", type: "group", name: "", fuse: true, items: [ln("flT1", [[265.2, 287.1], [265.2, 290.1]]), ln("flT2", [[309.2, 287.1], [309.2, 289.8]]),
+    ln("flF1", [[265.2, 290.1], [4.7, 292.7]]), ln("flF2", [[309.3, 289.8], [505.5, 292.7]])] };
+  const box = rect("flBox", 1.6, 292.6, 507.3, 114.9, { geom: "roundRect", fill: null, stroke: white, outline: edge, text: words("Words in the box") });
+  store.update("Flare", (doc) => doc.pages[store.pageIndex].items.push({ id: "flG", type: "group", name: "", fuse: true, items: [inner, box] }), { select: ["flG"] });
+  await settle();
+  const it = (id) => findDeep(store.items(), id), panel = () => { inspector.render(); return document.querySelector("#inspector .fuse-section"); };
+  const member = () => panel()?.querySelector('.fuse-member[data-member="flBox"]');
+  const opener = () => [...(member()?.querySelectorAll(".field") || [])].find((f) => f.textContent.includes("Open between the lines"))?.querySelector("input");
+  const side = (name) => [...(member()?.querySelectorAll(".fuse-sides button") || [])].find((b) => b.textContent.trim() === name);
+  const wordsNow = () => canvas.els.get("flBox")?.g.querySelector("text, foreignObject")?.outerHTML || "";
+  await until(() => member());
+  const before = wordsNow();
+  check(member() && side("Top") && opener() && !opener().checked, "a box in a fused group with a fused group of lines in it: its sides, and Open between the lines for the flare", panel()?.textContent);
+  side("Top").click();
+  await until(() => J(it("flG").fuse_hide) === J([["flBox", 1, 2]]));
+  check(J(it("flG").fuse_hide) === J([["flBox", 1, 2]]), "Top leaves out its top side", J(it("flG").fuse_hide));
+  store.undo();
+  await settle();
+  opener().click();
+  await until(() => it("flG").fuse_hide);
+  await settle();
+  check(J(it("flG").fuse_hide) === J([["flBox", "flF1", "flF2"]]) && wordsNow() === before, "Open between the lines opens it between the two flaring lines; its words stay as they were", J(it("flG").fuse_hide));
+  store.undo();
+  await settle();
+  app.fuseCut();
+  await until(() => canvas.overlay.querySelectorAll(".fuse-cut").length);
+  const top = canvas.fuseCutParts().find((p) => p.id === "flBox" && /^Top side/.test(p.name));
+  const pt = top?.scr[Math.floor(top.scr.length / 2)], r = canvas.stage.getBoundingClientRect();
+  if (pt) { pointer("pointerdown", [pt[0] + r.left, pt[1] + r.top]); pointer("pointerup", [pt[0] + r.left, pt[1] + r.top]); }
+  await until(() => it("flG").fuse_hide);
+  check(top && it("flG").fuse_hide?.length === 1 && it("flG").fuse_hide[0][0] === "flBox", "and a click on its top on the page leaves that out", J([top?.name, it("flG").fuse_hide]));
+  canvas.endFuseCut();
+  await settle();
+}
+
+// Leaving out parts of the fused line: the panel's Open between the lines and Sides drawn, Show all lines, and choosing
+// the parts on the page (fusecut.js)
+async function leaveOutChecks(app, h, g, res) {
+  const { until, settle, pointer, key } = h;
+  const check = (ok, name, detail = "") => h.check(ok, name, String(detail).replace(/"/g, "'"));
+  const J = JSON.stringify, it = (id) => findDeep(store.items(), id), panel = () => { inspector.render(); return document.querySelector("#inspector .fuse-section"); };
+  const member = (id) => panel()?.querySelector(`.fuse-member[data-member="${id}"]`);
+  const opener = (id) => [...(member(id)?.querySelectorAll(".field") || [])].find((f) => f.textContent.includes("Open between the lines"))?.querySelector("input");
+  const side = (id, name) => [...(member(id)?.querySelectorAll(".fuse-sides button") || [])].find((b) => b.textContent.trim() === name);
+  const press = (name) => [...(panel()?.querySelectorAll(".fuse-leave-buttons button") || [])].find((b) => b.textContent.trim() === name);
+  store.select([g.id]);
+  await until(() => member("fdB"));
+  check(member("fdS") && member("fdB") && opener("fdB") && !opener("fdB").checked && ["Top", "Right", "Bottom", "Left"].every((s) => side("fdB", s)?.getAttribute("aria-pressed") === "true")
+    && press("Choose on the page") && !press("Show all lines"), "Leave out lines: each box's sides, all drawn, and Open between the lines for the big box", panel()?.textContent);
+  const whole = await res();
+  opener("fdB").click();
+  await until(() => it(g.id).fuse_hide && press("Show all lines"));
+  await settle();
+  const opened = await res();
+  check(J(it(g.id).fuse_hide) === J([["fdB", "fdL2", "fdL1"]]) && opened !== whole && side("fdB", "Left")?.getAttribute("aria-pressed") === "false" && opener("fdB")?.checked && press("Show all lines"),
+    "Open between the lines leaves out the big box's line between the two lines, its left side with it", J(it(g.id).fuse_hide));
+  press("Show all lines").click();
+  await until(() => !it(g.id).fuse_hide && !press("Show all lines"));
+  await settle();
+  check(!it(g.id).fuse_hide && (await res()) === whole, "Show all lines draws it all again");
+  side("fdB", "Top").click();
+  await until(() => it(g.id).fuse_hide && side("fdB", "Top")?.getAttribute("aria-pressed") === "false");
+  await settle();
+  check(it(g.id).fuse_hide?.length === 1 && side("fdB", "Top")?.getAttribute("aria-pressed") === "false", "Sides drawn: a click on Top leaves that side out", J(it(g.id).fuse_hide));
+  store.undo();
+  await settle();
+  check(!it(g.id).fuse_hide, "one step to undo");
+  // Chosen on the page: every part shows; the one under the pointer lights up; a click leaves it out, another brings it back
+  press("Choose on the page").click();
+  await until(() => canvas.overlay.querySelectorAll(".fuse-cut").length);
+  const parts = canvas.fuseCutParts();
+  check(canvas.tool === "fusecut" && parts.length >= 12 && canvas.overlay.querySelectorAll(".fuse-cut").length === parts.length && press("Done choosing"),
+    "Choose on the page: every part of both boxes' lines shows", J([canvas.tool, parts.length, canvas.overlay.querySelectorAll(".fuse-cut").length, !!press("Done choosing"), parts.map((p) => p.name)]));
+  const top = parts.find((p) => p.id === "fdB" && /^Top side/.test(p.name)), pt = top.scr[Math.floor(top.scr.length / 2)];
+  const r = canvas.stage.getBoundingClientRect(), at = [pt[0] + r.left, pt[1] + r.top];
+  pointer("pointermove", at, { buttons: 0 });
+  await settle();
+  check(canvas.overlay.querySelectorAll(".fuse-cut.over").length === 1 && /Leave out: Top side/.test(canvas.overlay.querySelector(".fuse-cut.over title")?.textContent || ""),
+    "the one under the pointer lights up and says what a click does", canvas.overlay.querySelector(".fuse-cut.over title")?.textContent);
+  pointer("pointerdown", at);
+  pointer("pointerup", at);
+  await until(() => it(g.id).fuse_hide);
+  await until(() => canvas.overlay.querySelector(".fuse-cut.off"));
+  check(it(g.id).fuse_hide?.length === 1 && canvas.tool === "fusecut" && canvas.overlay.querySelector(".fuse-cut.off"), "a click leaves it out, faint, and more can be chosen", J(it(g.id).fuse_hide));
+  pointer("pointerdown", at);
+  pointer("pointerup", at);
+  await until(() => !it(g.id).fuse_hide);
+  check(!it(g.id).fuse_hide, "a click on it again draws it again");
+  key("Escape");
+  await settle();
+  check(canvas.tool === "select" && !canvas.fuseCutting && !canvas.overlay.querySelector(".fuse-cut") && store.selection.join() === g.id, "Escape ends it, the group still selected", canvas.tool);
 }
 
 // A picture's border fuses as a shape's line: one line round the photo and a box, over the photo, the picture drawn as

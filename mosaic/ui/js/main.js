@@ -22,6 +22,7 @@ import { tabActions } from "./tabapp.js";
 import { followTabs, isTabbed } from "./tabs.js";
 import { contextMenu } from "./contextmenu.js";
 import { ROUND_MAX, ROUND_START, areasWith, dashesDiffer, fuseMembers, fusePlace, fuseSwitch, fusedIn, roundOf } from "./fuse.js";
+import { leftOut as fuseLeftOut } from "./fusecut.js";
 import { gridFor } from "./gridlayout.js";
 import { canHold, copiesOf, editGroup, finishEdits, makeSymbol, placedItems, symbolOf } from "./symbols.js";
 import { middle, panelAt } from "./labels.js";
@@ -2389,9 +2390,45 @@ const app = {
     if (!now?.on) return;
     const ids = now.groups.map((g) => g.id);
     store.update(on ? "Keep each line’s dashes" : "One line’s dashes", (doc) => {
-      for (const id of ids) findDeep(doc.pages[store.pageIndex].items, id).fuse_dashes = !!on;
+      for (const id of ids) {
+        const g = findDeep(doc.pages[store.pageIndex].items, id);
+        g.fuse_dashes = on ? (g.fuse_dashes === "joins" ? "joins" : true) : false;
+      }
     });
-    announce(on ? "Each stretch of the outline keeps its own dashes" : "The outline has the dashes of the line round it");
+    announce(on ? "Each shape keeps its own dashes" : "The outline has the dashes of the line round it");
+  },
+  // How the dashes kept go: as each shape has them on its own, or spaced to where lines join it
+  fuseDashLayout(mode) {
+    const now = this.fuseNow();
+    if (!now?.on) return;
+    const ids = now.groups.map((g) => g.id);
+    store.update(mode === "joins" ? "Dashes spaced to the joins" : "Dashes as they were", (doc) => {
+      for (const id of ids) findDeep(doc.pages[store.pageIndex].items, id).fuse_dashes = mode === "joins" ? "joins" : true;
+    });
+    announce(mode === "joins" ? "A dash is centred where each line leaves a dashed shape" : "Each dashed shape has its dashes where they were");
+  },
+  // Leaving out parts of a fused group's line (fusecut.js): one part, a side, or the part between two lines
+  async fuseLeaveOut(id, op, label) {
+    const g = findDeep(store.page().items, id);
+    if (!g?.fuse) return;
+    const hide = await fuseLeftOut(g, op);
+    store.update(label, (doc) => {
+      const x = findDeep(doc.pages[store.pageIndex].items, id);
+      if (!x) return;
+      if (hide.length) x.fuse_hide = hide; else delete x.fuse_hide;
+    });
+  },
+  fuseAllLines(id) {
+    store.update("Show all lines", (doc) => { delete findDeep(doc.pages[store.pageIndex].items, id).fuse_hide; });
+    announce("All of its line is drawn");
+  },
+  // Choosing the parts on the page, or done with that
+  fuseCut() {
+    const g = this.fuseNow()?.groups[0];
+    if (canvas.fuseCutting) return canvas.endFuseCut();
+    if (!g?.fuse) return announce("Select a group with its outlines fused first");
+    if (!store.selection.includes(g.id)) store.select([g.id]);
+    canvas.startFuseCut(g.id);
   },
   // Make permanent: each fused group selected as ordinary objects that look the same (fuse.permanent),
   // in its place. What was attached to an object that's gone stays where it is
@@ -4060,6 +4097,8 @@ async function start() {
   canvas.onScaleBarCorner = (id) => app.addScaleBar(id);   // (Enter with the tool)
   canvas.onCallout = (ends) => app.addCallout(ends);
   canvas.onCut = (end, choice) => app.calloutCutAt(end, choice);
+  canvas.onFuseCut = (id, part) => app.fuseLeaveOut(id, { piece: [part.id, part.from, part.to] }, part.off ? "Draw a line again" : "Leave out a line").then(() => announce(`${part.name}: ${part.off ? "drawn again" : "left out"}`));
+  window.addEventListener("fuse-choices", () => { inspector.render(); canvas.drawOverlay(); });
   canvas.onEmptyTab = (id) => app.removeTab(id);
   canvas.calloutLook = (kind) => app.calloutLook(kind);
   canvas.calloutBracket = (from, to) => newBracketTo(from, to, app.calloutLook("bracket"));

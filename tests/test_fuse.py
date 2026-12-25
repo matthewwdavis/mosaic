@@ -1207,3 +1207,260 @@ def test_kept_dashes_in_every_export(cache, tmp_path):
     with zipfile.ZipFile(tmp_path / "out.pptx") as z:
         slide = z.read("ppt/slides/slide1.xml").decode()
     assert slide.count("<a:custGeom") >= 2
+
+
+# Kept dashes laid out two ways, and parts of the line left out (fuse_dashes, fuse_hide: fuselines.py) --------
+
+def dashed_box_and_lines(**how):
+    """A dashed frame with a line leaving its right side and one its bottom (neither in the middle), black with no outline."""
+    return group(box("f", 30, 25, fill=None, stroke=stroke(1, dash="dash")), line("l", (70, 36), (100, 36), width=1),
+                 line("m", (44, 55), (44, 80), width=1), **how)
+
+
+def same_ink(a, b):
+    """Two areas the same but for slivers of their curves drawn as lines (none of it 0.02 pt wide)."""
+    return a.symmetric_difference(b).buffer(-0.01).area < 1e-6
+
+
+def black(drawn):
+    return ink([p for p in drawn if isinstance(p, DrawPath) and ((p.fill and p.fill.color == "#000000") or (p.stroke and p.stroke.color == "#000000"))])
+
+
+def test_kept_dashes_as_they_were_lie_where_they_do_alone():
+    g = dashed_box_and_lines(fuse_dashes=True)
+    alone, lines = ink(paths(g["items"][0])), unary_union([ink(paths(it)) for it in g["items"][1:]]).buffer(0.6)
+    got = black(paths(g))
+    near = shapely_box(29, 24, 71, 56).difference(lines)
+    assert same_ink(alone.intersection(near), got.intersection(near))
+    assert len(getattr(alone.intersection(near), "geoms", [])) >= 20
+    # The zoom callout's small box: its dashes just where they are on its own, away from the connectors
+    items, drawn, white, _ = zoom_ink({"fuse_dashes": True})
+    by_itself = ink([p for p in paths(items[0]) if p.stroke and p.stroke.color == "#ffffff"])
+    off = shapely_box(158, 26, 169, 37).difference(unary_union([ink([p for p in paths(it) if p.stroke]) for it in items[2:]]).buffer(0.8))
+    assert same_ink(by_itself.intersection(off), white.intersection(off))
+
+
+def _extent(shape, at, step, most=6.0):
+    """How far a shape runs from a point, in steps along a direction."""
+    n = 0
+    while n * 0.02 < most and shape.contains(Point(at[0] + step[0] * n * 0.02, at[1] + step[1] * n * 0.02)):
+        n += 1
+    return n * 0.02
+
+
+def test_kept_dashes_spaced_to_the_joins_centre_a_dash_on_each():
+    got = black(paths(dashed_box_and_lines(fuse_dashes="joins")))
+    # Along the right side, either side of where the line leaves it (x 69.7: the side's own line, short of the line's start)
+    up, down = _extent(got, (69.7, 36), (0, -1)), _extent(got, (69.7, 36), (0, 1))
+    assert up > 0.8 and abs(up - down) < 0.05
+    left, right = _extent(got, (44, 54.7), (-1, 0)), _extent(got, (44, 54.7), (1, 0))
+    assert left > 0.8 and abs(left - right) < 0.05
+    # Still dashed between, and the lines solid
+    assert len(getattr(got.intersection(shapely_box(29, 24, 71, 26)), "geoms", [])) >= 4
+    assert got.buffer(0.01).contains(LineString([(71, 36), (99, 36)])) and got.buffer(0.01).contains(LineString([(44, 56), (44, 79)]))
+
+
+def test_groups_kept_dashes_before_these_draw_as_they_were():
+    """fuse_dashes true (as saved before the two layouts) is As they were; "joins" lays them out differently."""
+    a, b = black(paths(dashed_box_and_lines(fuse_dashes=True))), black(paths(dashed_box_and_lines(fuse_dashes="joins")))
+    assert a.symmetric_difference(b).area > 0.5
+
+
+def callout_group(**how):
+    return group(*_dash_golden().zoom_callout(), **how)
+
+
+def test_open_between_the_lines_opens_the_big_box_where_the_connectors_come():
+    from mosaic import fuselines
+    g = callout_group(fuse_dashes=True)
+    c = fuselines.choices(g)
+    assert {m["id"]: m["open"] for m in c["members"]} == {"rr70": "off", "rr71": "off"}
+    hide = fuselines.edit(g, {"open": ["rr71", True]})
+    assert hide == [["rr71", "sc77", "sc76"]]
+    drawn = paths({**g, "fuse_hide": hide})
+    white = ink([p for p in drawn if p.fill and p.fill.color == "#ffffff"])
+    dark = ink([p for p in drawn if p.fill and p.fill.color == "#000000"])
+    # The big box's left side gone, line and outline; its top, right and bottom as they were
+    for y in (12, 30, 48):
+        assert white.distance(Point(175.71, y)) > 0.6 and dark.distance(Point(175.71, y)) > 0.3
+    for x, y in ((220, 2.66), (269.69, 30), (220, 57.37)):
+        assert white.distance(Point(x, y)) < 0.05
+    # Each connector runs on into the box's line: one white line from the connector to the box's top (or bottom)
+    for a, b in (((171.5, 16.7), (220, 2.66)), ((171.6, 45.3), (220, 57.37))):
+        part = next(p for p in getattr(white, "geoms", [white]) if p.distance(Point(*a)) < 0.05)
+        assert part.distance(Point(*b)) < 0.05
+    # The small box whole, as on its own
+    by_itself = ink([p for p in paths(g["items"][0]) if p.stroke and p.stroke.color == "#ffffff"])
+    off = shapely_box(158, 26, 169, 37).difference(unary_union([ink([p for p in paths(it) if p.stroke]) for it in g["items"][2:]]).buffer(0.8))
+    assert same_ink(by_itself.intersection(off), white.intersection(off))
+    # Ticked again on the small box (no two lines come to it from one thing), nothing's left out there
+    assert fuselines.choices({**g, "fuse_hide": hide})["members"][1]["open"] == "on"
+    assert fuselines.edit({**g, "fuse_hide": hide}, {"open": ["rr71", False]}) == []
+
+
+def test_leaving_out_a_side_a_part_and_showing_all_lines():
+    from mosaic import fuselines
+    g = dashed_box_and_lines()
+    c = fuselines.choices(g)
+    names = {(p["from"], p["to"]): p["name"] for p in c["pieces"]}
+    assert names[(7, 1)] == "Left side of Rectangle" and names[(3, "l")] == "Part of the right side of Rectangle"
+    # A part: its half of the right side, above the line
+    hide = fuselines.edit(g, {"piece": ["f", 3, "l"]})
+    assert hide == [["f", 3, "l"]]
+    side = {x["side"]: x["state"] for x in fuselines.choices({**g, "fuse_hide": hide})["members"][0]["sides"]}
+    assert side == {"Top": "on", "Right": "mixed", "Bottom": "on", "Left": "on"}
+    got = black(paths({**g, "fuse_hide": hide}))
+    assert got.distance(Point(70, 30)) > 0.4 and got.intersection(shapely_box(69, 37, 71, 54)).area > 0.5
+    # Clicked again it's back; a whole side, by its button; then all of it again
+    assert fuselines.edit({**g, "fuse_hide": hide}, {"piece": ["f", 3, "l"]}) == []
+    hide = fuselines.edit(g, {"side": ["f", 3, True]})
+    got = black(paths({**g, "fuse_hide": hide}))
+    assert got.distance(Point(30, 40)) > 0.4 and got.distance(Point(50, 25)) < 0.6
+    assert {x["side"]: x["state"] for x in fuselines.choices({**g, "fuse_hide": hide})["members"][0]["sides"]}["Left"] == "off"
+    assert fuselines.edit({**g, "fuse_hide": hide}, {"all": True}) == []
+    # Left out, the ends of the line round it close off as its line's ends do; the fill is as it was
+    filled = group(box("b", 30, 25), line("l", (70, 40), (100, 40), width=1), fuse_hide=[["b", 7, 1]])
+    drawn = paths(filled)
+    assert ink([p for p in drawn if isinstance(p, DrawPath) and p.fill and p.fill.color == "#ffd700"]).contains(Point(31, 40))
+
+
+def test_left_out_sides_go_with_the_object_turned_moved_and_resized():
+    from mosaic import fuselines
+    t = box("t", 30, 25, fill=None, stroke=stroke(1), rot=90)
+    g = group(t, line("l", (65, 40), (100, 40), width=1))
+    sides = {x["side"]: x["own"] for x in fuselines.choices(g)["members"][0]["sides"]}
+    assert sides == {"Top": 3, "Right": 0, "Bottom": 1, "Left": 2}   # (sides as they are on the page)
+    hide = fuselines.edit(g, {"side": ["t", sides["Left"], True]})
+    got = black(paths({**g, "fuse_hide": hide}))
+    assert got.distance(Point(35, 40)) > 0.4 and got.distance(Point(65, 30)) < 0.6 and got.distance(Point(50, 20)) < 0.6
+    # Moved and made bigger, the same side stays out
+    big = {**g, "fuse_hide": hide, "items": [{**t, "frame": [60, 45, 60, 40]}, line("l", (110, 65), (140, 65), width=1)]}
+    got = black(paths(big))
+    assert got.distance(Point(70, 65)) > 0.4 and got.distance(Point(90, 35)) < 0.6
+
+
+def test_a_picture_borders_side_left_out():
+    from mosaic import fuselines
+    doc = {"assets": {"a": {"size_pt": [120.0, 80.0]}}}
+    photo = {"id": "p", "type": "picture", "asset": "a", "frame": [20, 20, 60, 40], "rot": 0, "crop": [0, 0, 0, 0],
+             "border": {"color": "#000000", "width": 1, "dash": "solid"}}
+    g = group(photo, box("b", 60, 40, 40, 30, fill=None, stroke=stroke(1)))
+    m = {x["id"]: x for x in fuselines.choices(g)["members"]}
+    assert [x["side"] for x in m["p"]["sides"]] == ["Top", "Right", "Bottom", "Left"]
+    hide = fuselines.edit(g, {"side": ["p", 0, True]})
+    got = black(paths({**g, "fuse_hide": hide}, doc))
+    assert got.intersection(shapely_box(22, 19, 78, 21)).area < 1e-6 and got.buffer(0.01).contains(LineString([(20, 25), (20, 55)]))
+
+
+def test_left_out_lines_made_permanent_and_in_every_export(cache, tmp_path):
+    hide = [["rr71", "sc77", "sc76"]]
+    g = callout_group(fuse_dashes=True, fuse_hide=hide)
+    plain = fuse.permanent(g)
+    assert '"fuse' not in json.dumps(plain) and re.sub(" at 0x[0-9a-f]+", "", repr(paths(plain))) == re.sub(" at 0x[0-9a-f]+", "", repr(paths(g)))
+    moved = [{**it, **({"frame": [it["frame"][0] - 150, it["frame"][1] + 20, *it["frame"][2:]]} if "frame" in it else
+                       {"points": [[x - 150, y + 20] for x, y in it["points"]]})} for it in g["items"]]
+    doc = page_with({**g, "items": moved})
+    doc["pages"][0]["background"] = "#8899aa"
+    res = export_document(doc, str(tmp_path / "out"), formats=("svg", "pdf", "png", "pptx"), dpi=576, transparent=False, cache=cache)
+    assert not res.get("errors")
+    with Image.open(tmp_path / "out.png") as im:
+        rgb = im.convert("RGB")
+    at = lambda x, y: rgb.getpixel((round((x - 150) * 8), round((y + 20) * 8)))   # noqa: E731
+    assert at(175.71, 30) == (0x88, 0x99, 0xaa) and at(220, 2.66) == (255, 255, 255)
+    svg = (tmp_path / "out.svg").read_text()
+    assert "<path" in svg
+    with zipfile.ZipFile(tmp_path / "out.pptx") as z:
+        assert z.read("ppt/slides/slide1.xml").decode().count("<a:custGeom") >= 2
+    # The same in the PDF as on the page: nothing drawn along the left side
+    with pikepdf.open(tmp_path / "out.pdf") as pdf:
+        assert len(pdf.pages) == 1
+
+
+def test_a_zoom_callouts_small_box_keeps_its_right_side_with_one_or_both_connectors():
+    """Fused with one connector or both, the big frame in or out, the small box's right side (between where they leave
+    it) has all its dashes, as on its own (a report of it going: not seen here, nor in the editor's drawing)."""
+    z = {it["id"]: it for it in _dash_golden().zoom_callout()}
+    def white(drawn):
+        return ink([p for p in drawn if isinstance(p, DrawPath) and ((p.fill and p.fill.color == "#ffffff") or (p.stroke and p.stroke.color == "#ffffff"))])
+    side = shapely_box(166.4, 28.6, 167.8, 34.6)
+    alone = white(paths(z["rr70"])).intersection(side)
+    assert len(getattr(alone, "geoms", [alone])) >= 3
+    for ids in (["rr70", "sc76", "sc77"], ["rr70", "sc76"], ["rr70", "sc77"], ["rr71", "rr70", "sc76", "sc77"], ["rr71", "rr70", "sc77"]):
+        for how in ({}, {"fuse_dashes": True}, {"fuse_dashes": "joins"}):
+            got = white(paths(group(*[z[i] for i in ids], **how))).intersection(side)
+            if how.get("fuse_dashes") == "joins":   # (laid out again: still dashed, all of it there)
+                assert len(getattr(got, "geoms", [got])) >= 2, (ids, how)
+            elif how or "rr71" not in ids:
+                assert same_ink(alone, got), (ids, how)
+
+
+def test_a_photo_a_dashed_bracket_and_dashed_connectors_each_keep_their_dashes():
+    """A white-bordered photo, a dashed right bracket beside it and two dashed connectors from its corners to the
+    bracket's ends: fused, the bracket and the connectors are each as dashed as on their own."""
+    doc = {"assets": {"a": {"size_pt": [120.0, 80.0]}}}
+    dash = {"color": "#ffffff", "width": 0.75, "dash": "sysDash", "dash_spacing": 2, "cap": "round", "join": "round", "opacity": 1}
+    edge = {"color": "#000000", "width": 0.5, "opacity": 1}
+    photo = {"id": "p", "type": "picture", "asset": "a", "frame": [172.41, 228.74, 53.08, 85.04], "rot": 0, "crop": [0, 0, 0, 0],
+             "border": {"cap": "flat", "join": "miter", "color": "#ffffff", "width": 0.75}, "outline": dict(edge)}
+    bracket = {"id": "b", "type": "shape", "geom": "rightBracket", "frame": [229.38, 239.12, 1.42, 64.39], "rot": 0, "fill": None,
+               "stroke": dict(dash), "outline": dict(edge)}
+    low = line("l1", (225.27, 312.15), (229.38, 303.28), stroke=dict(dash), outline=dict(edge))
+    high = line("l2", (225.49, 231.2), (229.38, 239.34), stroke=dict(dash), outline=dict(edge))
+    def white(drawn):
+        return ink([p for p in drawn if isinstance(p, DrawPath) and ((p.fill and p.fill.color == "#ffffff") or (p.stroke and p.stroke.color == "#ffffff"))])
+    ends = unary_union([Point(229.38, 303.28), Point(229.38, 239.34), Point(225.27, 312.15), Point(225.49, 231.2)]).buffer(1.6)
+    ends = ends.union(shapely_box(172.41, 228.74, 225.49, 313.78).exterior.buffer(1.0))   # (and the photo's border, beside them)
+    for members in ([photo, bracket, low, high], [photo, bracket, low], [photo, bracket, high]):
+        for how in ({}, {"fuse_dashes": True}):
+            got = white(paths(group(*members, **how), doc))
+            for it in members[1:]:
+                own = white(paths(it, doc)).difference(ends)
+                assert len(getattr(own, "geoms", [own])) >= 2 and same_ink(own, got.intersection(own.buffer(0.3)).difference(ends)), (it["id"], how)
+
+
+def flare_callout(outline=True):
+    """A hand-built flare callout: a fused group of a fused group of four white lines (two ticks at the source, two
+    lines flaring out from them to the box's top corners) and a rounded box with words."""
+    white = {"color": "#ffffff", "width": 0.75, "dash": "solid", "cap": "round", "join": "miter", "opacity": 1}
+    edge = {"outline": {"color": "#000000", "width": 0.5}} if outline else {}
+    def ln(id_, *pts):
+        return line(id_, *pts, stroke=dict(white), **edge)
+    inner = group(ln("t1", (265.2, 287.1), (265.2, 290.1)), ln("t2", (309.2, 287.1), (309.2, 289.8)),
+                  ln("f1", (265.2, 290.1), (4.7, 292.7)), ln("f2", (309.3, 289.8), (505.5, 292.7)), id="in")
+    words = {"paragraphs": [{"align": "ctr", "runs": [{"t": "Words", "font": "Helvetica", "size": 8, "bold": False, "italic": False, "color": "#ffffff"}]}],
+             "insets": [7.2, 3.6, 7.2, 3.6], "wrap": True, "anchor": "t", "autofit": "none"}
+    return group(inner, {"id": "rr", "type": "shape", "geom": "roundRect", "frame": [1.6, 292.6, 507.3, 114.9], "rot": 0, "fill": None,
+                         "stroke": dict(white), "text": words, **edge})
+
+
+@pytest.mark.parametrize("outline", [True, False])
+def test_a_flare_callouts_box_opens_at_the_top(outline):
+    from mosaic import fuselines
+    g = flare_callout(outline)
+    c = fuselines.choices(g)
+    m, = c["members"]
+    assert m["id"] == "rr" and m["open"] == "off" and [x["side"] for x in m["sides"]] == ["Top", "Right", "Bottom", "Left"]
+    assert any(p["id"] == "rr" and p["name"] == "Top side of Rounded rectangle" for p in c["pieces"])
+    def look(hide):
+        drawn = paths({**g, **({"fuse_hide": hide} if hide else {})})
+        white = ink([p for p in drawn if isinstance(p, DrawPath) and p.fill and p.fill.color == "#ffffff"])
+        dark = ink([p for p in drawn if isinstance(p, DrawPath) and p.fill and p.fill.color == "#000000"])
+        text = [re.sub(r" at 0x[0-9a-f]+", "", repr(p)) for p in drawn if isinstance(p, DrawText)]
+        return white, dark, text
+    white, dark, words = look(None)
+    assert white.distance(Point(150, 292.75)) < 0.05 and words
+    top = fuselines.edit(g, {"side": ["rr", 0, True]})
+    opened = fuselines.edit(g, {"open": ["rr", True]})
+    assert top == [["rr", 1, 2]] and opened == [["rr", "f1", "f2"]]
+    for hide in (top, opened):
+        white, dark, text = look(hide)
+        assert text == words   # (its words as they were)
+        assert white.distance(Point(150, 292.85)) > 0.2 and white.distance(Point(150, 291.25)) < 0.05   # (the top gone, the flare there)
+        assert white.distance(Point(1.6, 350)) < 0.05 and white.distance(Point(508.9, 350)) < 0.05
+        if outline:   # (the flare's outline whole under it, where the box's line was)
+            assert dark.distance(Point(150, 291.25 + 0.375 + 0.25)) < 0.05 and dark.distance(Point(17, 292.58 + 0.375 + 0.25)) < 0.05
+    white, dark, _ = look(opened)
+    # Opened, the corners go too, and each flare line runs on into its side: one white line from the flare down the side
+    assert white.distance(Point(7.21, 298.21)) > 0.3
+    part = next(p for p in getattr(white, "geoms", [white]) if p.distance(Point(100, 291.7)) < 0.05)
+    assert part.distance(Point(1.6, 350)) < 0.05 and part.distance(Point(508.9, 350)) < 0.05

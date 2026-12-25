@@ -728,6 +728,9 @@ body.eyedropping.eyedrop-busy .stage, body.eyedropping.eyedrop-busy .stage * { c
 .callout-part { border: none; border-top: 1px solid var(--line); margin: 0.55rem 0 0; padding: 0.1rem 0 0; min-width: 0; }
 .callout-part > legend { font-size: calc(0.86 * var(--fit)); font-weight: 600; color: var(--text); padding: 0 0.35rem 0 0; }
 .callout-sides .button-row { gap: 0.25rem; }
+.fuse-leave-head { margin: calc(0.6 * var(--fit)) 0 calc(0.2 * var(--fit)); font-weight: 600; }
+.fuse-member { margin: 0 0 calc(0.3 * var(--fit)); }
+.fuse-member-name { margin: calc(0.2 * var(--fit)) 0 calc(0.1 * var(--fit)); opacity: 0.75; }
 .callout-part .callout-on { margin: 0.15rem 0 0.3rem; overflow-wrap: anywhere; }
 /* Fused outlines (fuse.js): an object drawn in its group's merged outline shows only its text */
 .fused-part > :not(text) { display: none; }

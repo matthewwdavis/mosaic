@@ -987,14 +987,34 @@ them all, with no edges where they cross or touch. A box with arrows running int
   two lines cross, the front one's colour is on top; where two of the same thickness end at one point,
   they meet along the middle of the angle; and a line that ends on a thicker one stops at its edge. With
   round joins, the rounded corner has the line's colour.
-- **Keep each line's dashes:** each stretch of the outline keeps the dashes of the shape (or picture's
-  border) it runs along. A dashed box joined to a solid frame by lines, as in a hand-made zoom callout,
-  stays dashed while the frame and the lines stay solid. The dashes are laid out evenly from one end of
-  their stretch to the other, and where a line meets a dashed stretch the line runs on unbroken. An outline
-  round the line goes round each dash, as it does round the dashed shape on its own, and on round the
-  solid stretches as one. It's ticked to start when you fuse objects whose lines are dashed differently;
+- **Keep each line's dashes:** each shape (or picture's border) keeps its own dashes along its part of the
+  outline. A dashed box joined to a solid frame by lines, as in a hand-made zoom callout, stays dashed all
+  round while the frame and the lines stay solid, and the lines come out of it as a callout's do. An outline
+  round the line goes round each dash, as it does round the dashed shape on its own, and on round the solid
+  parts and the lines as one. It's ticked to start when you fuse objects whose lines are dashed differently;
   untick it and the whole outline has the dashes of the line round it, as fused groups made before it had.
-  Lines and arrows keep their own dashes either way.
+  Lines and arrows keep their own dashes either way. **Dashes**, under it, says where they go:
+  - **As they were** (to start): each dash just where it is when the shape is on its own. A line that meets
+    the shape starts at its edge, whether it lands on a dash or between two.
+  - **Spaced to the joins:** laid out again, with a dash centred where each line leaves the shape and the
+    rest even between.
+- **Leave out lines:** any part of the line round them can be left out, as for a callout's outlines. Each shape
+  (and bordered picture) in the group is listed, with:
+  - **Sides drawn:** a button for each side, as it is on the page (a turned shape's sides are the ones you
+    see). Click one to leave that side out, and again to draw it. A side partly left out shows half pressed;
+    a click draws all of it.
+  - **Open between the lines**, for a shape that two lines from the same thing come to (a zoom box's
+    connectors coming to the frame), or that only two lines come to (a flare's, from the two ends of what
+    it starts at): leaves out the part of its line between where they come, so the outline opens into the
+    lines. A line that stops short of it, as one drawn to a rounded box's corner does, is carried on to it.
+  - **Choose on the page** shows every part: each side and corner, split where lines join. Click one to
+    leave it out, or a dotted one to draw it again. Press Escape, or click away, when you're done.
+  - **Show all lines** draws it all again.
+
+  Where a part is left out, the line and its outline stop there, closed off with the line's own ends, or run
+  on into a line that joins there. A line that runs along the part left out keeps its whole outline. Fills stay as they are. What's left out stays left out as the objects move,
+  turn and change size, and it's the same in every export. A line attached to the fused outline stays where it
+  is, a part left out included.
 - **Shapes with no fill stay open.** Fuse an empty frame with a filled box and only the box is filled.
 - **A picture with a border** fuses as a shape with no fill would: its frame (or the shape it's cropped to)
   with its border as its line, and the border's outline as its outline. One line runs round the photo and

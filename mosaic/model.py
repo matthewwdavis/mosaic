@@ -64,7 +64,7 @@ Every item has an `id` and a `type`:
             whole label's font, size, bold and italic (label is then its letters); a quick-set
             p-value keeps pset {v: "0.05", sig} while it's as set, and is re-lettered as each
             page's journal writes P values (house_style.p), or as meta.p_letter (p or P) says
-- group    {items: [...], clip, rot, pivot, fuse, fuse_round, fuse_line, fuse_fill, fuse_colors, fuse_dashes}   children keep page coordinates; with clip true it's a clipping
+- group    {items: [...], clip, rot, pivot, fuse, fuse_round, fuse_line, fuse_fill, fuse_colors, fuse_dashes, fuse_hide}   children keep page coordinates; with clip true it's a clipping
             mask: its last item, a shape, clips the others and isn't drawn. rot: how far the group
             has turned as a whole since it was made (degrees clockwise), for the editor only: its
             Rotation field, and its outline, handles and size along its own sides
@@ -79,9 +79,12 @@ Every item has an `id` and a `type`:
             fuse_round: the radius (points) of the corners where they meet; absent, sharp.
             fuse_line, fuse_fill: the ids of the objects in it whose line and fill it has instead
             (ignored for one that isn't there or has none). fuse_colors true: its lines keep
-            their own colours. fuse_dashes true: each stretch of the line round them keeps the
-            dashes of the shape (or picture's border) it runs along (fuse._stretches); absent or
-            false, the line round them has one line's dashes, as before it existed. callout: {kind, from, to, lines, area, side, kept}, a callout: where it
+            their own colours. fuse_dashes true: each shape (or picture's border) keeps its own
+            dashes along its part of the line round them, where they are on its own; "joins": laid
+            out again with a dash centred where each line leaves it; absent or false, the line round
+            them has one line's dashes, as before it existed. fuse_hide: [[id, from, to], ...],
+            parts of the line round closed members left out, from one place on the member's own
+            outline clockwise to another: k + f along its stretches, or a line's id (fuselines.py). callout: {kind, from, to, lines, area, side, kept}, a callout: where it
             starts, what its frame goes round and how its lines run, which the editor draws its items
             from again when what it joins moves (ui/js/callout.js has the keys); its items are
             as they were last drawn, so nothing else needs it. tabs: {rows, on, margin, r, hand, at, seen, lent, away}: a

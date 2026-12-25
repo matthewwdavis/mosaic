@@ -2221,6 +2221,17 @@ class Api(SpellingApi, agentchat.AgentChatApi):
         resolver.use_page([*(around or []), group])
         return permanent(group, resolver.context)
 
+    def fuse_choices(self, group: dict) -> dict:
+        """What of a fused group's line can be left out, and what is (fuselines.choices): for the Fuse
+        panel and choosing on the page."""
+        from ..fuselines import choices
+        return choices(group)
+
+    def fuse_edit(self, group: dict, op: dict) -> list:
+        """A fused group's fuse_hide with one part, side or opening left out or drawn again (fuselines.edit)."""
+        from ..fuselines import edit
+        return edit(group, op)
+
     def drag_handle(self, item: dict, index: int, point: list[float]) -> dict:
         """Adjust values that put a shape's handle `index` nearest a frame point."""
         return presets.drag_handle(item["geom"], item["frame"][2], item["frame"][3], item.get("adj"),

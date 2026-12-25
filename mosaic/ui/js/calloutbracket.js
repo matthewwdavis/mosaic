@@ -187,7 +187,7 @@ export function drawBracket(g, find, words) {
   for (const name of Object.keys(kept)) if (used.has(name) || (name === "label" && label)) delete kept[name];
   for (const [name, it] of parts) if (!used.has(name) && !["join", "open", "copy", "label"].includes(name)) kept[name] = looks(it);
   const was = parts.get("join"), join = joined.length > 1 ? { ...(was || { id: `${g.id}-join`, type: "group", part: "join", fuse: true, ...clone(kept.join || {}) }), name: "Bracket and line", items: joined } : null;
-  if (join) delete kept.join; else if (was) kept.join = Object.fromEntries(["fuse", "fuse_round", "fuse_colors", "fuse_dashes"].filter((k) => was[k] !== undefined).map((k) => [k, was[k]]));
+  if (join) delete kept.join; else if (was) kept.join = Object.fromEntries(["fuse", "fuse_round", "fuse_colors", "fuse_dashes", "fuse_hide"].filter((k) => was[k] !== undefined).map((k) => [k, was[k]]));
   if (!Object.keys(kept).length) delete c.kept;
   delete g.rot;
   const extra = [...g.items.filter((it) => !it.part), ...(was?.items || []).filter((it) => !it.part)];

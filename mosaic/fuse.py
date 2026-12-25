@@ -31,10 +31,10 @@ With the group's fuse_colors each line keeps its own colour (_layers). Only colo
 is where it was. A line meets a shape at the shape's edge, the shape's line or fill over it; where two
 cross, the top one's over the other; and two that end at one point meet along the middle of their angle.
 
-With fuse_dashes each stretch of the line round them keeps the dashes of the shape (or picture's border)
-whose edge it runs along, laid out evenly from end to end of the stretch, solid where a line that joins it
-as a line meets it (_stretches). The line is then drawn as an area, as _banded draws lines that join it,
-with its outline round each dash as round the shape's own.
+With fuse_dashes each shape (or picture's border) keeps its own dashes along its part of the line round
+them, laid out over its whole outline as on its own, or spaced to where lines join it ("joins"); and with
+fuse_hide parts of that line are left out (fuselines). The line is then drawn as areas, as _banded draws
+lines that join it, with its outline round each dash and closed round what's left out.
 
 An area fill between lines that fuse counts as inside: the line runs round it, and it's drawn in its own
 colour under that.
@@ -168,7 +168,7 @@ def parts(group: dict, items: list[dict] | None = None, context: dict | None = N
     areas = [_filled_area(it, context if context is not None else {m["id"]: m for m in fusing if m.get("id")}) for it in fills]
     fills = [it for it, a in zip(fills, areas) if a]
     one = fused(shapes, group.get("fuse_round"), [a for a in areas if a], group.get("fuse_line"), group.get("fuse_fill"),
-                bool(group.get("fuse_colors")), bool(group.get("fuse_dashes")))
+                bool(group.get("fuse_colors")), group.get("fuse_dashes"), group.get("fuse_hide"))
     if one is None:
         return items
     over = one.pop("over", None)
@@ -322,7 +322,7 @@ def permanent(group: dict, context: dict | None = None) -> dict | None:
 
 
 # What a group says about its fused outline
-_GROUP = ("fuse", "fuse_round", "fuse_line", "fuse_fill", "fuse_colors", "fuse_dashes")
+_GROUP = ("fuse", "fuse_round", "fuse_line", "fuse_fill", "fuse_colors", "fuse_dashes", "fuse_hide")
 
 
 def _holds(items: list[dict], id_) -> bool:
@@ -348,19 +348,23 @@ _LOOK = ("type", "geom", "adj", "rounding", "round_joins", "path", "frame", "rot
 
 
 def fused(fusing: list[dict], radius: float | None = None, areas: list[dict] = (), line: str | None = None,
-          fill: str | None = None, colors: bool = False, dashes: bool = False) -> dict | None:
+          fill: str | None = None, colors: bool = False, dashes=False, hide: list | None = None) -> dict | None:
     """Lines and shapes (bottom to top) as one freeform shape, or a group of them where what's inside,
     the line round it and that line's own outline are areas of their own (_banded); the corners where
     they meet rounded by `radius` points (none: sharp). areas: the areas of area fills beside them,
     inside the outline too (then a group, with a None where they go). line, fill: the ids of the ones
     whose line and fill it has, else as look_from finds them. colors: each line in its own colour. dashes:
-    each stretch of the line round them in the dashes of the shape it runs along (_stretches). None
+    each shape's own dashes along the line round them (true, or "joins"); hide: parts of that line left
+    out (fuselines: the group's fuse_dashes and fuse_hide). None
     if nothing is left to draw. Kept while they stay the same: a page is laid out several times an export.
     With a picture among them (as_shape), always a group, with "over": what goes over the pictures."""
     gives = [[k for k, i in (("line", line), ("fill", fill)) if i and it.get("id") == i] for it in [*fusing, *areas]]
-    key = json.dumps([{**{k: it[k] for k in _LOOK if it.get(k) is not None}, **({"gives": g} if g else {})}
+    hide = [list(e) for e in hide or [] if isinstance(e, (list, tuple)) and len(e) == 3]
+    look = (*_LOOK, "id") if hide else _LOOK   # (what's left out is of members by their ids)
+    key = json.dumps([{**{k: it[k] for k in look if it.get(k) is not None}, **({"gives": g} if g else {})}
                       for it, g in zip([*fusing, *areas], gives)], sort_keys=True)
-    return copy.deepcopy(_fused(key, _radius(radius), bool(colors), bool(dashes)))
+    dashes = "joins" if dashes == "joins" else bool(dashes)
+    return copy.deepcopy(_fused(key, _radius(radius), bool(colors), dashes, json.dumps(hide) if hide else ""))
 
 
 def _radius(r) -> float:
@@ -369,7 +373,7 @@ def _radius(r) -> float:
 
 
 @functools.lru_cache(maxsize=256)
-def _fused(key: str, radius: float, colors: bool = False, dashes: bool = False) -> dict | None:
+def _fused(key: str, radius: float, colors: bool = False, dashes=False, hide: str = "") -> dict | None:
     fusing = json.loads(key)
     areas, fusing = [it for it in fusing if it.get("area")], [it for it in fusing if not it.get("area") and _shows(it)]
     if not fusing:
@@ -418,7 +422,10 @@ def _fused(key: str, radius: float, colors: bool = False, dashes: bool = False) 
     pics = _on_pictures(each) if any(it.get("picture") for it in joined) else None
     if pics is not None and radius > 0 and solid and filled is not outline:
         filled = _with_corners(filled, outline, each, solid)
-    kept = _kept(each, bands, edge, look, outline, back) if dashes else None
+    kept = None
+    if dashes or hide:
+        from .fuselines import kept as kept_of
+        kept = kept_of(each, bands, edge, look, outline, back, dashes, json.loads(hide) if hide else [], fusing)
     if bands or kept:
         # (inside the shapes, but not an area fill between them, a line goes, as any does)
         within = _outline([a for it, a in each if not it.get("area")], radius, width, wide) if areas else outline
@@ -467,7 +474,8 @@ def _banded(bands: list[dict], edge: dict, look: dict, outline: Path, filled: Pa
     shapes (`within`) the lines go, as any do. Each is a freeform of its own: exact where lines meet
     at a shallow angle, where a line drawn round an area this narrow would end short and blunt. pics:
     with pictures among the shapes (_on_pictures), a group with what goes over them ("over"). kept: the
-    line round the shapes in stretches of their own dashes (_stretches); bands may be none then."""
+    line round the shapes in runs, its members' own dashes and what's left out (fuselines.Kept); bands
+    may be none then; lines carried on to an opening (its bridges) are part of theirs."""
     from .resolve import _contours, _edge_band, _undashed, even_dashes, make_stroke
     line, around = (edge["stroke"], _outlined(edge)) if edge.get("stroke") else (_round(edge.get("outline")), None)
     grow = float(around.get("width", 1.0)) if around else 0.0
@@ -477,10 +485,16 @@ def _banded(bands: list[dict], edge: dict, look: dict, outline: Path, filled: Pa
     round_shapes = make_stroke(line) if outline.segs else None
     dashed = even_dashes(DrawPath(outline, stroke=round_shapes)) if round_shapes and round_shapes.dash else None
     cut = _to_skia(within) if within.segs else None
+    if cut is not None and kept is not None and bands:   # (no line of the shapes' along what's left out to cover a line's edge there)
+        from .fuselines import strip
+        half = float(line.get("width", 1.0)) / 2 + grow + max(float(it["stroke"].get("width", 1.0)) for it in bands) / 2 + 2 * grow + 0.5
+        for s in strip(kept, half):
+            cut = _less(cut, s) if cut is not None else None
 
     def round_them(by: float) -> list:   # (a dashed line's outline as with_outline draws it on an empty shape)
         if kept:
-            return _kept_band(kept, line, by, kind, outline)
+            from .fuselines import band
+            return band(kept, line, by, kind, outline)
         if not dashed:
             return _covered(outline, replace(round_shapes, width=round_shapes.width + 2 * by))
         prims = [_undashed(dashed) if by > 0 and kind == "both_filled" else dashed]
@@ -490,10 +504,13 @@ def _banded(bands: list[dict], edge: dict, look: dict, outline: Path, filled: Pa
 
     def painted(by: float) -> list:   # what each paints, `by` points wider all round (the shapes' line first)
         out = [round_them(by)] if round_shapes else []
-        for it in bands:
+        for i, it in enumerate(bands):
             prims = _bare(it)
             own = [a for p in (_contours(prims, {"width": by}) if by > 0 else prims) for a in _painted(p, to)]
             out.append([b for a in own for b in [_less(a, cut) if cut else a] if b is not None])
+            if kept and kept.bridges:   # (carried on to where its outline's left out)
+                from .fuselines import bridge
+                out[-1] += [a for j, at, end in kept.bridges if j == i for a in bridge(at, end, it["stroke"], by)]
         return out
     # (a corner's radius is along the middle of the line's outline: its two sides have the same centre)
     each = painted(0.0)
@@ -545,144 +562,6 @@ def _banded(bands: list[dict], edge: dict, look: dict, outline: Path, filled: Pa
         if len(pieces) < 2:
             return pieces[0] if pieces else None
     return {"type": "group", "items": pieces}
-
-
-# Each stretch in its own dashes (fuse_dashes) ----------------------------------------------------
-
-_SOLID = ("solid", 1.0, True)
-_STEP = 0.2       # points between the places along the outline asked whose edge they're on
-_ON_EDGE = 0.08   # how far from an object's own edge the outline can run and still be on it (points)
-
-
-def _dash_of(stroke: dict | None) -> tuple:
-    """What a line's dashes are (dash, spacing, laid out evenly): all of them, as its width and ends
-    are the fused line's."""
-    s = stroke or {}
-    dash = s.get("dash") or "solid"
-    return _SOLID if dash == "solid" else (dash, float(s.get("dash_spacing", 1.0)), s.get("even_dashes", True) is not False)
-
-
-def _kept(each: list, bands: list, edge: dict | None, look: dict, outline: Path, to: Matrix) -> list | None:
-    """Keep each line's dashes: the line round the shapes in stretches, each in the dashes of the shape
-    (or picture's border) whose edge it runs along (_stretches); None where that's all one, as it is
-    without it (the line round them as ever)."""
-    line = look.get("stroke") if edge is not None and edge.get("stroke") else None
-    if not line or not outline.segs:
-        return None
-    owners = []
-    for it, areas in each:
-        if it.get("area") or is_line(it) or not it.get("stroke"):
-            continue
-        edge_of = shapely.unary_union([_polygon(a) for a in areas]).boundary
-        if not edge_of.is_empty:
-            owners.append((_dash_of(it["stroke"]), edge_of))
-    if not owners or len({d for d, _ in owners} | {_dash_of(line)}) < 2:
-        return None
-    # (where a line that joins it as a line meets it, it's solid, under that line)
-    cover = shapely.unary_union([_polygon(a) for it in bands for p in _bare(it) for a in _painted(p, to)]) if bands else None
-    return _stretches(outline, owners, _dash_of(line), cover, float(line.get("width", 1.0)))
-
-
-def _stretches(outline: Path, owners: list, base: tuple, cover, width: float) -> list | None:
-    """Where along the outline each shape's dashes go: per closed curve of it, (its dashes._Sub, [(from,
-    to, dash)] all the way round, in points along it from a place where the dashes change). owners:
-    [(dash, its own edge)] bottom to top, edges as shapely lines in points; a stretch is the top one's
-    of those it runs along, the line's own (base) along none. cover: where lines lie over it, solid
-    there. None if it's all in the line's own dashes."""
-    from .dashes import _Sub, _subpaths
-    edges = [e for _, e in owners]
-    out, differs = [], False
-    for curve in outline.subpaths():
-        for pieces, closed in _subpaths(curve):
-            sub = _Sub(pieces, closed)
-            if sub.length <= 1e-6:
-                continue
-            L = sub.length
-
-            def whose(at: list) -> list:
-                pts = shapely.points([sub.point(a % L) for a in at])
-                far = [shapely.distance(e, pts) for e in edges]
-                keys = []
-                for k in range(len(at)):
-                    d = [f[k] for f in far]
-                    best = min(d)
-                    keys.append(base if best > _ON_EDGE else owners[max(i for i, v in enumerate(d) if v <= best + 1e-3)][0])
-                if cover is not None:
-                    keys = [_SOLID if c else k for k, c in zip(keys, shapely.contains(cover, pts))]
-                return keys
-            n = max(16, math.ceil(L / _STEP))
-            at = [L * k / n for k in range(n)]
-            keys = whose(at)
-            if len(set(keys)) == 1:
-                out.append((sub, [(0.0, L, keys[0])]))
-                differs = differs or keys[0] != base
-                continue
-            # Where it changes, found closely between two places either side
-            cuts = []
-            for k in range(n):
-                j = (k + 1) % n
-                if keys[k] == keys[j]:
-                    continue
-                lo, hi = at[k], at[j] if j else L
-                for _ in range(14):
-                    mid = (lo + hi) / 2
-                    if whose([mid])[0] == keys[k]:
-                        lo = mid
-                    else:
-                        hi = mid
-                cuts.append(((lo + hi) / 2, keys[j]))
-            runs = [(a, (cuts[(i + 1) % len(cuts)][0] if i + 1 < len(cuts) else cuts[0][0] + L), key) for i, (a, key) in enumerate(cuts)]
-            # (a stretch shorter than the line is wide is where two meet: it goes with the one before)
-            merged = []
-            for a, b, key in runs:
-                if merged and (b - a < width or key == merged[-1][2]):
-                    merged[-1] = (merged[-1][0], b, merged[-1][2])
-                else:
-                    merged.append((a, b, key))
-            if len(merged) > 1 and (merged[0][1] - merged[0][0] < width or merged[0][2] == merged[-1][2]):
-                first = merged.pop(0)
-                merged[-1] = (merged[-1][0], first[1] + L, merged[-1][2])
-            if len(merged) == 1:
-                merged = [(0.0, L, merged[0][2])]
-            out.append((sub, merged))
-            differs = differs or any(key != base for _, _, key in merged)
-    return out if differs else None
-
-
-def _kept_band(kept: list, line: dict, by: float, kind: str, outline: Path) -> list:
-    """What the line round the shapes paints in stretches of their own dashes (_stretches), `by` points
-    wider all round: each solid stretch as a line, corners and all, on into the first dash of the dashed
-    ones either side by as far as that dash's end goes round (so a corner where they meet is whole), and
-    the dashes laid out evenly along each dashed stretch, from end to end. Wider, round each dash as
-    with_outline goes round a dashed line on an empty shape (its gaps filled only for an outline that
-    runs on through them)."""
-    from .resolve import _contours, _edge_band, even_dashes, make_stroke
-    w = float(line.get("width", 1.0))
-    solid = make_stroke({**line, "dash": "solid", "width": w + 2 * by})
-    on = (w + 2 * by) / 2   # (how far a dash's end reaches past where it starts)
-    out, dashed_any = [], False
-    gaps = by > 0 and kind == "both_filled"   # (the outline runs on through the gaps: round the line whole)
-    for sub, runs in kept:
-        dashed = [(a, b, key) for a, b, key in runs if key != _SOLID]
-        whole = Path()
-        sub.emit(0.0, sub.length, whole)
-        if not dashed or gaps:
-            out += _covered(whole, solid)
-            dashed_any = dashed_any or bool(dashed)
-            continue
-        dashed_any = True
-        for a, b, key in runs:
-            piece = Path()
-            if key == _SOLID:
-                sub.emit(a - on, b + on, piece)
-                out += _covered(piece, replace(solid, cap="flat"))
-                continue
-            sub.emit(a, b, piece) if len(runs) > 1 else sub.emit(0.0, sub.length, piece)
-            prims = [even_dashes(DrawPath(piece, stroke=make_stroke({**line, "dash": key[0], "dash_spacing": key[1], "even_dashes": key[2]})))]
-            out += [x for p in (_contours(prims, {"width": by}) if by > 0 else prims) for x in _painted(p, Matrix())]
-    if by > 0 and dashed_any and kind in ("inside", "outside_only"):
-        out += [a for p in _edge_band([(outline, True)], {"width": by}) for a in _painted(p, Matrix())]
-    return out
 
 
 # Each line in its own colour -------------------------------------------------------------------

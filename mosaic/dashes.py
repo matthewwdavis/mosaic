@@ -372,21 +372,29 @@ class DashLayout:
         return out
 
 
-def layout(path: Path, dash) -> DashLayout | None:
+def layout(path: Path, dash, centre: list | None = None) -> DashLayout | None:
     """Even dashes for a path and a dash pattern in points (as from geometry.dash_array, caps
-    already allowed for); None if the pattern is solid."""
+    already allowed for); None if the pattern is solid. centre: per subpath, more places along it
+    (points from its start) to centre a dash on, as on a corner, before any corner nearer one of
+    them than half a repeat (where lines leave a fused outline: fuselines)."""
     pat = _pattern(dash)
     if pat is None:
         return None
     period = sum(pat)
     parts = []
-    for pieces, closed in _subpaths(path):
+    for j, (pieces, closed) in enumerate(_subpaths(path)):
         sub = _Sub(pieces, closed)
         if sub.length <= EPS:
             continue
+        corners = sub.corners()
+        given = sorted(c % sub.length if closed else min(max(c, 0.0), sub.length) for c in (centre[j] if centre and j < len(centre) else []) or [])
+        if given:
+            def apart(c):
+                return all(min(abs(c - g), sub.length - abs(c - g)) >= period / 2 if closed else abs(c - g) >= period / 2 for g in given)
+            corners = sorted(given + [c for c in corners if apart(c)])
         # Corners closer together than half a repeat would crowd: keep the first of them
         anchors = []
-        for c in sub.corners():
+        for c in corners:
             if (not anchors and (closed or c >= period / 2)) or (anchors and c - anchors[-1] >= period / 2):
                 anchors.append(c)
         if closed and len(anchors) > 1 and sub.length - anchors[-1] + anchors[0] < period / 2:
@@ -406,8 +414,29 @@ def layout(path: Path, dash) -> DashLayout | None:
                 a0, a1 = stops[k], stops[k + 1]
                 for a, b, role in _fit(_Run(sub, a0, a1 - a0), pat, k > 0, k + 1 < len(stops) - 1):
                     spans.append((a0 + a, a0 + b, role))
-        parts.append((sub, _merge(spans, sub.length if closed else None)))
+        merged = _merge(spans, sub.length if closed else None)
+        parts.append((sub, _centred(merged, [g for g in given if g in anchors], sub.length, closed) if given else merged))
     return DashLayout(parts)
+
+
+def _centred(spans, at, length: float, closed: bool) -> list[tuple[float, float]]:
+    """Dashes with the one round each place in `at` moved to be centred on it, its length kept (its halves
+    were each fitted to the run on their own side, so they can differ), short of its neighbours."""
+    out = list(spans)
+    for g in at:
+        for i, (a, b) in enumerate(out):
+            for shift in ((0.0, length) if closed else (0.0,)):
+                if a - 1e-6 <= g + shift <= b + 1e-6:
+                    half = (b - a) / 2
+                    lo = out[i - 1][1] + (0.0 if i else -length) if (i or closed) and len(out) > 1 else -math.inf
+                    hi = out[i + 1][0] if i + 1 < len(out) else (out[0][0] + length if closed and len(out) > 1 else math.inf)
+                    c = g + shift
+                    out[i] = (max(c - half, lo), min(c + half, hi))
+                    break
+            else:
+                continue
+            break
+    return out
 
 
 def _merge(spans, loop: float | None) -> list[tuple[float, float]]:

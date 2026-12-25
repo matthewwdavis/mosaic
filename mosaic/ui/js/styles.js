@@ -49,8 +49,8 @@ export function styleOf(it) {
     const { edge, fill } = fuseLook(parts, it), line = parts.findLast(isLine), words = parts.map(styleOf).find((st) => st.text);
     return { object_style: null, stroke: clone(lineOf(edge) ?? null), outline: clone(edge?.outline ?? null), fill: clone(fill?.fill ?? null),
       ...(words ? { text: words.text } : {}),
-      fuse: { on: true, round: roundOf(it), colors: !!it.fuse_colors, dashes: !!it.fuse_dashes,
-        lines: line ? { stroke: pick(line.stroke, LINE_KEYS), outline: clone(line.outline ?? null) } : null } };
+      fuse: { on: true, round: roundOf(it), colors: !!it.fuse_colors, dashes: it.fuse_dashes === "joins" ? "joins" : !!it.fuse_dashes,
+        hide: byIndex(it.fuse_hide, parts), lines: line ? { stroke: pick(line.stroke, LINE_KEYS), outline: clone(line.outline ?? null) } : null } };
   }
   if (it.type === "scalebar") {
     return { kind: "scalebar", bar: pick(it, BAR_KEYS), label: pick(it, LABEL_KEYS), outline: clone(it.outline ?? null),
@@ -181,15 +181,32 @@ function onCallout(g, st) {
 // to take, so it stays in the outline), and the outline round it; it has no fill to take. Whose look it
 // has is Automatic again
 const LINE_KEYS = ["color", "swatch", "opacity"];
+// What's left out of a fused group's line (fuse_hide), by its objects' places among them rather than their
+// ids, to give another group: the same parts of its objects there, where they're the same kind of object
+const kindOf = (it) => (isLine(it) ? "line" : "closed");
+function byIndex(hide, parts) {
+  if (!hide?.length) return null;
+  const at = (v) => (typeof v === "string" ? { i: parts.findIndex((p) => p.id === v) } : v);
+  const out = hide.map(([id, a, b]) => [parts.findIndex((p) => p.id === id), at(a), at(b)])
+    .filter(([i, a, b]) => i >= 0 && a?.i !== -1 && b?.i !== -1).map(([i, a, b]) => [{ i, kind: kindOf(parts[i]) }, a, b]);
+  return out.length ? out : null;
+}
+function fromIndex(hide, parts) {
+  const id = (v) => (v && typeof v === "object" ? parts[v.i]?.id : v);
+  const out = hide.filter(([m, a, b]) => parts[m.i] && kindOf(parts[m.i]) === m.kind && id(a) !== undefined && id(b) !== undefined)
+    .map(([m, a, b]) => [parts[m.i].id, id(a), id(b)]);
+  return out.length ? out : null;
+}
 function fuseLike(g, st) {
-  const { round, colors, dashes, lines } = st.fuse;
+  const { round, colors, dashes, hide, lines } = st.fuse;
   g.fuse = true;
   put(g, "fuse_round", round || null);
   put(g, "fuse_colors", colors || null);
-  if (dashes) g.fuse_dashes = true; else if (g.fuse_dashes) g.fuse_dashes = false;   // (unticked, it stays so: main.fuseDashes)
+  if (dashes) g.fuse_dashes = dashes === "joins" ? "joins" : true; else if (g.fuse_dashes) g.fuse_dashes = false;   // (unticked, it stays so: main.fuseDashes)
   delete g.fuse_line;
   delete g.fuse_fill;
   const parts = fuseMembers(g.items), shapes = parts.filter((it) => !isLine(it)), before = lineOf(fuseLook(parts).edge)?.color;
+  put(g, "fuse_hide", hide?.length ? fromIndex(hide, parts) : null);
   const open = !shapes.some(filled), now = lines?.stroke || (st.stroke && pick(st.stroke, LINE_KEYS));
   const last = shapes.findLast((it) => it.type !== "picture");
   for (const it of shapes) {

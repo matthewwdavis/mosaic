@@ -1009,6 +1009,42 @@ pre-export check says so.
   stores false, so fusing them again later doesn't tick it again. Make permanent strips it with the other keys; Copy
   look (styles.js `fuse.dashes`) and a callout's kept join settings carry it; Compare and Combine see it as any key.
   PowerPoint and copy-out get the line as filled freeforms, as for outlined lines joining an outlined frame.
+  *Kept dashes laid out two ways, and parts left out (2026-12-24, after trying it on the same zoom callout):* the
+  per-stretch layout above made the small box's dashes start again at every join and drew it solid under each
+  connector; he wanted the whole dashed box to stay as it was with the connectors coming out of it like a callout's,
+  and the frame's left side between the connectors gone. The stretch code went; fuselines.py has what replaced it.
+  `fuse_dashes` true ("As they were", the default, and what groups saved with true now draw) maps each member's own
+  dashes, laid out on its own outline as `even_dashes` does unfused (`_member_dashes`), onto its part of the fused
+  line (`kept`: runs along the fused outline by owner, sampled every 0.2 pt then bisected, and the dashes' middles
+  measured onto the run), so they're exactly where they were, with the member's own dash ends. `"joins"` ("Spaced
+  to the joins") lays them out again with `dashes.layout(..., centre=)`: each place a line joins becomes an anchor
+  as a corner is, corners within half a repeat of one dropped, and the dash on it re-centred (its two halves are fitted
+  to the runs either side, so they differ) by `_centred`. Unlike true, it applies even where every member shares the
+  fused line's dashes. `fuse_hide` is `[[member id, from, to], ...]`, clockwise on the member's own outline in its own
+  frame, so it goes with moves, turns, flips and resizes: a place is k + f along the member's stretches (`Outline`: a
+  box's eight, as callouts number them, an oval's quarters, else between its corners) or a line's id, found where
+  that line's nearer end, carried straight on, lands on the outline, else where a straight line from the end touches
+  it on the drawn side, else nearest (`place_of_line`). Nearest made a hook at his connectors, whose ends stop about
+  1.9 pt off the frame's rounded corners; the ray and tangent don't. Hidden runs draw nothing; the band (`band`)
+  closes with the line's cap or runs into a joining line's band, and a line whose end a hidden part starts from gets a
+  bridge (`_bridges`/`bridge`: the line carried on to the outline, with its band), so the opening is clean. The editor
+  asks `Api.fuse_choices` (pieces: per closed member, split at corners and joins; members: page sides with on/off/mixed,
+  Open between the lines where two lines from one cluster, by footprint distance, come to it) and `Api.fuse_edit` for
+  the new list (a piece toggled, a side, an opening, all). Choosing on the page is `fusecut.js`'s canvas mixin, drawn
+  with the callout cut classes; each click is one undo step. Connection points and attachments ignore `fuse_hide`
+  (a line attached to a left-out part keeps its place). Copy look carries it by member position (`styles.js`), a copy
+  remaps its ids (`copyItems`, symbols), Make permanent keeps the look, Compare and Combine see it as any key.
+  Two more of his figures, the same day: a flare callout (a fused group holding a fused group of two ticks and two
+  lines flaring out to a rounded box's top corners, and the box, with words) and a photo with a dashed bracket and
+  dashed connectors. A line now comes to a member by one end (`comes_to`: the end nearer meeting, by its line or, for
+  a box, its frame's edge, so a flare line whose tick end is 2.5 pt above the box comes to it at the corner); `NEAR`
+  went from 1 to 0.5 pt between the bands' edges (the ticks no longer count); a box's frame-edge test reaches as far
+  as its corners can be rounded (`_inset`); and where no one thing has two lines coming to a member but exactly two
+  lines do, those two can open it. `_banded` cuts a line's band away inside the shapes, as their line covers that
+  edge; along what's left out nothing does, so the cut there is taken back (`fuselines.strip`), or a flare lying just
+  above the box loses the underside of its outline. A report that the small dashed box's right side went when both
+  connectors were fused wasn't reproduced, in the engine or in the editor's drawing, on main or here, in any mix of
+  members, order, dashes, colours or round joins tried; `tests/test_fuse.py` and the fuse self-test now hold it.
 - **Callouts (2026-12-22, the author's choices):** lines from a detail to a frame round the panels that show it. A
   callout is a group with a `callout` key: the key holds where it goes, its objects how it looks (model.py). After every
   change `followCallouts` (callout.js, from `canvas.followLinks`) draws the objects again from the key and from where what

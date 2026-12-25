@@ -102,6 +102,7 @@ export function placedItems(copy, sym) {
   const fix = (it) => {
     if (it.type === "group") it.items.forEach(fix);
     for (const k of ["fuse_line", "fuse_fill"]) if (ids.has(it[k])) it[k] = ids.get(it[k]);
+    if (it.fuse_hide) it.fuse_hide = it.fuse_hide.map((e) => e.map((v) => (typeof v === "string" ? ids.get(v) || v : v)));
     for (const k of ["start_link", "end_link"]) if (it[k]) { if (ids.has(it[k].item)) it[k] = copyLink(it[k], ids); else delete it[k]; }
     if (it.region?.items) it.region = { ...it.region, items: it.region.items.map((id) => ids.get(id) || id) };
   };

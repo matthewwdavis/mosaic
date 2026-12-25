@@ -10,6 +10,7 @@ import {
 } from "./canvas.js";
 import { icon } from "./panels.js";
 import { calloutSection } from "./calloutpanel.js";
+import { CHOOSE_TIP, OPEN_TIP, SIDES_TIP, choicesOf } from "./fusecut.js";
 import { refreshTabs, tabsSection } from "./tabpanel.js";
 import { canTab, changeFrame, edgeOf, frameAlone, isTabbed } from "./tabs.js";
 import { contextMenu } from "./contextmenu.js";
@@ -21,7 +22,7 @@ import { colourTools, propOf } from "./colourtools.js";
 import { applyToLabel, applyToParagraph, differs, labelDiffers } from "./textstyles.js";
 import { UNIT_CHOICES, anchorFor, convert, convertLength, keepBar as keepScaleBar, measuredText, niceLength, pxPerPt, scaleText, setLabelSide } from "./scalebar.js";
 import { DEFAULT_GAP } from "./gridlayout.js";
-import { COLOURS_TIP, DASHES_TIP, FILL_TIP, FUSE_TIP, LINE_TIP, PERMANENT_TIP, ROUND_MAX, ROUND_SHAPE_TIP, ROUND_START, ROUND_TIP, asShape, dashesDiffer, fuseLook,
+import { COLOURS_TIP, DASHES_TIP, DASH_LAYOUTS, LAYOUT_TIP, FILL_TIP, FUSE_TIP, LINE_TIP, PERMANENT_TIP, ROUND_MAX, ROUND_SHAPE_TIP, ROUND_START, ROUND_TIP, asShape, dashesDiffer, fuseLook,
   fuseMembers, fusePicks, fusedAround, givesFill, givesLine, isLine, roundOf } from "./fuse.js";
 import { measureGaps } from "./gaps.js";
 import { copiesOf, scaleOf, symbolOf } from "./symbols.js";
@@ -265,14 +266,19 @@ export const inspector = {
       kids.push(tip(checkField("Keep each line's colour", own, (on) => app.fuseColours(on), { mixed: !own && colours.some(Boolean) }),
         "Keep each line's colour", COLOURS_TIP));
     }
-    // Each stretch in the dashes of what it runs along: for objects dashed differently (or a group that has it)
+    // Each shape's own dashes: for objects dashed differently (or a group that has it), and how they go
     const dashes = groups.map((g) => !!g.fuse_dashes), kept = dashes.every(Boolean);
     if (groups.some((g) => g.fuse_dashes || dashesDiffer(fuseMembers(g.items)))) {
       kids.push(tip(checkField("Keep each line's dashes", kept, (on) => app.fuseDashes(on), { mixed: !kept && dashes.some(Boolean) }),
         "Keep each line's dashes", DASHES_TIP));
+      if (dashes.some(Boolean)) {
+        const modes = new Set(groups.filter((g) => g.fuse_dashes).map((g) => (g.fuse_dashes === "joins" ? "joins" : "true")));
+        kids.push(tip(selectField("Dashes", [...modes][0], DASH_LAYOUTS, (v) => app.fuseDashLayout(v), { mixed: modes.size > 1 }), "Dashes", LAYOUT_TIP));
+      }
     }
     // The corners where they meet, sharp unless this is ticked, with its radius beside it
     kids.push(this.roundField(groups.map(roundOf), (on, r) => app.roundJoins(on, r), ROUND_TIP));
+    if (one) kids.push(...this.fuseLeaveFields(one));
     kids.push(h("div", { class: "button-row" },
       tip(button("Copy look", () => app.copyFuse(), "Copy look"), "Copy look",
         "Copies this group's fused look and settings: its line and fill, its lines' look, whether they keep their colours, and Round joins. "
@@ -281,6 +287,34 @@ export const inspector = {
         "Copies this group's fused look and settings, then gives them to the next group clicked on the page. Escape stops")));
     kids.push(h("div", { class: "button-row" }, tip(button("Make permanent", () => app.run("fusePermanent"), "Make permanent"), "Make permanent", PERMANENT_TIP)));
     return kids;
+  },
+  // Leaving out parts of the line round them (fusecut.js): each closed object's sides as they are on the page, and
+  // the part between lines that come to it from one thing; choosing any part on the page; and all of it back
+  fuseLeaveFields(g) {
+    const app = this.app, c = choicesOf(g), picking = canvas.fuseCutting?.id === g.id, out = [];
+    if (!c) return [h("p", { class: "hint fuse-leave-wait" }, "Leave out lines…")];
+    for (const m of c.members) {
+      const parts = [];
+      if (m.sides.length) {
+        const buttons = m.sides.map((x) => {
+          const b = button(x.side, () => app.fuseLeaveOut(g.id, { side: [m.id, x.own, x.state === "on"] }, x.state === "on" ? "Leave out a side" : "Put a side back"), x.side);
+          b.classList.add("toggle");
+          b.setAttribute("aria-pressed", x.state === "mixed" ? "mixed" : x.state === "on" ? "true" : "false");
+          return tip(b, x.side, x.state === "mixed" ? "Part of this side is left out: click to draw all of it" : x.state === "on" ? "This side is drawn: click to leave it out" : "This side is left out: click to draw it");
+        });
+        parts.push(tip(h("div", { class: "field callout-sides fuse-sides", role: "group", "aria-label": `${m.name}: sides drawn` }, h("span", { class: "label" }, "Sides drawn"),
+          h("div", { class: "button-row" }, ...buttons)), "Sides drawn", SIDES_TIP));
+      }
+      if (m.open) {
+        parts.push(tip(checkField("Open between the lines", m.open === "on", (on) => app.fuseLeaveOut(g.id, { open: [m.id, on] }, on ? "Open between the lines" : "Close between the lines"),
+          { mixed: m.open === "mixed" }), "Open between the lines", OPEN_TIP));
+      }
+      if (parts.length) out.push(h("div", { class: "fuse-member", "data-member": m.id }, h("p", { class: "fuse-member-name" }, m.name), ...parts));
+    }
+    const some = (g.fuse_hide || []).length > 0;
+    out.push(h("div", { class: "button-row fuse-leave-buttons" }, tip(button(picking ? "Done choosing" : "Choose on the page", () => app.fuseCut()), "Choose on the page", CHOOSE_TIP),
+      some ? tip(button("Show all lines", () => app.fuseAllLines(g.id), "Show all lines"), "Show all lines", "Draws the whole line round them again") : null));
+    return [h("p", { class: "fuse-leave-head" }, "Leave out lines"), ...out];
   },
   // Line from and Fill from: the group's objects, front first; pointed at, each is shown on the page
   fuseLookFields(g) {

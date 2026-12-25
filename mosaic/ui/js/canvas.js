@@ -14,6 +14,7 @@ import { calloutsIn, carryCallout, followCallouts, isBracket, isCallout, isLeade
 import { calloutTool } from "./callouttool.js";
 import { spanTool } from "./calloutspan.js";
 import { cutTool } from "./calloutcuttool.js";
+import { fuseCutTool } from "./fusecut.js";
 import { followLifted, isLifted, isPlot, lift, noteLifted, plotTexts, plotTextsNow, quadOnPage, remapCopies, shownVariants, textAt } from "./liftedtext.js";
 import { across, bracketGapEdge, bracketStroke, keepBar as keepBracketBar, labelLook, labelRoom, plainOf, setPlainLabel, syncLabels, trimRuns,
   upgradeItems } from "./brackets.js";
@@ -118,6 +119,7 @@ export const canvas = {
   spaceDown: false,
   snapGuides: [],
   cutting: null,           // a callout whose outlines' parts are being chosen (calloutcuttool.js)
+  fuseCutting: null,       // a fused group whose line's parts are being chosen (fusecut.js)
   reordering: false,         // objects are being dragged in the Objects list (panels.js)
   onToolChange: null,
   defaults: null,
@@ -802,6 +804,7 @@ export const canvas = {
     }
     if (this.tool === "callout") return this.drawCalloutTool(o);
     if (this.cutting) { if (sel.length === 1 && sel[0].id === this.cutting.id) return this.drawCut(o); setTimeout(() => { if (this.cutting) this.setTool("select"); }); }
+    if (this.fuseCutting) { if (sel.length === 1 && sel[0].id === this.fuseCutting.id) return this.drawFuseCut(o); setTimeout(() => { if (this.fuseCutting) this.setTool("select"); }); }
     if (this.tool === "measure") this.drawMeasuredBefore(o);
     if (this.op?.type === "measure") {
       const [a, b] = [this.toScreen(...this.op.start), this.toScreen(...this.op.cur)];
@@ -1325,6 +1328,7 @@ export const canvas = {
     if (this.tool === "scalebar") return this.scaleBarDown(p, e);
     if (this.tool === "callout") return this.calloutDown(p, e);
     if (this.cutting) return this.cutDown(p);
+    if (this.fuseCutting) return this.fuseCutDown(p);
     if (this.tool === "pen" || this.tool === "freeform") return this.penDown(p, e);
     if (this.tool !== "select") return this.startDraw(p, e);
     if (this.pointEdit && this.pointDown(pt, p)) return;
@@ -1520,6 +1524,7 @@ export const canvas = {
     this.hoverAt = p;
     if (this.tool === "callout") return this.calloutHover(p, e);
     if (this.cutting) return this.cutHover(pt);
+    if (this.fuseCutting) return this.fuseCutHover(pt);
     if (this.dangerous) this.hoverPlotText(p);
     if (this.altDown && store.selection.length) this.drawOverlay();
     if (["line", "arrow"].includes(this.tool)) {
@@ -2899,6 +2904,7 @@ export const canvas = {
     if (tool === "shape" && geom) this.shapeGeom = geom;
     if (tool !== "callout" && this.tool === "callout") { this.calloutFrom = this.calloutAim = null; requestAnimationFrame(() => this.drawOverlay()); }
     if (this.cutting && tool !== "calloutcut") { this.cutting = null; this.drawOverlay(); }
+    if (this.fuseCutting && tool !== "fusecut") { this.fuseCutting = null; this.drawOverlay(); window.dispatchEvent(new Event("fuse-choices")); }
     this.tool = tool;
     this.stage.style.cursor = tool === "select" ? "default" : tool === "painter" ? "copy" : "crosshair";
     if (this.onToolChange) this.onToolChange(tool);
@@ -4212,6 +4218,7 @@ export function copyItems(items) {
   const walk = (its) => its.forEach((it) => {
     if (it.type === "group") walk(it.items);
     for (const key of ["fuse_line", "fuse_fill"]) remap(it, key);   // (whose look its fused outline has)
+    if (it.fuse_hide) it.fuse_hide = it.fuse_hide.map((e) => e.map((v) => (typeof v === "string" ? ids.get(v) || v : v)));   // (what's left out of it)
     if (it.type === "scalebar") remap(it, "picture");
     remap(it.zoom, "picture");
     remap(it.inset, "box");
@@ -4493,4 +4500,4 @@ function gapMarks(i, pairs, fin) {
 export { SUBSCRIPT, SUPERSCRIPT };
 
 // The Callout tool and a callout's handles (callouttool.js)
-Object.assign(canvas, calloutTool, spanTool, cutTool, tabTool);
+Object.assign(canvas, calloutTool, spanTool, cutTool, fuseCutTool, tabTool);
